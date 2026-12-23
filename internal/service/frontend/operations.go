@@ -44,6 +44,7 @@ type schema struct{ fields, secrets []string }
 var schemas = map[string]schema{
 	"roles":         {[]string{"definitions"}, nil},
 	"oidc":          {[]string{"issuer", "client_id", "redirect_uri", "accounts", "allowedGroups", "grants"}, []string{"client_secret"}},
+	"huaweicloud":   {[]string{"name"}, []string{"ak", "sk"}},
 	"cloudtools":    {[]string{"url", "account"}, []string{"token"}},
 	"vault_approle": {[]string{"url", "path", "field"}, []string{"role_id", "secret_id"}},
 	"custom":        {[]string{"name"}, []string{"value"}},
@@ -203,11 +204,15 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "test_failed" {
+		if item.Kind == "huaweicloud" {
+			opsError(w, 422, "IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.")
+			return
+		}
 		opsError(w, 422, "Test failed. Check the endpoint, credentials, permissions and test target.")
 		return
 	}
 	if action == "test" {
-		msg := map[string]string{"roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found."}[item.Kind]
+		msg := map[string]string{"huaweicloud": "Huawei Cloud IAM verified the account name and AK/SK.", "roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found."}[item.Kind]
 		if msg == "" {
 			msg = "Credential lookup succeeded."
 		}
@@ -261,6 +266,12 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	for k, s := range v.Secrets {
 		if !slices.Contains(schema.secrets, k) || strings.ContainsRune(s, 0) {
 			return errors.New("invalid secret field")
+		}
+	}
+	if v.Kind == "huaweicloud" {
+		ak, sk := v.Secrets["ak"], v.Secrets["sk"]
+		if (ak == "") != (sk == "") || strings.ContainsAny(ak+sk, " \t\r\n") {
+			return errors.New("enter both AK and SK together without whitespace")
 		}
 	}
 	// Saved credentials must never be forwarded to a replacement destination.

@@ -25,6 +25,9 @@ func managedSettings(draft *opssettings.Item, kind string) (*opssettings.Item, e
 func TestManaged(ctx context.Context, v opssettings.Item) error {
 	ref := secretref.Ref{Key: v.Fields["account"], Options: map[string]string{}}
 	switch v.Kind {
+	case huaweiProvider:
+		_, err := (huaweiResolver{}).verify(ctx, v)
+		return err
 	case "cloudtools":
 		_, err := (&cloudtoolsResolver{draft: &v}).Resolve(ctx, ref)
 		return err

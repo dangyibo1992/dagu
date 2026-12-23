@@ -92,6 +92,47 @@ afterEach(() => {
 });
 
 describe('OperationsSettings', () => {
+  it('keeps Huawei keys together and clears both inputs after saving', async () => {
+    const user = userEvent.setup();
+    const fields = { name: 'example-account' };
+    const mock = installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse(
+        snapshot({
+          revision: 2,
+          items: [
+            item('huaweicloud', fields, {
+              enabled: true,
+              configured: ['ak', 'sk'],
+            }),
+          ],
+        })
+      )
+    );
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Huawei Cloud' }));
+    const ak = screen.getByLabelText('Access Key ID (AK)');
+    const sk = screen.getByLabelText('Secret Access Key (SK)');
+    expect(ak).toHaveAttribute('type', 'password');
+    expect(sk).toHaveAttribute('type', 'password');
+    await user.type(screen.getByLabelText('Account name'), fields.name);
+    await user.type(ak, 'sample-ak');
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(mock).toHaveBeenCalledTimes(1);
+    await user.type(sk, 'sample-sk');
+    await user.click(screen.getByRole('switch'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Huawei Cloud saved.');
+    expect(bodyOf(mock, 1).item).toEqual({
+      kind: 'huaweicloud',
+      enabled: true,
+      fields,
+      secrets: { ak: 'sample-ak', sk: 'sample-sk' },
+    });
+    expect(ak).toHaveValue('');
+    expect(sk).toHaveValue('');
+  });
+
   it('loads settings with auth headers and renders defaults, users, and audit', async () => {
     const fetchMock = installFetch(
       jsonResponse(

@@ -20,6 +20,7 @@ import { getAuthHeaders } from '@/lib/authHeaders';
 type OperationKind =
   | 'oidc'
   | 'cloudtools'
+  | 'huaweicloud'
   | 'vault_approle'
   | 'custom'
   | 'git'
@@ -102,6 +103,26 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     secrets: [{ key: 'client_secret', label: 'Client secret' }],
     testLabel: 'Test discovery',
     testHelp: 'Testing checks OIDC discovery. It does not save this form.',
+  },
+  {
+    kind: 'huaweicloud',
+    name: 'Huawei Cloud',
+    description:
+      'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.',
+    fields: [
+      {
+        key: 'name',
+        label: 'Account name',
+        help: 'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.',
+      },
+    ],
+    secrets: [
+      { key: 'ak', label: 'Access Key ID (AK)' },
+      { key: 'sk', label: 'Secret Access Key (SK)' },
+    ],
+    testLabel: 'Test connection',
+    testHelp:
+      'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.',
   },
   {
     kind: 'cloudtools',
@@ -325,6 +346,12 @@ function validateDraft(
   draft: Draft,
   users: SettingsUser[]
 ): string | null {
+  if (provider.kind === 'huaweicloud') {
+    if (!draft.fields.name?.trim())
+      return 'Enter the Huawei Cloud account name.';
+    if (Boolean(draft.secrets.ak) !== Boolean(draft.secrets.sk))
+      return 'Enter both AK and SK together.';
+  }
   if (provider.kind === 'roles') {
     if (!draft.fields.definitions) return 'Create a role first.';
     if (
