@@ -246,6 +246,26 @@ func TestPersonalLogin(t *testing.T) {
 		count, err = users.Count(ctx)
 		require.NoError(t, err)
 		require.EqualValues(t, 1, count)
+		cfg.Grants = []PersonalGrant{
+			{Kind: "group", Name: "dagu-admins", Role: model.RoleViewer, Permissions: []string{"edit"}},
+			{Kind: "group", Name: "users", Role: model.RoleViewer, Permissions: []string{"users"}},
+		}
+		write(t, nil)
+		login = open(t, "/base")
+		login.sessions = sessions
+		scoped := tokenFor("group member")
+		_, err = sessions.GetUserFromToken(ctx, scoped)
+		require.Error(t, err)
+		principal, err := sessions.GetUserFromToken(model.WithOpsPermissions(ctx), scoped)
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{"edit", "users"}, principal.OpsPermissions)
+		require.Error(t, sessions.SetSSODisabled(ctx, u.ID, u.ID, true))
+		require.NoError(t, sessions.SetSSODisabled(ctx, "other", u.ID, true))
+		_, err = sessions.GetUserFromToken(model.WithOpsPermissions(ctx), scoped)
+		require.Error(t, err)
+		require.NoError(t, sessions.SetSSODisabled(ctx, "other", u.ID, false))
+		_, err = sessions.GetUserFromToken(model.WithOpsPermissions(ctx), scoped)
+		require.Error(t, err)
 		disabled := true
 		_, err = users.Patch(ctx, u.ID, model.UserPatch{IsDisabled: &disabled})
 		require.NoError(t, err)
