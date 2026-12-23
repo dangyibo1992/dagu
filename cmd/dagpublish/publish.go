@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	crand "crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -84,7 +85,7 @@ type stagedFile struct {
 // release under Out, validates them, and swaps the current symlink
 // atomically. Failures before the swap leave the previous layout
 // untouched. A failed swap removes a newly created release but preserves
-// a reused one; a later SHA-recording failure leaves the new release live.
+// a reused one. The release and its SHA become visible together.
 func Publish(opts *Options) (*Result, error) {
 	if opts == nil {
 		return nil, errors.New("publish options are required")
@@ -129,6 +130,14 @@ func Publish(opts *Options) (*Result, error) {
 		return nil, err
 	}
 
+	// Both the SHA and DAGs follow the same atomic symlink swap.
+	target := filepath.Join(currentLinkName, shaFileName)
+	record := filepath.Join(out, shaFileName)
+	if existing, _ := os.Readlink(record); existing != target {
+		if err := os.Symlink(target, record); err != nil {
+			return nil, fmt.Errorf("prepare release record: %w", err)
+		}
+	}
 	created, err := stageRelease(out, sha, dagsTree, files)
 	if err != nil {
 		return nil, err
@@ -144,12 +153,6 @@ func Publish(opts *Options) (*Result, error) {
 				return nil, fmt.Errorf("publish: %w; roll back release: %w", err, cleanupErr)
 			}
 		}
-		return nil, err
-	}
-
-	// The swap has already succeeded here, so this failure leaves the
-	// new release live with a stale record instead of rolling it back.
-	if err := writeSHAFile(out, sha); err != nil {
 		return nil, err
 	}
 
@@ -217,6 +220,9 @@ func collectYAMLFiles(tree *object.Tree) ([]stagedFile, error) {
 		if err != nil {
 			return nil, fmt.Errorf("walk %s/ tree: %w", sourceDagsDir, err)
 		}
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return nil, fmt.Errorf("invalid DAG path %q", name)
+		}
 		switch entry.Mode {
 		case filemode.Symlink:
 			return nil, fmt.Errorf("rejecting symlink %s/%s: symlinks are not published", sourceDagsDir, name)
@@ -246,9 +252,18 @@ func validateYAML(tree *object.Tree, files []stagedFile) error {
 		if err != nil {
 			return err
 		}
-		var doc map[string]any
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return fmt.Errorf("invalid YAML %s/%s: %w", sourceDagsDir, f.relPath, err)
+		decoder := yaml.NewDecoder(bytes.NewReader(data))
+		first := true
+		for {
+			var doc map[string]any
+			err := decoder.Decode(&doc)
+			if errors.Is(err, io.EOF) && !first {
+				break
+			}
+			if err != nil || len(doc) == 0 {
+				return fmt.Errorf("invalid YAML %s/%s: expected nonempty mapping (%v)", sourceDagsDir, f.relPath, err)
+			}
+			first = false
 		}
 	}
 	return nil
@@ -288,7 +303,10 @@ func prepareOutputDirs(out string) error {
 // reused as is.
 func stageRelease(out, sha string, tree *object.Tree, files []stagedFile) (bool, error) {
 	releaseDir := filepath.Join(out, releasesDirName, sha)
-	if _, err := os.Lstat(releaseDir); err == nil {
+	if info, err := os.Lstat(releaseDir); err == nil {
+		if !info.IsDir() || readSHAFile(releaseDir) != sha {
+			return false, fmt.Errorf("invalid existing release %s", sha)
+		}
 		return false, nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, fmt.Errorf("check release directory: %w", err)
@@ -303,6 +321,10 @@ func stageRelease(out, sha string, tree *object.Tree, files []stagedFile) (bool,
 		return false, fmt.Errorf("set staging directory permissions: %w", err)
 	}
 
+	if err := os.WriteFile(filepath.Join(stagingDir, shaFileName), []byte(sha+"\n"), filePerm); err != nil {
+		_ = os.RemoveAll(stagingDir)
+		return false, err
+	}
 	if err := writeReleaseFiles(stagingDir, tree, files); err != nil {
 		_ = os.RemoveAll(stagingDir)
 		return false, err
@@ -368,32 +390,6 @@ func randomHex() string {
 		return "0"
 	}
 	return hex.EncodeToString(b[:])
-}
-
-// writeSHAFile records the published commit next to the current link,
-// outside the DAG directory, so version tracking never adds files to the
-// published tree.
-func writeSHAFile(out, sha string) error {
-	path := filepath.Join(out, shaFileName)
-	tmp, err := os.CreateTemp(out, "."+shaFileName+"-*")
-	if err != nil {
-		return fmt.Errorf("record sha: %w", err)
-	}
-	name := tmp.Name()
-	if _, err := tmp.WriteString(sha + "\n"); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(name)
-		return fmt.Errorf("record sha: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("record sha: %w", err)
-	}
-	if err := os.Rename(name, path); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("record sha: %w", err)
-	}
-	return nil
 }
 
 // readSHAFile returns the SHA recorded by the last publish, or "" when

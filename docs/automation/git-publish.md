@@ -53,10 +53,7 @@ relocatable.
 - Before the swap, a failed publish leaves `current` and `current.sha`
   unchanged and removes staging. If the swap fails, a newly created
   release is removed while a reused release is kept; the previous release
-  is retained in either case. If recording `current.sha` fails after a
-  successful swap, `current` already points at the new release and
-  `current.sha` can still contain the previous SHA; rerun the command to
-  reconcile the record.
+  is retained in either case. The current.sha symlink points to current/current.sha, so the same swap publishes the release and its version.
 - Republishing the same SHA reuses the existing release directory.
 - Old releases are never deleted automatically, so a rollback is a
   re-run of `dagpublish` with the previous SHA.

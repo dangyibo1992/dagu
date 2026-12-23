@@ -384,13 +384,11 @@ func TestPublishRollbackAfterSwapFailure(t *testing.T) {
 			require.NoError(t, os.MkdirAll(previousDAGs, dirPerm))
 			previousFile := filepath.Join(previousDAGs, "previous.yaml")
 			require.NoError(t, os.WriteFile(previousFile, []byte("previous\n"), filePerm))
-			require.NoError(t, os.WriteFile(
-				filepath.Join(out, shaFileName), []byte(previous+"\n"), filePerm,
-			))
-
 			// A directory at current makes the symlink rename fail after staging.
 			currentPath := filepath.Join(out, currentLinkName)
 			require.NoError(t, os.MkdirAll(currentPath, dirPerm))
+			require.NoError(t, os.WriteFile(filepath.Join(currentPath, shaFileName), []byte(previous+"\n"), filePerm))
+			require.NoError(t, os.Symlink(filepath.Join(currentLinkName, shaFileName), filepath.Join(out, shaFileName)))
 			currentBlocker := filepath.Join(currentPath, "keep")
 			require.NoError(t, os.WriteFile(currentBlocker, []byte("keep\n"), filePerm))
 
@@ -399,6 +397,7 @@ func TestPublishRollbackAfterSwapFailure(t *testing.T) {
 			if test.reuse {
 				reusedFile = filepath.Join(releaseDir, "dags", "keep.txt")
 				require.NoError(t, os.MkdirAll(filepath.Dir(reusedFile), dirPerm))
+				require.NoError(t, os.WriteFile(filepath.Join(releaseDir, shaFileName), []byte(sha+"\n"), filePerm))
 				require.NoError(t, os.WriteFile(reusedFile, []byte("reused\n"), filePerm))
 			}
 
@@ -512,4 +511,25 @@ func TestParseArgsRequiresFlags(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unexpected argument")
+}
+
+func TestInvalidDocumentsKeepRelease(t *testing.T) {
+	requirePublishTestPOSIX(t)
+	repoPath, out := t.TempDir(), t.TempDir()
+	repo := initPublishTestRepo(t, repoPath)
+	publish := func(content string) error {
+		sha := commitPublishTestFile(t, repo, repoPath, "dags/a.yaml", content, "update")
+		_, err := Publish(&Options{Repo: repoPath, Out: out, SHA: sha.String()})
+		return err
+	}
+	require.NoError(t, publish("steps: []\n"))
+	original := readSHAFile(out)
+	for _, bad := range []string{"", "steps: []\n---\nbad: ["} {
+		require.Error(t, publish(bad))
+		require.Equal(t, original, readSHAFile(out))
+	}
+	require.NoError(t, os.Remove(filepath.Join(out, shaFileName)))
+	require.NoError(t, os.Mkdir(filepath.Join(out, shaFileName), 0700))
+	require.Error(t, publish("steps: [echo]"))
+	require.Equal(t, original, readSHAFile(filepath.Join(out, currentLinkName)))
 }
