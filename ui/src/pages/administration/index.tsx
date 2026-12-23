@@ -51,7 +51,7 @@ function SectionLinks({
 }
 
 export default function AdministrationPage(): React.ReactElement {
-  const { setTitle } = React.useContext(AppBarContext);
+  const { setTitle, selectedRemoteNode } = React.useContext(AppBarContext);
   const { t } = useI18n();
   const config = useConfig();
   const { enabled: projectsOn } = useProjects();
@@ -97,6 +97,15 @@ export default function AdministrationPage(): React.ReactElement {
     {
       title: t('administration.security'),
       links: [
+        ...(config.authMode === 'builtin' && selectedRemoteNode === 'local'
+          ? [
+              {
+                to: '/administration/operations',
+                label: t('navigation.settings'),
+                description: t('administration.operationsDescription'),
+              },
+            ]
+          : []),
         {
           to: '/profiles',
           label: t('navigation.profilesSecrets'),

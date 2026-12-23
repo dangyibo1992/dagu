@@ -169,6 +169,8 @@ export const messages = {
     'home.terminalDescription': 'Open a server-side shell.',
     'home.licenseDescription':
       'License, Dagu Cloud connection, monitoring, and remote MCP.',
+    'administration.operationsDescription':
+      'Configure SSO, credentials, Git and webhooks. View the audit log.',
     'administration.security': 'Security',
     'administration.usersDescription': 'Manage accounts and roles.',
     'administration.projectsDescription':
@@ -377,6 +379,8 @@ export const messages = {
     'home.remoteNodesDescription': '配置分布式执行目标。',
     'home.terminalDescription': '打开服务器端 Shell。',
     'home.licenseDescription': '许可证、Dagu Cloud 连接、监控和远程 MCP。',
+    'administration.operationsDescription':
+      '配置 SSO、凭证、Git 和 Webhook 通知，查看审计记录。',
     'administration.security': '安全',
     'administration.usersDescription': '管理账户和角色。',
     'administration.projectsDescription': '创建和删除项目，并更改其显示名称。',
@@ -590,6 +594,8 @@ export const messages = {
     'home.terminalDescription': 'サーバー側のシェルを開きます。',
     'home.licenseDescription':
       'ライセンス、Dagu Cloud との接続、監視、リモート MCP。',
+    'administration.operationsDescription':
+      'SSO、認証情報、Git、Webhook を設定し、監査ログを確認します。',
     'administration.security': 'セキュリティ',
     'administration.usersDescription': 'アカウントとロールを管理します。',
     'administration.projectsDescription':
@@ -811,6 +817,8 @@ export const messages = {
     'home.terminalDescription': 'Shell auf dem Server öffnen.',
     'home.licenseDescription':
       'Lizenz, Verbindung zu Dagu Cloud, Überwachung und Remote-MCP.',
+    'administration.operationsDescription':
+      'SSO, Anmeldedaten, Git und Webhooks konfigurieren und Audit-Protokoll ansehen.',
     'administration.security': 'Sicherheit',
     'administration.usersDescription': 'Konten und Rollen verwalten.',
     'administration.projectsDescription':
@@ -1040,6 +1048,8 @@ export const messages = {
     'home.terminalDescription': 'Ouvrir un shell sur le serveur.',
     'home.licenseDescription':
       'Licence, connexion à Dagu Cloud, supervision et MCP distant.',
+    'administration.operationsDescription':
+      'Configurer le SSO, les identifiants, Git et les webhooks. Consulter le journal d’audit.',
     'administration.security': 'Sécurité',
     'administration.usersDescription': 'Gérer les comptes et les rôles.',
     'administration.projectsDescription':

@@ -1,6 +1,6 @@
 # Operations settings
 
-Open **Settings → Operations** on the local node with a built-in administrator session. The server checks the current account and role on every request. User and role changes use the existing Users page. Remote nodes and external authorization deployments are outside this feature.
+Open **Administration → Security → Settings** (`/administration/operations`) on the local node with a built-in administrator session. The server checks the current account and role on every request. User and role changes use the existing Users page. Remote nodes and external authorization deployments are outside this feature.
 
 ## Storage and execution
 

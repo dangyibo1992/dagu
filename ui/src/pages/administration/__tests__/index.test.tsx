@@ -20,7 +20,8 @@ const config = {
 
 function renderPage(
   configOverride: Partial<Config> = {},
-  projectsEnabled = false
+  projectsEnabled = false,
+  selectedRemoteNode = 'local'
 ) {
   const setTitle = vi.fn();
   const projects = {
@@ -36,7 +37,9 @@ function renderPage(
   render(
     <MemoryRouter>
       <ConfigContext.Provider value={{ ...config, ...configOverride }}>
-        <AppBarContext.Provider value={{ setTitle } as never}>
+        <AppBarContext.Provider
+          value={{ setTitle, selectedRemoteNode } as never}
+        >
           <ProjectProvider value={projects}>
             <AdministrationPage />
           </ProjectProvider>
@@ -55,6 +58,9 @@ describe('AdministrationPage', () => {
     expect(
       screen.getByRole('heading', { name: /administration/i })
     ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: /^settings.*SSO/i })
+    ).toHaveAttribute('href', '/administration/operations');
     expect(screen.getByRole('link', { name: /users/i })).toHaveAttribute(
       'href',
       '/users'
@@ -81,6 +87,16 @@ describe('AdministrationPage', () => {
       )
     ).toBeVisible();
     expect(setTitle).toHaveBeenCalledWith('Administration');
+  });
+
+  it('hides local operations on remote nodes', () => {
+    renderPage({}, false, 'remote');
+    expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull();
+  });
+
+  it('hides operations without builtin authentication', () => {
+    renderPage({ authMode: 'none' });
+    expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull();
   });
 
   it('links the projects page only while projects are on', () => {

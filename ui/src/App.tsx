@@ -92,6 +92,9 @@ import { cn } from '@/lib/utils';
 import { translateStatic } from '@/i18n/translateStatic';
 import { I18nText } from '@/i18n/I18nText';
 
+const OperationsPage = React.lazy(
+  () => import('./pages/administration/operations')
+);
 const AdministrationPage = React.lazy(() => import('./pages/administration'));
 const APIKeysPage = React.lazy(() => import('./pages/api-keys'));
 const ServiceAccountsPage = React.lazy(
@@ -1340,6 +1343,14 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             element={
                                               <AdminElement>
                                                 <AdministrationPage />
+                                              </AdminElement>
+                                            }
+                                          />
+                                          <Route
+                                            path="/administration/operations"
+                                            element={
+                                              <AdminElement>
+                                                <OperationsPage />
                                               </AdminElement>
                                             }
                                           />
