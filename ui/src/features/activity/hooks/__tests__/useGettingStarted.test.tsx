@@ -188,8 +188,8 @@ describe('useGettingStarted', () => {
         {},
         {},
         { id: 'git', done: false },
-        { id: 'alert', canConnect: false, canAddChannel: true },
-        { id: 'ai', done: false, canUseCloud: false, canCreateKey: true },
+        { id: 'alert' },
+        { id: 'ai', done: false },
       ],
     });
     expect(stored()).toBe('started');

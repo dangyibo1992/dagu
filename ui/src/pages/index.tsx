@@ -229,14 +229,9 @@ function Dashboard(): React.ReactElement {
   // The dialog lives apart from the checklist, which goes once its last
   // step is done, as when the dialog makes a key: the key's one-time setup
   // stays on screen until the user closes the dialog.
-  const [agentDialog, setAgentDialog] = React.useState<{
-    canUseCloud: boolean;
-  } | null>(null);
+  const [agentDialog, setAgentDialog] = React.useState(false);
   const connectAgentDialog = agentDialog && (
-    <ConnectAgentDialog
-      canUseCloud={agentDialog.canUseCloud}
-      onClose={() => setAgentDialog(null)}
-    />
+    <ConnectAgentDialog onClose={() => setAgentDialog(false)} />
   );
 
   const { filteredActivity, filteredRuns } = React.useMemo(() => {
@@ -548,7 +543,7 @@ function Dashboard(): React.ReactElement {
         <GettingStartedChecklist
           steps={gettingStarted.steps}
           onDismiss={gettingStarted.dismiss}
-          onConnectAgent={(canUseCloud) => setAgentDialog({ canUseCloud })}
+          onConnectAgent={() => setAgentDialog(true)}
         />
       )}
       {connectAgentDialog}

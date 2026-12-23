@@ -22,12 +22,10 @@ export const baseChinese = {
   'License status unavailable': '无法获取许可证状态',
   Community: '社区版',
   Licensed: '已授权',
-  Trial: '试用',
   'Expires today': '今天到期',
   'Ask your administrator to manage the license and available features.':
     '请联系管理员管理许可证和可用功能。',
   'Manage license': '管理许可证',
-  'Start free trial': '开始免费试用',
   'View plans': '查看套餐',
   'Renew license': '续订许可证',
   'Activate a key': '激活密钥',
@@ -703,8 +701,6 @@ export const baseChinese = {
   'Enter a search term and press Enter or click Search':
     '输入搜索词并按回车或点击搜索',
   'Enter a custom run ID': '输入自定义运行 ID',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from':
-    '输入您的许可证或试用密钥以激活 Dagu 功能。您可以从以下位置获取密钥：',
   'Enter: Confirm': 'Enter: 确认',
   'Enter: select': 'Enter: 选择',
   entries: '条目',
@@ -888,8 +884,6 @@ export const baseChinese = {
   'in:': '输入:',
   Inactive: '未激活',
   'Incident Connections': '事件连接',
-  'Incident connections and routing require an active Dagu license or trial. Visit the':
-    '事件连接和路由需要有效的 Dagu 许可证或试用版。请访问',
   'Incident Routing': '事件路由',
   'Incident routing mode': '事件路由模式',
   Incidents: '事件',
@@ -931,7 +925,6 @@ export const baseChinese = {
   'Last Used': '上次使用',
   License: '许可证',
   'License key': '许可证密钥',
-  'license or trial': '许可证或试用',
   'License Required': '需要许可证',
   lines: '行',
   'Linking to this DAG': '链接到此 DAG',
@@ -2183,8 +2176,6 @@ export const baseChinese = {
   'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.':
     '此工作流覆盖将替换未来运行的工作区和全局规则。发送测试以立即验证投递。',
   'This DAG uses': '此 DAG 使用',
-  'This feature requires an active Dagu license or trial. Visit the':
-    '此功能需要有效的 Dagu 许可证或试用版。请访问',
   'This file can’t be rendered inline. Download it to inspect the contents.':
     '此文件无法内联渲染。请下载以查看内容。',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
@@ -2296,8 +2287,6 @@ export const baseChinese = {
   'View artifacts': '查看产物',
   'View DAG': '查看 DAG',
   'View workflow definition': '查看工作流定义',
-  'View license status and activate a Dagu license or trial key.':
-    '查看许可证状态并激活 Dagu 许可证或试用密钥。',
   'View mode': '查看模式',
   'View raw': '查看原始数据',
   'Upgrade guide': '升级指南',
@@ -2685,7 +2674,6 @@ export const baseChinese = {
     '您的 Dagu {license}{expiry}！请{action}以继续使用许可功能。',
   'Your Dagu {license} {expiry}. Please {action}.':
     '您的 Dagu {license}{expiry}。请{action}。',
-  trial: '试用版',
   license: '许可证',
   upgrade: '升级',
   renew: '续订',
@@ -2714,8 +2702,6 @@ export const baseChinese = {
   'Page {current} of {total}': '第 {current} 页，共 {total} 页',
   'Discard local changes to {item}? This cannot be undone.':
     '放弃对{item}的本地更改？此操作无法撤销。',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.':
-    '输入许可证或试用密钥以激活 Dagu 功能。可从 {console} 获取密钥。',
   'from {scope}': '来自{scope}',
   'send to {channel}': '发送到{channel}',
   'Searching {type}...': '正在搜索{type}...',
@@ -2926,14 +2912,8 @@ export const baseChinese = {
   'Off: MCP calls are refused': '关闭：拒绝 MCP 调用',
   'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
     'MCP 客户端通过 OAuth 连接 Dagu Cloud。Dagu Cloud 经由此服务器发起的出站连接中转调用，因此无需公网 IP 或开放端口。',
-  'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '远程 MCP 需要此试用。为期 14 天，无需绑定银行卡。还包括 SSO、RBAC、审计日志、事件路由，以及 CPU、内存和磁盘监控。',
-  '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '为期 14 天，无需绑定银行卡。包括远程 MCP、SSO、RBAC、审计日志、事件路由，以及 CPU、内存和磁盘监控。',
   'Dagu version, OS, uptime, and service status':
     'Dagu 版本、操作系统、运行时长和服务状态',
-  'CPU, memory, and disk use, on a paid plan or trial':
-    'CPU、内存和磁盘使用量（付费计划或试用）',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG 和步骤名称、运行 ID、状态、触发方式和时间',
   'Queues, next scheduled runs, and workers': '队列、下次计划运行和工作节点',
@@ -2966,8 +2946,6 @@ export const baseChinese = {
     '邮件、Slack、Teams、PagerDuty 和 Webhook',
   "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
     '此服务器宕机、工作流失败或定时运行未启动时，向 Dagu Console 中设置的邮件和渠道（如 Slack、Teams、PagerDuty 和 Webhook）发出通知。',
-  "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.":
-    '付费计划或试用还会在定时运行未启动或运行过久时发出通知，并可在一处查看你的所有服务器。',
   'Health, run status, and error messages': '健康状态、运行状态和错误消息',
   'Not now': '暂不',
   '{plan} plan': '{plan} 套餐',
@@ -3026,7 +3004,6 @@ export const baseChinese = {
   'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
     '服务器配置中的 cloud.remote_access 设置了此项。请在配置中更改并重启 Dagu。',
   'Connect for free': '免费连接',
-  'Connect and start trial': '连接并开始试用',
   'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
     'Dagu Console 将停止监控此服务器，其免费名额可供其他服务器使用。',
   'Public URL': '公共 URL',
@@ -3189,7 +3166,6 @@ export const baseChinese = {
   'Notification channel': '通知渠道',
   'Local MCP': '本地 MCP',
   'Free for one server': '一台服务器免费',
-  'Paid plan or trial': '付费计划或试用',
   'Watches this server from outside: alerts when it goes down or a workflow fails.':
     '从外部监控此服务器，在其宕机或工作流失败时发出通知。',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
@@ -3231,21 +3207,12 @@ export const baseChinese = {
     '然后在 Claude Code 中运行 /mcp 登录。',
   'Other clients and connections in Dagu Cloud':
     'Dagu Cloud 中的其他客户端和连接',
-  'Included in your trial until {date}. Choose a plan to keep MCP clients working.':
-    '试用期内包含此功能，截至 {date}。选择套餐以继续使用 MCP 客户端。',
   'Use this server from Claude, ChatGPT, and other MCP clients':
     '在 Claude、ChatGPT 和其他 MCP 客户端中使用此服务器',
-  'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.':
-    '已包含在您的试用中。开启远程 MCP，然后将 MCP URL 添加到您的客户端。',
   'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
     '已包含在您的计划中。开启远程 MCP，然后将 MCP URL 添加到您的客户端。',
-  'Needs a paid plan or a trial. No card needed for the 14-day free trial.':
-    '需要付费计划或试用。14 天免费试用无需绑定银行卡。',
   'Turn on remote MCP, then add the MCP URL to your client.':
     '开启远程 MCP，然后将 MCP URL 添加到您的客户端。',
-  'MCP calls need a paid plan or a trial': 'MCP 调用需要付费套餐或试用',
-  'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.':
-    '在工作区拥有付费计划或试用之前，Dagu Cloud 会拒绝对此服务器的调用。14 天免费试用无需绑定银行卡。',
   'Choose the remote MCP role': '选择远程 MCP 角色',
   'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
     'Dagu Cloud 用户在此服务器上获得的最高角色。Dagu Cloud 可以授予更低的角色，但绝不会更高。',

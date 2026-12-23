@@ -22,12 +22,10 @@ export const baseJapanese = {
   'License status unavailable': 'ライセンス状態を取得できません',
   Community: 'Community',
   Licensed: 'ライセンスあり',
-  Trial: '試用',
   'Expires today': '本日失効',
   'Ask your administrator to manage the license and available features.':
     'ライセンスと利用可能な機能の管理については管理者にお問い合わせください。',
   'Manage license': 'ライセンスを管理',
-  'Start free trial': '無料で試す',
   'View plans': 'プランを見る',
   'Renew license': 'ライセンスを更新',
   'Activate a key': 'キーを有効化',
@@ -725,8 +723,6 @@ export const baseJapanese = {
   'Enter a search term and press Enter or click Search':
     '検索語を入力し、Enter キーを押すか、検索をクリックしてください',
   'Enter a custom run ID': 'カスタム実行 ID を入力',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from':
-    'Dagu の機能を有効にするには、ライセンスキーまたはトライアルキーを入力してください。キーは以下から取得できます：',
   'Enter: Confirm': 'Enter: 確認',
   'Enter: select': 'Enter: 選択',
   entries: 'エントリ',
@@ -914,8 +910,6 @@ export const baseJapanese = {
   'in:': '入力:',
   Inactive: '無効',
   'Incident Connections': 'インシデント接続',
-  'Incident connections and routing require an active Dagu license or trial. Visit the':
-    'インシデントの接続とルーティングには、有効な Dagu ライセンスまたはトライアルが必要です。',
   'Incident Routing': 'インシデントルーティング',
   'Incident routing mode': 'インシデントルーティングモード',
   Incidents: 'インシデント',
@@ -958,7 +952,6 @@ export const baseJapanese = {
   'Last Used': '最終使用',
   License: 'ライセンス',
   'License key': 'ライセンスキー',
-  'license or trial': 'ライセンスまたはトライアル',
   'License Required': 'ライセンスが必要です',
   lines: '行',
   'Linking to this DAG': 'この DAG へのリンク',
@@ -2268,8 +2261,6 @@ export const baseJapanese = {
   'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.':
     'このワークフローのオーバーライドは、今後の実行でワークスペースおよびグローバルルールを置き換えます。テスト送信で現在の配信を確認します。',
   'This DAG uses': 'この DAG は',
-  'This feature requires an active Dagu license or trial. Visit the':
-    'この機能には有効な Dagu ライセンスまたはトライアルが必要です。',
   'This file can’t be rendered inline. Download it to inspect the contents.':
     'このファイルはインラインレンダリングできません。内容を確認するにはダウンロードしてください。',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
@@ -2385,8 +2376,6 @@ export const baseJapanese = {
   'View artifacts': '成果物を表示',
   'View DAG': 'DAG の表示',
   'View workflow definition': 'ワークフロー定義を表示',
-  'View license status and activate a Dagu license or trial key.':
-    'ライセンスのステータスを表示し、Dagu ライセンスまたはトライアルキーを有効化します。',
   'View mode': '表示モード',
   'View raw': '生データを表示',
   'Upgrade guide': 'アップグレードガイド',
@@ -2788,7 +2777,6 @@ export const baseJapanese = {
     'Dagu の{license}は{expiry}。ライセンス機能を継続するには{action}してください。',
   'Your Dagu {license} {expiry}. Please {action}.':
     'Dagu の{license}は{expiry}。{action}してください。',
-  trial: 'トライアル',
   license: 'ライセンス',
   upgrade: 'アップグレード',
   renew: '更新',
@@ -2819,8 +2807,6 @@ export const baseJapanese = {
   'Page {current} of {total}': '{total} ページ中 {current} ページ',
   'Discard local changes to {item}? This cannot be undone.':
     '{item}のローカル変更を破棄しますか？この操作は元に戻せません。',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.':
-    'ライセンスまたはトライアルキーを入力して Dagu の機能を有効にします。キーは {console} から取得できます。',
   'from {scope}': '{scope}から',
   'send to {channel}': '{channel}に送信',
   'Searching {type}...': '{type}を検索中...',
@@ -3040,14 +3026,8 @@ export const baseJapanese = {
   'Off: MCP calls are refused': 'オフ: MCP 呼び出しを拒否',
   'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
     'MCP クライアントは OAuth で Dagu Cloud に接続します。Dagu Cloud はこのサーバーからのアウトバウンド接続で呼び出しを中継するため、パブリック IP や開放ポートは不要です。',
-  'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    'リモート MCP に必要です。14 日間、カード登録不要。SSO、RBAC、監査ログ、インシデントルーティング、CPU・メモリ・ディスクの監視も含みます。',
-  '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '14 日間、カード登録不要。リモート MCP、SSO、RBAC、監査ログ、インシデントルーティング、CPU・メモリ・ディスクの監視を含みます。',
   'Dagu version, OS, uptime, and service status':
     'Dagu のバージョン、OS、稼働時間、サービスの状態',
-  'CPU, memory, and disk use, on a paid plan or trial':
-    'CPU、メモリ、ディスクの使用量（有料プランまたはトライアル）',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG 名とステップ名、実行 ID、ステータス、トリガー、時刻',
   'Queues, next scheduled runs, and workers':
@@ -3081,8 +3061,6 @@ export const baseJapanese = {
     'メール、Slack、Teams、PagerDuty、Webhook',
   "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
     'このサーバーが停止したとき、ワークフローが失敗したとき、スケジュール実行が始まらなかったときに、Dagu Console で設定したメールと、Slack、Teams、PagerDuty、Webhook などのチャネルへ通知します。',
-  "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.":
-    '有料プランまたはトライアルでは、スケジュール実行が始まらなかったときや長引いたときにも通知し、すべてのサーバーを 1 か所で確認できます。',
   'Health, run status, and error messages':
     'ヘルス、実行状況、エラーメッセージ',
   'Not now': '今はしない',
@@ -3142,7 +3120,6 @@ export const baseJapanese = {
   'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
     'サーバー設定の cloud.remote_access がこれを指定しています。設定を変更して Dagu を再起動してください。',
   'Connect for free': '無料で接続',
-  'Connect and start trial': '接続してトライアルを開始',
   'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
     'Dagu Console はこのサーバーの監視を停止し、無料枠は他のサーバーで使えるようになります。',
   'Public URL': '公開 URL',
@@ -3313,7 +3290,6 @@ export const baseJapanese = {
   'Notification channel': '通知チャネル',
   'Local MCP': 'ローカル MCP',
   'Free for one server': '1 台まで無料',
-  'Paid plan or trial': '有料プランまたはトライアル',
   'Watches this server from outside: alerts when it goes down or a workflow fails.':
     'このサーバーを外部から監視し、停止したときやワークフローが失敗したときに通知します。',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
@@ -3356,22 +3332,12 @@ export const baseJapanese = {
     'その後、Claude Code で /mcp を実行してサインインします。',
   'Other clients and connections in Dagu Cloud':
     'Dagu Cloud のほかのクライアントと接続',
-  'Included in your trial until {date}. Choose a plan to keep MCP clients working.':
-    'トライアルに {date} まで含まれています。MCP クライアントを使い続けるにはプランを選んでください。',
   'Use this server from Claude, ChatGPT, and other MCP clients':
     'Claude、ChatGPT などの MCP クライアントからこのサーバーを使う',
-  'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.':
-    'トライアルに含まれています。リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
   'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
     'プランに含まれています。リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
-  'Needs a paid plan or a trial. No card needed for the 14-day free trial.':
-    '有料プランまたはトライアルが必要です。14 日間の無料トライアルはカード登録不要です。',
   'Turn on remote MCP, then add the MCP URL to your client.':
     'リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
-  'MCP calls need a paid plan or a trial':
-    'MCP の呼び出しには有料プランまたはトライアルが必要です',
-  'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.':
-    'ワークスペースに有料プランかトライアルが付くまで、Dagu Cloud はこのサーバーへの呼び出しを拒否します。14 日間の無料トライアルはカード登録不要です。',
   'Choose the remote MCP role': 'リモート MCP のロールを選択',
   'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
     'Dagu Cloud のユーザーがこのサーバーで得る最も高いロールです。Dagu Cloud はこれより低いロールを付与することはあっても、高いロールは付与しません。',

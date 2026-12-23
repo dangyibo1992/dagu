@@ -7,6 +7,17 @@ import { preloadStaticCatalogs } from '@/test/catalogs';
 preloadStaticCatalogs();
 
 describe('translations', () => {
+  it('keeps trial offers out of the shipped catalogs', () => {
+    for (const catalog of Object.values(staticMessages)) {
+      expect(
+        Object.keys(catalog).filter((key) =>
+          /\btrial\b|14 days, no card/i.test(key)
+        )
+      ).toEqual([]);
+    }
+    expect(translateStatic('zh-CN', 'Try it')).toBe('运行工具');
+  });
+
   it('uses English as the default locale', () => {
     expect(translate('en', 'navigation.overview')).toBe('Overview');
   });

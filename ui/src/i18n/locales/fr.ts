@@ -22,12 +22,10 @@ export const baseFrench = {
   'License status unavailable': 'Statut de la licence indisponible',
   Community: 'Community',
   Licensed: 'Sous licence',
-  Trial: 'Essai',
   'Expires today': 'Expire aujourd’hui',
   'Ask your administrator to manage the license and available features.':
     'Demandez à votre administrateur de gérer la licence et les fonctionnalités disponibles.',
   'Manage license': 'Gérer la licence',
-  'Start free trial': 'Démarrer l’essai gratuit',
   'View plans': 'Voir les offres',
   'Renew license': 'Renouveler la licence',
   'Activate a key': 'Activer une clé',
@@ -739,8 +737,6 @@ export const baseFrench = {
   'Enter a search term and press Enter or click Search':
     'Saisissez un terme de recherche, puis appuyez sur Entrée ou cliquez sur «\u00a0Rechercher\u00a0»',
   'Enter a custom run ID': 'Saisissez un ID d’exécution personnalisé',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from':
-    'Saisissez votre clé de licence ou d’essai pour activer les fonctionnalités de Dagu. Vous pouvez obtenir une clé sur',
   'Enter: Confirm': 'Entrée\u00a0: confirmer',
   'Enter: select': 'Entrée\u00a0: sélectionner',
   entries: 'entrées',
@@ -933,8 +929,6 @@ export const baseFrench = {
   'in:': 'entrée\u00a0:',
   Inactive: 'Inactif',
   'Incident Connections': 'Connexions d’incidents',
-  'Incident connections and routing require an active Dagu license or trial. Visit the':
-    'Les connexions et le routage des incidents nécessitent une licence ou un essai Dagu actif. Consultez la page',
   'Incident Routing': 'Routage des incidents',
   'Incident routing mode': 'Mode de routage des incidents',
   Incidents: 'Incidents',
@@ -978,7 +972,6 @@ export const baseFrench = {
   'Last Used': 'Dernière utilisation',
   License: 'Licence',
   'License key': 'Clé de licence',
-  'license or trial': 'licence ou essai',
   'License Required': 'Licence requise',
   lines: 'lignes',
   'Linking to this DAG': 'Pages renvoyant à ce DAG',
@@ -2302,8 +2295,6 @@ export const baseFrench = {
   'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.':
     'Cette surcharge du workflow remplace les règles de l’espace de travail et de Global pour les prochaines exécutions. «\u00a0Envoyer un test\u00a0» vérifie l’envoi dès maintenant.',
   'This DAG uses': 'Ce DAG utilise',
-  'This feature requires an active Dagu license or trial. Visit the':
-    'Cette fonctionnalité nécessite une licence ou un essai Dagu actif. Consultez la page',
   'This file can’t be rendered inline. Download it to inspect the contents.':
     'Ce fichier ne peut pas être affiché ici. Téléchargez-le pour en examiner le contenu.',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
@@ -2423,8 +2414,6 @@ export const baseFrench = {
   'View artifacts': 'Voir les artefacts',
   'View DAG': 'Voir le DAG',
   'View workflow definition': 'Voir la définition du workflow',
-  'View license status and activate a Dagu license or trial key.':
-    'Consulter le statut de la licence et activer une clé de licence ou d’essai Dagu.',
   'View mode': 'Mode d’affichage',
   'View raw': 'Voir les données brutes',
   'Upgrade guide': 'Guide de mise à niveau',
@@ -2834,7 +2823,6 @@ export const baseFrench = {
     'Votre {license} Dagu {expiry}\u00a0! Veuillez {action} pour conserver les fonctionnalités sous licence.',
   'Your Dagu {license} {expiry}. Please {action}.':
     'Votre {license} Dagu {expiry}. Veuillez {action}.',
-  trial: 'essai',
   license: 'licence',
   upgrade: 'mettre à niveau votre offre',
   renew: 'la renouveler',
@@ -2866,8 +2854,6 @@ export const baseFrench = {
   'Page {current} of {total}': 'Page {current} sur {total}',
   'Discard local changes to {item}? This cannot be undone.':
     'Abandonner les modifications locales de {item}\u00a0? Cette action est irréversible.',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.':
-    'Saisissez votre clé de licence ou d’essai pour activer les fonctionnalités de Dagu. Vous pouvez obtenir une clé sur {console}.',
   'from {scope}': 'de {scope}',
   'send to {channel}': 'envoyer à {channel}',
   'Searching {type}...': 'Recherche dans «\u00a0{type}\u00a0»…',
@@ -3090,14 +3076,8 @@ export const baseFrench = {
   'Off: MCP calls are refused': 'Désactivé : les appels MCP sont refusés',
   'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
     'Les clients MCP se connectent à Dagu Cloud avec OAuth. Dagu Cloud relaie leurs appels par une connexion sortante de ce serveur, qui n’a donc besoin ni d’IP publique ni de port ouvert.',
-  'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    'Requis pour le MCP distant. 14 jours, sans carte bancaire. Inclut aussi le SSO, le RBAC, les journaux d’audit, le routage des incidents et la surveillance du CPU, de la mémoire et du disque.',
-  '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '14 jours, sans carte bancaire. Inclut le MCP distant, le SSO, le RBAC, les journaux d’audit, le routage des incidents et la surveillance du CPU, de la mémoire et du disque.',
   'Dagu version, OS, uptime, and service status':
     'Version de Dagu, OS, durée de fonctionnement et état des services',
-  'CPU, memory, and disk use, on a paid plan or trial':
-    'Utilisation du CPU, de la mémoire et du disque, avec une offre payante ou un essai',
   'DAG and step names, run IDs, status, triggers, and times':
     'Noms des DAG et des étapes, ID d’exécution, statut, déclencheurs et heures',
   'Queues, next scheduled runs, and workers':
@@ -3132,8 +3112,6 @@ export const baseFrench = {
     'E-mail, Slack, Teams, PagerDuty et webhooks',
   "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
     'Envoie une alerte aux e-mails et aux canaux définis dans Dagu Console, comme Slack, Teams, PagerDuty et les webhooks, quand ce serveur tombe, qu’un workflow échoue ou qu’une exécution planifiée ne démarre pas.',
-  "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.":
-    'Une offre payante ou un essai ajoute des alertes quand une exécution planifiée ne démarre pas ou dure trop longtemps, et affiche tous vos serveurs au même endroit.',
   'Health, run status, and error messages':
     'État de santé, statut des exécutions et messages d’erreur',
   'Not now': 'Pas maintenant',
@@ -3196,7 +3174,6 @@ export const baseFrench = {
   'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
     'Ce réglage est défini par cloud.remote_access dans la configuration du serveur. Modifiez-le à cet endroit, puis redémarrez Dagu.',
   'Connect for free': 'Connecter gratuitement',
-  'Connect and start trial': 'Connecter et démarrer l’essai',
   'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
     'Dagu Console cesse de superviser ce serveur, et sa place gratuite devient disponible pour un autre serveur.',
   'Public URL': 'URL publique',
@@ -3372,7 +3349,6 @@ export const baseFrench = {
   'Notification channel': 'Canal de notification',
   'Local MCP': 'MCP local',
   'Free for one server': 'Gratuit pour un serveur',
-  'Paid plan or trial': 'Offre payante ou essai',
   'Watches this server from outside: alerts when it goes down or a workflow fails.':
     'Surveille ce serveur de l’extérieur : alerte quand il tombe ou qu’un workflow échoue.',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
@@ -3414,22 +3390,12 @@ export const baseFrench = {
     'Exécutez ensuite /mcp dans Claude Code pour vous connecter.',
   'Other clients and connections in Dagu Cloud':
     'Autres clients et connexions dans Dagu Cloud',
-  'Included in your trial until {date}. Choose a plan to keep MCP clients working.':
-    'Inclus dans votre essai jusqu’au {date}. Choisissez une offre pour que vos clients MCP continuent de fonctionner.',
   'Use this server from Claude, ChatGPT, and other MCP clients':
     'Utiliser ce serveur depuis Claude, ChatGPT et d’autres clients MCP',
-  'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.':
-    'Inclus dans votre essai. Activez le MCP distant, puis ajoutez l’URL MCP à votre client.',
   'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
     'Inclus dans votre offre. Activez le MCP distant, puis ajoutez l’URL MCP à votre client.',
-  'Needs a paid plan or a trial. No card needed for the 14-day free trial.':
-    'Nécessite une offre payante ou un essai. L’essai gratuit de 14 jours ne demande pas de carte bancaire.',
   'Turn on remote MCP, then add the MCP URL to your client.':
     'Activez le MCP distant, puis ajoutez l’URL MCP à votre client.',
-  'MCP calls need a paid plan or a trial':
-    'Les appels MCP nécessitent une offre payante ou un essai',
-  'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.':
-    'Dagu Cloud refuse les appels vers ce serveur tant que son espace de travail n’en a pas. L’essai gratuit de 14 jours ne demande pas de carte bancaire.',
   'Choose the remote MCP role': 'Choisir le rôle du MCP distant',
   'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
     'Rôle le plus élevé qu’un utilisateur de Dagu Cloud obtient sur ce serveur. Dagu Cloud peut accorder moins, jamais plus.',

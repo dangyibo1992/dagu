@@ -640,7 +640,7 @@ export const connectionMessages = defineMessages({
     'Sign-in ends {when}': '登录到期：{when}',
     'Sign-in ended {when}': '登录已到期：{when}',
     '({when})': '（{when}）',
-    'Try it': '试用',
+    'Try it': '运行工具',
     'Copy as step': '复制为步骤',
     'Calling {tool}…': '正在调用 {tool}…',
     'Call again': '重新调用',

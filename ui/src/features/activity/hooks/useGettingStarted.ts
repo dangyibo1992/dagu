@@ -42,9 +42,9 @@ export type GettingStartedStep =
   | { id: 'create'; done: boolean }
   | { id: 'schedule'; done: boolean }
   | { id: 'git'; done: boolean }
-  | { id: 'alert'; done: boolean; canConnect: boolean; canAddChannel: boolean }
+  | { id: 'alert'; done: boolean }
   | { id: 'account'; done: boolean; workspace: string }
-  | { id: 'ai'; done: boolean; canUseCloud: boolean; canCreateKey: boolean };
+  | { id: 'ai'; done: boolean };
 
 export type GettingStarted =
   | { status: 'hidden' | 'pending' }
@@ -185,8 +185,6 @@ export function useGettingStarted(): GettingStarted {
       steps.push({
         id: 'alert',
         done: alerted,
-        canConnect: false,
-        canAddChannel,
       });
     }
     // Left out, as the AI app step is, when the read fails or comes from a
@@ -204,8 +202,6 @@ export function useGettingStarted(): GettingStarted {
       steps.push({
         id: 'ai',
         done: connectedAI,
-        canUseCloud: false,
-        canCreateKey,
       });
     }
     if (stored !== STARTED) {

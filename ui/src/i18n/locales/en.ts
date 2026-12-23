@@ -21,12 +21,10 @@ export const baseEnglish = {
   'License status unavailable': 'License status unavailable',
   Community: 'Community',
   Licensed: 'Licensed',
-  Trial: 'Trial',
   'Expires today': 'Expires today',
   'Ask your administrator to manage the license and available features.':
     'Ask your administrator to manage the license and available features.',
   'Manage license': 'Manage license',
-  'Start free trial': 'Start free trial',
   'View plans': 'View plans',
   'Renew license': 'Renew license',
   'Activate a key': 'Activate a key',
@@ -716,8 +714,6 @@ export const baseEnglish = {
   'Enter a search term and press Enter or click Search':
     'Enter a search term and press Enter or click Search',
   'Enter a custom run ID': 'Enter a custom run ID',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from':
-    'Enter your license or trial key to activate Dagu features. You can obtain a key from',
   'Enter: Confirm': 'Enter: Confirm',
   'Enter: select': 'Enter: select',
   entries: 'entries',
@@ -903,8 +899,6 @@ export const baseEnglish = {
   'in:': 'in:',
   Inactive: 'Inactive',
   'Incident Connections': 'Incident Connections',
-  'Incident connections and routing require an active Dagu license or trial. Visit the':
-    'Incident connections and routing require an active Dagu license or trial. Visit the',
   'Incident Routing': 'Incident Routing',
   'Incident routing mode': 'Incident routing mode',
   Incidents: 'Incidents',
@@ -947,7 +941,6 @@ export const baseEnglish = {
   'Last Used': 'Last Used',
   License: 'License',
   'License key': 'License key',
-  'license or trial': 'license or trial',
   'License Required': 'License Required',
   lines: 'lines',
   'Linking to this DAG': 'Linking to this DAG',
@@ -2242,8 +2235,6 @@ export const baseEnglish = {
   'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.':
     'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.',
   'This DAG uses': 'This DAG uses',
-  'This feature requires an active Dagu license or trial. Visit the':
-    'This feature requires an active Dagu license or trial. Visit the',
   'This file can’t be rendered inline. Download it to inspect the contents.':
     'This file can’t be rendered inline. Download it to inspect the contents.',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
@@ -2359,8 +2350,6 @@ export const baseEnglish = {
   'View artifacts': 'View artifacts',
   'View DAG': 'View DAG',
   'View workflow definition': 'View workflow definition',
-  'View license status and activate a Dagu license or trial key.':
-    'View license status and activate a Dagu license or trial key.',
   'View mode': 'View mode',
   'View raw': 'View raw',
   'Upgrade guide': 'Upgrade guide',
@@ -2760,7 +2749,6 @@ export const baseEnglish = {
     'Your Dagu {license} {expiry}! Please {action} to keep licensed features.',
   'Your Dagu {license} {expiry}. Please {action}.':
     'Your Dagu {license} {expiry}. Please {action}.',
-  trial: 'trial',
   license: 'license',
   upgrade: 'upgrade',
   renew: 'renew',
@@ -2790,8 +2778,6 @@ export const baseEnglish = {
   'Page {current} of {total}': 'Page {current} of {total}',
   'Discard local changes to {item}? This cannot be undone.':
     'Discard local changes to {item}? This cannot be undone.',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.':
-    'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.',
   'from {scope}': 'from {scope}',
   'send to {channel}': 'send to {channel}',
   'Searching {type}...': 'Searching {type}...',
@@ -3010,14 +2996,8 @@ export const baseEnglish = {
   'Off: MCP calls are refused': 'Off: MCP calls are refused',
   'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
     'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.',
-  'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.',
-  '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.',
   'Dagu version, OS, uptime, and service status':
     'Dagu version, OS, uptime, and service status',
-  'CPU, memory, and disk use, on a paid plan or trial':
-    'CPU, memory, and disk use, on a paid plan or trial',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG and step names, run IDs, status, triggers, and times',
   'Queues, next scheduled runs, and workers':
@@ -3051,8 +3031,6 @@ export const baseEnglish = {
     'Email, Slack, Teams, PagerDuty, and webhooks',
   "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
     "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.",
-  "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.":
-    "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.",
   'Health, run status, and error messages':
     'Health, run status, and error messages',
   'Not now': 'Not now',
@@ -3112,7 +3090,6 @@ export const baseEnglish = {
   'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
     'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.',
   'Connect for free': 'Connect for free',
-  'Connect and start trial': 'Connect and start trial',
   'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
     'Dagu Console stops monitoring this server, and its free slot becomes available to another server.',
   'Public URL': 'Public URL',
@@ -3280,7 +3257,6 @@ export const baseEnglish = {
   'Notification channel': 'Notification channel',
   'Local MCP': 'Local MCP',
   'Free for one server': 'Free for one server',
-  'Paid plan or trial': 'Paid plan or trial',
   'Watches this server from outside: alerts when it goes down or a workflow fails.':
     'Watches this server from outside: alerts when it goes down or a workflow fails.',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
@@ -3322,22 +3298,12 @@ export const baseEnglish = {
     'Then run /mcp in Claude Code to sign in.',
   'Other clients and connections in Dagu Cloud':
     'Other clients and connections in Dagu Cloud',
-  'Included in your trial until {date}. Choose a plan to keep MCP clients working.':
-    'Included in your trial until {date}. Choose a plan to keep MCP clients working.',
   'Use this server from Claude, ChatGPT, and other MCP clients':
     'Use this server from Claude, ChatGPT, and other MCP clients',
-  'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.':
-    'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.',
   'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
     'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.',
-  'Needs a paid plan or a trial. No card needed for the 14-day free trial.':
-    'Needs a paid plan or a trial. No card needed for the 14-day free trial.',
   'Turn on remote MCP, then add the MCP URL to your client.':
     'Turn on remote MCP, then add the MCP URL to your client.',
-  'MCP calls need a paid plan or a trial':
-    'MCP calls need a paid plan or a trial',
-  'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.':
-    'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.',
   'Choose the remote MCP role': 'Choose the remote MCP role',
   'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
     'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.',

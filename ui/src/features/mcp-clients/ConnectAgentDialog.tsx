@@ -114,14 +114,7 @@ type Result =
  * Then it waits for the agent's first call. The server issues API keys, so
  * the dialog opens only under built-in authentication.
  */
-export function ConnectAgentDialog({
-  onClose,
-  canUseCloud = false,
-}: {
-  onClose: () => void;
-  /** Whether to point web apps such as ChatGPT to Dagu Cloud's remote MCP. */
-  canUseCloud?: boolean;
-}) {
+export function ConnectAgentDialog({ onClose }: { onClose: () => void }) {
   const config = useConfig();
   const { ts } = useI18n();
   const { user } = useAuth();
@@ -321,7 +314,6 @@ export function ConnectAgentDialog({
         foundOf={
           desktopSetsUp ? (client) => desktopOf(client)?.found : undefined
         }
-        canUseCloud={canUseCloud}
         onChoose={(client) => {
           setChosen(client);
           setProblem(null);
@@ -353,7 +345,6 @@ function ClientPicker({
   loading,
   statusOf: status,
   foundOf,
-  canUseCloud,
   onChoose,
 }: {
   clients: MCPClient[];
@@ -361,7 +352,6 @@ function ClientPicker({
   statusOf: (client: MCPClient) => ClientStatus;
   /** Whether Dagu Desktop found a client; absent where it sets up none. */
   foundOf?: (client: MCPClient) => boolean | undefined;
-  canUseCloud: boolean;
   onChoose: (client: MCPClient) => void;
 }) {
   const { ts } = useI18n();
@@ -407,19 +397,6 @@ function ClientPicker({
             onChoose={onChoose}
           />
         </div>
-      )}
-      {canUseCloud && (
-        <p className="text-xs text-muted-foreground">
-          {ts(
-            'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.'
-          )}{' '}
-          <Link
-            to="/settings#remote-access"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            {ts('Set up remote MCP')}
-          </Link>
-        </p>
       )}
     </div>
   );

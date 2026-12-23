@@ -24,63 +24,29 @@ const STEP_TITLES: Record<GettingStartedStep['id'], string> = {
   ai: 'Connect an AI agent',
 };
 
-/**
- * One way to finish a step: what it is, what it costs, and what it does,
- * which is to open a page or the dialog that connects an agent.
- */
 type Option = {
   title: string;
-  price: string;
   detail: string;
   action: string;
 } & ({ to: string } | { connectsAgent: true });
 
-/**
- * The ways to finish a step that offers a choice, as the user may take them.
- * Dagu Cloud's option comes first in every step.
- */
-function stepOptions(step: GettingStartedStep): Option[] {
-  const options: (Option | false)[] =
-    step.id === 'alert'
-      ? [
-          step.canConnect && {
-            title: 'Dagu Cloud',
-            price: 'Free for one server',
-            detail:
-              'Watches this server from outside: alerts when it goes down or a workflow fails.',
-            action: 'Connect to Dagu Cloud',
-            to: '/settings#monitoring',
-          },
-          step.canAddChannel && {
-            title: 'Notification channel',
-            price: 'Free',
-            detail:
-              'This server posts failures to Slack, Teams, Telegram, email, or a webhook.',
-            action: 'Add channel',
-            to: '/notification-channels',
-          },
-        ]
-      : step.id === 'ai'
-        ? [
-            step.canUseCloud && {
-              title: 'Remote MCP',
-              price: 'Paid plan or trial',
-              detail:
-                'Clients anywhere, such as ChatGPT, connect through Dagu Cloud with OAuth. No open port or public IP.',
-              action: 'Set up remote MCP',
-              to: '/settings#remote-access',
-            },
-            step.canCreateKey && {
-              title: 'Local MCP',
-              price: 'Free',
-              detail:
-                'Claude Code, Codex, Cursor, and other agents that can reach this server connect with a key of their own.',
-              action: 'Connect an agent',
-              connectsAgent: true,
-            },
-          ]
-        : [];
-  return options.filter((option): option is Option => Boolean(option));
+function stepOption(step: GettingStartedStep): Option | undefined {
+  if (step.id === 'alert')
+    return {
+      title: 'Notification channel',
+      detail:
+        'This server posts failures to Slack, Teams, Telegram, email, or a webhook.',
+      action: 'Add channel',
+      to: '/notification-channels',
+    };
+  if (step.id === 'ai')
+    return {
+      title: 'Local MCP',
+      detail:
+        'Claude Code, Codex, Cursor, and other agents that can reach this server connect with a key of their own.',
+      action: 'Connect an agent',
+      connectsAgent: true,
+    };
 }
 
 function OptionCard({
@@ -102,9 +68,6 @@ function OptionCard({
         <h4 id={titleId} className="text-sm font-medium text-foreground">
           {ts(option.title)}
         </h4>
-        <span className="text-xs text-muted-foreground">
-          {ts(option.price)}
-        </span>
       </div>
       <p className="flex-1 text-xs text-muted-foreground">
         {ts(option.detail)}
@@ -138,24 +101,12 @@ function StepDetail({
   onConnectAgent,
 }: {
   step: GettingStartedStep;
-  onConnectAgent: (canUseCloud: boolean) => void;
+  onConnectAgent: () => void;
 }) {
   const { ts } = useI18n();
-  const options = stepOptions(step);
-  if (options.length)
-    return (
-      <div className="grid gap-2 sm:grid-cols-2">
-        {options.map((option) => (
-          <OptionCard
-            key={option.title}
-            option={option}
-            onConnectAgent={() =>
-              onConnectAgent(step.id === 'ai' && step.canUseCloud)
-            }
-          />
-        ))}
-      </div>
-    );
+  const option = stepOption(step);
+  if (option)
+    return <OptionCard option={option} onConnectAgent={onConnectAgent} />;
   switch (step.id) {
     case 'run':
       return (
@@ -251,10 +202,9 @@ export function GettingStartedChecklist({
   onDismiss: () => void;
   /**
    * Opens the dialog that connects an agent, which the caller keeps open
-   * after the checklist goes. canUseCloud tells whether the dialog points
-   * web apps to Dagu Cloud.
+   * after the checklist goes.
    */
-  onConnectAgent: (canUseCloud: boolean) => void;
+  onConnectAgent: () => void;
 }): React.ReactElement {
   const { ts } = useI18n();
   const headingId = useId();
