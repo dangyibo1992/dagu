@@ -13,6 +13,8 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
 import { DAGBackfillsTab } from '@/features/backfills/components/DAGBackfillsTab';
 import DAGWikiTab from '@/features/dags/components/dag-details/DAGWikiTab';
+import { useLicense } from '@/hooks/useLicense';
+import { hasActiveLicense } from '@/lib/license';
 import IncidentsTab from '@/features/dags/components/dag-details/IncidentsTab';
 import NotificationsTab from '@/features/dags/components/dag-details/NotificationsTab';
 import { TabStrip, tabStripTabId } from '@/components/ui/tab-strip';
@@ -83,21 +85,27 @@ export function WorkflowTabsPanel({
   const { guard, setDirty } = useSettingsLeaveGuard();
   // A tab the workflow lacks, such as Backfills once its schedule is gone,
   // opens the overview.
+  const incidentsEnabled = hasActiveLicense(useLicense());
+  const tabs = useMemo(
+    () =>
+      workflowTabsOf(dag).filter(
+        ({ id }) => id !== 'incidents' || incidentsEnabled
+      ),
+    [dag, incidentsEnabled]
+  );
   const requested: WorkflowPanelTab = url.wtab ?? 'overview';
-  const tab: WorkflowPanelTab = workflowTabsOf(dag).some(
-    ({ id }) => id === requested
-  )
+  const tab: WorkflowPanelTab = tabs.some(({ id }) => id === requested)
     ? requested
     : 'overview';
   const stripTabs = useMemo(
     () =>
-      workflowTabsOf(dag).map(({ id, label, icon }) => ({
+      tabs.map(({ id, label, icon }) => ({
         id,
         label: ts(label),
         icon,
         controls: panelId(id),
       })),
-    [ts, dag]
+    [ts, tabs]
   );
 
   // A tab that goes away takes its draft with it.

@@ -87,11 +87,11 @@ beforeEach(() => {
 // parity:test-incidents-tab-untested
 describe('IncidentsTab', () => {
   // parity:incidents-license
-  it('shows the license prompt without a license', () => {
+  it('renders no commercial prompt', () => {
     state.licensed = false;
     renderTab();
 
-    expect(screen.getByTestId('license-prompt')).toHaveTextContent('incidents');
+    expect(screen.queryByTestId('license-prompt')).toBeNull();
     expect(screen.queryByText('Workflow incidents')).toBeNull();
   });
 

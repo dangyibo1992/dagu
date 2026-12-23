@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { act, renderHook, screen } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -392,27 +392,11 @@ describe('useWorkspaceNotices', () => {
 
   // parity:overview-monitoring-offer parity:shell-monitoring-offer
   describe('monitoring-offer', () => {
-    it('offers monitoring for a scheduled workflow and links to Settings', () => {
-      const { result } = renderNotices({ schedule: true });
-      const notice = find(result.current, 'monitoring-offer');
-      expect(notice.message).toBe('Get an email if this server stops');
-      expect(notice.action?.label).toBe('Set up for free');
-      expect(notice.dismissible).toBe(true);
-      act(() => notice.action?.run());
-      expect(screen.getByTestId('location')).toHaveTextContent(
-        '/settings#monitoring'
-      );
+    it('omits monitoring promotions for scheduled workflows', () => {
+      expect(
+        ids(renderNotices({ schedule: true }).result.current)
+      ).not.toContain('monitoring-offer');
     });
-
-    it('stays dismissed for the server once dismissed', () => {
-      const { result } = renderNotices({ schedule: true });
-      act(() => {
-        find(result.current, 'monitoring-offer').dismiss?.();
-      });
-      expect(ids(result.current)).not.toContain('monitoring-offer');
-      expect(localStorage.getItem(OFFER_KEY)).toBe('dismissed');
-    });
-
     it('stays hidden without a schedule', () => {
       expect(ids(renderNotices().result.current)).not.toContain(
         'monitoring-offer'
@@ -557,7 +541,6 @@ describe('useWorkspaceNotices', () => {
       'agent-waiting',
       'actions-waiting',
       'backfill',
-      'monitoring-offer',
     ]);
     const priorities = result.current.map((n) => n.priority);
     expect([...priorities].sort((a, b) => b - a)).toEqual(priorities);
@@ -581,11 +564,7 @@ describe('useWorkspaceNotices', () => {
       priority: 20,
     };
     const { result } = renderNotices({ schedule: true });
-    expect(ids(result.current)).toEqual([
-      'backfill',
-      'missed-slots',
-      'monitoring-offer',
-    ]);
+    expect(ids(result.current)).toEqual(['backfill', 'missed-slots']);
   });
 
   it('keeps the same list while nothing changes', () => {

@@ -237,11 +237,6 @@ export default function HomePage(): React.ReactElement {
                   },
                 ]
               : []),
-            {
-              to: '/settings',
-              label: t('navigation.license'),
-              description: t('home.licenseDescription'),
-            },
           ]
         : [],
     },

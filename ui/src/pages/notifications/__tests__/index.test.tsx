@@ -1405,17 +1405,17 @@ describe('NotificationRulesPage', () => {
 
   // Rules deliver nothing once the server itself is down, so both tabs show
   // what Dagu Cloud emails about, with or without rules.
-  it('shows Dagu Cloud alerts beside the rules and channels', () => {
+  it('omits cloud promotions from rules and channels', () => {
     renderPage();
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
+    expect(screen.queryByText('Dagu Cloud alerts')).toBeNull();
     cleanup();
 
     renderRulesPage();
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
+    expect(screen.queryByText('Dagu Cloud alerts')).toBeNull();
     cleanup();
 
     renderChannelsPage({});
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
+    expect(screen.queryByText('Dagu Cloud alerts')).toBeNull();
   });
 
   it('retains edits when saving fails', async () => {

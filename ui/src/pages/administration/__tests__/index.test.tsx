@@ -84,11 +84,7 @@ describe('AdministrationPage', () => {
       screen.getByText('Configure distributed execution targets.')
     ).toBeVisible();
     expect(screen.getByText('Open a server-side shell.')).toBeVisible();
-    expect(
-      screen.getByText(
-        'License, Dagu Cloud connection, monitoring, and remote MCP.'
-      )
-    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Plan & features/i })).toBeNull();
     expect(setTitle).toHaveBeenCalledWith('Administration');
   });
 

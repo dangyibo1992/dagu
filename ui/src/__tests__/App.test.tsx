@@ -472,9 +472,7 @@ describe('App license routing', () => {
     renderAt('/incidents');
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: 'Incident routing' })
-      ).toBeVisible();
+      expect(screen.getByText('Page not found')).toBeVisible();
     });
     expect(
       screen.queryByRole('heading', { name: 'Incidents' })
@@ -539,17 +537,11 @@ describe('App license routing', () => {
     expect(window.location.hash).toBe('#secret-refs');
   });
 
-  it('redirects the old license route to Settings, keeping its query and hash', async () => {
-    renderAt('/license?trial=1#monitoring');
-
-    expect(
-      await screen.findByRole('heading', { name: 'License' })
-    ).toBeVisible();
-    expect(window.location.pathname).toBe('/settings');
-    expect(window.location.search).toBe('?trial=1');
-    expect(window.location.hash).toBe('#monitoring');
+  it('removes the license route', async () => {
+    renderAt('/license');
+    expect(await screen.findByText('Page not found')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'License' })).toBeNull();
   });
-
   it('opens remote nodes as a section of Settings', async () => {
     renderAt('/remote-nodes');
 

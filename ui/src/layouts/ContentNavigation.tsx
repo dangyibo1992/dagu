@@ -60,7 +60,6 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/terminal': 'navigation.terminal',
   '/event-logs': 'navigation.events',
   '/audit-logs': 'navigation.auditLogs',
-  '/license': 'navigation.license',
   '/settings': 'navigation.settings',
   '/git-sync': 'navigation.gitSync',
 };
@@ -286,7 +285,6 @@ export function getBreadcrumbItems(
       'api-keys',
       'service-accounts',
       'terminal',
-      'license',
       'settings',
     ].includes(segments[0] ?? '')
   ) {

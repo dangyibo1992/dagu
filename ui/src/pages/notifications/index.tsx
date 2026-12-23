@@ -55,7 +55,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
-import { CloudAlerts } from '@/components/CloudAlerts';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useCanChangeNotificationChannels } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -445,7 +444,6 @@ export default function NotificationsPage(): ReactElement {
       <Title>
         <I18nText text={'Notifications'} />
       </Title>
-      <CloudAlerts />
 
       {sections.map((section) => (
         <NotificationHomeSectionLinks key={section.title} section={section} />
@@ -520,7 +518,6 @@ function NotificationHeader({
           </Button>
         )}
       </div>
-      <CloudAlerts />
       <nav
         aria-label="Notifications"
         className="inline-flex items-center border-b border-border"

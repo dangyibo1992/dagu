@@ -1,4 +1,3 @@
-import { LicenseFeaturePrompt } from '@/components/LicenseFeaturePrompt';
 import { components, UserAuthProvider } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +20,6 @@ import { useAuth, useIsAdmin } from '@/contexts/AuthContext';
 import { RoleBadge } from '@/components/project/RoleBadge';
 import { getSessionHeaders } from '@/lib/authHeaders';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useHasFeature } from '@/hooks/useLicense';
 import dayjs from '@/lib/dayjs';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import {
@@ -95,7 +93,6 @@ export default function UsersPage() {
   const config = useConfig();
   const { user: currentUser } = useAuth();
   const isAdmin = useIsAdmin();
-  const hasRbac = useHasFeature('rbac');
   const appBarContext = useContext(AppBarContext);
   const [users, setUsers] = useState<User[]>([]);
   const [managedRoleProviders, setManagedRoleProviders] = useState<
@@ -255,15 +252,6 @@ export default function UsersPage() {
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
           {error}
-        </div>
-      )}
-
-      {!hasRbac && (
-        <div className="space-y-2">
-          <LicenseFeaturePrompt feature="rbac" inline />
-          <p className="text-xs text-muted-foreground">
-            <I18nText text="Without a license, every user you add is an admin." />
-          </p>
         </div>
       )}
 

@@ -2,14 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Status } from '@/api/v1/schema';
-import { useMonitoringOfferState } from '@/components/MonitoringOffer';
 import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
 import { useBackfillNotice } from '@/features/backfills/hooks/useBackfillNotice';
 import { useMissedSlotsNotice } from '@/features/backfills/hooks/useMissedSlotsNotice';
 import { useOpenSubRun } from '@/features/dags/components/common/SubRunStackModal';
-import { useIsMobile } from '@/hooks/useIsMobile';
 import { useI18n } from '@/i18n/I18nProvider';
 import type { WorkspaceNotice } from '../contracts';
 import { useWorkspaceRun } from '../data';
@@ -27,7 +24,6 @@ export const RUN_NOTICE_PRIORITY = {
   'agent-waiting': 45,
   'actions-waiting': 40,
   'sub-run-waiting': 35,
-  'monitoring-offer': 10,
 } as const;
 
 /**
@@ -36,14 +32,12 @@ export const RUN_NOTICE_PRIORITY = {
  */
 export function useWorkspaceNotices(): WorkspaceNotice[] {
   const { ts } = useI18n();
-  const navigate = useNavigate();
   const run = useWorkspaceRun();
   const { fileName, dagData, remoteNode, workspaceName } = useWorkspaceData(
     'useWorkspaceNotices'
   );
   const canBackfill = useCanExecuteForWorkspace(workspaceName);
   const dock = useDockCommands();
-  const offer = useMonitoringOfferState();
 
   const { notFound, hasRun, waiting, select } = run;
   const status = run.details?.status;
@@ -54,13 +48,7 @@ export function useWorkspaceNotices(): WorkspaceNotice[] {
     status === Status.Waiting && !!run.details?.humanTaskResumePending;
   const actionCount = waiting.approvals + waiting.humanTasks;
   const agentWaiting = waiting.agent > 0;
-  // Scheduled runs happen unattended, which is when alerts matter.
-  const runsOnSchedule = !!dagData.dag?.schedule?.length && !dagData.suspended;
-  // A phone keeps the top of the graph free: the offer stays in Settings.
-  const phone = useIsMobile();
-  const offerVisible = runsOnSchedule && offer.visible && !phone;
   const { setTab } = dock;
-  const { dismiss: dismissOffer } = offer;
   const waitingSubRun = useWaitingSubRun();
   const backfillNotice = useBackfillNotice(
     dagData.latestBackfill,
@@ -156,27 +144,11 @@ export function useWorkspaceNotices(): WorkspaceNotice[] {
     if (missedSlotsNotice) {
       notices.push(missedSlotsNotice);
     }
-    if (offerVisible) {
-      notices.push({
-        id: 'monitoring-offer',
-        tone: 'info',
-        message: ts('Get an email if this server stops'),
-        action: {
-          label: ts('Set up for free'),
-          run: () => navigate('/settings#monitoring'),
-        },
-        dismissible: true,
-        dismiss: dismissOffer,
-        priority: RUN_NOTICE_PRIORITY['monitoring-offer'],
-      });
-    }
     return notices;
   }, [
     ts,
-    navigate,
     select,
     setTab,
-    dismissOffer,
     notFound,
     hasRun,
     resumePending,
@@ -186,7 +158,6 @@ export function useWorkspaceNotices(): WorkspaceNotice[] {
     waitingSubRun,
     backfillNotice,
     missedSlotsNotice,
-    offerVisible,
   ]);
 }
 

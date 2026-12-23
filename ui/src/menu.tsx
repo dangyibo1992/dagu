@@ -1,5 +1,4 @@
 import { opsPermissions } from '@/lib/authSession';
-import { LicenseBadge } from '@/components/LicenseBadge';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1065,11 +1064,6 @@ export const mainListItems = React.forwardRef<
               {isOpen ? `v${config.version}` : config.version.split('.')[0]}
             </span>
           )}
-          <LicenseBadge
-            onNavigate={onNavItemClick}
-            compact={!isOpen}
-            className="font-mono text-[11px]"
-          />
         </div>
       </div>
     </div>

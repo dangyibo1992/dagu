@@ -1,11 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { LicenseBadge } from '@/components/LicenseBadge';
 import { CommandPaletteProvider } from '@/components/command-palette/CommandPaletteProvider';
 import { DesktopSessionNotice } from '@/components/DesktopSessionNotice';
-import { LicenseBanner } from '@/components/LicenseBanner';
-import { MonitoringNotice } from '@/components/MonitoringNotice';
 import { MissingProjectBanner } from '@/components/project/MissingProjectBanner';
 import { ProjectSelector } from '@/components/project/ProjectSelector';
 import { SchedulerPauseBanner } from '@/components/SchedulerPauseBanner';
@@ -312,9 +309,6 @@ function Content({ navbarColor, children }: LayoutProps) {
             </span>
             {projectsOn && <ProjectSelector variant="header" />}
           </div>
-          <div className="max-w-[45%] shrink-0">
-            <LicenseBadge />
-          </div>
         </header>
 
         {/* Scrollable Content - More Compact Padding */}
@@ -323,13 +317,6 @@ function Content({ navbarColor, children }: LayoutProps) {
           <DesktopSessionNotice />
           <TranslationLoadBanner />
           <UpdateBanner />
-          {/* The Settings page states these itself, with their actions. */}
-          {location.pathname !== '/settings' && (
-            <>
-              <LicenseBanner />
-              <MonitoringNotice />
-            </>
-          )}
           <SchedulerPauseBanner />
           <MissingProjectBanner />
           <div

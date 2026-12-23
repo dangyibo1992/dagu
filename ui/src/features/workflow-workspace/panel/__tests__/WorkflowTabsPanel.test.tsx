@@ -450,9 +450,11 @@ describe('WorkflowTabsPanel', () => {
   it('gates the incidents tab behind the license', async () => {
     renderAt(['/dags/nightly.yaml?wtab=incidents'], { licensed: false });
 
-    expect(await screen.findByTestId('license-prompt')).toHaveTextContent(
-      'incidents'
-    );
+    expect(
+      await screen.findByRole('tab', { name: 'Overview' })
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: 'Incidents' })).toBeNull();
+    expect(screen.queryByTestId('license-prompt')).toBeNull();
   });
 
   // The runtime profile is a section of the Overview tab. The old Profile tab

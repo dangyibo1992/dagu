@@ -135,11 +135,6 @@ export default function AdministrationPage(): React.ReactElement {
               },
             ]
           : []),
-        {
-          to: '/settings',
-          label: t('navigation.license'),
-          description: t('home.licenseDescription'),
-        },
       ],
     },
   ].filter((section) => section.links.length > 0);

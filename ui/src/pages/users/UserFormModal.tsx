@@ -302,11 +302,7 @@ export function UserFormModal({
 
           {licenseUnknown ? (
             <p role="status" className="text-sm text-muted-foreground">
-              {ts(
-                licenseLoading
-                  ? 'Checking license…'
-                  : 'License status unavailable'
-              )}
+              {licenseLoading ? t('common.loading') : ts('Failed to load data')}
             </p>
           ) : !hasRbac ? (
             <div className="space-y-1.5">

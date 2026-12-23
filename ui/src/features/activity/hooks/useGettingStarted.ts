@@ -14,9 +14,7 @@ import {
 } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useQuery } from '@/hooks/api';
-import { useLicenseState } from '@/hooks/useLicense';
 import { useStoredValue } from '@/hooks/useStoredValue';
-import { isLicenseManagedByEnv } from '@/lib/license';
 import { WorkspaceKind } from '@/lib/workspace';
 import {
   LOCAL_NODE,
@@ -54,9 +52,6 @@ export type GettingStarted =
 
 const queryOptions = { revalidateOnFocus: false };
 
-/** How often remote access is read again while no call has arrived. */
-const FIRST_CALL_REFRESH_MS = 10_000;
-
 /**
  * Tracks the first steps on a new server for users who can write workflows.
  * A server whose first three steps are done when first seen never shows the
@@ -81,17 +76,8 @@ export function useGettingStarted(): GettingStarted {
   const canWrite = useCanWrite();
   const isAdmin = useIsAdmin();
   const canAddChannel = useCanChangeNotificationChannels();
-  const { license, loading, error: licenseError } = useLicenseState();
   const [stored, setStored] = useStoredValue(gettingStartedKey(remoteNode));
   const active = canWrite && stored !== DISMISSED && stored !== DONE;
-  const community = license.community;
-  const canConnect = isAdmin && community && !isLicenseManagedByEnv(license);
-  const hasAlertStep = canConnect || canAddChannel;
-  // MCP clients reach the server through Dagu Cloud, once it connects, or
-  // with an API key, which built-in auth issues. Only the local server's
-  // auth mode is known here.
-  const online = !loading && !licenseError && Boolean(license.serverId);
-  const canUseCloud = canConnect || (isAdmin && online);
   const canCreateKey =
     isAdmin && authMode === 'builtin' && remoteNode === 'local';
 
@@ -135,21 +121,8 @@ export function useGettingStarted(): GettingStarted {
   );
   const { data: channelList, error: channelsError } = useQuery(
     '/notification-channels',
-    active && !loading && !licenseError && community && canAddChannel
-      ? { params: { query: { remoteNode } } }
-      : null,
+    active && canAddChannel ? { params: { query: { remoteNode } } } : null,
     queryOptions
-  );
-  // Read again until a call from Dagu Cloud arrives, so the AI app step
-  // completes while the list is open.
-  const { data: remoteAccess, error: remoteAccessError } = useQuery(
-    '/license/remote-access',
-    active && isAdmin && online ? { params: { query: { remoteNode } } } : null,
-    {
-      ...queryOptions,
-      refreshInterval: (latest?: { lastCall?: unknown }) =>
-        latest?.lastCall ? 0 : FIRST_CALL_REFRESH_MS,
-    }
   );
   const { data: keyList, error: keysError } = useQuery(
     '/api-keys',
@@ -167,32 +140,23 @@ export function useGettingStarted(): GettingStarted {
     { ...queryOptions, revalidateIfStale: false, shouldRetryOnError: false }
   );
 
-  const failed =
-    !!sampleError || !!scheduledError || !!channelsError || !!licenseError;
-  // The AI app step is left out when what it reads fails, as on a server too
-  // old to report remote access, rather than hiding the whole checklist.
-  const aiUnknown = !!remoteAccessError || !!keysError;
+  const failed = !!sampleError || !!scheduledError || !!channelsError;
+  const aiUnknown = !!keysError;
   const scheduled =
     progress?.scheduled ??
     (scheduledList ? scheduledList.pagination.totalRecords > 0 : undefined);
-  const alerted = !community || !!channelList?.channels?.length;
-  // An app counts once a call of its reached the server, or once there is a
-  // key it may use.
-  const connectedAI =
-    !!remoteAccess?.lastCall ||
-    !!keyList?.apiKeys.some(
-      // A key without surfaces, from an older server, is accepted on all.
-      (key) =>
-        !key.allowedSurfaces?.length ||
-        key.allowedSurfaces.includes(APIKeyAllowedSurfaces.mcp)
-    );
+  const alerted = !!channelList?.channels?.length;
+  const connectedAI = !!keyList?.apiKeys.some(
+    // A key without surfaces, from an older server, is accepted on all.
+    (key) =>
+      !key.allowedSurfaces?.length ||
+      key.allowedSurfaces.includes(APIKeyAllowedSurfaces.mcp)
+  );
   const ready =
     !!progress &&
     scheduled !== undefined &&
-    !loading &&
-    (!community || !canAddChannel || !!channelList) &&
+    (!canAddChannel || !!channelList) &&
     (!isAdmin || !!syncConfig || !!syncConfigError) &&
-    (!isAdmin || !online || !!remoteAccess || !!remoteAccessError) &&
     (!canCreateKey || !!keyList || !!keysError) &&
     (!hasAccountStep || !!attention || !!attentionError);
 
@@ -217,8 +181,13 @@ export function useGettingStarted(): GettingStarted {
     ) {
       steps.push({ id: 'git', done: syncConfig.enabled });
     }
-    if (hasAlertStep) {
-      steps.push({ id: 'alert', done: alerted, canConnect, canAddChannel });
+    if (canAddChannel) {
+      steps.push({
+        id: 'alert',
+        done: alerted,
+        canConnect: false,
+        canAddChannel,
+      });
     }
     // Left out, as the AI app step is, when the read fails or comes from a
     // server too old to count signed-in connections.
@@ -231,8 +200,13 @@ export function useGettingStarted(): GettingStarted {
         workspace: connectionWorkspace,
       });
     }
-    if ((canUseCloud || canCreateKey) && !aiUnknown) {
-      steps.push({ id: 'ai', done: connectedAI, canUseCloud, canCreateKey });
+    if (canCreateKey && !aiUnknown) {
+      steps.push({
+        id: 'ai',
+        done: connectedAI,
+        canUseCloud: false,
+        canCreateKey,
+      });
     }
     if (stored !== STARTED) {
       // A server already in use when first seen never needs the checklist.

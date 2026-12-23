@@ -188,8 +188,8 @@ describe('useGettingStarted', () => {
         {},
         {},
         { id: 'git', done: false },
-        { id: 'alert', canConnect: true, canAddChannel: true },
-        { id: 'ai', done: false, canUseCloud: true, canCreateKey: true },
+        { id: 'alert', canConnect: false, canAddChannel: true },
+        { id: 'ai', done: false, canUseCloud: false, canCreateKey: true },
       ],
     });
     expect(stored()).toBe('started');
@@ -264,20 +264,20 @@ describe('useGettingStarted', () => {
     ).toEqual([]);
   });
 
-  it.each([
-    ['a licensed server', licensed, true],
-    ['a user who cannot manage notifications', community, false],
-  ])('skips channels for %s', (_, license, canManage) => {
-    vi.mocked(useCanChangeNotificationChannels).mockReturnValue(canManage);
-    serve({ sample: list(examples) });
+  it.each([['a user who cannot manage notifications', community, false]])(
+    'skips channels for %s',
+    (_, license, canManage) => {
+      vi.mocked(useCanChangeNotificationChannels).mockReturnValue(canManage);
+      serve({ sample: list(examples) });
 
-    const { result } = renderGettingStarted({ license });
+      const { result } = renderGettingStarted({ license });
 
-    expect(
-      requests().filter(([path]) => path === '/notification-channels')
-    ).toEqual([]);
-    expect(result.current.status).toBe('visible');
-  });
+      expect(
+        requests().filter(([path]) => path === '/notification-channels')
+      ).toEqual([]);
+      expect(result.current.status).toBe('visible');
+    }
+  );
 
   it('leaves out alerts and AI apps for a user who cannot set them up', () => {
     vi.mocked(useIsAdmin).mockReturnValue(false);
@@ -338,55 +338,13 @@ describe('useGettingStarted', () => {
     });
   });
 
-  // Remote access turned on is not yet a connected app; a call that reached
-  // the server through Dagu Cloud is.
-  it.each([
-    ['without a call yet', { level: 'viewer' }, false],
-    [
-      'after a call',
-      { level: 'viewer', lastCall: { at: '2026-11-12T09:30:00Z' } },
-      true,
-    ],
-  ])(
-    'counts Dagu Cloud remote access as a connected AI app %s',
-    (_, remoteAccess, done) => {
-      serve({ sample: list(examples), remoteAccess });
-
-      const { result } = renderGettingStarted({ license: connected });
-
-      expect(requests()).toContainEqual([
-        '/license/remote-access',
-        { remoteNode: 'local' },
-      ]);
-      expect(result.current).toMatchObject({
-        steps: [{}, {}, {}, {}, {}, { id: 'ai', done, canUseCloud: true }],
-      });
-    }
-  );
-
-  // The step completes while the list is open: remote access is read again
-  // until a call from Dagu Cloud arrives.
-  it('reads remote access again until the first call arrives', () => {
-    serve({ sample: list(examples), remoteAccess: { level: 'viewer' } });
-
+  it('does not poll cloud remote access', () => {
+    serve({ sample: list(examples), channels: { channels: [] } });
     renderGettingStarted({ license: connected });
-
-    const call = (
-      useQueryMock.mock.calls as unknown as [string, Init, object?][]
-    ).find(([path, init]) => path === '/license/remote-access' && init);
-    const { refreshInterval } = call![2] as {
-      refreshInterval: (latest?: object) => number;
-    };
-    expect(refreshInterval({ level: 'viewer' })).toBeGreaterThan(0);
     expect(
-      refreshInterval({
-        level: 'viewer',
-        lastCall: { at: '2026-11-12T09:30:00Z' },
-      })
-    ).toBe(0);
+      requests().filter(([path]) => path === '/license/remote-access')
+    ).toEqual([]);
   });
-
-  // A key from a server older than key surfaces is accepted on all of them.
   it('counts an API key without surfaces as a connected AI app', () => {
     serve({
       sample: list(examples),
@@ -403,10 +361,7 @@ describe('useGettingStarted', () => {
 
   // A server too old to report remote access, or to list keys, still shows
   // the rest of its first steps.
-  it.each([
-    ['remote access', 'remoteAccess', connected],
-    ['API keys', 'keys', community],
-  ])(
+  it.each([['API keys', 'keys', community]])(
     'leaves out the AI app step when %s cannot be read',
     (_, failing, license) => {
       serve({ sample: list(examples), channels: { channels: [] }, failing });
@@ -428,7 +383,7 @@ describe('useGettingStarted', () => {
   it.each([
     ['without built-in auth', { authMode: 'basic' }],
     ['on a remote node', { remoteNode: 'edge' }],
-  ])('offers only Dagu Cloud for MCP clients %s', (_, options) => {
+  ])('omits MCP setup %s', (_, options) => {
     serve({ sample: list(examples), channels: { channels: [] } });
 
     const { result } = renderGettingStarted(options);
@@ -436,9 +391,7 @@ describe('useGettingStarted', () => {
     expect(requests().filter(([path]) => path === '/api-keys')).toEqual([]);
     const steps =
       result.current.status === 'visible' ? result.current.steps : [];
-    expect(steps.find((step) => step.id === 'ai')).toMatchObject({
-      canCreateKey: false,
-    });
+    expect(steps.find((step) => step.id === 'ai')).toBeUndefined();
   });
 
   // An upgraded server already runs its own scheduled workflows.

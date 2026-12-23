@@ -13,7 +13,6 @@ import {
 } from 'react-router-dom';
 import { SWRConfig, mutate as globalMutate } from 'swr';
 
-import { LicenseFeaturePrompt } from '@/components/LicenseFeaturePrompt';
 import { hasActiveLicense, type LicensedFeature } from '@/lib/license';
 import { preloadedLazy } from '@/lib/preloadedLazy';
 
@@ -186,7 +185,6 @@ const STATIC_PAGE_TITLES = new Set([
   'Incident Connections',
   'Incident Routing',
   'Incidents',
-  'License',
   'Nodes',
   'Notification Channels',
   'Notification Rules',
@@ -455,7 +453,7 @@ function LicensedRoute({
 }): React.ReactElement {
   const hasFeature = useHasFeature(feature);
   if (hasFeature) return children;
-  return <LicenseFeaturePrompt feature={feature} headingLevel={1} />;
+  return <NotFoundPage />;
 }
 
 function ActiveLicenseDeveloperElement({
@@ -466,11 +464,7 @@ function ActiveLicenseDeveloperElement({
   const licensed = hasActiveLicense(license);
   return (
     <DeveloperElement projectScoped={projectScoped}>
-      {licensed ? (
-        children
-      ) : (
-        <LicenseFeaturePrompt feature="incidents" headingLevel={1} />
-      )}
+      {licensed ? children : <NotFoundPage />}
     </DeveloperElement>
   );
 }
@@ -1479,10 +1473,6 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                                 />
                                               </AdminElement>
                                             }
-                                          />
-                                          <Route
-                                            path="/license"
-                                            element={<SettingsRedirect />}
                                           />
                                           <Route
                                             path="/git-sync"

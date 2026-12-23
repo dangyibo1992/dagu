@@ -1,7 +1,6 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { LicenseFeaturePrompt } from '@/components/LicenseFeaturePrompt';
 import { hasActiveLicense } from '@/lib/license';
 import {
   AlertTriangle,
@@ -53,7 +52,7 @@ export default function IncidentsTab({
   fileName,
   workspaceName,
   onDirtyChange,
-}: IncidentsTabProps): ReactElement {
+}: IncidentsTabProps): ReactElement | null {
   // While projects are on, the project's routing stands in for Global.
   const projectLabel = useProjectLabel();
   const license = useLicense();
@@ -137,7 +136,7 @@ export default function IncidentsTab({
   }, [data, fileName]);
 
   if (!licensed) {
-    return <LicenseFeaturePrompt feature="incidents" />;
+    return null;
   }
 
   const refresh = async () => {
