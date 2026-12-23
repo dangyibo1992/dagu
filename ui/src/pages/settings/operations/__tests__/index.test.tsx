@@ -143,6 +143,51 @@ describe('OperationsSettings', () => {
     expect(screen.getByText('oidc')).toBeVisible();
   });
 
+  it('saves user and group RBAC without pre-created accounts', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse(snapshot({ revision: 1 }))
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    await user.type(screen.getByLabelText('Principal 1'), 'ops');
+    await user.selectOptions(screen.getByLabelText('Role 1'), 'operator');
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    await user.selectOptions(screen.getByLabelText('Principal type 2'), 'user');
+    await user.type(screen.getByLabelText('Principal 2'), 'subject1');
+    await user.selectOptions(screen.getByLabelText('Role 2'), 'developer');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(bodyOf(fetchMock, 1).item.fields.grants)).toEqual([
+      { kind: 'group', name: 'ops', role: 'operator' },
+      { kind: 'user', name: 'subject1', role: 'developer' },
+    ]);
+  });
+
+  it('creates a named role with cumulative permissions', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse(snapshot({ revision: 1 }))
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Role management' }));
+    await user.click(screen.getByRole('button', { name: 'Create role' }));
+    await user.type(screen.getByLabelText('Role name 1'), 'Team ops');
+    await user.click(screen.getByLabelText('Run and stop DAGs'));
+    expect(screen.getByLabelText('View DAGs and history')).toBeChecked();
+    expect(screen.getByLabelText('Edit and delete DAGs')).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const payload = bodyOf(fetchMock, 1).item;
+    expect(payload.kind).toBe('roles');
+    expect(JSON.parse(payload.fields.definitions)[0]).toMatchObject({
+      name: 'Team ops',
+      level: 'operator',
+    });
+  });
+
   it('keeps duplicate subjects editable and rejects ambiguous mappings', async () => {
     const fetchMock = installFetch(jsonResponse(snapshot()));
     const user = userEvent.setup();

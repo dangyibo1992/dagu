@@ -1,3 +1,5 @@
+import { Roles, definitions } from './Roles';
+import { RoleGrants, validateGrants } from './RoleGrants';
 import * as React from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -21,6 +23,7 @@ type OperationKind =
   | 'vault_approle'
   | 'custom'
   | 'git'
+  | 'roles'
   | 'webhook';
 
 type SettingsItem = {
@@ -31,6 +34,7 @@ type SettingsItem = {
 };
 
 type SettingsUser = {
+  oidc?: boolean;
   id: string;
   username: string;
   role: string;
@@ -83,7 +87,7 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
   {
     kind: 'oidc',
     name: 'OIDC',
-    description: 'Configure OpenID Connect sign-in and local account mappings.',
+    description: 'Configure OpenID Connect sign-in and role assignments.',
     fields: [
       { key: 'issuer', label: 'Issuer URL', type: 'url' },
       { key: 'client_id', label: 'Client ID' },
@@ -92,7 +96,7 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
         key: 'allowedGroups',
         label: 'Allowed groups',
         placeholder: 'engineering, operators',
-        help: 'Optional comma-separated group names.',
+        help: 'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.',
       },
     ],
     secrets: [{ key: 'client_secret', label: 'Client secret' }],
@@ -177,6 +181,17 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     testLabel: 'Send test notification',
     testHelp:
       'Testing explicitly sends a notification to this endpoint. It does not save this form.',
+  },
+  {
+    kind: 'roles',
+    name: 'Role management',
+    description:
+      'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.',
+    fields: [],
+    secrets: [],
+    testLabel: 'Validate roles',
+    testHelp:
+      'Changes apply on the next sign-in. Remove assignments before deleting a role.',
   },
 ];
 
@@ -265,7 +280,7 @@ function makeDrafts(
     const secrets: Record<string, string> = {};
     for (const secret of provider.secrets) secrets[secret.key] = '';
     drafts[provider.kind] = {
-      enabled: item?.enabled ?? false,
+      enabled: provider.kind === 'roles' || (item?.enabled ?? false),
       fields,
       secrets,
     };
@@ -310,7 +325,18 @@ function validateDraft(
   draft: Draft,
   users: SettingsUser[]
 ): string | null {
+  if (provider.kind === 'roles') {
+    if (!draft.fields.definitions) return 'Create a role first.';
+    if (
+      definitions(draft.fields.definitions).some(
+        (row) => !row.name.trim() || !row.level
+      )
+    )
+      return 'Enter a name and select permissions for each role.';
+  }
   if (provider.kind === 'oidc') {
+    const grantError = validateGrants(draft.fields.grants ?? '');
+    if (grantError) return grantError;
     let rows: AccountRow[];
     try {
       rows = parseAccounts(draft.fields.accounts ?? '');
@@ -450,9 +476,10 @@ function AccountMappings({
   return (
     <div className="space-y-2 md:col-span-2">
       <div>
-        <h4 className="text-xs font-medium">Account mappings</h4>
+        <h4 className="text-xs font-medium">Account mappings (optional)</h4>
         <p className="text-xs text-muted-foreground">
-          Map each OIDC subject (sub) to an existing Dagu user.
+          Only for linking an existing local account. When RBAC rules are set,
+          the assigned role must match the local role.
         </p>
       </div>
       {rows.map((row, index) => (
@@ -629,15 +656,17 @@ function AuditView({ audit }: { audit: AuditEntry[] }) {
 /** Administrative forms for the server-managed operations settings snapshot. */
 export default function OperationsSettings({
   basePath,
+  initialTab = 'oidc',
 }: {
   basePath: string;
+  initialTab?: Tab;
 }): React.ReactElement {
   const instanceId = React.useId();
   const [data, setData] = React.useState<SettingsData | null>(null);
   const [drafts, setDrafts] = React.useState<Record<OperationKind, Draft>>(() =>
     makeDrafts(basePath)
   );
-  const [selected, setSelected] = React.useState<Tab>('oidc');
+  const [selected, setSelected] = React.useState<Tab>(initialTab);
   const [busy, setBusy] = React.useState<Action | 'load' | null>('load');
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -692,6 +721,16 @@ export default function OperationsSettings({
   const kind = provider.kind;
   const draft = drafts[kind];
   const savedItem = data?.items.find((item) => item.kind === kind);
+  const custom = definitions(
+    data?.items.find((item) => item.kind === 'roles')?.fields.definitions
+  );
+  const assigned = new Set<string>(
+    (
+      JSON.parse(
+        data?.items.find((item) => item.kind === 'oidc')?.fields.grants || '[]'
+      ) as { role: string }[]
+    ).map((g) => g.role)
+  );
   const disabled = busy !== null || data === null;
 
   const editDraft = (update: (current: Draft) => Draft) => {
@@ -914,38 +953,54 @@ export default function OperationsSettings({
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
                       <h3 className="text-sm font-semibold">{provider.name}</h3>
-                      <Badge
-                        variant={savedItem?.enabled ? 'success' : 'default'}
-                      >
-                        {savedItem?.enabled ? 'Enabled' : 'Not enabled'}
-                      </Badge>
+                      {kind !== 'roles' && (
+                        <Badge
+                          variant={savedItem?.enabled ? 'success' : 'default'}
+                        >
+                          {savedItem?.enabled ? 'Enabled' : 'Not enabled'}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {provider.description}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor={`${instanceId}-${kind}-enabled`}
-                      className="text-xs font-medium"
-                    >
-                      Enabled
-                    </label>
-                    <Switch
-                      id={`${instanceId}-${kind}-enabled`}
-                      checked={draft.enabled}
-                      disabled={disabled}
-                      onCheckedChange={(enabled) =>
-                        editDraft((current) => ({ ...current, enabled }))
-                      }
-                    />
-                  </div>
+                  {kind !== 'roles' && (
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor={`${instanceId}-${kind}-enabled`}
+                        className="text-xs font-medium"
+                      >
+                        Enabled
+                      </label>
+                      <Switch
+                        id={`${instanceId}-${kind}-enabled`}
+                        checked={draft.enabled}
+                        disabled={disabled}
+                        onCheckedChange={(enabled) =>
+                          editDraft((current) => ({ ...current, enabled }))
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <fieldset
                   disabled={disabled}
                   className="grid min-w-0 gap-3 md:grid-cols-2"
                 >
+                  {kind === 'roles' && (
+                    <Roles
+                      used={assigned}
+                      value={draft.fields.definitions}
+                      onChange={(definitions) =>
+                        editDraft((current) => ({
+                          ...current,
+                          fields: { definitions },
+                        }))
+                      }
+                    />
+                  )}
                   {provider.fields.map((field) => (
                     <FieldEditor
                       key={field.key}
@@ -963,17 +1018,30 @@ export default function OperationsSettings({
                   ))}
 
                   {kind === 'oidc' && (
-                    <AccountMappings
-                      value={draft.fields.accounts ?? ''}
-                      users={data?.users ?? []}
-                      disabled={disabled}
-                      onChange={(accounts) =>
-                        editDraft((current) => ({
-                          ...current,
-                          fields: { ...current.fields, accounts },
-                        }))
-                      }
-                    />
+                    <>
+                      <RoleGrants
+                        custom={custom}
+                        value={draft.fields.grants ?? ''}
+                        disabled={disabled}
+                        onChange={(grants) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, grants },
+                          }))
+                        }
+                      />
+                      <AccountMappings
+                        value={draft.fields.accounts ?? ''}
+                        users={data?.users.filter((user) => !user.oidc) ?? []}
+                        disabled={disabled}
+                        onChange={(accounts) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, accounts },
+                          }))
+                        }
+                      />
+                    </>
                   )}
 
                   {provider.secrets.map((secret) => {
@@ -1026,7 +1094,8 @@ export default function OperationsSettings({
                   <div className="space-y-2 rounded-md border border-info/20 bg-info/5 p-3 text-xs text-muted-foreground">
                     <p>
                       Allowed groups restrict who can sign in; they do not grant
-                      Dagu roles. Roles come from the mapped local user.
+                      Dagu roles. Without a role rule, only explicit local
+                      bindings can sign in.
                     </p>
                     {savedItem?.enabled && (
                       <a
@@ -1057,22 +1126,24 @@ export default function OperationsSettings({
                   >
                     {provider.testLabel}
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    disabled={disabled || !savedItem}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'Delete this configuration and its stored credentials? Any server defaults will apply again.'
+                  {kind !== 'roles' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={disabled || !savedItem}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'Delete this configuration and its stored credentials? Any server defaults will apply again.'
+                          )
                         )
-                      )
-                        void runAction('delete');
-                    }}
-                  >
-                    Delete configuration
-                  </Button>
+                          void runAction('delete');
+                      }}
+                    >
+                      Delete configuration
+                    </Button>
+                  )}
                 </div>
               </form>
             )}
@@ -1090,7 +1161,7 @@ export default function OperationsSettings({
           <div>
             <h3 className="text-sm font-semibold">Users & roles</h3>
             <p className="text-xs text-muted-foreground">
-              Local users available for OIDC account mappings.
+              Local and SSO users with their effective permission levels.
             </p>
           </div>
           <UsersView users={data?.users ?? []} />

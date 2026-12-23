@@ -16,6 +16,8 @@ import (
 	"time"
 
 	model "github.com/dagucloud/dagu/v2/internal/auth"
+	db "github.com/dagucloud/dagu/v2/internal/persis/store"
+	"github.com/dagucloud/dagu/v2/internal/persis/testutil"
 	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
@@ -199,4 +201,54 @@ func TestPersonalLogin(t *testing.T) {
 			signedIn(t, signIn(t, login, name), name == "group member")
 		})
 	}
+
+	t.Run("provision only matching identities", func(t *testing.T) {
+		users, err := db.NewUserStore(testutil.NewMemoryBackend().Collection("users"))
+		require.NoError(t, err)
+		sessions := authservice.New(users, authservice.Config{TokenSecret: secret})
+		cfg.Accounts = nil
+		cfg.Grants = []PersonalGrant{{Kind: "group", Name: "dagu-admins", Role: model.RoleDeveloper}, {Kind: "group", Name: "users", Role: model.RoleOperator}}
+		write(t, nil)
+		login := open(t, "/base")
+		login.sessions = sessions
+		ctx := t.Context()
+		for _, name := range []string{"no groups", "group wrong case", "group not strings", "wrong audience", "group null"} {
+			signedIn(t, signIn(t, login, name), false)
+		}
+		count, err := users.Count(ctx)
+		require.NoError(t, err)
+		require.Zero(t, count)
+		tokenFor := func(name string) string {
+			loc := signIn(t, login, name)
+			fragment, err := url.ParseQuery(loc.Fragment)
+			require.NoError(t, err)
+			require.NotEmpty(t, fragment.Get("token"))
+			return fragment.Get("token")
+		}
+		first := tokenFor("group member")
+		u, err := sessions.GetUserFromToken(ctx, first)
+		require.NoError(t, err)
+		require.Equal(t, model.RoleDeveloper, u.Role)
+		require.True(t, u.IsOIDCUser())
+		require.Empty(t, u.PasswordHash)
+		cfg.Grants = append(cfg.Grants, PersonalGrant{Kind: "user", Name: "approved", Role: model.RoleViewer})
+		write(t, nil)
+		login = open(t, "/base")
+		login.sessions = sessions
+		for _, name := range []string{"group member", "no groups"} {
+			next, err := sessions.GetUserFromToken(ctx, tokenFor(name))
+			require.NoError(t, err)
+			require.Equal(t, u.ID, next.ID)
+			require.Equal(t, model.RoleViewer, next.Role)
+		}
+		_, err = sessions.GetUserFromToken(ctx, first)
+		require.Error(t, err)
+		count, err = users.Count(ctx)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count)
+		disabled := true
+		_, err = users.Patch(ctx, u.ID, model.UserPatch{IsDisabled: &disabled})
+		require.NoError(t, err)
+		signedIn(t, signIn(t, login, "group member"), false)
+	})
 }

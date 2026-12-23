@@ -1,6 +1,6 @@
-# OpenID Connect sign-in for existing accounts
+# OpenID Connect sign-in and role assignments
 
-This fork adds an optional login button to the built-in sign-in page. It supports one HTTPS issuer, including a Keycloak realm. It does not provision users, grant roles, synchronize groups, or change the upstream licensed integrations.
+This fork adds an optional login button to the built-in sign-in page. It supports one HTTPS issuer, including a Keycloak realm. See [Operations settings](docs/automation/operations-settings.md) for role assignments and automatic account creation. The legacy explicit binding example below continues to work.
 
 ## Configure
 
@@ -24,7 +24,7 @@ Example for a server mounted at the root of its domain
 }
 ```
 
-For a base path of `/ops`, register and configure `https://workflows.example.org/ops/personal-oidc/callback`. Use the issuer exactly as returned by discovery. Only the `openid` scope is requested. The app uses its existing local session lifetime. Logging out of Dagu does not sign out of the identity provider. Removing a binding or revoking upstream access does not invalidate previously issued local sessions.
+For a base path of `/ops`, register and configure `https://workflows.example.org/ops/personal-oidc/callback`. Use the issuer exactly as returned by discovery. The client requests `openid` and `profile`. The app uses its existing local session lifetime. Logging out of Dagu does not sign out of the identity provider. Removing a binding or revoking upstream access does not invalidate previously issued local sessions.
 
 The file is read at startup. An invalid file fails startup. An unreachable provider only affects the OIDC flow. To disable this integration, remove the environment variable and restart. No database migration is required.
 

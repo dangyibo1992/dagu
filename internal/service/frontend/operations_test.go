@@ -90,6 +90,27 @@ func TestOperationsSettings(t *testing.T) {
 	v.Enabled = false
 	save(4, 200)
 	require.Nil(t, op.login())
+	roles := opssettings.Item{Kind: "roles", Enabled: true, Fields: map[string]string{"definitions": `[{"id":"custom-1","name":"Team","level":"operator"}]`}}
+	b, err := json.Marshal(map[string]any{"revision": 5, "item": roles})
+	require.NoError(t, err)
+	call("PUT", string(b), 200)
+	delete(v.Fields, "accounts")
+	v.Fields["grants"] = `[{"kind":"group","name":"finance","role":"custom-1"}]`
+	v.Enabled = true
+	save(6, 200)
+	require.NotNil(t, op.login())
+	call("DELETE", `{"revision":7,"kind":"roles"}`, 400)
+	roles.Fields["definitions"] = `[{"id":"custom-1","name":"Other","level":"developer"}]`
+	b, err = json.Marshal(map[string]any{"revision": 7, "item": roles})
+	require.NoError(t, err)
+	call("PUT", string(b), 200)
+	grants, err := resolveGrants(roles, v)
+	require.NoError(t, err)
+	require.Equal(t, model.RoleDeveloper, grants[0].Role)
+	v.Fields["grants"] = `[{"kind":"group","name":"finance","role":"bad"}]`
+	save(8, 400)
+	v.Fields["grants"] = `[{"kind":"user","name":"alice","role":"operator"},{"kind":"user","name":"alice","role":"admin"}]`
+	save(8, 400)
 	require.NoError(t, os.WriteFile(key, []byte(strings.Repeat("Y", 40)), 0600))
 	call("GET", "", 503)
 }

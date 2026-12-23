@@ -42,7 +42,8 @@ type opsRequest struct {
 type schema struct{ fields, secrets []string }
 
 var schemas = map[string]schema{
-	"oidc":          {[]string{"issuer", "client_id", "redirect_uri", "accounts", "allowedGroups"}, []string{"client_secret"}},
+	"roles":         {[]string{"definitions"}, nil},
+	"oidc":          {[]string{"issuer", "client_id", "redirect_uri", "accounts", "allowedGroups", "grants"}, []string{"client_secret"}},
 	"cloudtools":    {[]string{"url", "account"}, []string{"token"}},
 	"vault_approle": {[]string{"url", "path", "field"}, []string{"role_id", "secret_id"}},
 	"custom":        {[]string{"name"}, []string{"value"}},
@@ -76,18 +77,23 @@ func (o *operations) login() *auth.PersonalLogin {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.cached == nil || state.Revision != o.revision {
-		o.cached, _ = o.newLogin(item)
+		o.cached, _ = o.newLogin(item, state.Items["roles"])
 		o.revision = state.Revision
 	}
 	return o.cached
 }
-func (o *operations) newLogin(v opssettings.Item) (*auth.PersonalLogin, error) {
+func (o *operations) newLogin(v, roles opssettings.Item) (*auth.PersonalLogin, error) {
 	f := v.Fields
 	var accounts map[string]string
-	if json.Unmarshal([]byte(f["accounts"]), &accounts) != nil || len(accounts) == 0 {
-		return nil, errors.New("bind at least one subject to a local account")
+	if f["accounts"] != "" && json.Unmarshal([]byte(f["accounts"]), &accounts) != nil {
+		return nil, errors.New("invalid subject bindings")
 	}
 	settings := map[string]any{"issuer": f["issuer"], "client_id": f["client_id"], "client_secret": v.Secrets["client_secret"], "redirect_uri": f["redirect_uri"], "accounts": accounts}
+	grants, err := resolveGrants(roles, v)
+	if err != nil {
+		return nil, err
+	}
+	settings["grants"] = grants
 	if f["allowedGroups"] != "" {
 		groups := strings.Split(f["allowedGroups"], ",")
 		for i := range groups {
@@ -158,8 +164,18 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		opsError(w, 400, "Unknown integration")
 		return
 	}
+	if item.Kind == "roles" {
+		roles := item
+		if action == "delete" {
+			roles = opssettings.Item{}
+		}
+		if _, err := resolveGrants(roles, st.Items["oidc"]); err != nil {
+			opsError(w, 400, err.Error())
+			return
+		}
+	}
 	if action != "delete" {
-		if err := o.prepare(&item, st.Items[item.Kind], users, r.Method == "POST"); err != nil {
+		if err := o.prepare(&item, st.Items[item.Kind], st.Items["roles"], users, r.Method == "POST"); err != nil {
 			opsError(w, 400, err.Error())
 			return
 		}
@@ -168,7 +184,7 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
 		action = "test"
-		if err := o.test(ctx, item); err != nil {
+		if err := o.test(ctx, item, st.Items["roles"]); err != nil {
 			action = "test_failed"
 		}
 	}
@@ -186,7 +202,7 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "test" {
-		msg := map[string]string{"oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found."}[item.Kind]
+		msg := map[string]string{"roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found."}[item.Kind]
 		if msg == "" {
 			msg = "Credential lookup succeeded."
 		}
@@ -210,14 +226,14 @@ func writeSettings(w http.ResponseWriter, st opssettings.State, users []*model.U
 	slices.SortFunc(items, func(a, b opssettings.Item) int { return strings.Compare(a.Kind, b.Kind) })
 	list := []map[string]any{}
 	for _, u := range users {
-		if u != nil && u.CanUsePassword() {
-			list = append(list, map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "disabled": u.IsDisabled})
+		if u != nil && (u.CanUsePassword() || u.IsOIDCUser()) {
+			list = append(list, map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "disabled": u.IsDisabled, "oidc": u.IsOIDCUser()})
 		}
 	}
 	replyOps(w, 200, map[string]any{"items": items, "users": list, "revision": st.Revision, "audit": st.Audit})
 }
 
-func (o *operations) prepare(v *opssettings.Item, old opssettings.Item, users []*model.User, test bool) error {
+func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, users []*model.User, test bool) error {
 	schema := schemas[v.Kind]
 	if len(v.Configured) > 0 {
 		return errors.New("unexpected configured fields")
@@ -258,7 +274,7 @@ func (o *operations) prepare(v *opssettings.Item, old opssettings.Item, users []
 	}
 	f := v.Fields
 	for _, k := range schema.fields {
-		if k == "allowedGroups" || (!test && (k == "account" || k == "path" || k == "field")) {
+		if k == "accounts" || k == "grants" || k == "allowedGroups" || (!test && (k == "account" || k == "path" || k == "field")) {
 			continue
 		}
 		if f[k] == "" {
@@ -271,11 +287,11 @@ func (o *operations) prepare(v *opssettings.Item, old opssettings.Item, users []
 		if !opssettings.HTTPS(expected) || f["redirect_uri"] != expected {
 			return errors.New("callback must match the server public URL and callback path")
 		}
-		if _, err := o.newLogin(*v); err != nil {
-			return errors.New("check issuer, callback, group names and subject mappings")
+		if _, err := o.newLogin(*v, roles); err != nil {
+			return errors.New("check issuer, callback and RBAC rules. Add a group or user grant and avoid duplicate entries")
 		}
 		var accounts map[string]string
-		if json.Unmarshal([]byte(f["accounts"]), &accounts) != nil {
+		if f["accounts"] != "" && json.Unmarshal([]byte(f["accounts"]), &accounts) != nil {
 			return errors.New("invalid account mappings")
 		}
 		for _, id := range accounts {
@@ -299,10 +315,12 @@ func (o *operations) prepare(v *opssettings.Item, old opssettings.Item, users []
 	}
 	return nil
 }
-func (o *operations) test(ctx context.Context, v opssettings.Item) error {
+func (o *operations) test(ctx context.Context, v, roles opssettings.Item) error {
 	switch v.Kind {
+	case "roles":
+		return nil
 	case "oidc":
-		login, err := o.newLogin(v)
+		login, err := o.newLogin(v, roles)
 		if err != nil {
 			return err
 		}

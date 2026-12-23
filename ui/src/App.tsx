@@ -1355,6 +1355,14 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             }
                                           />
                                           <Route
+                                            path="/administration/roles"
+                                            element={
+                                              <AdminElement>
+                                                <OperationsPage roles />
+                                              </AdminElement>
+                                            }
+                                          />
+                                          <Route
                                             path="/projects"
                                             element={
                                               <ProjectsAdminElement>

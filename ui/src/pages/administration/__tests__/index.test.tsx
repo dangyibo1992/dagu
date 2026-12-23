@@ -61,7 +61,10 @@ describe('AdministrationPage', () => {
     expect(
       screen.getByRole('link', { name: /^settings.*SSO/i })
     ).toHaveAttribute('href', '/administration/operations');
-    expect(screen.getByRole('link', { name: /users/i })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', { name: /^role management/i })
+    ).toHaveAttribute('href', '/administration/roles');
+    expect(screen.getByRole('link', { name: /^users/i })).toHaveAttribute(
       'href',
       '/users'
     );

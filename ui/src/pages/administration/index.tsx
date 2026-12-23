@@ -100,6 +100,11 @@ export default function AdministrationPage(): React.ReactElement {
         ...(config.authMode === 'builtin' && selectedRemoteNode === 'local'
           ? [
               {
+                to: '/administration/roles',
+                label: t('administration.roles'),
+                description: t('administration.rolesDescription'),
+              },
+              {
                 to: '/administration/operations',
                 label: t('navigation.settings'),
                 description: t('administration.operationsDescription'),

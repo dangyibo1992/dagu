@@ -171,6 +171,9 @@ export const messages = {
       'License, Dagu Cloud connection, monitoring, and remote MCP.',
     'administration.operationsDescription':
       'Configure SSO, credentials, Git and webhooks. View the audit log.',
+    'administration.roles': 'Role management',
+    'administration.rolesDescription':
+      'Create roles for OIDC groups and users.',
     'administration.security': 'Security',
     'administration.usersDescription': 'Manage accounts and roles.',
     'administration.projectsDescription':
@@ -381,6 +384,8 @@ export const messages = {
     'home.licenseDescription': '许可证、Dagu Cloud 连接、监控和远程 MCP。',
     'administration.operationsDescription':
       '配置 SSO、凭证、Git 和 Webhook 通知，查看审计记录。',
+    'administration.roles': '角色管理',
+    'administration.rolesDescription': '创建角色，为 OIDC 组和用户分配权限。',
     'administration.security': '安全',
     'administration.usersDescription': '管理账户和角色。',
     'administration.projectsDescription': '创建和删除项目，并更改其显示名称。',
@@ -596,6 +601,9 @@ export const messages = {
       'ライセンス、Dagu Cloud との接続、監視、リモート MCP。',
     'administration.operationsDescription':
       'SSO、認証情報、Git、Webhook を設定し、監査ログを確認します。',
+    'administration.roles': 'ロール管理',
+    'administration.rolesDescription':
+      'OIDC グループとユーザーのロールを作成します。',
     'administration.security': 'セキュリティ',
     'administration.usersDescription': 'アカウントとロールを管理します。',
     'administration.projectsDescription':
@@ -819,6 +827,9 @@ export const messages = {
       'Lizenz, Verbindung zu Dagu Cloud, Überwachung und Remote-MCP.',
     'administration.operationsDescription':
       'SSO, Anmeldedaten, Git und Webhooks konfigurieren und Audit-Protokoll ansehen.',
+    'administration.roles': 'Rollenverwaltung',
+    'administration.rolesDescription':
+      'Rollen für OIDC-Gruppen und Benutzer erstellen.',
     'administration.security': 'Sicherheit',
     'administration.usersDescription': 'Konten und Rollen verwalten.',
     'administration.projectsDescription':
@@ -1050,6 +1061,9 @@ export const messages = {
       'Licence, connexion à Dagu Cloud, supervision et MCP distant.',
     'administration.operationsDescription':
       'Configurer le SSO, les identifiants, Git et les webhooks. Consulter le journal d’audit.',
+    'administration.roles': 'Gestion des rôles',
+    'administration.rolesDescription':
+      'Créer des rôles pour les groupes et utilisateurs OIDC.',
     'administration.security': 'Sécurité',
     'administration.usersDescription': 'Gérer les comptes et les rôles.',
     'administration.projectsDescription':

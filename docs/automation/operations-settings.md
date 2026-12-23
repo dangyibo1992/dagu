@@ -13,7 +13,9 @@ The server and local workers need the same mounted paths. Tasks run as the proce
 ## Sign-in
 
 1. Register an OIDC confidential client with authorization code flow and PKCE. Copy the displayed redirect URI into the provider. It must match the public HTTPS URL of this server followed by /personal-oidc/callback.
-2. Enter the issuer, client ID and client secret. Bind each exact sub claim to an existing active user. Roles come from the local user. Optional allowed groups require a matching entry in the verified ID token's groups array.
+2. Enter the issuer, client ID and client secret. Open **Administration → Role management** to create named roles with cumulative Dagu permission levels. Save the role before assigning it. On the OIDC tab, add a rule matching an exact group from the verified groups array or an individual subject (sub). Select a built-in or saved role. An individual rule overrides group grants. The highest matched group role wins. Allowed groups is an optional extra restriction on all sign-ins.
+
+   A matched identity receives a passwordless account keyed by issuer and subject. An unmatched identity cannot sign in or create an account. The next successful login synchronizes its permission level. Existing sessions are not immediately revoked by policy edits. Disable the account for immediate denial. Explicit local bindings are optional and retain their local permissions. With rules configured, the effective level must also match the bound account. Remove references before deleting a role.
 3. Test discovery. This checks issuer metadata only. Enable and save, then test sign-in from a private browser window. Keep the original password session open. Disabling takes effect for subsequent logins.
 
 ## Task integration

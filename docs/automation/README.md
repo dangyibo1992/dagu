@@ -5,7 +5,7 @@ The [capability matrix](capabilities.md) describes the starting point. This bran
 | Component | Intended use | Boundary |
 | --- | --- | --- |
 | [Operations settings](operations-settings.md) | Configure integrations and inspect recent changes from Settings | One server writer, trusted workflows and a separate mounted encryption key. |
-| [Personal OIDC](../../PERSONAL_OIDC.md) | Require an exact match in a verified groups claim in addition to a subject binding | No role grants or group synchronization. Existing sessions keep their local lifetime. |
+| [Personal OIDC](../../PERSONAL_OIDC.md) | Require an exact match in a verified groups claim in addition to a subject binding | Optional user and group rules create accounts for matching identities. |
 | [CloudTools](cloudtools.md) | Fetch a batch of direct secret references once per resolution | Set the admin endpoint and token file on the worker. Prefer individual fields. |
 | [Vault AppRole](vault-approle.md) | Log in to read a KV v2 field | Use short-lived, narrowly scoped roles. Each resolution can consume a Secret ID use. |
 | [Git publication](git-publish.md) | Publish a local, pinned commit with atomic version switching | Provide a trusted, single writer and mount the output read-only for Dagu. YAML validation does not verify command safety. |

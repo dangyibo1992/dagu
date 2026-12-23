@@ -21,7 +21,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// PersonalLogin binds a single issuer's subjects to existing local accounts,
+// PersonalLogin accepts explicit local bindings and OIDC RBAC grants,
 // optionally only for members of configured groups.
 type PersonalLogin struct {
 	cfg       personalConfig
@@ -32,7 +32,14 @@ type PersonalLogin struct {
 	client    *http.Client
 }
 
+type PersonalGrant struct {
+	Kind string     `json:"kind"`
+	Name string     `json:"name"`
+	Role model.Role `json:"role"`
+}
+
 type personalConfig struct {
+	Grants        []PersonalGrant   `json:"grants,omitempty"`
 	Issuer        string            `json:"issuer"`
 	ClientID      string            `json:"client_id"`
 	ClientSecret  string            `json:"client_secret"`
@@ -42,6 +49,7 @@ type personalConfig struct {
 }
 
 type personalSessions interface {
+	ProvisionPersonalOIDC(context.Context, string, string, string, model.Role) (*model.User, error)
 	GetUser(context.Context, string) (*model.User, error)
 	GenerateToken(*model.User) (*authservice.TokenResult, error)
 }
@@ -63,12 +71,20 @@ func LoadPersonalLogin(file, base string, svc personalSessions) (*PersonalLogin,
 // NewPersonalLogin validates an in-memory configuration without a plaintext file.
 func NewPersonalLogin(data []byte, base string, svc personalSessions) (*PersonalLogin, error) {
 	var cfg personalConfig
-	if json.Unmarshal(data, &cfg) != nil || !httpsEndpoint(cfg.Issuer) || strings.Contains(cfg.Issuer, "?") || !httpsEndpoint(cfg.Redirect) || cfg.ClientID == "" || cfg.ClientSecret == "" || len(cfg.Accounts) == 0 {
+	if json.Unmarshal(data, &cfg) != nil || !httpsEndpoint(cfg.Issuer) || strings.Contains(cfg.Issuer, "?") || !httpsEndpoint(cfg.Redirect) || cfg.ClientID == "" || cfg.ClientSecret == "" || len(cfg.Accounts) == 0 && len(cfg.Grants) == 0 {
 		return nil, errors.New("invalid personal OIDC settings")
 	}
 	u, _ := url.Parse(cfg.Redirect)
 	if u.RequestURI() != pathutil.BuildPublicEndpointPath(base, "personal-oidc/callback") {
 		return nil, errors.New("personal OIDC redirect URI must match the callback path")
+	}
+	seen := make(map[[2]string]bool)
+	for _, g := range cfg.Grants {
+		key := [2]string{g.Kind, g.Name}
+		if (g.Kind != "user" && g.Kind != "group") || g.Name == "" || g.Name != strings.TrimSpace(g.Name) || !g.Role.Valid() || seen[key] {
+			return nil, errors.New("invalid or duplicate OIDC grant")
+		}
+		seen[key] = true
 	}
 	for subject, id := range cfg.Accounts {
 		if strings.TrimSpace(subject) == "" || strings.TrimSpace(id) == "" {
@@ -119,7 +135,7 @@ func (p *PersonalLogin) discover(ctx context.Context) (*oidc.Provider, error) {
 }
 
 func (p *PersonalLogin) oauth(provider *oidc.Provider) *oauth2.Config {
-	return &oauth2.Config{ClientID: p.cfg.ClientID, ClientSecret: p.cfg.ClientSecret, RedirectURL: p.cfg.Redirect, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID}}
+	return &oauth2.Config{ClientID: p.cfg.ClientID, ClientSecret: p.cfg.ClientSecret, RedirectURL: p.cfg.Redirect, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile"}}
 }
 
 const personalCookie = "__Host-dagu-personal-oidc"
@@ -148,8 +164,7 @@ func (p *PersonalLogin) Start(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, p.oauth(provider).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
-// Callback uses only the verified ID token: its subject and, when allowedGroups is
-// set, its groups claim. It never uses an email or display name.
+// Callback authorizes with verified subjects and groups only.
 func (p *PersonalLogin) Callback(w http.ResponseWriter, r *http.Request) {
 	personalHeaders(w)
 	http.SetCookie(w, &http.Cookie{Name: personalCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
@@ -195,13 +210,34 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	if len(p.cfg.AllowedGroups) > 0 && !personalGroupAllowed(id, p.cfg.AllowedGroups) {
 		return ""
 	}
-	uid, ok := p.cfg.Accounts[id.Subject]
-	if !ok {
+	if strings.TrimSpace(id.Subject) == "" {
 		return ""
 	}
-	user, err := p.sessions.GetUser(ctx, uid)
-	if err != nil || user == nil || user.ID != uid || user.IsDisabled || !user.CanUsePassword() {
-		return ""
+	role := p.roleFor(id)
+	var user *model.User
+	if uid, bound := p.cfg.Accounts[id.Subject]; bound {
+		user, err = p.sessions.GetUser(ctx, uid)
+		if err != nil || user == nil || user.ID != uid || user.IsDisabled || !user.CanUsePassword() || !user.Role.Valid() {
+			return ""
+		}
+		// A legacy binding cannot bypass an active role policy or elevate the grant.
+		if len(p.cfg.Grants) > 0 && user.Role != role {
+			return ""
+		}
+	} else {
+		if !role.Valid() {
+			return ""
+		}
+		var profile struct {
+			Username string `json:"preferred_username"`
+		}
+		if id.Claims(&profile) != nil {
+			return ""
+		}
+		user, err = p.sessions.ProvisionPersonalOIDC(ctx, id.Issuer, id.Subject, profile.Username, role)
+		if err != nil || user == nil || user.IsDisabled || user.Role != role {
+			return ""
+		}
 	}
 	result, err := p.sessions.GenerateToken(user)
 	if err != nil {
@@ -235,4 +271,19 @@ func personalGroupAllowed(id *oidc.IDToken, allowed []string) bool {
 func (p *PersonalLogin) CheckDiscovery(ctx context.Context) error {
 	_, err := p.discover(ctx)
 	return err
+}
+
+// An explicit subject overrides group grants. Rank group matches independently
+// of the order used by the provider or the administrator.
+func (p *PersonalLogin) roleFor(id *oidc.IDToken) model.Role {
+	role := model.RoleNone
+	for _, g := range p.cfg.Grants {
+		if g.Kind == "user" && id.Subject == g.Name {
+			return g.Role
+		}
+		if g.Kind == "group" && g.Role.Outranks(role) && personalGroupAllowed(id, []string{g.Name}) {
+			role = g.Role
+		}
+	}
+	return role
 }

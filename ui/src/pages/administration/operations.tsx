@@ -7,7 +7,11 @@ import OperationsSettings from '@/pages/settings/operations';
 import React from 'react';
 import { Link, Navigate } from 'react-router-dom';
 
-export default function OperationsPage(): React.ReactElement {
+export default function OperationsPage({
+  roles = false,
+}: {
+  roles?: boolean;
+}): React.ReactElement {
   const config = useConfig();
   const { setTitle, selectedRemoteNode } = React.useContext(AppBarContext);
   const { t } = useI18n();
@@ -31,7 +35,11 @@ export default function OperationsPage(): React.ReactElement {
         <Link to="/users">{t('navigation.users')}</Link>
         {config.gitSyncEnabled && <Link to="/git-sync">Git Sync</Link>}
       </nav>
-      <OperationsSettings basePath={config.basePath} />
+      <OperationsSettings
+        key={String(roles)}
+        initialTab={roles ? 'roles' : 'oidc'}
+        basePath={config.basePath}
+      />
     </div>
   );
 }
