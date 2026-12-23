@@ -75,6 +75,7 @@ export type Config = {
   authMode: AuthMode;
   setupRequired: boolean;
   oidcEnabled: boolean;
+  personalLoginEnabled?: boolean;
   oidcButtonLabel: string;
   proxyEnabled: boolean;
   proxyButtonLabel: string;

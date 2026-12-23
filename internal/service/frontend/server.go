@@ -173,6 +173,7 @@ type Server struct {
 	httpServer           *http.Server
 	funcsConfig          funcsConfig
 	builtinOIDCCfg       *auth.BuiltinOIDCConfig
+	personalLogin        *auth.PersonalLogin
 	trustedProxyCfg      *auth.TrustedProxyLoginConfig
 	connectEngine        *connect.Engine
 	connectEvents        *ConnectEvents
@@ -660,6 +661,16 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	}
 
 	var authSvc *authservice.Service
+	var personalLogin *auth.PersonalLogin
+	if file := os.Getenv("DAGU_PERSONAL_OIDC_FILE"); file != "" {
+		if cfg.Server.Auth.Mode != config.AuthModeBuiltin || stores.AuthService == nil {
+			return nil, errors.New("personal OIDC requires builtin authentication")
+		}
+		personalLogin, err = auth.LoadPersonalLogin(file, evaluatedBasePath, stores.AuthService)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if cfg.Server.Auth.Mode == config.AuthModeBuiltin {
 		if stores.AuthService == nil || stores.UserStore == nil {
 			return nil, errors.New("builtin auth persistence is not configured")
@@ -929,6 +940,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	srv := &Server{
 		config:               cfg,
 		builtinOIDCCfg:       builtinOIDCCfg,
+		personalLogin:        personalLogin,
 		trustedProxyCfg:      trustedProxyCfg,
 		connectEngine:        stores.Connect,
 		connectEvents:        stores.ConnectEvents,
@@ -965,6 +977,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 			Paths:                 cfg.Paths,
 			AuthMode:              cfg.Server.Auth.Mode,
 			OIDCEnabled:           oidcEnabled,
+			PersonalLoginEnabled:  personalLogin != nil,
 			OIDCButtonLabel:       oidcButtonLabel,
 			ProxyEnabled:          cfg.Server.Auth.Proxy.Enabled,
 			ProxyButtonLabel:      cfg.Server.Auth.Proxy.ButtonLabel,
@@ -1707,6 +1720,10 @@ func (srv *Server) setupRoutes(ctx context.Context, r *chi.Mux) error {
 
 	srv.setupAssetRoutes(r, basePath)
 	srv.setupOIDCRoutes(r, basePath)
+	if srv.personalLogin != nil {
+		r.Get(pathutil.BuildPublicEndpointPath(basePath, "personal-oidc/start"), srv.personalLogin.Start)
+		r.Get(pathutil.BuildPublicEndpointPath(basePath, "personal-oidc/callback"), srv.personalLogin.Callback)
+	}
 
 	indexHandler := srv.useTemplate(ctx, "index.gohtml", "index")
 	r.Route("/", func(r chi.Router) {

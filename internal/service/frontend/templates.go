@@ -158,6 +158,7 @@ type funcsConfig struct {
 	Paths                 config.PathsConfig
 	AuthMode              config.AuthMode
 	OIDCEnabled           bool
+	PersonalLoginEnabled  bool
 	OIDCButtonLabel       string
 	ProxyEnabled          bool
 	ProxyButtonLabel      string
@@ -237,6 +238,7 @@ func defaultFunctions(cfg *funcsConfig) template.FuncMap {
 		"permissionsRunDags":   func() string { return boolStr(cfg.Permissions[config.PermissionRunDAGs]) },
 
 		// Feature toggle functions
+		"personalLoginEnabled": func() string { return boolStr(cfg.PersonalLoginEnabled) },
 		"oidcEnabled": func() string {
 			if !cfg.OIDCEnabled {
 				return "false"

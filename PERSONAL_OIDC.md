@@ -1,0 +1,40 @@
+# OpenID Connect sign-in for existing accounts
+
+This fork adds an optional login button to the built-in sign-in page. It supports one HTTPS issuer, including a Keycloak realm. It does not provision users, grant roles, synchronize groups, or change the upstream licensed integrations.
+
+## Configure
+
+1. Build this branch with `make build`. Run Dagu behind HTTPS with `auth.mode: builtin`. Complete local setup first and keep a separate local recovery account.
+2. Create a confidential OpenID Connect client with the authorization code flow and PKCE S256. In Keycloak enable Client authentication and Standard flow. Register the exact callback URL below, including any Dagu base path. Do not use a wildcard.
+3. Get the issuer's verified `sub` for this client and the corresponding existing local Dagu account ID (the user record's `id` field). Each mapping permits signing in as that account, with **all its existing permissions**. Community accounts may have administrative access. Never bind by email or username.
+4. Store a JSON file outside Git and the workflow tree. Mount it as a read-only secret and set `DAGU_PERSONAL_OIDC_FILE` to its absolute path on the web server. Keep untrusted workflows on separate workers without this mount. A process running as the server user on the same host can read that user's files.
+5. Restart the server. Choose **OpenID Connect** on the sign-in page. Verify that an unmapped identity fails and that local sign-in still works.
+
+Example for a server mounted at the root of its domain
+
+```json
+{
+  "issuer": "https://id.example.org/realms/example",
+  "client_id": "dagu-local",
+  "client_secret": "replace-at-deployment",
+  "redirect_uri": "https://workflows.example.org/personal-oidc/callback",
+  "accounts": {
+    "provider-subject-for-this-client": "existing-dagu-user-id"
+  }
+}
+```
+
+For a base path of `/ops`, register and configure `https://workflows.example.org/ops/personal-oidc/callback`. Use the issuer exactly as returned by discovery. Only the `openid` scope is requested. The app uses its existing local session lifetime. Logging out of Dagu does not sign out of the identity provider. Removing a binding or revoking upstream access does not invalidate previously issued local sessions.
+
+The file is read at startup. An invalid file fails startup. An unreachable provider only affects the OIDC flow. To disable this integration, remove the environment variable and restart. No database migration is required.
+
+## Checks
+
+```sh
+go test ./internal/service/frontend/auth ./internal/service/frontend
+cd ui
+pnpm install --frozen-lockfile
+pnpm test src/pages/__tests__/login.test.tsx
+pnpm typecheck
+pnpm build
+```

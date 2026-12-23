@@ -113,6 +113,19 @@ function renderLogin(config: Config) {
   );
 }
 
+it('shows the personal OIDC link under the configured base path', () => {
+  renderLogin(makeConfig({ personalLoginEnabled: true }));
+  expect(screen.getByRole('link', { name: 'OpenID Connect' })).toHaveAttribute(
+    'href',
+    '/dagu/personal-oidc/start'
+  );
+});
+
+it('hides personal OIDC when unconfigured', () => {
+  renderLogin(makeConfig());
+  expect(screen.queryByRole('link', { name: 'OpenID Connect' })).toBeNull();
+});
+
 function CurrentLocation() {
   const { pathname, search, hash } = useLocation();
   return <p data-testid="location">{pathname + search + hash}</p>;

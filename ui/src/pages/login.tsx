@@ -103,7 +103,8 @@ export default function LoginPage() {
     window.location.href = `${config.basePath}/oidc-login`;
   };
 
-  const externalLoginEnabled = config.oidcEnabled || config.proxyEnabled;
+  const externalLoginEnabled =
+    config.personalLoginEnabled || config.oidcEnabled || config.proxyEnabled;
 
   // Only built-in authentication has a sign-in page.
   if (config.authMode !== 'builtin') {
@@ -181,6 +182,15 @@ export default function LoginPage() {
               </span>
             </div>
           </div>
+
+          {config.personalLoginEnabled && (
+            <Button asChild variant="outline" className="w-full h-9">
+              <a href={`${config.basePath}/personal-oidc/start`}>
+                <KeyRound className="h-4 w-4" />
+                OpenID Connect
+              </a>
+            </Button>
+          )}
 
           {config.oidcEnabled && (
             <Button
