@@ -66,7 +66,7 @@ func TestPersonalLogin(t *testing.T) {
 			http.Error(w, "bad PKCE", 400)
 			return
 		}
-		claims := jwt.MapClaims{"iss": server.URL, "aud": "test-client", "sub": "approved", "exp": time.Now().Add(time.Minute).Unix(), "nonce": code.Get("nonce")}
+		claims := jwt.MapClaims{"preferred_username": "alice+ops@example.org", "iss": server.URL, "aud": "test-client", "sub": "approved", "exp": time.Now().Add(time.Minute).Unix(), "nonce": code.Get("nonce")}
 		if value, ok := groups[code.Get("case")]; ok {
 			claims["groups"] = value
 		}
@@ -229,6 +229,7 @@ func TestPersonalLogin(t *testing.T) {
 		u, err := sessions.GetUserFromToken(ctx, first)
 		require.NoError(t, err)
 		require.Equal(t, model.RoleDeveloper, u.Role)
+		require.Equal(t, "alice+ops@example.org", u.Username)
 		require.True(t, u.IsOIDCUser())
 		require.Empty(t, u.PasswordHash)
 		cfg.Grants = append(cfg.Grants, PersonalGrant{Kind: "user", Name: "approved", Role: model.RoleViewer})

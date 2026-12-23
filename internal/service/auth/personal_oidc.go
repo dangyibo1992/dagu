@@ -4,6 +4,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"net/mail"
 	"regexp"
 	"strings"
 
@@ -70,10 +71,33 @@ func (s *Service) ProvisionPersonalOIDC(ctx context.Context, issuer, subject, hi
 				return ErrUserDisabled
 			}
 		}
+		// Migrate generated names only. A conflicting mailbox never links identities.
+		if canAdoptMailbox(u, hint) {
+			if err = held(); err != nil {
+				return err
+			}
+			renamed, renameErr := s.store.Patch(ctx, u.ID, auth.UserPatch{Username: &hint})
+			if renameErr == nil {
+				u = renamed
+			} else if !errors.Is(renameErr, auth.ErrUserAlreadyExists) {
+				return renameErr
+			}
+		}
 		user = u
 		return nil
 	})
 	return user, err
+}
+
+func canAdoptMailbox(u *auth.User, hint string) bool {
+	if len(u.ID) < 8 || len(hint) > 254 || strings.Contains(u.Username, "@") {
+		return false
+	}
+	if !strings.HasPrefix(u.Username, "sso-") || !strings.HasSuffix(u.Username, "-"+u.ID[:8]) {
+		return false
+	}
+	addr, err := mail.ParseAddress(hint)
+	return err == nil && addr.Address == hint
 }
 
 // SetSSODisabled does not delegate role, credential or administrator management.

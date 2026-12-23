@@ -2137,3 +2137,25 @@ func BenchmarkService_ValidateAPIKey_DigestPath(b *testing.B) {
 		b.Fatal(firstErr)
 	}
 }
+
+func TestPersonalMailboxMigration(t *testing.T) {
+	svc, cleanup := setupTestService(t)
+	defer cleanup()
+	ctx := t.Context()
+	login := func(subject, hint string) *auth.User {
+		u, err := svc.ProvisionPersonalOIDC(ctx, "https://example.org", subject, hint, auth.RoleViewer)
+		require.NoError(t, err)
+		return u
+	}
+	old := login("one", "alice")
+	email := "alice.with.a.very.long.name+operations@example.org"
+	next := login("one", email)
+	require.Equal(t, old.ID, next.ID)
+	require.Equal(t, email, next.Username)
+	require.Equal(t, old.Role, next.Role)
+	second := login("two", email)
+	require.NotEqual(t, next.ID, second.ID)
+	require.NotEqual(t, email, second.Username)
+	require.Equal(t, second.Username, login("two", email).Username)
+	require.Equal(t, email, login("one", "different@example.org").Username)
+}
