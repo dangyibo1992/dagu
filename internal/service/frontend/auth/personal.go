@@ -57,6 +57,11 @@ func LoadPersonalLogin(file, base string, svc personalSessions) (*PersonalLogin,
 	if err != nil {
 		return nil, errors.New("cannot read personal OIDC settings")
 	}
+	return NewPersonalLogin(data, base, svc)
+}
+
+// NewPersonalLogin validates an in-memory configuration without a plaintext file.
+func NewPersonalLogin(data []byte, base string, svc personalSessions) (*PersonalLogin, error) {
 	var cfg personalConfig
 	if json.Unmarshal(data, &cfg) != nil || !httpsEndpoint(cfg.Issuer) || strings.Contains(cfg.Issuer, "?") || !httpsEndpoint(cfg.Redirect) || cfg.ClientID == "" || cfg.ClientSecret == "" || len(cfg.Accounts) == 0 {
 		return nil, errors.New("invalid personal OIDC settings")
@@ -224,4 +229,10 @@ func personalGroupAllowed(id *oidc.IDToken, allowed []string) bool {
 		matched = matched || slices.Contains(allowed, *group)
 	}
 	return matched
+}
+
+// CheckDiscovery verifies the issuer and HTTPS endpoints before saving.
+func (p *PersonalLogin) CheckDiscovery(ctx context.Context) error {
+	_, err := p.discover(ctx)
+	return err
 }

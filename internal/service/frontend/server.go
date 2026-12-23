@@ -1720,7 +1720,25 @@ func (srv *Server) setupRoutes(ctx context.Context, r *chi.Mux) error {
 
 	srv.setupAssetRoutes(r, basePath)
 	srv.setupOIDCRoutes(r, basePath)
-	if srv.personalLogin != nil {
+	if srv.config.Server.Auth.Mode == config.AuthModeBuiltin && srv.authService != nil && !srv.config.Server.Auth.External.Enabled {
+		op := &operations{users: srv.authService, session: srv, base: basePath, public: srv.config.Server.PublicURL}
+		op.routes(r)
+		srv.funcsConfig.PersonalLoginActive = func() bool { return op.login() != nil }
+		for _, endpoint := range []string{"start", "callback"} {
+			r.Get(pathutil.BuildPublicEndpointPath(basePath, "personal-oidc/"+endpoint), func(w http.ResponseWriter, req *http.Request) {
+				login := op.login()
+				if login == nil {
+					http.NotFound(w, req)
+					return
+				}
+				if endpoint == "start" {
+					login.Start(w, req)
+				} else {
+					login.Callback(w, req)
+				}
+			})
+		}
+	} else if srv.personalLogin != nil {
 		r.Get(pathutil.BuildPublicEndpointPath(basePath, "personal-oidc/start"), srv.personalLogin.Start)
 		r.Get(pathutil.BuildPublicEndpointPath(basePath, "personal-oidc/callback"), srv.personalLogin.Callback)
 	}

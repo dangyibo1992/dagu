@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	secretref "github.com/dagucloud/dagu/v2/internal/secret/ref"
 )
 
@@ -48,6 +49,7 @@ func init() {
 // endpoint of the administrator's environment. The key of a reference is an
 // account name, and its field option names one credential of the account.
 type cloudtoolsResolver struct {
+	draft *opssettings.Item
 	// transport is for tests: one that trusts their server. nil selects
 	// http.DefaultTransport.
 	transport http.RoundTripper
@@ -211,11 +213,24 @@ func (c cloudtoolsCredentials) credential(account, field string) (string, error)
 // fetch returns the credentials of each account in accounts, by name, from
 // one request. The provider keeps no credentials between calls.
 func (r *cloudtoolsResolver) fetch(ctx context.Context, accounts []string) (map[string]cloudtoolsCredentials, error) {
-	endpoint, err := cloudtoolsEndpoint()
+	item, err := managedSettings(r.draft, cloudtoolsProvider)
 	if err != nil {
 		return nil, err
 	}
-	token, err := cloudtoolsToken()
+	raw := os.Getenv(cloudtoolsURLEnv)
+	if item != nil {
+		raw = item.Fields["url"]
+	}
+	endpoint, err := cloudtoolsEndpoint(raw)
+	if err != nil {
+		return nil, err
+	}
+	var token string
+	if item != nil {
+		token = item.Secrets["token"]
+	} else {
+		token, err = cloudtoolsToken()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -289,8 +304,8 @@ func (r *cloudtoolsResolver) fetch(ctx context.Context, accounts []string) (map[
 
 // cloudtoolsEndpoint returns the endpoint DAGU_CLOUDTOOLS_URL names. It must
 // be an HTTPS URL, so that the bearer token never travels in clear.
-func cloudtoolsEndpoint() (string, error) {
-	raw := strings.TrimSpace(os.Getenv(cloudtoolsURLEnv))
+func cloudtoolsEndpoint(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", fmt.Errorf("%s is not set", cloudtoolsURLEnv)
 	}

@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	secretref "github.com/dagucloud/dagu/v2/internal/secret/ref"
 )
 
@@ -61,6 +62,7 @@ func init() {
 // kept between calls. Errors never include a role ID, secret ID, token, or
 // secret value.
 type vaultAppRoleResolver struct {
+	draft *opssettings.Item
 	// rootCAs replaces the system trust store. Tests use it to trust
 	// their own TLS server.
 	rootCAs *x509.CertPool
@@ -99,11 +101,23 @@ func (r *vaultAppRoleResolver) Resolve(ctx context.Context, ref secretref.Ref) (
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	roleID, secretID, err := vaultAppRoleCredentials()
+	item, err := managedSettings(r.draft, vaultAppRoleProviderName)
 	if err != nil {
 		return "", err
 	}
-	client, err := r.newClient()
+	addr := os.Getenv(vaultAppRoleAddressEnv)
+	var roleID, secretID string
+	if item != nil {
+		addr = item.Fields["url"]
+		roleID = item.Secrets["role_id"]
+		secretID = item.Secrets["secret_id"]
+	} else {
+		roleID, secretID, err = vaultAppRoleCredentials()
+	}
+	if err != nil {
+		return "", err
+	}
+	client, err := r.newClient(addr)
 	if err != nil {
 		return "", err
 	}
@@ -212,8 +226,8 @@ func readVaultAppRoleCredential(env string) (string, error) {
 }
 
 // newClient returns a client for the Vault cluster named by DAGU_VAULT_ADDR.
-func (r *vaultAppRoleResolver) newClient() (*vaultAppRoleClient, error) {
-	baseURL, err := parseVaultAppRoleAddress(os.Getenv(vaultAppRoleAddressEnv))
+func (r *vaultAppRoleResolver) newClient(addr string) (*vaultAppRoleClient, error) {
+	baseURL, err := parseVaultAppRoleAddress(addr)
 	if err != nil {
 		return nil, err
 	}

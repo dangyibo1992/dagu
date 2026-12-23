@@ -1,0 +1,32 @@
+# Operations settings
+
+Open **Settings → Operations** on the local node with a built-in administrator session. The server checks the current account and role on every request. User and role changes use the existing Users page. Remote nodes and external authorization deployments are outside this feature.
+
+## Storage and execution
+
+Use one server writer. Set DAGU_OPS_DIR to an absolute persistent directory and DAGU_OPS_KEY_FILE to a read-only mounted file containing a randomly generated key of at least 32 bytes. The key must remain identical across restarts. Back up the key separately from settings.enc. Replacing it without re-encryption makes saved data unreadable.
+
+The encrypted snapshot includes the latest 200 saved changes, deletions and test results, with actor and timestamp. A stale save returns 409. Reload before editing again. Blank secret inputs retain a saved value. Re-enter credentials after changing a destination. Disable to block use. Delete removes the override, so file and environment defaults can become active again.
+
+The server and local workers need the same mounted paths. Tasks run as the process user and can access these files. Use only trusted workflows and restrict repository write access. Set outbound network policies for the intended identity, credential and webhook endpoints.
+
+## Sign-in
+
+1. Register an OIDC confidential client with authorization code flow and PKCE. Copy the displayed redirect URI into the provider. It must match the public HTTPS URL of this server followed by /personal-oidc/callback.
+2. Enter the issuer, client ID and client secret. Bind each exact sub claim to an existing active user. Roles come from the local user. Optional allowed groups require a matching entry in the verified ID token's groups array.
+3. Test discovery. This checks issuer metadata only. Enable and save, then test sign-in from a private browser window. Keep the original password session open. Disabling takes effect for subsequent logins.
+
+## Task integration
+
+CloudTools uses the full HTTPS credentials endpoint. Vault AppRole uses the HTTPS Vault origin. Tests perform a real lookup and return only success or failure. See [CloudTools](cloudtools.md) and [Vault](vault-approle.md) for DAG examples. A single custom credential can be selected by name.
+
+```yaml
+secrets:
+  - name: API_TOKEN
+    provider: custom
+    key: team-api
+```
+
+The Git tab selects a local checkout under DAGU_OPS_REPOS and a full commit SHA containing a dags directory. Provision the checkout separately. Run `dagpublish --configured --out /path/to/releases` from a trusted release job, following [Git publishing](git-publish.md). Saving does not change the active DAGs directory.
+
+The Webhook test sends a real HTTPS POST. Use `printf '%s' 'Job complete' | opsnotify` from a task to send a JSON object with a text field. Avoid including credentials or raw logs. Saving does not subscribe to events.

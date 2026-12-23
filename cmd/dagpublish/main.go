@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
 )
 
 func main() {
@@ -25,7 +27,7 @@ func main() {
 func run(args []string, stdout io.Writer) error {
 	opts, err := parseArgs(args)
 	if errors.Is(err, flag.ErrHelp) {
-		_, _ = fmt.Fprintln(stdout, "Usage: dagpublish --repo PATH --sha SHA --out DIR")
+		_, _ = fmt.Fprintln(stdout, "Usage: dagpublish (--repo PATH --sha SHA | --configured) --out DIR")
 		return nil
 	}
 	if err != nil {
@@ -58,6 +60,7 @@ func parseArgs(args []string) (*cliOptions, error) {
 	fs := flag.NewFlagSet("dagpublish", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var opts cliOptions
+	configured := fs.Bool("configured", false, "use the enabled local Git pin from Settings")
 	fs.StringVar(&opts.repo, "repo", "", "path to the local Git repository, opened read-only")
 	fs.StringVar(&opts.sha, "sha", "", "full pinned commit SHA to publish")
 	fs.StringVar(&opts.out, "out", "", "dedicated publish output directory")
@@ -66,6 +69,19 @@ func parseArgs(args []string) (*cliOptions, error) {
 	}
 	if fs.NArg() != 0 {
 		return nil, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if *configured {
+		if opts.repo != "" || opts.sha != "" {
+			return nil, errors.New("--configured excludes --repo and --sha")
+		}
+		v, ok, err := opssettings.Lookup("git")
+		if err != nil || !ok {
+			return nil, errors.New("Git pin unavailable")
+		}
+		opts.repo, opts.sha, err = opssettings.GitPin(v)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, required := range []struct {
 		name  string
