@@ -71,7 +71,11 @@ func LoadPersonalLogin(file, base string, svc personalSessions) (*PersonalLogin,
 		}
 	}
 	// An empty list would otherwise read as no restriction.
-	if cfg.AllowedGroups != nil && len(cfg.AllowedGroups) == 0 {
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return nil, err
+	}
+	if _, present := settings["allowedGroups"]; present && len(cfg.AllowedGroups) == 0 {
 		return nil, errors.New("empty personal OIDC allowedGroups")
 	}
 	for _, group := range cfg.AllowedGroups {
@@ -204,16 +208,20 @@ func (p *PersonalLogin) session(r *http.Request) string {
 // personalGroupAllowed checks only the verified ID token's groups claim, which must
 // be an array of strings sharing an exact entry with allowed. Anything else fails closed.
 func personalGroupAllowed(id *oidc.IDToken, allowed []string) bool {
-	var claims struct {
-		Groups []string `json:"groups"`
-	}
+	var claims map[string]json.RawMessage
 	if id.Claims(&claims) != nil {
 		return false
 	}
-	for _, group := range claims.Groups {
-		if slices.Contains(allowed, group) {
-			return true
-		}
+	var groups []*string
+	if json.Unmarshal(claims["groups"], &groups) != nil {
+		return false
 	}
-	return false
+	matched := false
+	for _, group := range groups {
+		if group == nil || strings.TrimSpace(*group) == "" {
+			return false
+		}
+		matched = matched || slices.Contains(allowed, *group)
+	}
+	return matched
 }

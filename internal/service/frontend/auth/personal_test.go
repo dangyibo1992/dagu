@@ -55,6 +55,7 @@ func TestPersonalLogin(t *testing.T) {
 		"group wrong case":  []string{"Dagu-Admins"},
 		"group empty":       []string{},
 		"group not array":   "dagu-admins",
+		"group null":        []any{"dagu-admins", nil},
 		"group not strings": []any{"dagu-admins", 1},
 	}
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +175,14 @@ func TestPersonalLogin(t *testing.T) {
 			signedIn(t, signIn(t, login, name), name == "ok")
 		})
 	}
+	t.Run("null groups setting", func(t *testing.T) {
+		cfg.AllowedGroups = nil
+		data, err := json.Marshal(cfg)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(file, data, 0600))
+		_, err = LoadPersonalLogin(file, "/base", svc)
+		require.Error(t, err)
+	})
 	for name, list := range map[string][]string{"empty groups": {}, "blank group": {"dagu-admins", " "}} {
 		t.Run(name, func(t *testing.T) {
 			write(t, list)
@@ -185,7 +194,7 @@ func TestPersonalLogin(t *testing.T) {
 	// must still map to an account. A missing or malformed claim fails closed.
 	write(t, []string{"auditors", "dagu-admins"})
 	login = open(t, "/base")
-	for _, name := range []string{"group member", "group unmapped", "no groups", "group other", "group wrong case", "group empty", "group not array", "group not strings"} {
+	for _, name := range []string{"group member", "group unmapped", "no groups", "group other", "group wrong case", "group empty", "group not array", "group null", "group not strings"} {
 		t.Run(name, func(t *testing.T) {
 			signedIn(t, signIn(t, login, name), name == "group member")
 		})
