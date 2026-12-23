@@ -39,3 +39,7 @@ gates = [["test", "-s", "docs/automation/git-publish.md"], ["env", "GOPATH=/root
 [tasks."006-traffic/T001"]
 paths = ["cmd/trafficcheck/", "docs/automation/traffic.md"]
 gates = [["test", "-s", "docs/automation/traffic.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./cmd/trafficcheck"]]
+
+[tasks."007-operations/T001"]
+paths = ["ui/src/pages/settings/operations/"]
+gates = [["test","-s","ui/src/pages/settings/operations/index.tsx"],["npm","--prefix","ui","exec","--offline","--","vitest","run","--root","ui","src/pages/settings/operations"]]
