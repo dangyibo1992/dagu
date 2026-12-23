@@ -1,6 +1,6 @@
 # Capability Matrix (001-inventory/T001)
 
-Scope: this checkout only. Classification:
+Baseline at `d768111`, before the parallel automation tasks. For the integrated changes, see [the implementation notes](README.md).
 
 - **Native/community**: implemented in this worktree without a license feature gate.
 - **Commercial**: implemented in source but gated by `internal/license/checker.go` features or Dagu Cloud/Console integration.
