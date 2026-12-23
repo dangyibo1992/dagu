@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +21,8 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// PersonalLogin binds a single issuer's subjects to existing local accounts.
+// PersonalLogin binds a single issuer's subjects to existing local accounts,
+// optionally only for members of configured groups.
 type PersonalLogin struct {
 	cfg       personalConfig
 	sessions  personalSessions
@@ -31,11 +33,12 @@ type PersonalLogin struct {
 }
 
 type personalConfig struct {
-	Issuer       string            `json:"issuer"`
-	ClientID     string            `json:"client_id"`
-	ClientSecret string            `json:"client_secret"`
-	Redirect     string            `json:"redirect_uri"`
-	Accounts     map[string]string `json:"accounts"`
+	Issuer        string            `json:"issuer"`
+	ClientID      string            `json:"client_id"`
+	ClientSecret  string            `json:"client_secret"`
+	Redirect      string            `json:"redirect_uri"`
+	AllowedGroups []string          `json:"allowedGroups"`
+	Accounts      map[string]string `json:"accounts"`
 }
 
 type personalSessions interface {
@@ -65,6 +68,15 @@ func LoadPersonalLogin(file, base string, svc personalSessions) (*PersonalLogin,
 	for subject, id := range cfg.Accounts {
 		if strings.TrimSpace(subject) == "" || strings.TrimSpace(id) == "" {
 			return nil, errors.New("empty personal OIDC account binding")
+		}
+	}
+	// An empty list would otherwise read as no restriction.
+	if cfg.AllowedGroups != nil && len(cfg.AllowedGroups) == 0 {
+		return nil, errors.New("empty personal OIDC allowedGroups")
+	}
+	for _, group := range cfg.AllowedGroups {
+		if strings.TrimSpace(group) == "" {
+			return nil, errors.New("blank personal OIDC allowed group")
 		}
 	}
 	return &PersonalLogin{cfg: cfg, sessions: svc, loginPath: pathutil.BuildPublicEndpointPath(base, "login"),
@@ -127,7 +139,8 @@ func (p *PersonalLogin) Start(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, p.oauth(provider).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
-// Callback uses only the verified subject, never an email or display name.
+// Callback uses only the verified ID token: its subject and, when allowedGroups is
+// set, its groups claim. It never uses an email or display name.
 func (p *PersonalLogin) Callback(w http.ResponseWriter, r *http.Request) {
 	personalHeaders(w)
 	http.SetCookie(w, &http.Cookie{Name: personalCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
@@ -170,6 +183,9 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	if id.Claims(&claims) != nil || (len(id.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != p.cfg.ClientID {
 		return ""
 	}
+	if len(p.cfg.AllowedGroups) > 0 && !personalGroupAllowed(id, p.cfg.AllowedGroups) {
+		return ""
+	}
 	uid, ok := p.cfg.Accounts[id.Subject]
 	if !ok {
 		return ""
@@ -183,4 +199,21 @@ func (p *PersonalLogin) session(r *http.Request) string {
 		return ""
 	}
 	return result.Token
+}
+
+// personalGroupAllowed checks only the verified ID token's groups claim, which must
+// be an array of strings sharing an exact entry with allowed. Anything else fails closed.
+func personalGroupAllowed(id *oidc.IDToken, allowed []string) bool {
+	var claims struct {
+		Groups []string `json:"groups"`
+	}
+	if id.Claims(&claims) != nil {
+		return false
+	}
+	for _, group := range claims.Groups {
+		if slices.Contains(allowed, group) {
+			return true
+		}
+	}
+	return false
 }
