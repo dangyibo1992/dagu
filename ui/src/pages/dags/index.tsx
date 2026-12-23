@@ -293,7 +293,10 @@ function DAGsContent() {
   );
   const canManageWorkflowViews = useCanManageViews(workflowViewScope.workspace);
   // Saved views are kept for the whole server; workflows, per project.
-  const canDeleteDAGs = useCanWriteForWorkspace(workflowViewScope.workspace);
+  const canDeleteDAGs = useCanWriteForWorkspace(
+    workflowViewScope.workspace,
+    'delete'
+  );
   const canWriteWorkspace = useWorkspaceWriteCheck();
   // The server authorizes a pin or an edit against the workflow's own
   // workspace.

@@ -57,6 +57,8 @@ func (o *operations) routes(r chi.Router) {
 		r.Method(method, path, o)
 	}
 	r.Post(path+"/test", o.ServeHTTP)
+	r.Get(path+"/users", o.manageSSOUsers)
+	r.Put(path+"/users", o.manageSSOUsers)
 }
 
 func (o *operations) login() *auth.PersonalLogin {
@@ -78,6 +80,9 @@ func (o *operations) login() *auth.PersonalLogin {
 	defer o.mu.Unlock()
 	if o.cached == nil || state.Revision != o.revision {
 		o.cached, _ = o.newLogin(item, state.Items["roles"])
+		if o.cached != nil {
+			o.cached.AccessRevision = state.AccessRevision
+		}
 		o.revision = state.Revision
 	}
 	return o.cached
@@ -335,4 +340,55 @@ func (o *operations) test(ctx context.Context, v, roles opssettings.Item) error 
 	default:
 		return providers.TestManaged(ctx, v)
 	}
+}
+
+func (o *operations) manageSSOUsers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		opsError(w, 401, "Sign in first")
+		return
+	}
+	ctx := model.WithOpsPermissions(r.Context())
+	actor, err := o.users.GetUserFromToken(ctx, token)
+	if err != nil || actor == nil || actor.IsDisabled || (!actor.Role.IsAdmin() && !slices.Contains(actor.OpsPermissions, "users")) {
+		opsError(w, 403, "User management permission required")
+		return
+	}
+	if r.Method == http.MethodPut {
+		var update struct {
+			ID       string `json:"id"`
+			Disabled *bool  `json:"disabled"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&update) != nil || dec.Decode(&struct{}{}) != io.EOF || update.Disabled == nil || update.ID == "" {
+			opsError(w, 400, "Invalid user update")
+			return
+		}
+		if err := o.session.authService.SetSSODisabled(ctx, actor.ID, update.ID, *update.Disabled); err != nil {
+			opsError(w, 403, "Cannot change this account")
+			return
+		}
+		action := "enable"
+		if *update.Disabled {
+			action = "disable"
+		}
+		if st, err := opssettings.Read(); err == nil {
+			_, _ = opssettings.Commit(st.Revision, actor.Username, action, opssettings.Item{Kind: "user " + update.ID})
+		}
+	}
+	users, err := o.users.ListUsers(ctx)
+	if err != nil {
+		opsError(w, 503, "Cannot load users")
+		return
+	}
+	list := []map[string]any{}
+	for _, u := range users {
+		if u != nil && u.IsOIDCUser() && !u.Role.IsAdmin() && u.ID != actor.ID {
+			list = append(list, map[string]any{"id": u.ID, "username": u.Username, "disabled": u.IsDisabled})
+		}
+	}
+	replyOps(w, 200, list)
 }

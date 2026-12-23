@@ -75,3 +75,19 @@ func (s *Service) ProvisionPersonalOIDC(ctx context.Context, issuer, subject, hi
 	})
 	return user, err
 }
+
+// SetSSODisabled does not delegate role, credential or administrator management.
+func (s *Service) SetSSODisabled(ctx context.Context, actorID, targetID string, disabled bool) error {
+	return s.userLock.Do(ctx, func(held func() error) error {
+		u, err := s.store.GetByID(ctx, targetID)
+		if err != nil || u == nil || !u.IsOIDCUser() || u.ID == actorID || u.Role.IsAdmin() {
+			return ErrInvalidToken
+		}
+		if err = held(); err != nil {
+			return err
+		}
+		empty := ""
+		_, err = s.store.Patch(ctx, targetID, auth.UserPatch{IsDisabled: &disabled, PasswordHash: &empty})
+		return err
+	})
+}

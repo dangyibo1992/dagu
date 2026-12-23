@@ -28,9 +28,10 @@ type Event struct {
 	Kind   string    `json:"kind"`
 }
 type State struct {
-	Revision int64           `json:"revision"`
-	Items    map[string]Item `json:"items"`
-	Audit    []Event         `json:"audit"`
+	AccessRevision int64           `json:"access_revision"`
+	Revision       int64           `json:"revision"`
+	Items          map[string]Item `json:"items"`
+	Audit          []Event         `json:"audit"`
 }
 
 var ErrConflict = errors.New("settings changed, reload")
@@ -101,12 +102,15 @@ func Commit(rev int64, actor, action string, item Item) (State, error) {
 		delete(state.Items, item.Kind)
 	case "save":
 		state.Items[item.Kind] = item
-	case "test", "test_failed": // No configuration changes.
+	case "test", "test_failed", "enable", "disable": // No configuration changes.
 	default:
 		return State{}, errors.New("invalid operation")
 	}
 	if action == "save" || action == "delete" {
 		state.Revision++
+		if item.Kind == "oidc" || item.Kind == "roles" {
+			state.AccessRevision = state.Revision
+		}
 	}
 	state.Audit = append([]Event{{time.Now().UTC(), actor, action, item.Kind}}, state.Audit...)
 	if len(state.Audit) > 200 {

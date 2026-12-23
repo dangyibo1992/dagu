@@ -1,3 +1,4 @@
+import { opsPermissions } from '@/lib/authSession';
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -152,7 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         const err = new Error(data.message || 'Setup failed');
-        (err as any).status = response.status;
+        Object.assign(err, { status: response.status });
         throw err;
       }
 
@@ -307,7 +308,10 @@ export function useCanWrite(): boolean {
   if (!config.permissions.writeDags) return false;
   if (config.authMode !== 'builtin') return true;
   if (!user) return false;
-  return roleAtLeast(roleIn(user, workspace), UserRole.developer);
+  return (
+    opsPermissions()?.includes('edit') ??
+    roleAtLeast(roleIn(user, workspace), UserRole.developer)
+  );
 }
 
 /**
@@ -322,17 +326,20 @@ export function useCanWriteCalendars(): boolean {
   return roleAtLeast(user?.role ?? null, UserRole.developer);
 }
 
-export function useCanWriteForWorkspace(workspace?: string | null): boolean {
-  return useWorkspaceWriteCheck()(workspace);
+export function useCanWriteForWorkspace(
+  workspace?: string | null,
+  operation: 'edit' | 'delete' = 'edit'
+): boolean {
+  return useWorkspaceWriteCheck(operation)(workspace);
 }
 
 /**
  * Returns a check for whether the current user can write in a workspace, for
  * lists whose items belong to different workspaces.
  */
-export function useWorkspaceWriteCheck(): (
-  workspace?: string | null
-) => boolean {
+export function useWorkspaceWriteCheck(
+  operation: 'edit' | 'delete' = 'edit'
+): (workspace?: string | null) => boolean {
   const { user } = useAuth();
   const config = useConfig();
   const roleIn = useWorkspaceRole();
@@ -343,9 +350,12 @@ export function useWorkspaceWriteCheck(): (
       if (!writeDags) return false;
       if (authMode !== 'builtin') return true;
       if (!user) return false;
-      return roleAtLeast(roleIn(user, workspace ?? ''), UserRole.developer);
+      return (
+        opsPermissions()?.includes(operation) ??
+        roleAtLeast(roleIn(user, workspace ?? ''), UserRole.developer)
+      );
     },
-    [authMode, roleIn, user, writeDags]
+    [authMode, roleIn, user, writeDags, operation]
   );
 }
 
@@ -429,7 +439,10 @@ export function useCanExecute(): boolean {
   if (!config.permissions.runDags) return false;
   if (config.authMode !== 'builtin') return true;
   if (!user) return false;
-  return roleAtLeast(roleIn(user, workspace), UserRole.operator);
+  return (
+    opsPermissions()?.includes('execute') ??
+    roleAtLeast(roleIn(user, workspace), UserRole.operator)
+  );
 }
 
 export function useCanExecuteForWorkspace(workspace?: string | null): boolean {
@@ -453,7 +466,10 @@ export function useWorkspaceExecuteCheck(): (
       if (!runDags) return false;
       if (authMode !== 'builtin') return true;
       if (!user) return false;
-      return roleAtLeast(roleIn(user, workspace ?? ''), UserRole.operator);
+      return (
+        opsPermissions()?.includes('execute') ??
+        roleAtLeast(roleIn(user, workspace ?? ''), UserRole.operator)
+      );
     },
     [authMode, roleIn, runDags, user]
   );

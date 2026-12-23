@@ -165,7 +165,7 @@ describe('OperationsSettings', () => {
     ]);
   });
 
-  it('creates a named role with cumulative permissions', async () => {
+  it('creates a named role with independent permissions', async () => {
     const fetchMock = installFetch(
       jsonResponse(snapshot()),
       jsonResponse(snapshot({ revision: 1 }))
@@ -176,15 +176,15 @@ describe('OperationsSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Create role' }));
     await user.type(screen.getByLabelText('Role name 1'), 'Team ops');
     await user.click(screen.getByLabelText('Run and stop DAGs'));
-    expect(screen.getByLabelText('View DAGs and history')).toBeChecked();
-    expect(screen.getByLabelText('Edit and delete DAGs')).not.toBeChecked();
+    expect(screen.getByLabelText('View DAGs and history')).not.toBeChecked();
+    expect(screen.getByLabelText('Create and edit DAGs')).not.toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     const payload = bodyOf(fetchMock, 1).item;
     expect(payload.kind).toBe('roles');
     expect(JSON.parse(payload.fields.definitions)[0]).toMatchObject({
       name: 'Team ops',
-      level: 'operator',
+      permissions: ['execute'],
     });
   });
 

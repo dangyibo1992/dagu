@@ -24,18 +24,20 @@ import (
 // PersonalLogin accepts explicit local bindings and OIDC RBAC grants,
 // optionally only for members of configured groups.
 type PersonalLogin struct {
-	cfg       personalConfig
-	sessions  personalSessions
-	loginPath string
-	mu        sync.Mutex
-	provider  *oidc.Provider
-	client    *http.Client
+	AccessRevision int64
+	cfg            personalConfig
+	sessions       personalSessions
+	loginPath      string
+	mu             sync.Mutex
+	provider       *oidc.Provider
+	client         *http.Client
 }
 
 type PersonalGrant struct {
-	Kind string     `json:"kind"`
-	Name string     `json:"name"`
-	Role model.Role `json:"role"`
+	Permissions []string   `json:"permissions,omitempty"`
+	Kind        string     `json:"kind"`
+	Name        string     `json:"name"`
+	Role        model.Role `json:"role"`
 }
 
 type personalConfig struct {
@@ -213,7 +215,8 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	if strings.TrimSpace(id.Subject) == "" {
 		return ""
 	}
-	role := p.roleFor(id)
+	grant := p.roleFor(id)
+	role := grant.Role
 	var user *model.User
 	if uid, bound := p.cfg.Accounts[id.Subject]; bound {
 		user, err = p.sessions.GetUser(ctx, uid)
@@ -221,7 +224,7 @@ func (p *PersonalLogin) session(r *http.Request) string {
 			return ""
 		}
 		// A legacy binding cannot bypass an active role policy or elevate the grant.
-		if len(p.cfg.Grants) > 0 && user.Role != role {
+		if len(grant.Permissions) > 0 || len(p.cfg.Grants) > 0 && user.Role != role {
 			return ""
 		}
 	} else {
@@ -239,7 +242,10 @@ func (p *PersonalLogin) session(r *http.Request) string {
 			return ""
 		}
 	}
-	result, err := p.sessions.GenerateToken(user)
+	copyUser := *user
+	copyUser.OpsPermissions = grant.Permissions
+	copyUser.OpsRevision = p.AccessRevision
+	result, err := p.sessions.GenerateToken(&copyUser)
 	if err != nil {
 		return ""
 	}
@@ -273,17 +279,32 @@ func (p *PersonalLogin) CheckDiscovery(ctx context.Context) error {
 	return err
 }
 
-// An explicit subject overrides group grants. Rank group matches independently
-// of the order used by the provider or the administrator.
-func (p *PersonalLogin) roleFor(id *oidc.IDToken) model.Role {
-	role := model.RoleNone
+// A direct subject rule replaces group grants. Multiple custom group roles
+// contribute their union. A matching built-in role grants its native access.
+func (p *PersonalLogin) roleFor(id *oidc.IDToken) PersonalGrant {
+	var best PersonalGrant
+	var permissions []string
 	for _, g := range p.cfg.Grants {
 		if g.Kind == "user" && id.Subject == g.Name {
-			return g.Role
+			return g
 		}
-		if g.Kind == "group" && g.Role.Outranks(role) && personalGroupAllowed(id, []string{g.Name}) {
-			role = g.Role
+		if g.Kind != "group" || !personalGroupAllowed(id, []string{g.Name}) {
+			continue
+		}
+		if len(g.Permissions) == 0 {
+			if g.Role.Outranks(best.Role) {
+				best = g
+			}
+		} else {
+			for _, perm := range g.Permissions {
+				if !slices.Contains(permissions, perm) {
+					permissions = append(permissions, perm)
+				}
+			}
 		}
 	}
-	return role
+	if best.Role.Valid() || len(permissions) == 0 {
+		return best
+	}
+	return PersonalGrant{Role: model.RoleViewer, Permissions: permissions}
 }

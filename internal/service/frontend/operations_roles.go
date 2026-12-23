@@ -14,16 +14,16 @@ import (
 
 // Keep references stable across renames. Dagu enforces the resolved level.
 type opsRole struct {
-	ID    string     `json:"id"`
-	Name  string     `json:"name"`
-	Level model.Role `json:"level"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
 }
 
 var roleID = regexp.MustCompile("^custom-[a-zA-Z0-9-]{1,64}$")
 
 func resolveGrants(roles, identity opssettings.Item) ([]auth.PersonalGrant, error) {
 	var definitions []opsRole
-	levels := map[model.Role]model.Role{}
+	levels := map[model.Role][]string{}
 	names := map[string]bool{}
 	if roles.Kind != "" {
 		if !roles.Enabled || json.Unmarshal([]byte(roles.Fields["definitions"]), &definitions) != nil || definitions == nil {
@@ -32,10 +32,17 @@ func resolveGrants(roles, identity opssettings.Item) ([]auth.PersonalGrant, erro
 		for _, r := range definitions {
 			k := model.Role(r.ID)
 			name := strings.ToLower(strings.TrimSpace(r.Name))
-			if !roleID.MatchString(r.ID) || name == "" || len(r.Name) > 128 || model.Role(name).Valid() || !r.Level.Valid() || names[name] || levels[k] != "" {
-				return nil, errors.New("choose a valid permission level and unique role name and ID")
+			if !roleID.MatchString(r.ID) || name == "" || len(r.Name) > 128 || model.Role(name).Valid() || len(r.Permissions) == 0 || names[name] || levels[k] != nil {
+				return nil, errors.New("choose permissions and unique role name and ID")
 			}
-			levels[k] = r.Level
+			for _, permission := range r.Permissions {
+				switch permission {
+				case "view", "execute", "edit", "delete", "users":
+				default:
+					return nil, errors.New("unsupported permission")
+				}
+			}
+			levels[k] = r.Permissions
 			names[name] = true
 		}
 	}
@@ -45,13 +52,17 @@ func resolveGrants(roles, identity opssettings.Item) ([]auth.PersonalGrant, erro
 			return nil, errors.New("invalid role assignments")
 		}
 		for i, g := range grants {
+			if len(g.Permissions) > 0 {
+				return nil, errors.New("assign a role, not inline permissions")
+			}
 			if g.Role.Valid() {
 				continue
 			}
-			if !levels[g.Role].Valid() {
+			if levels[g.Role] == nil {
 				return nil, errors.New("unknown role or role still assigned. Update OIDC assignments first")
 			}
-			grants[i].Role = levels[g.Role]
+			grants[i].Permissions = levels[g.Role]
+			grants[i].Role = model.RoleViewer
 		}
 	}
 	return grants, nil

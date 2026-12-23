@@ -43,3 +43,12 @@ func ClientIPFromContext(ctx context.Context) (string, bool) {
 	ip, ok := ctx.Value(clientIPContextKey{}).(string)
 	return ip, ok
 }
+
+type operationsScope struct{}
+
+// WithOpsPermissions marks handlers that enforce the operation allowlist.
+// Other surfaces (including streams, agent tools and MCP) reject scoped tokens.
+func WithOpsPermissions(ctx context.Context) context.Context {
+	return context.WithValue(ctx, operationsScope{}, true)
+}
+func SupportsOpsPermissions(ctx context.Context) bool { return ctx.Value(operationsScope{}) == true }

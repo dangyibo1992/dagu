@@ -821,7 +821,9 @@ func (a *API) ConfigureRoutes(ctx context.Context, r chi.Router, writeTimeout ti
 		r.Use(frontendauth.ClientIPMiddleware())
 		r.Use(frontendauth.LoginRateLimitMiddleware(loginPath))
 		r.Use(stepLogDownloadFormAuth(mountedAPIPath))
+		r.Use(scopedREST)
 		r.Use(frontendauth.Middleware(authOptions))
+		r.Use(blockScopedRemote)
 		r.Use(a.externalIdentityMiddleware(frontendauth.PublicPathMatcher(authOptions)))
 		r.Use(a.restAuditSubjectMiddleware())
 		r.Use(a.projectsOffMiddleware(mountedAPIPath))
@@ -851,6 +853,7 @@ func (a *API) ConfigureRoutes(ctx context.Context, r chi.Router, writeTimeout ti
 		// name validation and the handler, and after the project scope that
 		// dispatchProjects adds, so it sees the request's project.
 		middlewares := []api.StrictMiddlewareFunc{
+			enforceOperations,
 			validateDAGFileNameMiddleware,
 			resetSyncWriteDeadline(writeTimeout),
 			localhostOrigin(a.evaluateBasePath(ctx)),

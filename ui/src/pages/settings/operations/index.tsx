@@ -191,7 +191,7 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     secrets: [],
     testLabel: 'Validate roles',
     testHelp:
-      'Changes apply on the next sign-in. Remove assignments before deleting a role.',
+      'Changes require SSO users to sign in again. Remove assignments before deleting a role.',
   },
 ];
 
@@ -329,7 +329,7 @@ function validateDraft(
     if (!draft.fields.definitions) return 'Create a role first.';
     if (
       definitions(draft.fields.definitions).some(
-        (row) => !row.name.trim() || !row.level
+        (row) => !row.name.trim() || !row.permissions.length
       )
     )
       return 'Enter a name and select permissions for each role.';

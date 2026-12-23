@@ -2,15 +2,15 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-export type Definition = { id: string; name: string; level: string };
+export type Definition = { id: string; name: string; permissions: string[] };
 export const levels = ['viewer', 'operator', 'developer', 'manager', 'admin'];
-const actions = [
-  'View DAGs and history',
-  'Run and stop DAGs',
-  'Edit and delete DAGs',
-  'Manage audit and manager functions',
-  'Full administration, including users and settings',
-];
+const actions = {
+  view: 'View DAGs and history',
+  execute: 'Run and stop DAGs',
+  edit: 'Create and edit DAGs',
+  delete: 'Delete DAGs',
+  users: 'Manage users (list and enable or disable non-admin SSO accounts)',
+};
 export function definitions(raw?: string): Definition[] {
   return raw ? JSON.parse(raw) : [];
 }
@@ -35,8 +35,8 @@ export function Roles({
     <div className="space-y-4 md:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm">
-          Permissions are cumulative. Selecting a higher level includes the
-          levels below it.
+          Select each permission separately. Add View for browsing DAGs in the
+          UI. Server-wide restrictions still apply.
         </p>
         <Button
           type="button"
@@ -45,7 +45,11 @@ export function Roles({
             onChange(
               JSON.stringify([
                 ...rows,
-                { id: 'custom-' + crypto.randomUUID(), name: '', level: '' },
+                {
+                  id: 'custom-' + crypto.randomUUID(),
+                  name: '',
+                  permissions: [],
+                },
               ])
             )
           }
@@ -59,7 +63,6 @@ export function Roles({
         </p>
       )}
       {rows.map((row, i) => {
-        const rank = levels.indexOf(row.level);
         return (
           <div key={row.id} className="space-y-3 rounded-lg border p-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -71,7 +74,7 @@ export function Roles({
                 onChange={(e) => edit(row.id, { name: e.target.value })}
               />
               <span className="text-xs text-muted-foreground">
-                {row.level || 'Choose permissions'}
+                {row.permissions.join(', ') || 'Choose permissions'}
                 {used.has(row.id) ? ' · Assigned' : ''}
               </span>
               <Button
@@ -88,14 +91,16 @@ export function Roles({
               </Button>
             </div>
             <div className="grid gap-2 text-sm sm:grid-cols-2">
-              {actions.map((action, j) => (
+              {Object.entries(actions).map(([key, action]) => (
                 <label key={action} className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={rank >= j}
+                    checked={row.permissions.includes(key)}
                     onChange={(e) =>
                       edit(row.id, {
-                        level: levels[e.target.checked ? j : j - 1] ?? '',
+                        permissions: e.target.checked
+                          ? [...row.permissions, key]
+                          : row.permissions.filter((k) => k !== key),
                       })
                     }
                   />
@@ -103,11 +108,6 @@ export function Roles({
                 </label>
               ))}
             </div>
-            {row.level === 'admin' && (
-              <p className="text-sm text-destructive">
-                This grants full control of the server and its integrations.
-              </p>
-            )}
           </div>
         );
       })}

@@ -25,6 +25,9 @@ const (
 
 // User represents a user in the system.
 type User struct {
+	// Session-only constraints for the operations UI. Never stored on the account.
+	OpsPermissions []string `json:"-"`
+	OpsRevision    int64    `json:"-"`
 	// ID is the unique identifier for the user (UUID).
 	ID string `json:"id"`
 	// Username is the unique login name.

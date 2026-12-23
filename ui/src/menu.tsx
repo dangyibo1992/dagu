@@ -1,3 +1,4 @@
+import { opsPermissions } from '@/lib/authSession';
 import { LicenseBadge } from '@/components/LicenseBadge';
 import {
   DropdownMenu,
@@ -1016,6 +1017,14 @@ export const mainListItems = React.forwardRef<
           </div>
         )}
 
+        {opsPermissions()?.includes('users') && (
+          <Link
+            className="block rounded px-3 py-2 text-sm hover:bg-muted"
+            to="/sso-users"
+          >
+            SSO users
+          </Link>
+        )}
         {navigation.administration && (
           <div className="border-t border-sidebar-border pt-3">
             <NavItem

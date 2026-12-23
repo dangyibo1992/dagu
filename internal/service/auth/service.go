@@ -20,6 +20,7 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/stringutil"
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -99,6 +100,8 @@ type Config struct {
 
 // Claims represents the JWT claims.
 type Claims struct {
+	OpsPermissions []string `json:"ops_permissions,omitempty"`
+	OpsRevision    int64    `json:"ops_revision,omitempty"`
 	jwt.RegisteredClaims
 	UserID   string    `json:"uid"`
 	Username string    `json:"username"`
@@ -261,6 +264,7 @@ func (s *Service) GenerateToken(user *auth.User) (*TokenResult, error) {
 		pwdChangedAt = user.PasswordChangedAt.UnixNano()
 	}
 	claims := &Claims{
+		OpsPermissions: user.OpsPermissions, OpsRevision: user.OpsRevision,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   user.ID,
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -342,6 +346,20 @@ func (s *Service) GetUserFromToken(ctx context.Context, tokenString string) (*au
 		}
 	}
 
+	if claims.OpsRevision != 0 {
+		st, err := opssettings.Read()
+		if err != nil || st.AccessRevision != claims.OpsRevision {
+			return nil, ErrInvalidToken
+		}
+	}
+	if len(claims.OpsPermissions) > 0 {
+		if !auth.SupportsOpsPermissions(ctx) || !user.IsOIDCUser() || user.Role != auth.RoleViewer {
+			return nil, ErrInvalidToken
+		}
+		copyUser := *user
+		copyUser.OpsPermissions = claims.OpsPermissions
+		user = &copyUser
+	}
 	return user, nil
 }
 

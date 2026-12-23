@@ -49,8 +49,9 @@ export function RoleGrants({
       <h4 className="text-sm font-semibold">Role assignments (RBAC)</h4>
       <p className="text-xs text-muted-foreground">
         Match exact groups from the ID token or a user’s subject (sub). A user
-        rule overrides group rules. For multiple groups, the highest role wins.
-        Only matching identities get an account on first sign-in.
+        rule overrides group rules. Custom group permissions combine. A matching
+        built-in role takes precedence. Only matching identities get an account
+        on first sign-in.
       </p>
       {rows.map((row, i) => (
         <div
@@ -88,7 +89,7 @@ export function RoleGrants({
             <option value="">Select role</option>
             {custom.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.name} ({r.level})
+                {r.name} ({r.permissions.join(', ')})
               </option>
             ))}
             {roles.map((role) => (

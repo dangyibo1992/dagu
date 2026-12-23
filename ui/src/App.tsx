@@ -92,6 +92,9 @@ import { cn } from '@/lib/utils';
 import { translateStatic } from '@/i18n/translateStatic';
 import { I18nText } from '@/i18n/I18nText';
 
+const SSOUsersPage = React.lazy(
+  () => import('./pages/administration/sso-users')
+);
 const OperationsPage = React.lazy(
   () => import('./pages/administration/operations')
 );
@@ -1353,6 +1356,10 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                                 <OperationsPage />
                                               </AdminElement>
                                             }
+                                          />
+                                          <Route
+                                            path="/sso-users"
+                                            element={<SSOUsersPage />}
                                           />
                                           <Route
                                             path="/administration/roles"
