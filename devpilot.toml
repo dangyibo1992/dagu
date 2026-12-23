@@ -1,0 +1,41 @@
+runner = ["dsh", "--profile", "headless", "--permission-mode", "workspace-write", "--approval-policy", "never", "-"]
+review = true
+timeout = 2700
+attempts = 3
+backoff = 10
+
+[dsh]
+provider = "ark-agent-plan-cn"
+model = "glm-5.3-flash"
+review_model = "glm-5.4"
+api = "anthropic-messages"
+base_url = "https://ark.cn-beijing.volces.com/api/plan"
+no_proxy_host = "ark.cn-beijing.volces.com"
+key_ref = "ARK_AGENT_PLAN_CN_API_KEY"
+context_window = 1048576
+max_tokens = 131072
+input = ["text", "image"]
+
+[tasks."001-inventory/T001"]
+paths = ["docs/automation/capabilities.md"]
+gates = [["test", "-s", "docs/automation/capabilities.md"]]
+
+[tasks."002-oidc/T001"]
+paths = ["internal/service/frontend/auth/personal.go", "internal/service/frontend/auth/personal_test.go", "PERSONAL_OIDC.md"]
+gates = [["test", "-s", "internal/service/frontend/auth/personal.go"], ["test", "-s", "internal/service/frontend/auth/personal_test.go"], ["test", "-s", "PERSONAL_OIDC.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./internal/service/frontend/auth"]]
+
+[tasks."003-cloudtools/T001"]
+paths = ["internal/secret/providers/cloudtools.go", "internal/secret/providers/cloudtools_test.go", "internal/secret/providers/resolver.go", "docs/automation/cloudtools.md"]
+gates = [["test", "-s", "internal/secret/providers/cloudtools.go"], ["test", "-s", "internal/secret/providers/cloudtools_test.go"], ["test", "-s", "internal/secret/providers/resolver.go"], ["test", "-s", "docs/automation/cloudtools.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./internal/secret/providers"]]
+
+[tasks."004-approle/T001"]
+paths = ["internal/secret/providers/vault_approle.go", "internal/secret/providers/vault_approle_test.go", "docs/automation/vault-approle.md"]
+gates = [["test", "-s", "internal/secret/providers/vault_approle.go"], ["test", "-s", "internal/secret/providers/vault_approle_test.go"], ["test", "-s", "docs/automation/vault-approle.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./internal/secret/providers"]]
+
+[tasks."005-gitpublish/T001"]
+paths = ["cmd/dagpublish/", "docs/automation/git-publish.md"]
+gates = [["test", "-s", "docs/automation/git-publish.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./cmd/dagpublish"]]
+
+[tasks."006-traffic/T001"]
+paths = ["cmd/trafficcheck/", "docs/automation/traffic.md"]
+gates = [["test", "-s", "docs/automation/traffic.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./cmd/trafficcheck"]]

@@ -1,0 +1,1 @@
+- [ ] T001 Vault AppRole 凭证集成
