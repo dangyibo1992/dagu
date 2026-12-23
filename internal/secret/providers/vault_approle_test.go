@@ -271,20 +271,20 @@ func TestVaultAppRoleResolver_Resolve(t *testing.T) {
 
 	t.Run("LoginDenied", func(t *testing.T) {
 		fake := newVaultAppRoleFake()
-		fake.loginStatus, fake.loginBody = http.StatusForbidden, `{"errors":["permission denied"]}`
+		fake.loginStatus, fake.loginBody = http.StatusForbidden, `{"errors":["`+vaultAppRoleTestSecretID+`"]}`
 		resolver := vaultAppRoleServer(t, fake)
 
 		_, err := resolver.Resolve(ctx, vaultAppRoleRef(map[string]string{"field": "password"}))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "login failed")
-		assert.Contains(t, err.Error(), "status 403 (permission denied)")
+		assert.Contains(t, err.Error(), "status 403")
 		assertVaultAppRoleSanitized(t, err)
 		require.Len(t, fake.Requests(), 1)
 	})
 
 	t.Run("ReadDenied", func(t *testing.T) {
 		fake := newVaultAppRoleFake()
-		fake.readStatus, fake.readBody = http.StatusForbidden, `{"errors":["permission denied"]}`
+		fake.readStatus, fake.readBody = http.StatusForbidden, `{"errors":["`+vaultAppRoleTestSecretID+`"]}`
 		resolver := vaultAppRoleServer(t, fake)
 
 		_, err := resolver.Resolve(ctx, vaultAppRoleRef(map[string]string{"field": "password"}))
@@ -517,9 +517,4 @@ func TestVaultAppRoleStatusError(t *testing.T) {
 	err := &vaultAppRoleStatusError{Status: http.StatusBadGateway}
 	assert.Equal(t, "vault returned status 502", err.Error())
 
-	err = &vaultAppRoleStatusError{Status: http.StatusForbidden, Errors: []string{"permission denied"}}
-	assert.Equal(t, "vault returned status 403 (permission denied)", err.Error())
-
-	err = &vaultAppRoleStatusError{Status: http.StatusForbidden, Errors: []string{strings.Repeat("é", vaultAppRoleMaxErrorRunes+1)}}
-	assert.Equal(t, "vault returned status 403 ("+strings.Repeat("é", vaultAppRoleMaxErrorRunes)+"...)", err.Error())
 }

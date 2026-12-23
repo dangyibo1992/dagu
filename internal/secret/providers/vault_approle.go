@@ -40,7 +40,6 @@ const (
 	vaultAppRoleDefaultTimeout     = 30 * time.Second
 	vaultAppRoleMaxResponseBytes   = 1 << 20
 	vaultAppRoleMaxCredentialBytes = 64 << 10
-	vaultAppRoleMaxErrorRunes      = 200
 )
 
 func init() {
@@ -247,7 +246,7 @@ func parseVaultAppRoleAddress(raw string) (*url.URL, error) {
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s must be an https URL: %w", vaultAppRoleAddressEnv, err)
+		return nil, fmt.Errorf("%s must be an https URL", vaultAppRoleAddressEnv)
 	}
 	switch {
 	case parsed.Scheme != "https" || parsed.Host == "" || parsed.Opaque != "":
@@ -264,19 +263,10 @@ func parseVaultAppRoleAddress(raw string) (*url.URL, error) {
 // vaultAppRoleStatusError is a response with a status other than 200.
 type vaultAppRoleStatusError struct {
 	Status int
-	Errors []string
 }
 
 func (e *vaultAppRoleStatusError) Error() string {
-	text := fmt.Sprintf("vault returned status %d", e.Status)
-	if len(e.Errors) == 0 {
-		return text
-	}
-	detail := []rune(strings.Join(e.Errors, "; "))
-	if len(detail) > vaultAppRoleMaxErrorRunes {
-		return text + " (" + string(detail[:vaultAppRoleMaxErrorRunes]) + "...)"
-	}
-	return text + " (" + string(detail) + ")"
+	return fmt.Sprintf("vault returned status %d", e.Status)
 }
 
 // vaultAppRoleClient talks to one Vault cluster.
@@ -394,11 +384,8 @@ func (c *vaultAppRoleClient) do(ctx context.Context, method, path string, body [
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		var failure struct {
-			Errors []string `json:"errors"`
-		}
-		_ = json.Unmarshal(data, &failure)
-		return &vaultAppRoleStatusError{Status: resp.StatusCode, Errors: failure.Errors}
+		// A proxy or Vault plugin may echo sensitive request data in its error.
+		return &vaultAppRoleStatusError{Status: resp.StatusCode}
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("vault returned a malformed response: %w", err)

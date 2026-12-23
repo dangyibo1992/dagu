@@ -71,7 +71,7 @@ Each time Dagu resolves secrets, which is once per run, the provider:
 - **Work is bounded.** A resolution times out after 30 seconds, and a Vault
   response may be at most 1 MiB.
 - **Errors are sanitized.** An error names the path, the field, and Vault's
-  status and error text, but never a role ID, secret ID, client token, or
+  HTTP status. It omits upstream error text and never includes a role ID, secret ID, client token, or
   secret value.
 
 The AppRole's policy needs `read` access only to the KV v2 data paths that
