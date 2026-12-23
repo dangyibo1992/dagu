@@ -19,6 +19,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -50,6 +51,7 @@ var asiaShanghai = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 // packageInfo describes the current traffic package instance in the snapshot.
 type packageInfo struct {
+	ID        string    `json:"id"`
 	Bytes     int64     `json:"bytes"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -115,12 +117,31 @@ func parseFlags(fs *flag.FlagSet, args []string) (options, error) {
 // closed.
 func check(r io.Reader, w io.Writer, opts options, now time.Time) int {
 	dec := json.NewDecoder(r)
-	var s snapshot
-	if err := dec.Decode(&s); err != nil {
+	// Zero is a valid count. Distinguish it from an absent or null value.
+	var wire struct {
+		snapshot
+		Used     *int64   `json:"used_bytes"`
+		Pending  *int64   `json:"pending_orders"`
+		Reserves *int64   `json:"unused_reserves"`
+		History  []*int64 `json:"daily_used_bytes"`
+	}
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&wire); err != nil {
 		return failClosed(w, fmt.Sprintf("invalid snapshot JSON: %v", err))
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return failClosed(w, "trailing data after the snapshot JSON object")
+	}
+	if wire.Used == nil || wire.Pending == nil || wire.Reserves == nil {
+		return failClosed(w, "used_bytes, pending_orders and unused_reserves must be explicit integers")
+	}
+	s := wire.snapshot
+	s.UsedBytes, s.PendingOrders, s.UnusedReserve = *wire.Used, *wire.Pending, *wire.Reserves
+	for _, v := range wire.History {
+		if v == nil {
+			return failClosed(w, "null daily usage")
+		}
+		s.DailyUsed = append(s.DailyUsed, *v)
 	}
 	res, ok := evaluate(s, opts, now)
 	enc := json.NewEncoder(w)
@@ -163,7 +184,8 @@ func evaluate(s snapshot, opts options, now time.Time) (result, bool) {
 	if remaining > 0 {
 		daysLeft = float64(remaining) / rate
 	}
-	date := depletionDate(now, daysLeft)
+	date := depletionDate(s.GeneratedAt, daysLeft)
+	daysLeft = max(0, daysLeft-now.Sub(s.GeneratedAt).Hours()/24)
 
 	reason := fmt.Sprintf(
 		"remaining %d bytes at ~%d bytes/day deplete on %s (Asia/Shanghai), %s the %d-day purchase threshold",
@@ -215,6 +237,8 @@ func verify(s snapshot, opts options, now time.Time) string {
 		return fmt.Sprintf("snapshot region %q does not match the expected region %q", s.Region, opts.Region)
 	case s.SKU != opts.SKU:
 		return fmt.Sprintf("snapshot SKU %q does not match the expected SKU %q", s.SKU, opts.SKU)
+	case strings.TrimSpace(s.Package.ID) == "":
+		return "current package ID is missing"
 	case s.Package.Bytes == 0:
 		return "snapshot package size is missing"
 	case s.Package.Bytes != packageBytes:
@@ -276,8 +300,8 @@ func depletionDate(now time.Time, daysLeft float64) string {
 // current package: runs against the same package produce the same key, and a
 // new package produces a new one.
 func dedupKey(s snapshot) string {
-	identity := fmt.Sprintf("traffic-package|%s|%s|%s|%d|%s",
-		s.Account, s.Region, s.SKU, s.Package.Bytes, s.Package.ExpiresAt.UTC().Format(time.RFC3339))
+	identity := fmt.Sprintf("traffic-package|%q|%q|%q|%q|%d|%s",
+		s.Account, s.Region, s.SKU, s.Package.ID, s.Package.Bytes, s.Package.ExpiresAt.UTC().Format(time.RFC3339))
 	sum := sha256.Sum256([]byte(identity))
 	return hex.EncodeToString(sum[:])[:32]
 }

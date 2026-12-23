@@ -15,8 +15,8 @@ the reason and exits nonzero, so automation never buys on bad data.
 ```sh
 go build -o trafficcheck ./cmd/trafficcheck
 trafficcheck \
-  --account "$AWS_ACCOUNT_ID" \
-  --region ap-east-1 \
+  --account "$CLOUD_ACCOUNT_ID" \
+  --region cn-east-3 \
   --sku traffic_package_10tib \
   --threshold-days 7 \
   < snapshot.json
@@ -39,6 +39,7 @@ The snapshot is one JSON object with these fields, all required:
 | `region` | string | Must equal the expected `--region`. |
 | `sku` | string | Must equal the expected `--sku`. |
 | `generated_at` | RFC 3339 timestamp | At most 24h old; at most 5 minutes in the future (clock skew tolerance). |
+| `package.id` | string | Unique current package instance ID. |
 | `package.bytes` | integer | Exactly `10995116277760` (10 TiB), the only supported package size. |
 | `package.expires_at` | RFC 3339 timestamp | Expiry of the current package instance; must be in the future. |
 | `used_bytes` | integer | Bytes already consumed; between `0` and `package.bytes`. |
@@ -51,10 +52,11 @@ Example `snapshot.json`:
 ```json
 {
   "account": "123456789012",
-  "region": "ap-east-1",
+  "region": "cn-east-3",
   "sku": "traffic_package_10tib",
   "generated_at": "2025-01-15T09:00:00+08:00",
   "package": {
+    "id": "example-01",
     "bytes": 10995116277760,
     "expires_at": "2025-02-15T00:00:00+08:00"
   },
@@ -94,7 +96,8 @@ prints (exit code `0`):
 | `forecast_depletion_date` | Calendar date on which the package depletes, in `Asia/Shanghai`. |
 | `days_left` | Fractional days until depletion. |
 | `daily_rate_bytes` | Average daily consumption over the last 7 days. |
-| `remaining_bytes` | `package.bytes` minus `used_bytes`. |
+| `remaining_bytes` | `package.id` | string | Unique current package instance ID. |
+| `package.bytes` minus `used_bytes`. |
 | `threshold_days` | The configured threshold. |
 
 A fail-closed run prints only the recommendation and the reason:
@@ -136,15 +139,15 @@ The check fails closed, in this order, when:
 
 The forecast averages the last 7 daily byte values into a daily consumption
 rate, divides the remaining bytes by that rate, and adds the resulting days
-to the current time. The depletion date is that moment as a calendar date in
+to the snapshot time. The threshold uses the time remaining at evaluation. The depletion date is that moment as a calendar date in
 `Asia/Shanghai` (UTC+8, no DST, so a fixed zone keeps the result independent
 of host tzdata). A package with no bytes left is already depleted and always
-advises a purchase with the current date.
+advises a purchase with the snapshot date.
 
 ## Notification deduplication
 
 `dedup_key` is the first 32 hex characters of a SHA-256 digest over the
-package identity: account, region, SKU, package size, and expiry. It is
+package identity: account, region, SKU, instance ID, package size, and expiry. It is
 deterministic, stays the same across runs while the same package is current,
 and changes when a new package becomes current. Pass it to a paging or chat
 tool as the alert fingerprint so repeated runs while the same package is
@@ -164,8 +167,8 @@ steps:
   - id: forecast
     run: |
       trafficcheck \
-        --account "${AWS_ACCOUNT_ID}" \
-        --region ap-east-1 \
+        --account "${CLOUD_ACCOUNT_ID}" \
+        --region cn-east-3 \
         --sku traffic_package_10tib \
         --threshold-days 7 \
         < /var/lib/traffic/snapshot.json > forecast.json

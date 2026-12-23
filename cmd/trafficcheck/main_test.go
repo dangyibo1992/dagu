@@ -17,15 +17,16 @@ import (
 
 func tiB(n int64) int64 { return n << 40 }
 
-// validSnapshot returns a fresh, matched snapshot of a half-used package that
+// validSnapshot returns a fresh, matched snapshot of a partially used package that
 // consumes one TiB per day, so 2 TiB remain and depletion is 2 days away.
 func validSnapshot() snapshot {
 	return snapshot{
 		Account:     "123456789012",
 		Region:      "ap-east-1",
 		SKU:         "traffic_package_10tib",
-		GeneratedAt: time.Date(2025, 1, 15, 9, 0, 0, 0, asiaShanghai),
+		GeneratedAt: time.Date(2025, 1, 15, 12, 0, 0, 0, asiaShanghai),
 		Package: packageInfo{
+			ID:        "demo-01",
 			Bytes:     packageBytes,
 			ExpiresAt: time.Date(2025, 2, 15, 0, 0, 0, 0, asiaShanghai),
 		},
@@ -467,4 +468,33 @@ func TestCheck(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(out.Bytes(), &res))
 	assert.Equal(t, recommendNone, res.Recommendation)
 	assert.Contains(t, res.Reason, "trailing data")
+}
+
+func TestMissingCounters(t *testing.T) {
+	s := validSnapshot()
+	raw, err := json.Marshal(s)
+	assert.NoError(t, err)
+	for _, key := range []string{"used_bytes", "pending_orders", "unused_reserves"} {
+		var fields map[string]json.RawMessage
+		assert.NoError(t, json.Unmarshal(raw, &fields))
+		delete(fields, key)
+		for range 2 {
+			msg, err := json.Marshal(fields)
+			assert.NoError(t, err)
+			var out bytes.Buffer
+			assert.Equal(t, 1, check(bytes.NewReader(msg), &out, validOptions(), s.GeneratedAt), key)
+			assert.NotContains(t, out.String(), "purchase")
+			fields[key] = json.RawMessage("null")
+		}
+	}
+	other := s
+	other.Package.ID = "demo-02"
+	assert.NotEqual(t, dedupKey(s), dedupKey(other))
+	other.Package.ID = ""
+	_, ok := evaluate(other, validOptions(), s.GeneratedAt)
+	assert.False(t, ok)
+	advice, ok := evaluate(s, validOptions(), s.GeneratedAt.Add(18*time.Hour))
+	assert.True(t, ok)
+	assert.Equal(t, 1.25, advice.DaysLeft)
+	assert.Equal(t, "2025-01-17", advice.ForecastDate)
 }
