@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 
 	secretref "github.com/dagucloud/dagu/v2/internal/secret/ref"
@@ -78,6 +80,24 @@ type Resolver interface {
 type ReferenceResolver interface {
 	ResolveReference(ctx context.Context, ref secretref.Ref) (string, error)
 	CheckReferenceAccessibility(ctx context.Context, ref secretref.Ref) error
+}
+
+// BatchResolver is a Resolver that fetches many references with one backend
+// call. ResolveAll hands it every reference a run resolves through it at
+// once, so that their values come from one consistent snapshot.
+type BatchResolver interface {
+	Resolver
+	// ResolveBatch returns the value of each ref, in the order of refs, or
+	// one error for the whole batch.
+	ResolveBatch(ctx context.Context, refs []secretref.Ref) ([]string, error)
+}
+
+// registryBatch is what ResolveAll hands to one batch resolver in a call.
+type registryBatch struct {
+	resolver BatchResolver
+	// indexes are the positions of the references of the batch.
+	indexes []int
+	fetched bool
 }
 
 // Registry manages all secret resolvers.
@@ -191,23 +211,95 @@ func (r *Registry) Resolve(ctx context.Context, ref secretref.Ref) (string, erro
 
 // ResolveAll fetches all secrets and returns them as environment variable strings.
 // Format: "NAME=value"
-// Returns an error if any secret fails to resolve.
+// A provider that is a BatchResolver receives all of its references in one
+// call. Returns an error if any secret fails to resolve.
 func (r *Registry) ResolveAll(ctx context.Context, refs []secretref.Ref) ([]string, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}
 
-	envVars := make([]string, 0, len(refs))
-
-	for _, ref := range refs {
-		value, err := r.Resolve(ctx, ref)
-		if err != nil {
-			return nil, err
+	values := make([]string, len(refs))
+	// The batches are kept by provider name: a resolver is not always
+	// comparable, so it cannot always be a map key.
+	batches := make(map[string]*registryBatch)
+	batchOf := make([]*registryBatch, len(refs))
+	for i, ref := range refs {
+		resolver := r.batchResolver(ref)
+		if resolver == nil {
+			continue
 		}
-		envVars = append(envVars, fmt.Sprintf("%s=%s", ref.Name, value))
+		batch := batches[ref.Provider]
+		if batch == nil {
+			batch = &registryBatch{resolver: resolver}
+			batches[ref.Provider] = batch
+		}
+		batch.indexes = append(batch.indexes, i)
+		batchOf[i] = batch
+	}
+
+	for i, ref := range refs {
+		batch := batchOf[i]
+		switch {
+		case batch == nil:
+			value, err := r.Resolve(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			values[i] = value
+		case !batch.fetched:
+			// The batch is fetched when its first reference comes up, so
+			// that errors surface in the order of the references.
+			if err := r.resolveBatch(ctx, batch.resolver, refs, batch.indexes, values); err != nil {
+				return nil, err
+			}
+			batch.fetched = true
+		}
+	}
+
+	envVars := make([]string, 0, len(refs))
+	for i, ref := range refs {
+		envVars = append(envVars, fmt.Sprintf("%s=%s", ref.Name, values[i]))
 	}
 
 	return envVars, nil
+}
+
+// batchResolver returns the provider of ref when it resolves its references
+// in batches, and nil for a registry reference, an unknown provider, or a
+// provider that resolves one reference at a time.
+func (r *Registry) batchResolver(ref secretref.Ref) BatchResolver {
+	if ref.Ref != "" {
+		return nil
+	}
+	batch, _ := r.Get(ref.Provider).(BatchResolver)
+	return batch
+}
+
+// resolveBatch stores in values the value of each ref at index in indexes.
+// Every reference is validated before the provider is called, as Resolve
+// does for one reference.
+func (r *Registry) resolveBatch(ctx context.Context, batch BatchResolver, refs []secretref.Ref, indexes []int, values []string) error {
+	batchRefs := make([]secretref.Ref, 0, len(indexes))
+	names := make([]string, 0, len(indexes))
+	for _, i := range indexes {
+		if err := batch.Validate(refs[i]); err != nil {
+			return fmt.Errorf("invalid secret reference for %q: %w", refs[i].Name, err)
+		}
+		batchRefs = append(batchRefs, refs[i])
+		names = append(names, strconv.Quote(refs[i].Name))
+	}
+
+	got, err := batch.ResolveBatch(ctx, batchRefs)
+	if err != nil {
+		return fmt.Errorf("failed to resolve secrets %s from provider %q: %w", strings.Join(names, ", "), batchRefs[0].Provider, err)
+	}
+	if len(got) != len(batchRefs) {
+		return fmt.Errorf("secret provider %q returned %d values for %d secrets", batchRefs[0].Provider, len(got), len(batchRefs))
+	}
+	for i, value := range got {
+		values[indexes[i]] = value
+	}
+	return nil
 }
 
 // CheckAccessibility validates that all secrets are accessible through no-fetch
