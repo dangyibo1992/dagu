@@ -69,6 +69,7 @@ func (r huaweiResolver) verify(ctx context.Context, v opssettings.Item) (string,
 	if err != nil {
 		return "", bad
 	}
+	req.Header.Set("Content-Type", "application/json;charset=utf8")
 	unsigned := request.NewHttpRequestBuilder().WithEndpoint(endpoint).WithMethod(req.Method).WithPath(path).Build()
 	unsigned.AddHeaderParam("host", req.URL.Host)
 	headers, err := signer.Sign(unsigned, v.Secrets["ak"], v.Secrets["sk"])

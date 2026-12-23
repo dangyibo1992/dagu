@@ -33,6 +33,7 @@ func TestHuaweiCloudProvider(t *testing.T) {
 	r := huaweiResolver{transport: mockIAM(func(req *http.Request) (*http.Response, error) {
 		calls++
 		require.Equal(t, "GET", req.Method)
+		require.Equal(t, "application/json;charset=utf8", req.Header.Get("Content-Type"))
 		require.Equal(t, "https://iam.myhuaweicloud.com/v3/auth/domains", req.URL.String())
 		require.Contains(t, req.Header.Get("Authorization"), "Access=exampleAK")
 		require.Contains(t, req.Header.Get("Authorization"), "SignedHeaders=host;x-sdk-date")
