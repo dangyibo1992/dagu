@@ -52,7 +52,8 @@ type dag struct {
 	// Group is the group of the DAG for grouping DAGs on the UI.
 	Group string `yaml:"group,omitempty"`
 	// Description is the description of the DAG.
-	Description string `yaml:"description,omitempty"`
+	Description   string                `yaml:"description,omitempty"`
+	Notifications []ir.CardNotification `yaml:"notifications,omitempty"`
 	// Type is the execution type for steps (graph, chain, or agent).
 	// Default is "graph" which uses dependency-based parallel execution.
 	// "chain" executes steps in the order they are defined.
@@ -1406,6 +1407,10 @@ func (s *dagBuildState) validateResult() {
 		}
 
 		s.errs = append(s.errs, validateDAGOutputs(s.result)...)
+		s.result.Notifications = s.spec.Notifications
+		if err := s.result.ValidateCards(); err != nil {
+			s.errs = append(s.errs, err)
+		}
 
 		if err := validateAgent(s.result); err != nil {
 			s.errs = append(s.errs, err)

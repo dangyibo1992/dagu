@@ -883,6 +883,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	) *notificationservice.Service {
 		notificationOpts := []notificationservice.Option{
 			notificationservice.WithPublicURL(cfg.Server.PublicURL),
+			notificationservice.WithCardRuns(runs),
 			notificationservice.WithProjectsEnabled(cfg.ProjectsEnabled),
 			notificationservice.WithConnections(stores.NotificationConnections),
 			notificationservice.WithProject(projectName),

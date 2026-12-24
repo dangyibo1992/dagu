@@ -61,7 +61,7 @@ func (s *Service) sendFeishu(ctx context.Context, target notificationmodel.Targe
 		now = s.feishu.now
 	}
 	for _, event := range events {
-		rendered, err := renderFeishu(*cfg, event, s.runLinks(), test)
+		rendered, err := s.renderChannelMessage(ctx, target, event, test)
 		if err != nil {
 			return err
 		}

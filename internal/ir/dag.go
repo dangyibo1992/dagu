@@ -106,7 +106,8 @@ type DAG struct {
 	// Labels contains the list of labels for the DAG. This is optional.
 	Labels Labels `json:"labels,omitempty"`
 	// Description is the description of the DAG. This is optional.
-	Description string `json:"description,omitempty"`
+	Description   string             `json:"description,omitempty"`
+	Notifications []CardNotification `json:"notifications,omitempty"`
 	// Schedule configuration for starting, stopping, and restarting the DAG.
 	Schedule []Schedule `json:"schedule,omitempty"`
 	// Calendar is the calendar of start schedules that name none.
@@ -497,6 +498,10 @@ func (d *DAG) HasTag(tag string) bool {
 // Clone returns a DAG copy suitable for modifying top-level runtime state.
 func (d *DAG) Clone() *DAG {
 	clone := *d
+	clone.Notifications = slices.Clone(d.Notifications)
+	for i := range clone.Notifications {
+		clone.Notifications[i].Template.Fields = slices.Clone(d.Notifications[i].Template.Fields)
+	}
 	if d.PresolvedBuildEnv != nil {
 		clone.PresolvedBuildEnv = maps.Clone(d.PresolvedBuildEnv)
 	}

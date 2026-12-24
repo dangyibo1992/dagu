@@ -43,6 +43,7 @@ import (
 )
 
 type Service struct {
+	cardRuns                   *persis.DAGRunRepository
 	feishu                     *feishuDelivery
 	store                      notificationmodel.Store
 	dagRepository              *persis.DAGRepository

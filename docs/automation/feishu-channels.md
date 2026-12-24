@@ -38,3 +38,38 @@ Offline tests used temporary data, synthetic events, fake HTTP and simulated cal
 Check the connection state, app permissions, tenant, bot membership and subscription filters if delivery fails. A successful HTTP response may still contain a provider error. Review ambiguous approvals in the run history before taking any further action. Continue using web approval during outages.
 
 To roll back, disable the channel subscriptions, remove the associated allowlist entries or disable the integration, and confirm the web path works. Remove workflow, workspace and global references before deleting channels. Back up the encrypted stores and the matching keys before reverting server versions. Preserve the decision store. Restore legacy destinations only after explicitly reviewing them. No existing subscription is migrated automatically.
+
+## Workflow-specific cards
+
+For a saved Feishu or Lark channel in **Card** format, add a matching entry to the workflow YAML. Keep the event subscription enabled in Dagu. YAML controls the content only. It cannot add recipients or enable delivery.
+
+```yaml
+notifications:
+  - channel: Feishu
+    event: waiting
+    template:
+      title: Purchase approval
+      color: orange
+      fields:
+        - label: Region
+          value: Shanghai
+        - label: Price
+          output: quote.notify_price
+      note: Approval authorizes payment.
+      button: Review in Dagu
+steps:
+  - name: Prepare quote
+    id: quote
+    outputs:
+      - name: notify_price
+    run: echo 'notify_price=¥120.00' >> "$DAGU_OUTPUT_FILE"
+  - name: Review
+    depends: [Prepare quote]
+    approval:
+      prompt: Approve this example?
+    run: echo approved
+```
+
+Match the saved channel name exactly. Each channel can have one template per event, either `waiting` or `failed`. Colors are `orange`, `red` and `blue`. Up to 12 plain-text fields can use a fixed string or a declared `step_id.notify_*` output. Publish only data intended for the chat. Keep credentials out of template text and published values. Missing, masked, multiline and failed-step outputs display as unavailable. Failure cards add the failed step's name. They omit command output and error text.
+
+Cards use the top-level run's saved definition and matching attempt. The optional button opens the run at Dagu's configured public URL. It cannot approve or reject a request. The footer uses Beijing time. Other events, unmatched channels, older definitions and channel tests keep the existing renderer.

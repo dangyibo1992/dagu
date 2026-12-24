@@ -26,6 +26,45 @@
       "type": "string",
       "description": "Name of the DAG. If omitted, defaults to the YAML filename without extension."
     },
+    "notifications": {
+      "type": "array",
+      "description": "Feishu and Lark card presentation for existing subscriptions. Does not add destinations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel", "event", "template"],
+        "properties": {
+          "channel": { "type": "string", "minLength": 1 },
+          "event": { "enum": ["waiting", "failed"] },
+          "template": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "color"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "color": { "enum": ["orange", "red", "blue"] },
+              "note": { "type": "string" },
+              "button": { "type": "string" },
+              "fields": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label"],
+                  "oneOf": [{ "required": ["value"] }, { "required": ["output"] }],
+                  "properties": {
+                    "label": { "type": "string", "minLength": 1 },
+                    "value": { "type": "string", "minLength": 1 },
+                    "output": { "type": "string", "pattern": "^[^.]+[.]notify_[a-zA-Z0-9_]+$" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "description": {
       "type": "string",
       "description": "A brief description explaining what this DAG does. This helps document the DAG's purpose."
