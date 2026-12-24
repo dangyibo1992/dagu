@@ -1289,10 +1289,12 @@ func TestRunShutdownSequence_OrderAndBudgets(t *testing.T) {
 
 	var (
 		calls            []string
+		feishuDeadline   time.Time
 		httpDeadline     time.Time
 		terminalDeadline time.Time
 	)
 
+	feishuErr := errors.New("Feishu shutdown failed")
 	httpErr := errors.New("http shutdown failed")
 	terminalErr := errors.New("terminal shutdown failed")
 	auditErr := errors.New("audit close failed")
@@ -1304,6 +1306,13 @@ func TestRunShutdownSequence_OrderAndBudgets(t *testing.T) {
 		},
 		shutdownSSEMultiplexer: func() {
 			calls = append(calls, "sse_multiplexer")
+		},
+		stopFeishu: func(ctx context.Context) error {
+			calls = append(calls, "feishu")
+			var ok bool
+			feishuDeadline, ok = ctx.Deadline()
+			require.True(t, ok)
+			return feishuErr
 		},
 		beforeHTTPShutdown: func() {
 			calls = append(calls, "http_prepare")
@@ -1332,18 +1341,21 @@ func TestRunShutdownSequence_OrderAndBudgets(t *testing.T) {
 	})
 
 	require.Error(t, err)
+	require.ErrorIs(t, err, feishuErr)
 	require.ErrorIs(t, err, httpErr)
 	require.ErrorIs(t, err, terminalErr)
 	assert.NotErrorIs(t, err, auditErr)
 	assert.Equal(t, []string{
 		"sync",
 		"sse_multiplexer",
+		"feishu",
 		"http_prepare",
 		"keepalives_off",
 		"http",
 		"terminal",
 		"audit",
 	}, calls)
+	assert.Equal(t, overallDeadline, feishuDeadline)
 	assert.WithinDuration(t, start.Add(httpShutdownBudget), httpDeadline, 500*time.Millisecond)
 	assert.WithinDuration(t, overallDeadline, terminalDeadline, 500*time.Millisecond)
 	assert.True(t, httpDeadline.Before(terminalDeadline))

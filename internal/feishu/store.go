@@ -50,12 +50,26 @@ type Store interface {
 	Resolve(ctx context.Context, reference string, outcome Outcome, phase Phase, at time.Time) error
 	// Advance moves a decided decision forward along its phases: an
 	// approval decided -> resuming -> succeeded or failed, a rejection
-	// decided -> failed. A phase that is not ahead of the recorded one is
-	// a no-op. It reports ErrNotFound when no record exists, and
-	// ErrConflict when the record is still claimed or superseded.
+	// decided -> failed, and a card that had no effect follows its run to
+	// succeeded or failed. A phase that is not ahead of the recorded one
+	// is a no-op. It reports ErrNotFound when no record exists, and
+	// ErrConflict when the record is still claimed.
 	Advance(ctx context.Context, reference string, phase Phase) error
 	// PurgeExpired removes bindings whose validity ended before cutoff,
 	// together with their decision records, and any decision records left
 	// without a binding. It returns how many bindings it removed.
 	PurgeExpired(ctx context.Context, cutoff time.Time) (int, error)
+	// ListBindings returns every binding the store holds.
+	ListBindings(ctx context.Context) ([]Binding, error)
+	// Settle records that a card no click claimed had no effect: its wait
+	// ended elsewhere, in Dagu or with the run. A later click on the card
+	// is answered from the record and decides nothing. It reports
+	// ErrNotFound when the card is unknown and ErrConflict when a decision
+	// record exists, which Resolve or Advance owns.
+	Settle(ctx context.Context, reference string, at time.Time) error
+	// Cursor returns the position its owner saved, or nil when it saved
+	// none. The store keeps it with the cards so both survive a restart.
+	Cursor(ctx context.Context) ([]byte, error)
+	// SaveCursor stores the position of the run events its owner read.
+	SaveCursor(ctx context.Context, cursor []byte) error
 }

@@ -642,6 +642,30 @@ func TestCardYieldsWhenDaguReportsTheStepDecided(t *testing.T) {
 	assert.Equal(t, 1, h.f.decider.Calls())
 }
 
+// A decision Dagu refuses without recording anything is closed as having
+// had no effect, with a reason that sends the person to Dagu; a later
+// click is answered from the record and reaches Dagu no more.
+func TestRefusedDecisionClosesTheCard(t *testing.T) {
+	h := newHarness(t)
+	card := h.ready(t, "run-1", "wait-1")
+	h.f.decider.setError(ErrRefused)
+
+	res, err := h.click(card, ActionApprove)
+	require.NoError(t, err)
+	assert.Equal(t, StatusSuperseded, res.Status)
+	assert.Equal(t, OutcomeSuperseded, res.Outcome)
+	assert.Contains(t, res.Reason, "refused")
+	assert.Contains(t, res.Reason, "decide the approval in Dagu")
+
+	res, err = h.click(card, ActionApprove)
+	require.NoError(t, err)
+	assert.Equal(t, StatusDuplicate, res.Status)
+	assert.Equal(t, 1, h.f.decider.Calls())
+	rec, err := h.store.Decision(context.Background(), card.Reference)
+	require.NoError(t, err)
+	assert.Equal(t, DecisionDecided, rec.State)
+}
+
 func TestCardForAnEarlierWaitIsSuperseded(t *testing.T) {
 	h := newHarness(t)
 	card := h.ready(t, "run-1", "wait-1")
@@ -785,4 +809,20 @@ func TestNewDecisionServiceRefusesMissingSources(t *testing.T) {
 	}
 	_, err = NewDecisionService(base)
 	require.NoError(t, err)
+}
+
+func TestIssueRotatedChatDoesNotReuseOldReference(t *testing.T) {
+	h := newHarness(t)
+	w := WaitingInstance{Target: targetFor("run-1"), ID: "wait-1"}
+	scope := scopeFor()
+	old, err := h.service.Issue(t.Context(), scope, w, time.Hour)
+	require.NoError(t, err)
+	h.f.clock.Advance(time.Second)
+	scope.ChatID = "other-chat"
+	current, err := h.service.Issue(t.Context(), scope, w, time.Hour)
+	require.NoError(t, err)
+	require.NotEqual(t, old.Reference, current.Reference)
+	again, err := h.service.Issue(t.Context(), scope, w, time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, current, again)
 }

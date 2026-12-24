@@ -1,3 +1,4 @@
+import { I18nText } from '@/i18n/I18nText';
 import { Roles, definitions } from './Roles';
 import { RoleGrants, validateGrants } from './RoleGrants';
 import * as React from 'react';
@@ -25,7 +26,8 @@ type OperationKind =
   | 'custom'
   | 'git'
   | 'roles'
-  | 'webhook';
+  | 'webhook'
+  | 'feishu';
 
 type SettingsItem = {
   kind: string;
@@ -81,6 +83,20 @@ type Draft = {
 };
 
 type AccountRow = { subject: string; userId: string };
+type FeishuRouteRow = { dag: string; step: string };
+type FeishuBindingRow = { openId: string; userId: string };
+type FeishuConnection = { state: string; detail?: string };
+type FeishuStatusPayload = {
+  platform?: string;
+  enabled: boolean;
+  configured: boolean;
+  bindings: number;
+  routes: number;
+  connection: FeishuConnection;
+  appID?: string;
+  tenantKey?: string;
+  chatID?: string;
+};
 type Tab = OperationKind | 'users' | 'audit';
 type Action = 'save' | 'test' | 'delete';
 
@@ -204,6 +220,39 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
       'Testing explicitly sends a notification to this endpoint. It does not save this form.',
   },
   {
+    kind: 'feishu',
+    name: 'Feishu approvals',
+    description:
+      'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.',
+    fields: [
+      {
+        key: 'app_id',
+        label: 'App ID',
+        help: 'The app ID of the enterprise self-built application that sends the cards.',
+      },
+      {
+        key: 'tenant_key',
+        label: 'Tenant key',
+        help: 'The tenant the app belongs to. Every card is bound to this tenant.',
+      },
+      {
+        key: 'chat_id',
+        label: 'Default approval chat ID (optional)',
+        help: 'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.',
+      },
+    ],
+    secrets: [
+      {
+        key: 'app_secret',
+        label: 'App secret',
+        help: 'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.',
+      },
+    ],
+    testLabel: 'Validate settings',
+    testHelp:
+      'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.',
+  },
+  {
     kind: 'roles',
     name: 'Role management',
     description:
@@ -298,6 +347,10 @@ function makeDrafts(
         fields.redirect_uri = `${window.location.origin}${basePath}/personal-oidc/callback`;
       }
     }
+    if (provider.kind === 'feishu') {
+      if (typeof fields.allowlist !== 'string') fields.allowlist = '';
+      if (typeof fields.bindings !== 'string') fields.bindings = '';
+    }
     const secrets: Record<string, string> = {};
     for (const secret of provider.secrets) secrets[secret.key] = '';
     drafts[provider.kind] = {
@@ -341,10 +394,68 @@ function serializeAccounts(rows: AccountRow[]): string {
   );
 }
 
+function parseFeishuRoutes(value: string): FeishuRouteRow[] {
+  if (!value.trim()) return [];
+  const parsed: unknown = JSON.parse(value);
+  if (
+    Array.isArray(parsed) &&
+    parsed.every(
+      (row) =>
+        isObject(row) &&
+        typeof row.dag === 'string' &&
+        typeof row.step === 'string'
+    )
+  ) {
+    return parsed.map((row) => ({ dag: row.dag, step: row.step }));
+  }
+  throw new Error('invalid allowlist');
+}
+
+function serializeFeishuRoutes(rows: FeishuRouteRow[]): string {
+  return rows.length === 0 ? '' : JSON.stringify(rows);
+}
+
+function parseFeishuBindings(value: string): FeishuBindingRow[] {
+  if (!value.trim()) return [];
+  const parsed: unknown = JSON.parse(value);
+  // Draft rows may be incomplete or share an open ID while the user edits
+  // them, so the editor round-trips an array form.
+  if (
+    Array.isArray(parsed) &&
+    parsed.every(
+      (row) =>
+        isObject(row) &&
+        typeof row.openId === 'string' &&
+        typeof row.userId === 'string'
+    )
+  ) {
+    return parsed.map((row) => ({ openId: row.openId, userId: row.userId }));
+  }
+  if (!isStringRecord(parsed)) throw new Error('invalid bindings');
+  return Object.entries(parsed).map(([openId, userId]) => ({
+    openId,
+    userId,
+  }));
+}
+
+function serializeFeishuBindings(rows: FeishuBindingRow[]): string {
+  return rows.length === 0 ? '' : JSON.stringify(rows);
+}
+
+// The server stores the bindings as one JSON object, so duplicate keys can
+// never represent two bindings; the request converts rows back to that form.
+function feishuBindingMap(rows: FeishuBindingRow[]): string {
+  if (rows.length === 0) return '';
+  return JSON.stringify(
+    Object.fromEntries(rows.map((row) => [row.openId, row.userId]))
+  );
+}
+
 function validateDraft(
   provider: ProviderDefinition,
   draft: Draft,
-  users: SettingsUser[]
+  users: SettingsUser[],
+  configuredSecrets: string[]
 ): string | null {
   if (provider.kind === 'huaweicloud') {
     if (!draft.fields.name?.trim())
@@ -402,6 +513,72 @@ function validateDraft(
       return 'Webhook URL must be a valid HTTPS URL.';
     }
   }
+  if (provider.kind === 'feishu') {
+    for (const [key, label] of [
+      ['app_id', 'App ID'],
+      ['tenant_key', 'tenant key'],
+      ['chat_id', 'chat ID'],
+    ] as const) {
+      const value = draft.fields[key]?.trim() ?? '';
+      if (!value && key === 'chat_id') continue;
+      if (!value) return `Enter the Feishu ${label}.`;
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
+        return `The Feishu ${label} may only use letters, digits, underscores, and hyphens.`;
+      }
+    }
+    if (
+      !draft.secrets.app_secret?.trim() &&
+      !configuredSecrets.includes('app_secret')
+    ) {
+      return 'Enter the Feishu app secret.';
+    }
+    let routes: FeishuRouteRow[];
+    try {
+      routes = parseFeishuRoutes(draft.fields.allowlist ?? '');
+    } catch {
+      return 'Allowed steps must be a JSON array of workflow and step pairs.';
+    }
+    if (routes.some((row) => !row.dag.trim() || !row.step.trim())) {
+      return 'Enter a workflow and a step for every allowed pair.';
+    }
+    if (routes.some((row) => row.dag.length > 256 || row.step.length > 256)) {
+      return 'Workflow and step names must be 256 characters or fewer.';
+    }
+    if (
+      new Set(
+        routes.map((row) => JSON.stringify([row.dag.trim(), row.step.trim()]))
+      ).size !== routes.length
+    ) {
+      return 'Each workflow and step pair can appear only once.';
+    }
+    let bindings: FeishuBindingRow[];
+    try {
+      bindings = parseFeishuBindings(draft.fields.bindings ?? '');
+    } catch {
+      return 'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.';
+    }
+    if (bindings.some((row) => !/^[A-Za-z0-9_-]{1,128}$/.test(row.openId))) {
+      return 'Bind each Feishu open ID using letters, digits, underscores, and hyphens.';
+    }
+    if (
+      bindings.some((row) => !row.userId || row.userId.trim() !== row.userId)
+    ) {
+      return 'Select a Dagu user for every Feishu binding.';
+    }
+    if (new Set(bindings.map((row) => row.openId)).size !== bindings.length) {
+      return 'Each Feishu open ID can be bound only once.';
+    }
+    if (new Set(bindings.map((row) => row.userId)).size !== bindings.length) {
+      return 'Bind each Dagu user to one Feishu identity only.';
+    }
+    if (
+      bindings.some(
+        (row) => !users.some((user) => user.id === row.userId && !user.disabled)
+      )
+    ) {
+      return 'Feishu bindings must reference active Dagu users.';
+    }
+  }
   return null;
 }
 
@@ -414,6 +591,14 @@ function requestItem(provider: ProviderDefinition, draft: Draft) {
   const fields = { ...draft.fields };
   if (provider.kind === 'oidc') {
     fields.accounts = serializeAccounts(parseAccounts(fields.accounts ?? ''));
+  }
+  if (provider.kind === 'feishu') {
+    fields.allowlist = serializeFeishuRoutes(
+      parseFeishuRoutes(fields.allowlist ?? '')
+    );
+    fields.bindings = feishuBindingMap(
+      parseFeishuBindings(fields.bindings ?? '')
+    );
   }
   return {
     kind: provider.kind,
@@ -578,6 +763,315 @@ function AccountMappings({
   );
 }
 
+function FeishuRoutes({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  let rows: FeishuRouteRow[] = [];
+  let invalid = false;
+  try {
+    rows = parseFeishuRoutes(value);
+  } catch {
+    invalid = true;
+  }
+
+  if (invalid) {
+    return (
+      <div className="space-y-1.5 md:col-span-2">
+        <label htmlFor="feishu-allowlist-json" className="text-xs font-medium">
+          Allowed steps JSON
+        </label>
+        <Input
+          id="feishu-allowlist-json"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid="true"
+          aria-describedby="feishu-allowlist-error"
+          className="h-8 px-2 font-mono text-xs"
+        />
+        <p
+          id="feishu-allowlist-error"
+          role="alert"
+          className="text-xs text-destructive"
+        >
+          Allowed steps must be a JSON array of workflow and step pairs.
+        </p>
+      </div>
+    );
+  }
+
+  const update = (next: FeishuRouteRow[]) =>
+    onChange(serializeFeishuRoutes(next));
+  return (
+    <div className="space-y-2 md:col-span-2">
+      <div>
+        <h4 className="text-xs font-medium">Allowed steps (optional)</h4>
+        <p className="text-xs text-muted-foreground">
+          Only exact workflow and step pairs may receive a card. An empty list
+          allows nothing.
+        </p>
+      </div>
+      {rows.map((row, index) => (
+        <div
+          key={index}
+          className="grid gap-2 rounded-md border border-border bg-muted/20 p-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        >
+          <Input
+            aria-label={`Allowed workflow ${index + 1}`}
+            value={row.dag}
+            disabled={disabled}
+            onChange={(event) => {
+              const next = [...rows];
+              next[index] = { ...row, dag: event.target.value };
+              update(next);
+            }}
+            placeholder="Workflow name"
+            autoComplete="off"
+            className="h-8 px-2"
+          />
+          <Input
+            aria-label={`Allowed step ${index + 1}`}
+            value={row.step}
+            disabled={disabled}
+            onChange={(event) => {
+              const next = [...rows];
+              next[index] = { ...row, step: event.target.value };
+              update(next);
+            }}
+            placeholder="Step name"
+            autoComplete="off"
+            className="h-8 px-2"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() =>
+              update(rows.filter((_, rowIndex) => rowIndex !== index))
+            }
+            aria-label={`Remove allowed step ${index + 1}`}
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      {rows.length === 0 && (
+        <p className="text-xs text-muted-foreground">No allowed steps.</p>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onClick={() => update([...rows, { dag: '', step: '' }])}
+      >
+        Add allowed step
+      </Button>
+    </div>
+  );
+}
+
+function FeishuBindings({
+  value,
+  users,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  users: SettingsUser[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  let rows: FeishuBindingRow[] = [];
+  let invalid = false;
+  try {
+    rows = parseFeishuBindings(value);
+  } catch {
+    invalid = true;
+  }
+
+  if (invalid) {
+    return (
+      <div className="space-y-1.5 md:col-span-2">
+        <label htmlFor="feishu-bindings-json" className="text-xs font-medium">
+          Bindings JSON
+        </label>
+        <Input
+          id="feishu-bindings-json"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid="true"
+          aria-describedby="feishu-bindings-error"
+          className="h-8 px-2 font-mono text-xs"
+        />
+        <p
+          id="feishu-bindings-error"
+          role="alert"
+          className="text-xs text-destructive"
+        >
+          Bindings must be a JSON object mapping Feishu open IDs to Dagu user
+          IDs.
+        </p>
+      </div>
+    );
+  }
+
+  const update = (next: FeishuBindingRow[]) =>
+    onChange(serializeFeishuBindings(next));
+  return (
+    <div className="space-y-2 md:col-span-2">
+      <div>
+        <h4 className="text-xs font-medium">Approver bindings (optional)</h4>
+        <p className="text-xs text-muted-foreground">
+          Bind a Feishu open ID to an immutable Dagu user ID. Identity is never
+          inferred from a name, an e-mail address, or chat membership.
+        </p>
+      </div>
+      {rows.map((row, index) => (
+        <div
+          key={index}
+          className="grid gap-2 rounded-md border border-border bg-muted/20 p-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        >
+          <Input
+            aria-label={`Feishu open ID ${index + 1}`}
+            value={row.openId}
+            disabled={disabled}
+            onChange={(event) => {
+              const next = [...rows];
+              next[index] = { ...row, openId: event.target.value };
+              update(next);
+            }}
+            placeholder="Feishu open_id"
+            autoComplete="off"
+            className="h-8 px-2"
+          />
+          <select
+            aria-label={`Bound Dagu user ${index + 1}`}
+            value={row.userId}
+            disabled={disabled}
+            onChange={(event) => {
+              const next = [...rows];
+              next[index] = { ...row, userId: event.target.value };
+              update(next);
+            }}
+            className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">Select a user</option>
+            {row.userId && !users.some((user) => user.id === row.userId) && (
+              <option value={row.userId}>{row.userId} (unavailable)</option>
+            )}
+            {users.map((user) => (
+              <option key={user.id} value={user.id} disabled={user.disabled}>
+                {user.username} ({user.id}){user.disabled ? ' — disabled' : ''}
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() =>
+              update(rows.filter((_, rowIndex) => rowIndex !== index))
+            }
+            aria-label={`Remove binding ${index + 1}`}
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      {rows.length === 0 && (
+        <p className="text-xs text-muted-foreground">No approver bindings.</p>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onClick={() => update([...rows, { openId: '', userId: '' }])}
+      >
+        Add binding
+      </Button>
+    </div>
+  );
+}
+
+function FeishuConnectionPanel({
+  status,
+  error,
+  disabled,
+  onReload,
+}: {
+  status: FeishuStatusPayload | null;
+  error: string | null;
+  disabled: boolean;
+  onReload: () => void;
+}): React.ReactElement {
+  const state = status?.connection.state ?? '';
+  const badge = state
+    ? state === 'connected'
+      ? { label: 'Connected', variant: 'success' as const }
+      : state === 'unavailable'
+        ? { label: 'Unavailable', variant: 'warning' as const }
+        : state === 'disabled'
+          ? { label: 'Disabled', variant: 'default' as const }
+          : { label: state, variant: 'outline' as const }
+    : null;
+  return (
+    <div className="space-y-2 rounded-md border border-info/20 bg-info/5 p-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-xs font-medium text-foreground">Connection</h4>
+        {status?.appID && (
+          <span>{status.platform === 'lark' ? 'Lark' : 'Feishu'}</span>
+        )}
+        {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+        <span className="min-w-0 flex-1" />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={onReload}
+        >
+          Refresh status
+        </Button>
+      </div>
+      <div aria-live="polite">
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        ) : !status ? (
+          <p>Loading connection status…</p>
+        ) : (
+          <p className="break-words">
+            {status.connection.detail ||
+              `${status.bindings} bindings · ${status.routes} allowed steps${
+                status.appID ? ` · App ${status.appID}` : ''
+              }`}
+          </p>
+        )}
+      </div>
+      <p>
+        A Feishu app serves exactly one active long connection. This also
+        applies to Lark. If another Dagu instance or client is already connected
+        with the same App ID, card callbacks conflict: Feishu delivers each
+        event to one connection only, so some approvals may never reach this
+        server. Stop the other connection or use a dedicated app before
+        enabling.
+      </p>
+    </div>
+  );
+}
+
 function FieldEditor({
   id,
   definition,
@@ -699,6 +1193,12 @@ export default function OperationsSettings({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [stale, setStale] = React.useState(false);
   const [loadFailed, setLoadFailed] = React.useState(false);
+  const [feishuStatus, setFeishuStatus] =
+    React.useState<FeishuStatusPayload | null>(null);
+  const [feishuStatusError, setFeishuStatusError] = React.useState<
+    string | null
+  >(null);
+  const [feishuStatusBusy, setFeishuStatusBusy] = React.useState(false);
 
   const acceptSettings = React.useCallback(
     (payload: unknown) => {
@@ -743,11 +1243,66 @@ export default function OperationsSettings({
     void loadSettings();
   }, [loadSettings]);
 
+  const loadFeishuStatus = React.useCallback(async () => {
+    setFeishuStatusBusy(true);
+    setFeishuStatusError(null);
+    try {
+      const response = await fetch(`${basePath}/ops-settings/feishu/status`, {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      });
+      const payload = await readJSON(response);
+      if (!response.ok) {
+        throw new RequestError(
+          responseError(
+            payload,
+            'Could not load the Feishu connection status.'
+          ),
+          response.status
+        );
+      }
+      if (
+        !isObject(payload) ||
+        typeof payload.enabled !== 'boolean' ||
+        typeof payload.configured !== 'boolean' ||
+        typeof payload.bindings !== 'number' ||
+        typeof payload.routes !== 'number' ||
+        !isObject(payload.connection) ||
+        typeof payload.connection.state !== 'string'
+      ) {
+        throw new Error('The server returned an invalid Feishu status.');
+      }
+      setFeishuStatus(payload as unknown as FeishuStatusPayload);
+    } catch (cause) {
+      setFeishuStatus(null);
+      setFeishuStatusError(
+        caughtError(cause, 'Could not load the Feishu connection status.')
+      );
+    } finally {
+      setFeishuStatusBusy(false);
+    }
+  }, [basePath]);
+
+  // The status is fetched once when the tab is opened and again whenever a
+  // fresh settings snapshot arrives; the panel never polls on its own.
+  React.useEffect(() => {
+    if (selected !== 'feishu' || !data) return;
+    void loadFeishuStatus();
+  }, [selected, data, loadFeishuStatus]);
+
   const provider =
     PROVIDERS.find((candidate) => candidate.kind === selected) ?? PROVIDERS[0];
   const kind = provider.kind;
   const draft = drafts[kind];
   const savedItem = data?.items.find((item) => item.kind === kind);
+  const appChanged =
+    kind === 'feishu' &&
+    savedItem &&
+    ((draft.fields.platform || 'feishu') !==
+      (savedItem.fields.platform || 'feishu') ||
+      ['app_id', 'tenant_key'].some(
+        (key) => draft.fields[key]?.trim() !== savedItem.fields[key]
+      ));
   const custom = definitions(
     data?.items.find((item) => item.kind === 'roles')?.fields.definitions
   );
@@ -772,7 +1327,12 @@ export default function OperationsSettings({
   const runAction = async (action: Action) => {
     if (!data || busy) return;
     if (action !== 'delete') {
-      const validationError = validateDraft(provider, draft, data.users);
+      const validationError = validateDraft(
+        provider,
+        draft,
+        data.users,
+        appChanged ? [] : (savedItem?.configured ?? [])
+      );
       if (validationError) {
         setError(validationError);
         setNotice(null);
@@ -818,6 +1378,7 @@ export default function OperationsSettings({
             ? payload.message
             : 'Test completed.'
         );
+        if (kind === 'feishu') void loadFeishuStatus();
       } else {
         acceptSettings(payload);
         setNotice(
@@ -1028,6 +1589,29 @@ export default function OperationsSettings({
                       }
                     />
                   )}
+                  {kind === 'feishu' && (
+                    <label className="block space-y-1.5 text-xs font-medium">
+                      <span>
+                        <I18nText text="Platform" />
+                      </span>
+                      <select
+                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        disabled={disabled}
+                        value={draft.fields.platform || 'feishu'}
+                        onChange={(event) => {
+                          const platform = event.target.value;
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, platform },
+                            secrets: { ...current.secrets, app_secret: '' },
+                          }));
+                        }}
+                      >
+                        <option value="feishu">Feishu</option>
+                        <option value="lark">Lark</option>
+                      </select>
+                    </label>
+                  )}
                   {provider.fields.map((field) => (
                     <FieldEditor
                       key={field.key}
@@ -1071,9 +1655,36 @@ export default function OperationsSettings({
                     </>
                   )}
 
+                  {kind === 'feishu' && (
+                    <>
+                      <FeishuRoutes
+                        value={draft.fields.allowlist ?? ''}
+                        disabled={disabled}
+                        onChange={(allowlist) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, allowlist },
+                          }))
+                        }
+                      />
+                      <FeishuBindings
+                        value={draft.fields.bindings ?? ''}
+                        users={data?.users ?? []}
+                        disabled={disabled}
+                        onChange={(bindings) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, bindings },
+                          }))
+                        }
+                      />
+                    </>
+                  )}
+
                   {provider.secrets.map((secret) => {
                     const configured =
-                      savedItem?.configured.includes(secret.key) ?? false;
+                      !appChanged &&
+                      (savedItem?.configured.includes(secret.key) ?? false);
                     const help = configured
                       ? 'A value is stored. Leave blank to retain it, or enter a replacement.'
                       : (secret.help ??
@@ -1116,6 +1727,15 @@ export default function OperationsSettings({
                     );
                   })}
                 </fieldset>
+
+                {kind === 'feishu' && (
+                  <FeishuConnectionPanel
+                    status={feishuStatus}
+                    error={feishuStatusError}
+                    disabled={busy !== null || feishuStatusBusy}
+                    onReload={() => void loadFeishuStatus()}
+                  />
+                )}
 
                 {kind === 'oidc' && (
                   <div className="space-y-2 rounded-md border border-info/20 bg-info/5 p-3 text-xs text-muted-foreground">

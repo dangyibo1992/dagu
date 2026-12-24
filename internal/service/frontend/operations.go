@@ -51,7 +51,7 @@ var schemas = map[string]schema{
 	"custom":        {[]string{"name"}, []string{"value"}},
 	"git":           {[]string{"repo", "sha"}, nil},
 	"webhook":       {nil, []string{"url"}},
-	"feishu":        {[]string{"app_id", "tenant_key", "chat_id", "allowlist", "bindings"}, []string{"app_secret"}},
+	"feishu":        {[]string{"app_id", "tenant_key", "chat_id", "allowlist", "bindings", "platform"}, []string{"app_secret"}},
 }
 
 func (o *operations) routes(r chi.Router) {
@@ -290,6 +290,10 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	// Saved credentials must never be forwarded to a replacement destination.
 	for _, k := range schema.secrets {
 		if v.Secrets[k] == "" {
+			if v.Kind == opssettings.FeishuKind && old.Secrets[k] != "" &&
+				((old.Fields["platform"] == "lark") != (v.Fields["platform"] == "lark") || old.Fields["tenant_key"] != v.Fields["tenant_key"]) {
+				return errors.New("re-enter credentials when changing the platform or tenant")
+			}
 			for _, binding := range []string{"issuer", "client_id", "url", "name", "app_id"} {
 				if old.Secrets[k] != "" && v.Fields[binding] != old.Fields[binding] {
 					return errors.New("re-enter credentials when changing the destination")
@@ -303,7 +307,7 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	}
 	f := v.Fields
 	for _, k := range schema.fields {
-		optional := k == "accounts" || k == "grants" || k == "allowedGroups" || k == opssettings.FeishuFieldAllowlist || k == opssettings.FeishuFieldBindings ||
+		optional := k == opssettings.FeishuFieldChatID || k == opssettings.FeishuFieldPlatform || k == "accounts" || k == "grants" || k == "allowedGroups" || k == opssettings.FeishuFieldAllowlist || k == opssettings.FeishuFieldBindings ||
 			(!test && (k == "account" || k == "path" || k == "field"))
 		if optional {
 			continue

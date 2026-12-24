@@ -341,6 +341,9 @@ func (a *API) GetDAGNotifications(ctx context.Context, request api.GetDAGNotific
 	if err := a.requireNotificationManagement(ctx); err != nil {
 		return nil, err
 	}
+	if err := a.requireNotificationWorkflow(ctx, request.FileName); err != nil {
+		return nil, err
+	}
 
 	settings, err := a.notificationService.GetByDAGName(ctx, request.FileName)
 	if err != nil {
@@ -363,7 +366,7 @@ func (a *API) UpdateDAGNotifications(ctx context.Context, request api.UpdateDAGN
 	if request.Body == nil {
 		return nil, badNotificationRequest("request body is required")
 	}
-	if err := a.ensureDAGExists(ctx, request.FileName); err != nil {
+	if err := a.requireNotificationWorkflow(ctx, request.FileName); err != nil {
 		return nil, err
 	}
 
@@ -400,6 +403,9 @@ func (a *API) DeleteDAGNotifications(ctx context.Context, request api.DeleteDAGN
 	if err := a.requireNotificationManagement(ctx); err != nil {
 		return nil, err
 	}
+	if err := a.requireNotificationWorkflow(ctx, request.FileName); err != nil {
+		return nil, err
+	}
 	if err := a.notificationService.DeleteByDAGName(ctx, request.FileName); err != nil {
 		if errors.Is(err, notificationmodel.ErrSettingsNotFound) {
 			return nil, &Error{
@@ -420,7 +426,7 @@ func (a *API) TestDAGNotifications(ctx context.Context, request api.TestDAGNotif
 	if err := a.requireNotificationManagement(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.ensureDAGExists(ctx, request.FileName); err != nil {
+	if err := a.requireNotificationWorkflow(ctx, request.FileName); err != nil {
 		return nil, err
 	}
 
@@ -572,6 +578,25 @@ func (a *API) resolveNotificationRouteWorkspace(ctx context.Context, name string
 	return ws.Name, nil
 }
 
+// Notification rules can publish workflow details outside the workspace.
+func (a *API) requireNotificationWorkflow(ctx context.Context, name string) error {
+	dag, err := a.dagRepository.GetDetails(ctx, name, persis.DAGLoadOptions{})
+	if errors.Is(err, persis.ErrDAGNotFound) {
+		return notificationNotFound("DAG not found")
+	}
+	if err != nil {
+		return err
+	}
+	role, ok, err := a.effectiveRoleForWorkspace(ctx, dagWorkspaceName(dag))
+	if err != nil {
+		return err
+	}
+	if !ok || !role.CanWrite() {
+		return errInsufficientPermissions
+	}
+	return nil
+}
+
 func (a *API) ensureDAGExists(ctx context.Context, dagName string) error {
 	if _, err := a.dagRepository.GetDetails(ctx, dagName, persis.DAGLoadOptions{}); err != nil {
 		if errors.Is(err, persis.ErrDAGNotFound) {
@@ -633,9 +658,10 @@ func notificationSettingsFromRequest(dagName string, body *api.UpdateDAGNotifica
 
 func notificationSubscriptionFromRequest(input api.NotificationSubscriptionInput) notificationmodel.Subscription {
 	subscription := notificationmodel.Subscription{
-		ID:        valueOf(input.Id),
-		ChannelID: input.ChannelId,
-		Enabled:   input.Enabled,
+		ApprovalStep: valueOf(input.ApprovalStep),
+		ID:           valueOf(input.Id),
+		ChannelID:    input.ChannelId,
+		Enabled:      input.Enabled,
 	}
 	if input.Events != nil {
 		subscription.Events = make([]eventstore.EventType, 0, len(*input.Events))
@@ -707,6 +733,20 @@ func notificationChannelFromRequest(id string, input api.NotificationChannelInpu
 		Name:    input.Name,
 		Type:    notificationmodel.ProviderType(input.Type),
 		Enabled: input.Enabled,
+	}
+	if f := input.Feishu; f != nil {
+		channel.Feishu = &notificationmodel.FeishuTarget{
+			Mode:               f.Mode,
+			Format:             f.Format,
+			AppID:              valueOf(f.AppId),
+			TenantKey:          valueOf(f.TenantKey),
+			RecipientType:      valueOf(f.RecipientType),
+			RecipientID:        valueOf(f.RecipientId),
+			Template:           valueOf(f.Template),
+			WebhookURL:         valueOf(f.WebhookUrl),
+			SigningSecret:      valueOf(f.SigningSecret),
+			ClearSigningSecret: valueOf(f.ClearSigningSecret),
+		}
 	}
 	if input.Email != nil {
 		channel.Email = &notificationmodel.EmailTarget{
@@ -969,7 +1009,12 @@ func toAPINotificationChannels(channels []*notificationmodel.Channel) []api.Noti
 // notificationChannelSummary keeps the fields of a channel that every user
 // who routes to it may see, and none of its target, URL, or secret.
 func notificationChannelSummary(channel api.NotificationChannel) api.NotificationChannel {
+	var feishu *api.NotificationFeishuTarget
+	if f := channel.Feishu; f != nil {
+		feishu = &api.NotificationFeishuTarget{Mode: f.Mode, Format: f.Format}
+	}
 	return api.NotificationChannel{
+		Feishu:    feishu,
 		Id:        channel.Id,
 		Name:      channel.Name,
 		Type:      channel.Type,
@@ -989,6 +1034,19 @@ func toAPINotificationChannel(channel *notificationmodel.Channel) api.Notificati
 		CreatedAt: pub.CreatedAt,
 		UpdatedAt: pub.UpdatedAt,
 		UpdatedBy: ptrOf(pub.UpdatedBy),
+	}
+	if f := pub.Feishu; f != nil {
+		result.Feishu = &api.NotificationFeishuTarget{
+			Mode:              f.Mode,
+			Format:            f.Format,
+			AppId:             ptrOf(f.AppID),
+			TenantKey:         ptrOf(f.TenantKey),
+			RecipientType:     ptrOf(f.RecipientType),
+			RecipientId:       ptrOf(f.RecipientID),
+			Template:          ptrOf(f.Template),
+			WebhookConfigured: ptrOf(f.WebhookConfigured),
+			SigningConfigured: ptrOf(f.SigningConfigured),
+		}
 	}
 	if pub.Email != nil {
 		result.Email = toAPIEmailTarget(pub.Email)
@@ -1038,9 +1096,10 @@ func toAPINotificationChannel(channel *notificationmodel.Channel) api.Notificati
 
 func toAPINotificationSubscription(subscription notificationmodel.PublicSubscription) api.NotificationSubscription {
 	result := api.NotificationSubscription{
-		Id:        subscription.ID,
-		ChannelId: subscription.ChannelID,
-		Enabled:   subscription.Enabled,
+		ApprovalStep: ptrOf(subscription.ApprovalStep),
+		Id:           subscription.ID,
+		ChannelId:    subscription.ChannelID,
+		Enabled:      subscription.Enabled,
 	}
 	if len(subscription.Events) > 0 {
 		events := make([]api.NotificationEventType, 0, len(subscription.Events))

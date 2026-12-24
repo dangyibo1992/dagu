@@ -42,6 +42,9 @@ import {
   DraftSubscription,
   DraftTarget,
   draftFromAPI,
+  isApprovalChannel,
+  isFeishu,
+  feishuDestination,
   NotificationSettings,
   readError,
   subscriptionInput,
@@ -267,6 +270,42 @@ function NotificationsTab({
   const hasDAGDestinations =
     draft.targets.length > 0 || draft.subscriptions.length > 0;
 
+  const needsSteps = draft.subscriptions.some((sub) =>
+    isApprovalChannel(channels.find((channel) => channel.id === sub.channelId))
+  );
+  const [approvalSteps, setApprovalSteps] = useState<string[]>();
+  useEffect(() => {
+    setApprovalSteps(undefined);
+    if (!needsSteps) return;
+    const controller = new AbortController();
+    void fetch(
+      `${config.apiURL}/dags/${encodeURIComponent(fileName)}${query}`,
+      { headers: authHeaders(), signal: controller.signal }
+    )
+      .then(async (response) => {
+        if (!response.ok) return;
+        const { dag } = (await response.json()) as {
+          dag?: components['schemas']['DAGDetails'];
+        };
+        if (!controller.signal.aborted && dag) {
+          setApprovalSteps(
+            (dag.steps || [])
+              .filter(
+                (step) =>
+                  step.approval &&
+                  !step.approval.required?.length &&
+                  !step.humanTask
+              )
+              .map((step) => step.name)
+          );
+        }
+      })
+      .catch(() => {
+        /* The exact name can still be entered and checked by the server. */
+      });
+    return () => controller.abort();
+  }, [config.apiURL, fileName, query, needsSteps]);
+
   const refreshSettings = async () => {
     await fetchData();
     setHasUnsavedChanges(false);
@@ -314,7 +353,9 @@ function NotificationsTab({
         {
           channelId,
           enabled: true,
-          events: [],
+          events: isApprovalChannel(channel)
+            ? [NotificationEventType.dag_run_waiting]
+            : [],
         },
       ],
     }));
@@ -336,6 +377,32 @@ function NotificationsTab({
     setError(null);
     setNotice(null);
     try {
+      const steps = new Set<string>();
+      for (const sub of draft.subscriptions) {
+        if (
+          !isApprovalChannel(
+            channels.find((channel) => channel.id === sub.channelId)
+          )
+        )
+          continue;
+        const step = sub.approvalStep?.trim();
+        if (!step) throw new Error(ts('Select a waiting step'));
+        if (steps.has(step))
+          throw new Error(
+            ts('Only one approval destination is allowed per step.')
+          );
+        steps.add(step);
+        // A stale step must not prevent an operator from disabling its route.
+        if (!draft.enabled || !sub.enabled) continue;
+        if (approvalSteps && !approvalSteps.includes(step))
+          throw new Error(ts('Select a waiting step'));
+        if (!draft.events.includes(NotificationEventType.dag_run_waiting))
+          throw new Error(
+            ts(
+              'Enable Waiting in workflow events before saving an approval route.'
+            )
+          );
+      }
       const body: components['schemas']['UpdateDAGNotificationsRequest'] = {
         enabled: draft.enabled,
         events: draft.events,
@@ -373,6 +440,27 @@ function NotificationsTab({
     targetId?: string,
     events?: NotificationEventType[]
   ) => {
+    const destinations = hasDAGSettings
+      ? draft.subscriptions
+          .filter((sub) => !targetId || sub.id === targetId)
+          .map((sub) => sub.channelId)
+      : effectiveRoutes
+          .filter((route) => route.enabled && route.channelEnabled)
+          .map((route) => route.channelId);
+    const external = channels.filter(
+      (channel) =>
+        isFeishu(channel) && channel.id && destinations.includes(channel.id)
+    );
+    if (
+      external.length &&
+      (hasUnsavedChanges ||
+        !window.confirm(
+          ts('Send a read-only sample to {destination}?', {
+            destination: external.map(feishuDestination).join(', '),
+          })
+        ))
+    )
+      return;
     setTestingTargetId(targetId || '__all__');
     setError(null);
     setNotice(null);
@@ -559,6 +647,8 @@ function NotificationsTab({
 
       {hasDAGSettings ? (
         <DAGSubscriptionsSection
+          approvalSteps={approvalSteps}
+          unsaved={hasUnsavedChanges}
           draft={draft}
           channels={channels}
           testingTargetId={testingTargetId}

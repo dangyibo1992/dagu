@@ -50,7 +50,12 @@ import {
   NotificationEventType,
   NotificationProviderType,
 } from '../../../../../api/v1/schema';
+import { FeishuFields } from './FeishuFields';
 import {
+  isApprovalChannel,
+  isFeishu,
+  feishuError,
+  feishuDestination,
   blankChannel,
   CHANNEL_PROVIDER_OPTIONS,
   DEFAULT_COMMAND_PLACEHOLDER,
@@ -106,6 +111,8 @@ function ProviderFieldsBody({ draft, onChange }: ProviderFieldsProps) {
   const update = (patch: Partial<DeliveryDraft>) =>
     onChange({ ...draft, ...patch });
 
+  if (isFeishu(draft))
+    return <FeishuFields draft={draft} onChange={onChange} />;
   if (draft.type === NotificationProviderType.email) {
     return (
       <div className="grid gap-3 @xl:grid-cols-2">
@@ -1081,6 +1088,11 @@ type NotificationChannelsSectionProps = {
 
 function channelDestination(channel: DraftChannel): string {
   switch (channel.type) {
+    case NotificationProviderType.feishu:
+    case NotificationProviderType.lark:
+      return channel.feishu.mode === 'app'
+        ? channel.feishu.recipientId || 'Enterprise app'
+        : 'Custom bot webhook';
     case NotificationProviderType.email:
       return channel.email.to;
     case NotificationProviderType.slack:
@@ -1140,6 +1152,15 @@ function ChannelListRow({
     }
   };
   const test = async () => {
+    if (
+      isFeishu(channel) &&
+      !window.confirm(
+        ts('Send a read-only sample to {destination}?', {
+          destination: feishuDestination(channel),
+        })
+      )
+    )
+      return;
     setPending('test');
     setError(null);
     setDelivered(false);
@@ -1210,7 +1231,11 @@ function ChannelListRow({
         <Button
           variant="outline"
           className="px-5"
-          disabled={pending !== null || lockedReason !== undefined}
+          disabled={
+            pending !== null ||
+            lockedReason !== undefined ||
+            (isFeishu(channel) && !channel.enabled)
+          }
           onClick={test}
         >
           {pending === 'test' && <Loader2 className="size-4 animate-spin" />}
@@ -1273,6 +1298,7 @@ export function NotificationChannelsSection({
   );
   const editorIncomplete =
     !editor?.name.trim() ||
+    !!feishuError(editor) ||
     (editor.type === NotificationProviderType.command &&
       !editor.command.command.trim());
   const query = search.trim().toLocaleLowerCase();
@@ -1288,7 +1314,7 @@ export function NotificationChannelsSection({
     setEditor(channel);
   };
   const save = async () => {
-    if (!editor) {
+    if (!editor || editorIncomplete) {
       return;
     }
     setSaving(true);
@@ -1571,6 +1597,8 @@ export function NotificationChannelsSection({
 }
 
 type DAGSubscriptionsSectionProps = {
+  approvalSteps?: string[];
+  unsaved?: boolean;
   draft: DraftSettings;
   channels: DraftChannel[];
   testingTargetId: string | null;
@@ -1585,6 +1613,8 @@ type DAGSubscriptionsSectionProps = {
 };
 
 export function DAGSubscriptionsSection({
+  approvalSteps,
+  unsaved,
   draft,
   channels,
   testingTargetId,
@@ -1665,6 +1695,7 @@ export function DAGSubscriptionsSection({
         <div className="space-y-3">
           {draft.subscriptions.map((subscription, index) => {
             const channel = channelsById.get(subscription.channelId);
+            const approval = isApprovalChannel(channel);
             const Icon = providerIcon(channel?.type);
             const lockReason =
               channel?.type === NotificationProviderType.command
@@ -1736,6 +1767,8 @@ export function DAGSubscriptionsSection({
                         }
                         disabled={
                           !subscription.id ||
+                          (isFeishu(channel) &&
+                            (unsaved || !channel?.enabled)) ||
                           testingTargetId !== null ||
                           lockReason !== undefined
                         }
@@ -1770,6 +1803,12 @@ export function DAGSubscriptionsSection({
                         onUpdate(index, (current) => ({
                           ...current,
                           channelId,
+                          approvalStep: undefined,
+                          events: isApprovalChannel(channelsById.get(channelId))
+                            ? [NotificationEventType.dag_run_waiting]
+                            : approval
+                              ? []
+                              : current.events,
                         }))
                       }
                     >
@@ -1793,49 +1832,121 @@ export function DAGSubscriptionsSection({
                       </SelectContent>
                     </Select>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
-                      <span className="text-muted-foreground">
-                        <I18nText text={'Events:'} />{' '}
-                        <EventSummary
-                          events={subscription.events}
-                          fallback={
-                            subscription.events.length === 0
-                              ? 'Same as workflow events'
-                              : 'Custom events'
-                          }
-                        />
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {hasCustomEvents && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
+                    {approval ? (
+                      <label className="space-y-2 text-sm">
+                        <span className="font-medium">
+                          <I18nText text={'Approval step'} />
+                        </span>
+                        {approvalSteps ? (
+                          <select
+                            className="h-9 w-full rounded-md border border-input bg-background px-3"
+                            value={subscription.approvalStep || ''}
+                            required
+                            onChange={(e) =>
                               onUpdate(index, (current) => ({
                                 ...current,
-                                events: [],
+                                approvalStep: e.target.value,
+                                events: [NotificationEventType.dag_run_waiting],
                               }))
                             }
                           >
-                            <I18nText text={'Use workflow events'} />
-                          </Button>
+                            <option value="">
+                              <I18nText text={'Select a waiting step'} />
+                            </option>
+                            {approvalSteps.map((step) => (
+                              <option key={step} value={step}>
+                                {step}
+                              </option>
+                            ))}
+                            {subscription.approvalStep &&
+                              !approvalSteps.includes(
+                                subscription.approvalStep
+                              ) && (
+                                <option
+                                  disabled
+                                  value={subscription.approvalStep}
+                                >
+                                  {subscription.approvalStep}
+                                </option>
+                              )}
+                          </select>
+                        ) : (
+                          <Input
+                            required
+                            value={subscription.approvalStep ?? ''}
+                            onChange={(e) =>
+                              onUpdate(index, (current) => ({
+                                ...current,
+                                approvalStep: e.target.value,
+                                events: [NotificationEventType.dag_run_waiting],
+                              }))
+                            }
+                          />
                         )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => toggleEventRow(rowKey)}
-                        >
-                          {eventsExpanded ? (
-                            <I18nText text={'Hide events'} />
-                          ) : (
-                            <I18nText text={'Customize events'} />
+                      </label>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                        <span className="text-muted-foreground">
+                          <I18nText text={'Events:'} />{' '}
+                          <EventSummary
+                            events={subscription.events}
+                            fallback={
+                              subscription.events.length === 0
+                                ? 'Same as workflow events'
+                                : 'Custom events'
+                            }
+                          />
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {hasCustomEvents && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                onUpdate(index, (current) => ({
+                                  ...current,
+                                  events: [],
+                                }))
+                              }
+                            >
+                              <I18nText text={'Use workflow events'} />
+                            </Button>
                           )}
-                        </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => toggleEventRow(rowKey)}
+                          >
+                            {eventsExpanded ? (
+                              <I18nText text={'Hide events'} />
+                            ) : (
+                              <I18nText text={'Customize events'} />
+                            )}
+                          </Button>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
-
-                  {eventsExpanded && (
+                  {isFeishu(channel) && (
+                    <p className="text-xs text-muted-foreground">
+                      <I18nText
+                        text={
+                          !channel?.enabled
+                            ? 'This channel is disabled. Enable it in Channels.'
+                            : approval
+                              ? approvalSteps?.length === 0
+                                ? 'No eligible approval steps found.'
+                                : !draft.events.includes(
+                                      NotificationEventType.dag_run_waiting
+                                    )
+                                  ? 'Enable Waiting in workflow events before saving an approval route.'
+                                  : 'Only Waiting events for an allowlisted step can request approval.'
+                              : 'Read-only notifications. Choose an app approval card to enable decisions.'
+                        }
+                      />
+                    </p>
+                  )}
+                  {!approval && eventsExpanded && (
                     <EventFilterEditor
                       events={subscription.events}
                       onChange={(events) =>

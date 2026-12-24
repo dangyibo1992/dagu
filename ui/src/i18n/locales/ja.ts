@@ -4,6 +4,7 @@
 import { backfillMessages } from '@/features/backfills/messages';
 import { addWorkerMessages } from '@/features/workers/add-worker/messages';
 import { mcpClientMessages } from '@/features/mcp-clients/messages';
+import { feishuMessages } from '@/pages/notifications/feishuMessages';
 import { workspaceMessages } from '@/features/workflow-workspace/messages';
 import { connectionMessages } from '@/pages/connections/messages';
 import { libraryMessages } from '@/pages/library/messages';
@@ -3613,6 +3614,7 @@ export const baseJapanese = {
 // Base entries are listed last: an existing translation always wins over a
 // workspace module entry with the same key.
 export const japanese = {
+  ...feishuMessages['ja'],
   ...workspaceMessages.ja,
   ...backfillMessages.ja,
   ...addWorkerMessages.ja,

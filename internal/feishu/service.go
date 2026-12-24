@@ -19,9 +19,10 @@
 // re-verified, never sent again; and cards expire and are purged.
 //
 // The Feishu transport — long connection, card sending and updating,
-// callback handling — is built on top of this package later, and the data
-// sources and the Dagu adapter behind the interfaces here are injected by
-// later tasks. Nothing here speaks to Feishu, starts a run, or needs an SDK.
+// callback handling — is built on top of this package, and the Dagu
+// adapter behind the interfaces here is the sub-package
+// internal/feishu/dagu. Nothing here speaks to Feishu, starts a run, or
+// needs an SDK.
 package feishu
 
 import (
@@ -44,6 +45,8 @@ const referenceEntropy = 32
 // Config wires the decision service to its data sources, the Dagu adapter,
 // and its store.
 type Config struct {
+	// Active verifies that the original destination still owns this wait.
+	Active func(context.Context, Binding) bool
 	// Approvals reports what currently waits for approval in Dagu.
 	Approvals Approvals
 	// Directory maps Feishu identities to Dagu users through the explicit
@@ -123,7 +126,7 @@ func (s *DecisionService) Issue(ctx context.Context, scope Scope, w WaitingInsta
 	case err != nil:
 		return Card{}, fmt.Errorf("issue card: read the existing card for the wait: %w", err)
 	default:
-		if existing.ExpiresAt.After(now) {
+		if existing.Scope == scope && existing.ExpiresAt.After(now) {
 			return Card{Reference: existing.Reference}, nil
 		}
 	}
@@ -190,7 +193,7 @@ func (s *DecisionService) HandleAction(ctx context.Context, cb Callback) (Result
 	case err != nil:
 		return Result{}, fmt.Errorf("read card binding: %w", err)
 	}
-	if !binding.matches(cb.Identity) {
+	if !binding.matches(cb.Identity) || (s.cfg.Active != nil && !s.cfg.Active(ctx, binding)) {
 		return denied(res, "the card does not belong to this tenant, app, chat, or message"), nil
 	}
 	userID, err := s.cfg.Directory.User(ctx, cb.Identity)
@@ -254,6 +257,11 @@ func (s *DecisionService) HandleAction(ctx context.Context, cb Callback) (Result
 	switch {
 	case errors.Is(err, ErrAlreadyDecided), errors.Is(err, ErrNotWaiting):
 		return s.supersede(ctx, res, now, "Dagu recorded a decision for this step elsewhere; this card had no effect")
+	case errors.Is(err, ErrRefused):
+		// Nothing reached Dagu: the right to decide went between the
+		// checks and the write, or the server forbids it. The card is
+		// closed for good, so a retry can never decide twice.
+		return s.supersede(ctx, res, now, "Dagu refused this decision and recorded nothing; decide the approval in Dagu")
 	case err != nil:
 		return Result{}, fmt.Errorf("apply the decision: %w", err)
 	}

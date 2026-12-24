@@ -43,6 +43,7 @@ import (
 )
 
 type Service struct {
+	feishu                     *feishuDelivery
 	store                      notificationmodel.Store
 	dagRepository              *persis.DAGRepository
 	http                       *http.Client
@@ -383,6 +384,9 @@ func (s *Service) SaveChannel(ctx context.Context, channel *notificationmodel.Ch
 	if err != nil {
 		return nil, err
 	}
+	if err := s.validateFeishuChannel(ctx, normalized, existing); err != nil {
+		return nil, err
+	}
 	if err := s.store.SaveChannel(ctx, normalized); err != nil {
 		return nil, err
 	}
@@ -461,12 +465,29 @@ func (s *Service) Save(ctx context.Context, settings *notificationmodel.Settings
 }
 
 func (s *Service) validateSubscriptions(ctx context.Context, settings *notificationmodel.Settings) error {
+	steps := map[string]bool{}
+	var workflow *ir.DAG
 	for _, subscription := range settings.Subscriptions {
-		if _, err := s.store.GetChannel(ctx, subscription.ChannelID); err != nil {
+		channel, err := s.store.GetChannel(ctx, subscription.ChannelID)
+		if err != nil {
 			if errors.Is(err, notificationmodel.ErrChannelNotFound) {
 				return fmt.Errorf("%w: %s", notificationmodel.ErrChannelNotFound, subscription.ChannelID)
 			}
 			return err
+		}
+		if err := s.validateApprovalStep(settings, subscription, channel, steps); err != nil {
+			return err
+		}
+		if subscription.ApprovalStep != "" && settings.Enabled && subscription.Enabled && s.dagRepository != nil {
+			if workflow == nil {
+				workflow, err = s.dagRepository.GetDetails(ctx, settings.DAGName, persis.DAGLoadOptions{})
+				if err != nil {
+					return fmt.Errorf("%w: cannot load workflow for approval routing", notificationmodel.ErrInvalidSettings)
+				}
+			}
+			if !eligibleApproval(workflow, subscription.ApprovalStep) {
+				return fmt.Errorf("%w: select an existing approval step without required inputs", notificationmodel.ErrInvalidSettings)
+			}
 		}
 	}
 	return nil
@@ -474,11 +495,15 @@ func (s *Service) validateSubscriptions(ctx context.Context, settings *notificat
 
 func (s *Service) validateRoutes(ctx context.Context, routeSet *notificationmodel.RouteSet) error {
 	for _, route := range routeSet.Routes {
-		if _, err := s.store.GetChannel(ctx, route.ChannelID); err != nil {
+		channel, err := s.store.GetChannel(ctx, route.ChannelID)
+		if err != nil {
 			if errors.Is(err, notificationmodel.ErrChannelNotFound) {
 				return fmt.Errorf("%w: %s", notificationmodel.ErrChannelNotFound, route.ChannelID)
 			}
 			return err
+		}
+		if approvalChannel(channel) {
+			return fmt.Errorf("%w: approval cards require a workflow step", notificationmodel.ErrInvalidSettings)
 		}
 	}
 	return nil
@@ -1060,6 +1085,7 @@ func (s *Service) testTargetsForRoutes(ctx context.Context, event chatbridge.Not
 }
 
 func (s *Service) deliverTestTargets(ctx context.Context, dagName string, targets []resolvedTarget, event chatbridge.NotificationEvent, options testOptions) []TestResult {
+	ctx = context.WithValue(ctx, feishuTestKey{}, true)
 	results := make([]TestResult, 0, len(targets))
 	for _, target := range targets {
 		err := s.deliverTarget(ctx, target.Target, []chatbridge.NotificationEvent{event})
@@ -1171,6 +1197,8 @@ func testStatus(dagName string, eventType eventstore.EventType) *ir.DAGRunStatus
 
 func (s *Service) deliverTarget(ctx context.Context, target notificationmodel.Target, events []chatbridge.NotificationEvent) error {
 	switch target.Type {
+	case notificationmodel.ProviderFeishu, notificationmodel.ProviderLark:
+		return s.sendFeishu(ctx, target, events)
 	case notificationmodel.ProviderEmail:
 		return s.sendEmail(ctx, target, events)
 	case notificationmodel.ProviderWebhook:
@@ -1216,10 +1244,14 @@ func (s *Service) deliverChannelEvents(
 	if len(runEvents) == 0 {
 		return nil
 	}
-	if target.Type != notificationmodel.ProviderCommand {
+	if target.Type != notificationmodel.ProviderCommand && target.Feishu == nil {
 		return s.deliverTarget(ctx, target, runEvents)
 	}
 	for _, event := range runEvents {
+		if s.duplicateApproval(ctx, target, event) {
+			delivered(event)
+			continue
+		}
 		if err := s.deliverTarget(ctx, target, []chatbridge.NotificationEvent{event}); err != nil {
 			return err
 		}

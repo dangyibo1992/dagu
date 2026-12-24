@@ -146,8 +146,9 @@ func validResolution(outcome Outcome, phase Phase) bool {
 
 // phaseAhead reports whether a decided record may move from its recorded
 // phase to phase. An approval moves decided -> resuming -> succeeded or
-// failed, in that order and never back; a rejection can only fail. A phase
-// that is not ahead is left alone, so a slow reconciliation cannot pull a
+// failed, in that order and never back; a rejection can only fail; a card
+// that had no effect follows its run to succeeded or failed. A phase that
+// is not ahead is left alone, so a slow reconciliation cannot pull a
 // finished run back.
 func phaseAhead(outcome Outcome, from, to Phase) bool {
 	if phaseRank(to) <= phaseRank(from) {
@@ -158,7 +159,9 @@ func phaseAhead(outcome Outcome, from, to Phase) bool {
 		return to == PhaseResuming || to == PhaseSucceeded || to == PhaseFailed
 	case OutcomeRejected:
 		return to == PhaseFailed
-	case OutcomeSuperseded, OutcomeUnknown:
+	case OutcomeSuperseded:
+		return to == PhaseSucceeded || to == PhaseFailed
+	case OutcomeUnknown:
 		return false
 	}
 	return false

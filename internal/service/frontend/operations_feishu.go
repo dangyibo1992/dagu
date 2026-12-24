@@ -88,6 +88,7 @@ func (o *operations) serveFeishuStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok {
 		if s, err := opssettings.Feishu(item); err == nil {
+			status["platform"] = s.Platform
 			status["appID"], status["tenantKey"], status["chatID"] = s.AppID, s.TenantKey, s.ChatID
 			status["bindings"], status["routes"] = len(s.Bindings), len(s.Routes)
 		}

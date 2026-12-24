@@ -227,9 +227,9 @@ func runLink(d CardDisplay) map[string]any {
 	}
 }
 
-// approvalElements is the body of a card that still waits: what the approval
-// is, what the administrator lets it show, and the two buttons.
-func approvalElements(reference string, d CardDisplay) []map[string]any {
+// describeElements is what a card says about the approval itself: the
+// workflow and step, the prompt, and the lines the administrator allows.
+func describeElements(d CardDisplay) []map[string]any {
 	elements := []map[string]any{
 		{
 			"tag": "div",
@@ -245,6 +245,13 @@ func approvalElements(reference string, d CardDisplay) []map[string]any {
 	for _, line := range d.details() {
 		elements = append(elements, map[string]any{"tag": "div", "text": cardText(line)})
 	}
+	return elements
+}
+
+// approvalElements is the body of a card that still waits: what the approval
+// is, what the administrator lets it show, and the two buttons.
+func approvalElements(reference string, d CardDisplay) []map[string]any {
+	elements := describeElements(d)
 	if link := runLink(d); link != nil {
 		elements = append(elements, link)
 	}
@@ -278,6 +285,42 @@ func approvalCardJSON(reference string, d CardDisplay) (string, error) {
 	buf, err := json.Marshal(card)
 	if err != nil {
 		return "", fmt.Errorf("build the approval card: %w", err)
+	}
+	return string(buf), nil
+}
+
+// webDecisionTitle heads a card whose approval a card cannot decide.
+const webDecisionTitle = "Decide in Dagu"
+
+// webDecisionCardJSON renders the card for an approval that must be decided
+// in the web UI, such as one that needs input a button cannot carry. It
+// says what waits and why it goes to the web UI, and carries no buttons, so
+// nothing can be decided from it. The reference is still bound to the wait,
+// so one wait gets one card and the card is closed when the wait ends.
+func webDecisionCardJSON(d CardDisplay, reason string) (string, error) {
+	if reason = sanitized(reason, maxCardPrompt); reason == "" {
+		reason = "This approval must be decided in the Dagu web UI."
+	}
+	elements := describeElements(d)
+	elements = append(elements, map[string]any{"tag": "div", "text": cardText(reason)})
+	if link := runLink(d); link != nil {
+		elements = append(elements, link)
+	}
+	elements = append(elements, map[string]any{
+		"tag":      "note",
+		"elements": []map[string]any{cardText("This approval cannot be decided from Feishu.")},
+	})
+	card := map[string]any{
+		"config": map[string]any{"wide_screen_mode": true},
+		"header": map[string]any{
+			"template": "blue",
+			"title":    cardText(webDecisionTitle),
+		},
+		"elements": elements,
+	}
+	buf, err := json.Marshal(card)
+	if err != nil {
+		return "", fmt.Errorf("build the web decision card: %w", err)
 	}
 	return string(buf), nil
 }
@@ -404,3 +447,6 @@ func resultCardJSON(d CardDisplay, res Result) (string, error) {
 	}
 	return string(buf), nil
 }
+
+// PromptFits prevents approving a charge when part of its terms would be hidden.
+func PromptFits(text string) bool { return len([]rune(text)) <= maxCardPrompt }

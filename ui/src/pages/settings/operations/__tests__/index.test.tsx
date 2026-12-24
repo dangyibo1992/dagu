@@ -519,3 +519,366 @@ describe('OperationsSettings', () => {
     expect(screen.getByText('Revision 12')).toBeVisible();
   });
 });
+
+describe('OperationsSettings Feishu', () => {
+  function feishuFields(overrides: Record<string, string> = {}) {
+    return {
+      app_id: 'cli_app123',
+      tenant_key: 'tenant_1',
+      chat_id: 'oc_chat1',
+      allowlist: '',
+      bindings: '',
+      ...overrides,
+    };
+  }
+
+  function feishuStatus(
+    body: Record<string, unknown> = {},
+    status = 200
+  ): Response {
+    return jsonResponse(
+      {
+        enabled: false,
+        configured: false,
+        revision: 1,
+        bindings: 0,
+        routes: 0,
+        connection: { state: 'disabled' },
+        ...body,
+      },
+      status
+    );
+  }
+
+  it('defaults existing apps to Feishu and requires a new secret on platform change', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(
+        snapshot({
+          items: [
+            item('feishu', feishuFields(), { configured: ['app_secret'] }),
+          ],
+        })
+      ),
+      feishuStatus()
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    const platform = screen.getByLabelText('Platform');
+    expect(platform).toHaveValue('feishu');
+    await user.selectOptions(platform, 'lark');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Enter the Feishu app secret.')
+    ).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the connection status, conflict hint, and write-only secret', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(snapshot()),
+      feishuStatus({
+        enabled: true,
+        configured: true,
+        bindings: 2,
+        routes: 3,
+        appID: 'cli_app123',
+        connection: { state: 'connected', detail: 'Long connection live' },
+      })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      '/base/ops-settings/feishu/status'
+    );
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'GET' });
+    expect(await screen.findByText('Connected')).toBeVisible();
+    expect(screen.getByText('Long connection live')).toBeVisible();
+    expect(
+      screen.getByText(/A Feishu app serves exactly one active long connection/)
+    ).toBeVisible();
+    expect(screen.getByLabelText('App secret')).toHaveAttribute(
+      'type',
+      'password'
+    );
+    expect(screen.getByRole('switch', { name: 'Enabled' })).not.toBeChecked();
+    expect(screen.getByLabelText('App ID')).toHaveValue('');
+  });
+
+  it('rejects invalid identifiers, a missing secret, and inactive bindings', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(
+        snapshot({
+          revision: 4,
+          items: [
+            item('feishu', feishuFields({ bindings: '{"ou_bob":"user-2"}' }), {
+              enabled: true,
+              configured: ['app_secret'],
+            }),
+          ],
+        })
+      ),
+      feishuStatus({
+        enabled: true,
+        configured: true,
+        bindings: 1,
+        connection: {
+          state: 'unavailable',
+          detail: 'The Feishu connection is not running on this server',
+        },
+      })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    expect(await screen.findByText('Unavailable')).toBeVisible();
+
+    await user.clear(screen.getByLabelText('App ID'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter the Feishu App ID.')).toBeVisible();
+
+    await user.type(screen.getByLabelText('App ID'), 'cli app!');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'The Feishu App ID may only use letters, digits, underscores, and hyphens.'
+      )
+    ).toBeVisible();
+
+    await user.clear(screen.getByLabelText('App ID'));
+    await user.type(screen.getByLabelText('App ID'), 'cli_app123');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'Feishu bindings must reference active Dagu users.'
+      )
+    ).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps bindings and routes editable and rejects duplicates', async () => {
+    const users = [
+      { id: 'user-1', username: 'alice', role: 'admin', disabled: false },
+      { id: 'user-3', username: 'carol', role: 'operator', disabled: false },
+    ];
+    const fetchMock = installFetch(
+      jsonResponse(snapshot({ revision: 3, users })),
+      feishuStatus(),
+      jsonResponse(snapshot({ revision: 4, users })),
+      feishuStatus({ enabled: true, configured: true, bindings: 2, routes: 2 })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    await screen.findByText('Disabled');
+
+    await user.type(screen.getByLabelText('App ID'), 'cli_app123');
+    await user.type(screen.getByLabelText('Tenant key'), 'tenant_1');
+    await user.type(
+      screen.getByLabelText('Default approval chat ID (optional)'),
+      'oc_chat1'
+    );
+    await user.type(screen.getByLabelText('App secret'), 'topsecret');
+
+    await user.click(screen.getByRole('button', { name: 'Add allowed step' }));
+    await user.click(screen.getByRole('button', { name: 'Add allowed step' }));
+    await user.type(screen.getByLabelText('Allowed workflow 1'), 'payments');
+    await user.type(screen.getByLabelText('Allowed step 1'), 'pay');
+    await user.type(screen.getByLabelText('Allowed workflow 2'), 'payments');
+    await user.type(screen.getByLabelText('Allowed step 2'), 'pay');
+    await user.click(screen.getByRole('button', { name: 'Add binding' }));
+    await user.click(screen.getByRole('button', { name: 'Add binding' }));
+    await user.type(screen.getByLabelText('Feishu open ID 1'), 'ou_bob');
+    await user.type(screen.getByLabelText('Feishu open ID 2'), 'ou_bob');
+    await user.selectOptions(
+      screen.getByLabelText('Bound Dagu user 1'),
+      'user-1'
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Bound Dagu user 2'),
+      'user-1'
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'Each workflow and step pair can appear only once.'
+      )
+    ).toBeVisible();
+
+    await user.clear(screen.getByLabelText('Allowed step 2'));
+    await user.type(screen.getByLabelText('Allowed step 2'), 'refund');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Each Feishu open ID can be bound only once.')
+    ).toBeVisible();
+
+    await user.clear(screen.getByLabelText('Feishu open ID 2'));
+    await user.type(screen.getByLabelText('Feishu open ID 2'), 'ou_carol');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'Bind each Dagu user to one Feishu identity only.'
+      )
+    ).toBeVisible();
+
+    await user.selectOptions(
+      screen.getByLabelText('Bound Dagu user 2'),
+      'user-3'
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Feishu approvals saved.');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: 'PUT' });
+    expect(bodyOf(fetchMock, 2).item).toEqual({
+      kind: 'feishu',
+      enabled: false,
+      fields: feishuFields({
+        allowlist:
+          '[{"dag":"payments","step":"pay"},{"dag":"payments","step":"refund"}]',
+        bindings: '{"ou_bob":"user-1","ou_carol":"user-3"}',
+      }),
+      secrets: { app_secret: 'topsecret' },
+    });
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      '/base/ops-settings/feishu/status'
+    );
+  });
+
+  it('tests the draft without sending a message and refreshes the status', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(snapshot()),
+      feishuStatus({
+        enabled: true,
+        connection: {
+          state: 'unavailable',
+          detail: 'The Feishu connection is not running on this server',
+        },
+      }),
+      jsonResponse({
+        message: 'Feishu settings are valid. No message was sent.',
+      }),
+      feishuStatus({
+        enabled: true,
+        configured: true,
+        connection: { state: 'connected', detail: 'Long connection live' },
+      })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    expect(await screen.findByText('Unavailable')).toBeVisible();
+
+    await user.type(screen.getByLabelText('App ID'), 'cli_app123');
+    await user.type(screen.getByLabelText('Tenant key'), 'tenant_1');
+    await user.type(
+      screen.getByLabelText('Default approval chat ID (optional)'),
+      'oc_chat1'
+    );
+    await user.type(screen.getByLabelText('App secret'), 'topsecret');
+    await user.click(screen.getByRole('button', { name: 'Validate settings' }));
+
+    expect(
+      await screen.findByText('Feishu settings are valid. No message was sent.')
+    ).toBeVisible();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/base/ops-settings/test');
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: 'POST' });
+    const body = bodyOf(fetchMock, 2);
+    expect(body.item.kind).toBe('feishu');
+    expect(body.item.secrets).toEqual({ app_secret: 'topsecret' });
+    expect(await screen.findByText('Connected')).toBeVisible();
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      '/base/ops-settings/feishu/status'
+    );
+    expect(fetchMock.mock.calls.some((call) => call[1]?.method === 'PUT')).toBe(
+      false
+    );
+  });
+
+  it('recovers the status with an explicit refresh after a failure', async () => {
+    const fetchMock = installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse({ error: 'Administrator access required' }, 403),
+      feishuStatus({ connection: { state: 'connected' } })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+
+    expect(
+      await screen.findByText('Administrator access required')
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Refresh status' }));
+    expect(await screen.findByText('Connected')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      '/base/ops-settings/feishu/status'
+    );
+  });
+
+  it('loads saved bindings and routes and keeps a blank secret on save', async () => {
+    const fields = feishuFields({
+      allowlist: '[{"dag":"payments","step":"pay"}]',
+      bindings: '{"ou_alice":"user-1"}',
+    });
+    const fetchMock = installFetch(
+      jsonResponse(
+        snapshot({
+          revision: 5,
+          items: [
+            item('feishu', fields, {
+              enabled: true,
+              configured: ['app_secret'],
+            }),
+          ],
+        })
+      ),
+      feishuStatus({
+        enabled: true,
+        configured: true,
+        bindings: 1,
+        routes: 1,
+        appID: 'cli_app123',
+        connection: { state: 'connected' },
+      }),
+      jsonResponse(
+        snapshot({
+          revision: 6,
+          items: [item('feishu', fields, { configured: ['app_secret'] })],
+        })
+      ),
+      feishuStatus({ configured: true, bindings: 1, routes: 1 })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    expect(await screen.findByText('Connected')).toBeVisible();
+
+    expect(screen.getByLabelText('Feishu open ID 1')).toHaveValue('ou_alice');
+    expect(screen.getByLabelText('Bound Dagu user 1')).toHaveValue('user-1');
+    expect(screen.getByLabelText('Allowed workflow 1')).toHaveValue('payments');
+    expect(screen.getByLabelText('Allowed step 1')).toHaveValue('pay');
+    expect(screen.getByLabelText('App secret')).toHaveValue('');
+    expect(
+      screen.getByText(/A value is stored. Leave blank to retain it/)
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('switch', { name: 'Enabled' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Feishu approvals saved.');
+    expect(bodyOf(fetchMock, 2)).toEqual({
+      revision: 5,
+      item: {
+        kind: 'feishu',
+        enabled: false,
+        fields,
+        secrets: {},
+      },
+    });
+    expect(screen.getByText('Revision 6')).toBeVisible();
+  });
+});

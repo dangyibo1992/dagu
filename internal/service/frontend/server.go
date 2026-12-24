@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/connection/connect"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
+	feishudagu "github.com/dagucloud/dagu/v2/internal/feishu/dagu"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	"github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/launcher"
@@ -154,6 +156,7 @@ var wikiSSETopicTypes = [...]sse.TopicType{
 }
 
 type shutdownActions struct {
+	stopFeishu             func(context.Context) error
 	stopSync               func() error
 	shutdownSSEMultiplexer func()
 	beforeHTTPShutdown     func()
@@ -183,6 +186,10 @@ type Server struct {
 	auditService         *audit.Service
 	auditStore           io.Closer
 	eventService         *eventstore.Service
+	feishu               *feishudagu.Runtime
+	operations           *operations
+	feishuCancel         context.CancelFunc
+	feishuDone           <-chan struct{}
 	incidentService      *incidentservice.Service
 	notificationService  *notificationservice.Service
 	incidentState        chatbridge.StateStore
@@ -1141,7 +1148,34 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		stores.ConnectEvents.HandleRevoked(srv.apiV1.AuditRevocation)
 	}
 
+	if err := srv.initFeishu(cfg); err != nil {
+		return nil, err
+	}
+
 	return srv, nil
+}
+
+func (srv *Server) initFeishu(cfg *config.Config) error {
+	if srv.authService == nil || srv.apiV1 == nil || srv.dagRunRepository == nil || cfg.Paths.DataDir == "" {
+		return nil
+	}
+	runtimeCfg := feishudagu.Config{
+		API:       srv.apiV1,
+		Runs:      srv.dagRunRepository,
+		Users:     srv.authService,
+		Events:    srv.eventService,
+		StorePath: filepath.Join(cfg.Paths.DataDir, "feishu", "cards.json"),
+		PublicURL: srv.publicURL,
+	}
+	if srv.notificationService != nil {
+		runtimeCfg.ApprovalScope = srv.notificationService.ApprovalScope
+	}
+	feishuRuntime, err := feishudagu.New(runtimeCfg)
+	if err != nil {
+		return fmt.Errorf("initialize Feishu approvals: %w", err)
+	}
+	srv.feishu = feishuRuntime
+	return nil
 }
 
 // updateChecker implements UpdateChecker from the upgrade cache store and the
@@ -1515,6 +1549,16 @@ func (srv *Server) Serve(ctx context.Context) error {
 	if srv.listener != nil {
 		go srv.startServer(ctx, serveErr)
 	}
+	if srv.feishu != nil {
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		srv.feishuCancel = cancel
+		srv.feishuDone = done
+		go func() {
+			defer close(done)
+			srv.feishu.Run(runCtx)
+		}()
+	}
 	if srv.onReady != nil {
 		srv.onReady(webURL)
 	}
@@ -1722,6 +1766,10 @@ func (srv *Server) setupRoutes(ctx context.Context, r *chi.Mux) error {
 	srv.setupOIDCRoutes(r, basePath)
 	if srv.config.Server.Auth.Mode == config.AuthModeBuiltin && srv.authService != nil && !srv.config.Server.Auth.External.Enabled {
 		op := &operations{users: srv.authService, session: srv, base: basePath, public: srv.config.Server.PublicURL}
+		if srv.feishu != nil {
+			op.feishu = srv.feishu
+		}
+		srv.operations = op
 		op.routes(r)
 		srv.funcsConfig.PersonalLoginActive = func() bool { return op.login() != nil }
 		for _, endpoint := range []string{"start", "callback"} {
@@ -2509,8 +2557,23 @@ func newShutdownPhaseContext(parent context.Context, budget time.Duration) (cont
 	return context.WithTimeout(parent, budget)
 }
 
+// stopFeishu is safe to call repeatedly and concurrently. Serve installs the
+// cancel function and done channel once, before any shutdown can observe them.
+func (srv *Server) stopFeishu(ctx context.Context) error {
+	if srv.feishuDone == nil {
+		return nil
+	}
+	srv.feishuCancel()
+	select {
+	case <-srv.feishuDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (srv *Server) shutdownActions(ctx context.Context) shutdownActions {
-	actions := shutdownActions{}
+	actions := shutdownActions{stopFeishu: srv.stopFeishu}
 
 	if srv.syncService != nil || srv.projectSyncs != nil {
 		actions.stopSync = func() error {
@@ -2596,6 +2659,11 @@ func runShutdownSequence(shutdownCtx context.Context, actions shutdownActions) e
 	}
 	if actions.shutdownSSEMultiplexer != nil {
 		actions.shutdownSSEMultiplexer()
+	}
+	if actions.stopFeishu != nil {
+		if err := actions.stopFeishu(shutdownCtx); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("stop Feishu approvals: %w", err))
+		}
 	}
 	if actions.shutdownHTTP != nil {
 		if actions.beforeHTTPShutdown != nil {

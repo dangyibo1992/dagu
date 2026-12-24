@@ -25,6 +25,11 @@ var (
 	// for the waiting instance, so a card decision cannot be applied. The
 	// recorded decision always wins.
 	ErrAlreadyDecided = errors.New("the step was already decided elsewhere")
+	// ErrRefused reports that Dagu refused the decision before recording
+	// anything: the mapped user lost the right to decide, or the server
+	// forbids it. Nothing reached Dagu, so the card is settled as having
+	// had no effect rather than left with an unknown outcome.
+	ErrRefused = errors.New("Dagu refused the decision")
 )
 
 // Approvals reports what currently waits for approval in Dagu. The Dagu
@@ -71,7 +76,8 @@ type Decider interface {
 	// Decide applies action to the waiting instance and returns the phase
 	// it reached: PhaseDecided when the decision is recorded, PhaseResuming
 	// when the run is also queued to resume. It returns ErrAlreadyDecided
-	// or ErrNotWaiting when Dagu's state has moved on. Any other error
-	// leaves the outcome unknown, whether or not the decision was applied.
+	// or ErrNotWaiting when Dagu's state has moved on, and ErrRefused when
+	// Dagu refused it without recording anything. Any other error leaves
+	// the outcome unknown, whether or not the decision was applied.
 	Decide(ctx context.Context, w WaitingInstance, action Action, by Actor) (Phase, error)
 }

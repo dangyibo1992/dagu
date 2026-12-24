@@ -72,3 +72,33 @@ gates = [["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "
 needs = ["008-feishu/T005"]
 paths = ["docs/automation/feishu.md", "internal/service/frontend/feishu_integration_test.go", "internal/feishu/integration_test.go"]
 gates = [["test", "-s", "docs/automation/feishu.md"], ["test", "-s", "internal/service/frontend/feishu_integration_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."009-feishu-channels/T001"]
+needs = ["008-feishu/T006"]
+paths = ["internal/notification/", "internal/persis/store/", "internal/persis/file/", "internal/service/frontend/api/v1/", "api/v1/api.yaml", "api/v1/api.gen.go", "ui/src/api/v1/schema.ts"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/notification", "./internal/persis/store"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/frontend/api/v1", "-run", "Notification|Feishu|Lark"]]
+
+[tasks."009-feishu-channels/T002"]
+needs = ["009-feishu-channels/T001"]
+paths = ["internal/service/notification/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification"]]
+
+[tasks."009-feishu-channels/T003"]
+needs = ["009-feishu-channels/T001"]
+paths = ["internal/feishu/", "internal/opssettings/", "internal/service/frontend/", "internal/service/notification/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/...", "./internal/opssettings"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/feishu/...", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Lark|NotificationChannel|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."009-feishu-channels/T004"]
+needs = ["009-feishu-channels/T002", "009-feishu-channels/T003"]
+paths = ["internal/feishu/", "internal/service/notification/", "internal/service/frontend/", "internal/notification/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/notification"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/feishu/...", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Lark|NotificationChannel|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."009-feishu-channels/T005"]
+needs = ["009-feishu-channels/T004"]
+paths = ["ui/src/pages/notifications/", "ui/src/pages/notification-channels/", "ui/src/pages/settings/operations/", "ui/src/features/dags/components/dag-details/notifications/", "ui/src/features/dags/components/dag-details/NotificationsTab.tsx", "ui/src/i18n/"]
+gates = [["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "--root", "ui", "src/pages/notifications", "src/pages/settings/operations", "src/features/dags/components/dag-details/notifications"], ["npm", "--prefix", "ui", "run", "typecheck"]]
+
+[tasks."009-feishu-channels/T006"]
+needs = ["009-feishu-channels/T005"]
+paths = ["docs/automation/feishu-channels.md", "internal/service/notification/feishu_channels_integration_test.go", "internal/service/frontend/feishu_channels_integration_test.go"]
+gates = [["test", "-s", "docs/automation/feishu-channels.md"], ["test", "-s", "internal/service/notification/feishu_channels_integration_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/feishu/...", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Lark|NotificationChannel|ApproveDAGRunStep|RejectDAGRunStep"], ["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "--root", "ui", "src/pages/notifications", "src/pages/settings/operations", "src/features/dags/components/dag-details/notifications"], ["npm", "--prefix", "ui", "run", "typecheck"]]

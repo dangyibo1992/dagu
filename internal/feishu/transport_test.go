@@ -464,6 +464,62 @@ func TestTransportLeavesTheCardAloneForPersonalResults(t *testing.T) {
 	assert.Contains(t, tr.msgs.lastPatch(), "Approved")
 }
 
+// A card for an approval that must be decided in the web UI names what
+// waits and why, carries no buttons, and is sent once per wait.
+func TestTransportSendsAWebDecisionCardOnce(t *testing.T) {
+	tr := newTransportHarness(t)
+	tr.start(t)
+	tr.svc.f.approvals.setWaiting(targetFor("run-1"), "wait-1")
+	w := WaitingInstance{Target: targetFor("run-1"), ID: "wait-1"}
+	display := CardDisplay{Workflow: "payment", Step: "charge", Prompt: "Approve the charge?"}
+
+	require.NoError(t, tr.transport.SendWebDecisionCard(context.Background(), w, display,
+		"This approval needs input that a card cannot carry."))
+	require.NoError(t, tr.transport.SendWebDecisionCard(context.Background(), w, display,
+		"This approval needs input that a card cannot carry."))
+
+	require.Equal(t, 1, tr.msgs.sendCalls(), "one wait carries one card")
+	sent := tr.msgs.sent[0]
+	assert.Contains(t, sent, webDecisionTitle)
+	assert.Contains(t, sent, "needs input that a card cannot carry")
+	assert.Contains(t, sent, "Approve the charge?")
+	assert.NotContains(t, sent, `"tag":"button"`)
+	assert.NotContains(t, sent, `"tag":"action"`)
+	assert.NotContains(t, sent, tr.reference(t, "wait-1"), "a card without buttons needs no reference")
+
+	// The card is closed when its wait ends: the result shows on the same
+	// message, with the workflow and step it was about.
+	require.NoError(t, tr.transport.UpdateCard(context.Background(), tr.reference(t, "wait-1"), display,
+		Result{Status: StatusSuperseded, Outcome: OutcomeSuperseded, Reason: "Decided in Dagu."}))
+	require.Equal(t, 1, tr.msgs.patchCalls())
+	assert.Contains(t, tr.msgs.lastPatch(), "Had no effect")
+	assert.Contains(t, tr.msgs.lastPatch(), "Decided in Dagu.")
+	assert.Contains(t, tr.msgs.lastPatch(), "Workflow: payment")
+}
+
+// Updating a card reports what stopped it, and nothing is sent for a
+// result that concerns only the person who clicked.
+func TestTransportUpdateCardReportsFailures(t *testing.T) {
+	tr := newTransportHarness(t)
+	tr.start(t)
+	require.NoError(t, tr.sendCard(t, "run-1", "wait-1"))
+	reference := tr.reference(t, "wait-1")
+
+	err := tr.transport.UpdateCard(context.Background(), "never-issued", CardDisplay{},
+		Result{Status: StatusSuperseded})
+	require.ErrorIs(t, err, ErrNotFound)
+	require.NoError(t, tr.transport.UpdateCard(context.Background(), reference, CardDisplay{},
+		Result{Status: StatusDenied, Reason: "not for the chat"}))
+	assert.Zero(t, tr.msgs.patchCalls())
+
+	tr.msgs.patchErrs = []error{&apiError{Code: codeRateLimited, Transient: true}, errors.New("feishu said no")}
+	err = tr.transport.UpdateCard(context.Background(), reference, CardDisplay{},
+		Result{Status: StatusExpired})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "update the card")
+	assert.NotContains(t, err.Error(), "secret")
+}
+
 func TestTransportDropsActionsWhenTheQueueIsFull(t *testing.T) {
 	gate := make(chan struct{})
 	defer func() {
@@ -486,6 +542,8 @@ func TestTransportDropsActionsWhenTheQueueIsFull(t *testing.T) {
 	// was not processed.
 	first := submit(t, tr.transport, tr.clickEvent(t, "wait-1", ActionApprove))
 	assert.Equal(t, ReplyToastInfo, first.ToastType)
+	// Wait until the worker owns the first click before filling the buffer.
+	require.Eventually(t, func() bool { return len(tr.transport.jobs) == 0 }, time.Second, time.Millisecond)
 	second := submit(t, tr.transport, tr.clickEvent(t, "wait-1", ActionApprove))
 	assert.Equal(t, ReplyToastInfo, second.ToastType)
 	third := submit(t, tr.transport, tr.clickEvent(t, "wait-1", ActionApprove))

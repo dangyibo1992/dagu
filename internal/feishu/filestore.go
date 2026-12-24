@@ -4,12 +4,15 @@
 package feishu
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +23,10 @@ import (
 type fileData struct {
 	Bindings  map[string]Binding  `json:"bindings"`
 	Decisions map[string]Decision `json:"decisions"`
+	// Cursor is where the owner stopped reading the run events, as opaque
+	// bytes. It is kept with the cards so a restart resumes where it
+	// stopped and misses no wait.
+	Cursor []byte `json:"cursor,omitempty"`
 }
 
 // fileStore is the local Store: one JSON file replaced atomically on every
@@ -27,9 +34,10 @@ type fileData struct {
 // mutex makes claims atomic within the process and the file makes bindings
 // and claims survive a restart.
 type fileStore struct {
-	path string
-	mu   sync.Mutex
-	data fileData
+	path   string
+	mu     sync.Mutex
+	data   fileData
+	latest map[string]string
 }
 
 // NewFileStore opens the local card store at path, reading any bindings and
@@ -53,6 +61,7 @@ func NewFileStore(path string) (Store, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
+	s.reindex()
 	return s, nil
 }
 
@@ -98,6 +107,7 @@ func (s *fileStore) SaveBinding(_ context.Context, b Binding) error {
 		delete(s.data.Bindings, b.Reference)
 		return fmt.Errorf("save card binding: %w", err)
 	}
+	s.indexBinding(b)
 	return nil
 }
 
@@ -114,21 +124,25 @@ func (s *fileStore) Binding(_ context.Context, reference string) (Binding, error
 func (s *fileStore) LatestBinding(_ context.Context, waitingID string) (Binding, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var latest Binding
-	found := false
-	for _, b := range s.data.Bindings {
-		if b.Waiting.ID != waitingID {
-			continue
-		}
-		if !found || b.CreatedAt.After(latest.CreatedAt) ||
-			(b.CreatedAt.Equal(latest.CreatedAt) && b.Reference > latest.Reference) {
-			latest, found = b, true
-		}
-	}
-	if !found {
+	b, ok := s.data.Bindings[s.latest[waitingID]]
+	if !ok {
 		return Binding{}, ErrNotFound
 	}
-	return latest, nil
+	return b, nil
+}
+
+func (s *fileStore) reindex() {
+	s.latest = make(map[string]string, len(s.data.Bindings))
+	for _, b := range s.data.Bindings {
+		s.indexBinding(b)
+	}
+}
+
+func (s *fileStore) indexBinding(b Binding) {
+	previous, ok := s.data.Bindings[s.latest[b.Waiting.ID]]
+	if !ok || b.CreatedAt.After(previous.CreatedAt) || (b.CreatedAt.Equal(previous.CreatedAt) && b.Reference > previous.Reference) {
+		s.latest[b.Waiting.ID] = b.Reference
+	}
 }
 
 func (s *fileStore) MarkSent(_ context.Context, reference, messageID string) error {
@@ -224,7 +238,7 @@ func (s *fileStore) Advance(_ context.Context, reference string, phase Phase) er
 	if !ok {
 		return ErrNotFound
 	}
-	if d.State != DecisionDecided || d.Outcome == OutcomeSuperseded || d.Outcome == OutcomeUnknown {
+	if d.State != DecisionDecided || d.Outcome == OutcomeUnknown {
 		return ErrConflict
 	}
 	if !phaseAhead(d.Outcome, d.Phase, phase) {
@@ -245,25 +259,92 @@ func (s *fileStore) PurgeExpired(_ context.Context, cutoff time.Time) (int, erro
 	defer s.mu.Unlock()
 	removed := 0
 	changed := false
-	for reference, b := range s.data.Bindings {
+	original := s.data
+	// Copy only on the first deletion. Failed writes leave claims intact.
+	begin := func() {
+		if !changed {
+			s.data.Bindings = maps.Clone(original.Bindings)
+			s.data.Decisions = maps.Clone(original.Decisions)
+			changed = true
+		}
+	}
+	for reference, b := range original.Bindings {
 		if !b.ExpiresAt.After(cutoff) {
+			begin()
 			delete(s.data.Bindings, reference)
 			delete(s.data.Decisions, reference)
 			removed++
-			changed = true
 		}
 	}
 	for reference := range s.data.Decisions {
 		if _, ok := s.data.Bindings[reference]; !ok {
+			begin()
 			delete(s.data.Decisions, reference)
-			changed = true
 		}
 	}
 	if !changed {
 		return removed, nil
 	}
 	if err := s.save(); err != nil {
+		s.data = original
 		return 0, fmt.Errorf("purge expired cards: %w", err)
 	}
+	s.reindex()
 	return removed, nil
+}
+
+func (s *fileStore) ListBindings(_ context.Context) ([]Binding, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Binding, 0, len(s.data.Bindings))
+	for _, b := range s.data.Bindings {
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+func (s *fileStore) Settle(_ context.Context, reference string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.data.Bindings[reference]; !ok {
+		return ErrNotFound
+	}
+	if _, ok := s.data.Decisions[reference]; ok {
+		return ErrConflict
+	}
+	d := Decision{
+		Reference:  reference,
+		State:      DecisionDecided,
+		Outcome:    OutcomeSuperseded,
+		Phase:      PhaseUnknown,
+		ClaimedAt:  at,
+		ResolvedAt: at,
+	}
+	s.data.Decisions[reference] = d
+	if err := s.save(); err != nil {
+		delete(s.data.Decisions, reference)
+		return fmt.Errorf("settle card decision: %w", err)
+	}
+	return nil
+}
+
+func (s *fileStore) Cursor(_ context.Context) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.data.Cursor), nil
+}
+
+func (s *fileStore) SaveCursor(_ context.Context, cursor []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if bytes.Equal(s.data.Cursor, cursor) {
+		return nil
+	}
+	previous := s.data.Cursor
+	s.data.Cursor = slices.Clone(cursor)
+	if err := s.save(); err != nil {
+		s.data.Cursor = previous
+		return fmt.Errorf("save card store cursor: %w", err)
+	}
+	return nil
 }

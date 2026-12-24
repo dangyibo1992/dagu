@@ -7858,6 +7858,29 @@ export interface components {
             telegram?: components["schemas"]["NotificationTelegramTarget"];
             teams?: components["schemas"]["NotificationTeamsTarget"];
         };
+        /** @description Feishu or Lark channel configuration. The platform is selected by the channel provider. */
+        NotificationFeishuTargetInput: {
+            /** @description app or webhook */
+            mode: string;
+            /** @description text, post, card or approval. Approval is restricted to application channels. */
+            format: string;
+            /** @description Application ID configured in Operations */
+            appId?: string;
+            /** @description Tenant key for the configured app */
+            tenantKey?: string;
+            /** @description chat_id for a group or open_id for an individual */
+            recipientType?: string;
+            /** @description Identifier within the configured application and tenant */
+            recipientId?: string;
+            /** @description Optional read-only message text with {workflow}, {run}, {event}, {time} and {url} substitutions */
+            template?: string;
+            /** @description Official custom bot URL. Omit to keep the URL of an existing bot. */
+            webhookUrl?: string;
+            /** @description Optional signing secret retained on edit only for the same bot URL */
+            signingSecret?: string;
+            /** @description Remove the stored signing secret */
+            clearSigningSecret?: boolean;
+        };
         /** @description Notification channel input */
         NotificationChannelInput: {
             /** @description Human-readable channel name */
@@ -7865,12 +7888,34 @@ export interface components {
             type: components["schemas"]["NotificationProviderType"];
             /** @description Whether this channel can receive notifications */
             enabled: boolean;
+            feishu?: components["schemas"]["NotificationFeishuTargetInput"];
             email?: components["schemas"]["NotificationEmailTarget"];
             webhook?: components["schemas"]["NotificationWebhookTargetInput"];
             slack?: components["schemas"]["NotificationSlackTargetInput"];
             telegram?: components["schemas"]["NotificationTelegramTargetInput"];
             teams?: components["schemas"]["NotificationTeamsTargetInput"];
             command?: components["schemas"]["NotificationCommandTarget"];
+        };
+        /** @description Feishu or Lark channel configuration. The platform is selected by the channel provider. */
+        NotificationFeishuTarget: {
+            /** @description app or webhook */
+            mode: string;
+            /** @description text, post, card or approval. Approval is restricted to application channels. */
+            format: string;
+            /** @description Application ID configured in Operations */
+            appId?: string;
+            /** @description Tenant key for the configured app */
+            tenantKey?: string;
+            /** @description chat_id for a group or open_id for an individual */
+            recipientType?: string;
+            /** @description Identifier within the configured application and tenant */
+            recipientId?: string;
+            /** @description Optional read-only message text with {workflow}, {run}, {event}, {time} and {url} substitutions */
+            template?: string;
+            /** @description Whether a bot URL is stored */
+            webhookConfigured?: boolean;
+            /** @description Whether a signing secret is stored */
+            signingConfigured?: boolean;
         };
         /** @description Notification channel. Secrets are never returned. */
         NotificationChannel: {
@@ -7881,6 +7926,7 @@ export interface components {
             type: components["schemas"]["NotificationProviderType"];
             /** @description Whether this channel can receive notifications */
             enabled: boolean;
+            feishu?: components["schemas"]["NotificationFeishuTarget"];
             email?: components["schemas"]["NotificationEmailTarget"];
             webhook?: components["schemas"]["NotificationWebhookTarget"];
             slack?: components["schemas"]["NotificationSlackTarget"];
@@ -7902,6 +7948,8 @@ export interface components {
         NotificationSubscriptionInput: {
             /** @description Stable subscription ID. Omit when creating a new subscription. */
             id?: string;
+            /** @description Exact allowlisted step name for an application approval subscription restricted to dag.run.waiting. */
+            approvalStep?: string;
             /** @description Notification channel ID */
             channelId: string;
             /** @description Whether this DAG subscription receives notifications */
@@ -7913,6 +7961,8 @@ export interface components {
         NotificationSubscription: {
             /** @description Stable subscription ID */
             id: string;
+            /** @description Exact allowlisted step name for an application approval subscription restricted to dag.run.waiting. */
+            approvalStep?: string;
             /** @description Notification channel ID */
             channelId: string;
             /** @description Whether this DAG subscription receives notifications */
@@ -35380,7 +35430,9 @@ export enum NotificationProviderType {
     slack = "slack",
     telegram = "telegram",
     teams = "teams",
-    command = "command"
+    command = "command",
+    feishu = "feishu",
+    lark = "lark"
 }
 export enum NotificationTargetProviderType {
     email = "email",

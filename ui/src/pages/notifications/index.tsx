@@ -70,6 +70,9 @@ import {
   useCommandChannelLockReason,
 } from '@/features/dags/components/dag-details/notifications/NotificationSections';
 import {
+  isApprovalChannel,
+  isFeishu,
+  feishuDestination,
   channelInput,
   DraftChannel,
   draftChannelFromAPI,
@@ -431,7 +434,7 @@ export default function NotificationsPage(): ReactElement {
                 to: '/notification-channels',
                 label: 'Channels',
                 description:
-                  'Manage Slack, email, webhook, Telegram, and local command destinations.',
+                  'Manage Feishu, Lark, Slack, email, webhook, Telegram, Teams and local command destinations.',
               },
             ]
           : []),
@@ -638,7 +641,9 @@ function AddRuleDialog({
   const canChangeChannels = useCanChangeNotificationChannels();
   const availableChannels = channels.filter(
     (channel) =>
-      channel.id && !routes.some((route) => route.channelId === channel.id)
+      channel.id &&
+      !isApprovalChannel(channel) &&
+      !routes.some((route) => route.channelId === channel.id)
   );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -774,6 +779,16 @@ function RouteRuleCard({
   }, [route.channelId, remoteNode]);
 
   const testChannel = async () => {
+    if (
+      channel &&
+      isFeishu(channel) &&
+      !window.confirm(
+        ts('Send a read-only sample to {destination}?', {
+          destination: feishuDestination(channel),
+        })
+      )
+    )
+      return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -847,7 +862,7 @@ function RouteRuleCard({
                 </SelectItem>
               )}
               {channels
-                .filter((item) => item.id)
+                .filter((item) => item.id && !isApprovalChannel(item))
                 .map((item) => (
                   <SelectItem
                     key={item.id}

@@ -272,7 +272,8 @@ func TestDecisionRecordsMoveForwardOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, PhaseFailed, rec.Phase)
 
-	// A superseded card had no effect on the run, so it has no phases.
+	// A superseded card had no effect on the run, so it never resumes; it
+	// only follows its run to the run's end.
 	_, _, err = store.Claim(ctx, Decision{
 		Reference: "ref-3",
 		Action:    ActionApprove,
@@ -283,5 +284,75 @@ func TestDecisionRecordsMoveForwardOnly(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, store.Resolve(ctx, "ref-3", OutcomeSuperseded, PhaseUnknown, at))
-	assert.ErrorIs(t, store.Advance(ctx, "ref-3", PhaseResuming), ErrConflict)
+	require.NoError(t, store.Advance(ctx, "ref-3", PhaseResuming))
+	rec, err = store.Decision(ctx, "ref-3")
+	require.NoError(t, err)
+	assert.Equal(t, PhaseUnknown, rec.Phase)
+	require.NoError(t, store.Advance(ctx, "ref-3", PhaseSucceeded))
+	rec, err = store.Decision(ctx, "ref-3")
+	require.NoError(t, err)
+	assert.Equal(t, PhaseSucceeded, rec.Phase)
+}
+
+// A card no click claimed is settled when its wait ends elsewhere: the
+// record closes the card for good, follows the run to its end, and answers
+// a late click as having had no effect. The store keeps the owner's event
+// position with the cards.
+func TestFileStoreSettlesUnclickedCards(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cards.json")
+	store, err := NewFileStore(path)
+	require.NoError(t, err)
+	ctx := context.Background()
+	at := testStart
+	b := Binding{
+		Reference: "ref-1",
+		Scope:     Scope{TenantKey: "t", AppID: "a", ChatID: "c"},
+		MessageID: "om-1",
+		Waiting:   WaitingInstance{ID: "w"},
+		CreatedAt: at,
+		ExpiresAt: at.Add(time.Hour),
+	}
+	require.NoError(t, store.SaveBinding(ctx, b))
+
+	assert.ErrorIs(t, store.Settle(ctx, "nope", at), ErrNotFound)
+	require.NoError(t, store.Settle(ctx, "ref-1", at))
+	// A settled card is owned by its record: it settles once, and a click
+	// on it claims nothing.
+	assert.ErrorIs(t, store.Settle(ctx, "ref-1", at), ErrConflict)
+	stored, claimed, err := store.Claim(ctx, Decision{Reference: "ref-1", Action: ActionApprove, State: DecisionClaimed})
+	require.NoError(t, err)
+	assert.False(t, claimed)
+	assert.Equal(t, OutcomeSuperseded, stored.Outcome)
+	assert.Equal(t, DecisionDecided, stored.State)
+	require.NoError(t, store.Advance(ctx, "ref-1", PhaseFailed))
+
+	// A clicked card is owned by its record: settling it conflicts, since
+	// its outcome may still become known.
+	claimedBinding := b
+	claimedBinding.Reference, claimedBinding.MessageID = "ref-2", "om-2"
+	require.NoError(t, store.SaveBinding(ctx, claimedBinding))
+	_, claimed, err = store.Claim(ctx, Decision{Reference: "ref-2", Action: ActionApprove, State: DecisionClaimed})
+	require.NoError(t, err)
+	require.True(t, claimed)
+	assert.ErrorIs(t, store.Settle(ctx, "ref-2", at), ErrConflict)
+
+	listed, err := store.ListBindings(ctx)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []Binding{b, claimedBinding}, listed)
+
+	cursor, err := store.Cursor(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, cursor)
+	require.NoError(t, store.SaveCursor(ctx, []byte("position-1")))
+	require.NoError(t, store.SaveCursor(ctx, []byte("position-1")))
+
+	reopened, err := NewFileStore(path)
+	require.NoError(t, err)
+	cursor, err = reopened.Cursor(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("position-1"), cursor)
+	rec, err := reopened.Decision(ctx, "ref-1")
+	require.NoError(t, err)
+	assert.Equal(t, PhaseFailed, rec.Phase)
+	assert.Equal(t, OutcomeSuperseded, rec.Outcome)
 }

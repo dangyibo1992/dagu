@@ -34,6 +34,8 @@ const (
 	ProviderTelegram ProviderType = "telegram"
 	ProviderTeams    ProviderType = "teams"
 	ProviderCommand  ProviderType = "command"
+	ProviderFeishu   ProviderType = "feishu"
+	ProviderLark     ProviderType = "lark"
 )
 
 var defaultEvents = []eventstore.EventType{
@@ -98,6 +100,7 @@ type Channel struct {
 	Type    ProviderType `json:"type"`
 	Enabled bool         `json:"enabled"`
 
+	Feishu   *FeishuTarget   `json:"feishu,omitempty"`
 	Email    *EmailTarget    `json:"email,omitempty"`
 	Webhook  *WebhookTarget  `json:"webhook,omitempty"`
 	Slack    *SlackTarget    `json:"slack,omitempty"`
@@ -151,10 +154,11 @@ type Route struct {
 }
 
 type Subscription struct {
-	ID        string                 `json:"id"`
-	ChannelID string                 `json:"channelId"`
-	Enabled   bool                   `json:"enabled"`
-	Events    []eventstore.EventType `json:"events,omitempty"`
+	ID           string                 `json:"id"`
+	ApprovalStep string                 `json:"approvalStep,omitempty"`
+	ChannelID    string                 `json:"channelId"`
+	Enabled      bool                   `json:"enabled"`
+	Events       []eventstore.EventType `json:"events,omitempty"`
 }
 
 type Target struct {
@@ -164,6 +168,7 @@ type Target struct {
 	Enabled bool                   `json:"enabled"`
 	Events  []eventstore.EventType `json:"events,omitempty"`
 
+	Feishu   *FeishuTarget   `json:"feishu,omitempty"`
 	Email    *EmailTarget    `json:"email,omitempty"`
 	Webhook  *WebhookTarget  `json:"webhook,omitempty"`
 	Slack    *SlackTarget    `json:"slack,omitempty"`
@@ -236,6 +241,7 @@ type PublicChannel struct {
 	Type    ProviderType `json:"type"`
 	Enabled bool         `json:"enabled"`
 
+	Feishu   *PublicFeishuTarget   `json:"feishu,omitempty"`
 	Email    *EmailTarget          `json:"email,omitempty"`
 	Webhook  *PublicWebhookTarget  `json:"webhook,omitempty"`
 	Slack    *PublicSlackTarget    `json:"slack,omitempty"`
@@ -295,10 +301,11 @@ type PublicRoute struct {
 }
 
 type PublicSubscription struct {
-	ID        string   `json:"id"`
-	ChannelID string   `json:"channelId"`
-	Enabled   bool     `json:"enabled"`
-	Events    []string `json:"events,omitempty"`
+	ID           string   `json:"id"`
+	ApprovalStep string   `json:"approvalStep,omitempty"`
+	ChannelID    string   `json:"channelId"`
+	Enabled      bool     `json:"enabled"`
+	Events       []string `json:"events,omitempty"`
 }
 
 type PublicTarget struct {
@@ -308,6 +315,7 @@ type PublicTarget struct {
 	Enabled bool         `json:"enabled"`
 	Events  []string     `json:"events,omitempty"`
 
+	Feishu   *PublicFeishuTarget   `json:"feishu,omitempty"`
 	Email    *EmailTarget          `json:"email,omitempty"`
 	Webhook  *PublicWebhookTarget  `json:"webhook,omitempty"`
 	Slack    *PublicSlackTarget    `json:"slack,omitempty"`
@@ -417,7 +425,7 @@ func Normalize(settings *Settings, updatedBy string) (*Settings, error) {
 	settings.Events = events
 
 	for i := range settings.Targets {
-		if settings.Targets[i].Type == ProviderCommand {
+		if target := settings.Targets[i]; target.Type == ProviderCommand || target.Type == ProviderFeishu || target.Type == ProviderLark || target.Feishu != nil {
 			return nil, fmt.Errorf("%w: %s", ErrUnsupportedTarget, settings.Targets[i].Type)
 		}
 		if err := normalizeTarget(&settings.Targets[i]); err != nil {
@@ -618,6 +626,7 @@ func normalizeSubscription(subscription *Subscription) error {
 	if err != nil {
 		return err
 	}
+	subscription.ApprovalStep = strings.TrimSpace(subscription.ApprovalStep)
 	subscription.Events = events
 	return nil
 }
@@ -633,7 +642,15 @@ func normalizeTarget(target *Target) error {
 		return err
 	}
 	target.Events = events
+	if target.Feishu != nil && target.Type != ProviderFeishu && target.Type != ProviderLark {
+		return fmt.Errorf("%w: incompatible Feishu configuration", ErrInvalidSettings)
+	}
 	switch target.Type {
+	case ProviderFeishu, ProviderLark:
+		if target.Email != nil || target.Webhook != nil || target.Slack != nil || target.Telegram != nil || target.Teams != nil || target.Command != nil {
+			return fmt.Errorf("%w: incompatible channel fields", ErrInvalidSettings)
+		}
+		return target.Feishu.validate(target.Type)
 	case ProviderEmail:
 		if target.Email == nil {
 			return fmt.Errorf("%w: email target config is required", ErrInvalidSettings)
@@ -912,16 +929,18 @@ func ToPublic(settings *Settings) *PublicSettings {
 
 func (s Subscription) ToPublic() PublicSubscription {
 	return PublicSubscription{
-		ID:        s.ID,
-		ChannelID: s.ChannelID,
-		Enabled:   s.Enabled,
-		Events:    eventStrings(s.Events),
+		ApprovalStep: s.ApprovalStep,
+		ID:           s.ID,
+		ChannelID:    s.ChannelID,
+		Enabled:      s.Enabled,
+		Events:       eventStrings(s.Events),
 	}
 }
 
 func (c Channel) ToPublic() PublicChannel {
 	target := c.ToTarget().ToPublic()
 	return PublicChannel{
+		Feishu:    target.Feishu,
 		ID:        c.ID,
 		Name:      c.Name,
 		Type:      c.Type,
@@ -1001,6 +1020,10 @@ func (c Channel) ToTarget() Target {
 		Type:    c.Type,
 		Enabled: c.Enabled,
 	}
+	if c.Feishu != nil {
+		copy := *c.Feishu
+		target.Feishu = &copy
+	}
 	if c.Email != nil {
 		copy := *c.Email
 		copy.To = append([]string(nil), c.Email.To...)
@@ -1037,6 +1060,7 @@ func (c *Channel) applyTarget(target Target) {
 	c.Name = target.Name
 	c.Type = target.Type
 	c.Enabled = target.Enabled
+	c.Feishu = target.Feishu
 	c.Email = target.Email
 	c.Webhook = target.Webhook
 	c.Slack = target.Slack
@@ -1054,6 +1078,20 @@ func (t Target) ToPublic() PublicTarget {
 		Events:  eventStrings(t.Events),
 	}
 	switch t.Type {
+	case ProviderFeishu, ProviderLark:
+		if f := t.Feishu; f != nil {
+			pub.Feishu = &PublicFeishuTarget{
+				Mode:              f.Mode,
+				Format:            f.Format,
+				AppID:             f.AppID,
+				TenantKey:         f.TenantKey,
+				RecipientType:     f.RecipientType,
+				RecipientID:       f.RecipientID,
+				Template:          f.Template,
+				WebhookConfigured: f.WebhookURL != "",
+				SigningConfigured: f.SigningSecret != "",
+			}
+		}
 	case ProviderEmail:
 		if t.Email != nil {
 			copy := *t.Email
@@ -1212,6 +1250,14 @@ func sameSMTPOAuthIdentity(next, existing *SMTPConfig) bool {
 }
 
 func preserveTargetSecrets(next *Target, prev Target) {
+	if f, old := next.Feishu, prev.Feishu; next.Type == prev.Type && f != nil && old != nil && f.Mode == "webhook" && old.Mode == "webhook" {
+		if f.WebhookURL == "" {
+			f.WebhookURL = old.WebhookURL
+		}
+		if f.WebhookURL == old.WebhookURL && f.SigningSecret == "" && !f.ClearSigningSecret {
+			f.SigningSecret = old.SigningSecret
+		}
+	}
 	if next.Webhook != nil && prev.Webhook != nil {
 		if next.Webhook.URL == "" {
 			next.Webhook.URL = prev.Webhook.URL

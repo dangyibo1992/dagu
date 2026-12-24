@@ -20090,6 +20090,8 @@ components:
         - telegram
         - teams
         - command
+        - feishu
+        - lark
 
     NotificationTargetProviderType:
       type: string
@@ -20663,6 +20665,44 @@ components:
         teams:
           $ref: "#/components/schemas/NotificationTeamsTarget"
 
+    NotificationFeishuTargetInput:
+      type: object
+      description: "Feishu or Lark channel configuration. The platform is selected by the channel provider."
+      required: [mode, format]
+      properties:
+        mode:
+          type: string
+          description: "app or webhook"
+        format:
+          type: string
+          description: "text, post, card or approval. Approval is restricted to application channels."
+        appId:
+          type: string
+          description: "Application ID configured in Operations"
+        tenantKey:
+          type: string
+          description: "Tenant key for the configured app"
+        recipientType:
+          type: string
+          description: "chat_id for a group or open_id for an individual"
+        recipientId:
+          type: string
+          description: "Identifier within the configured application and tenant"
+        template:
+          type: string
+          description: "Optional read-only message text with {workflow}, {run}, {event}, {time} and {url} substitutions"
+        webhookUrl:
+          type: string
+          writeOnly: true
+          description: "Official custom bot URL. Omit to keep the URL of an existing bot."
+        signingSecret:
+          type: string
+          writeOnly: true
+          description: "Optional signing secret retained on edit only for the same bot URL"
+        clearSigningSecret:
+          type: boolean
+          description: "Remove the stored signing secret"
+
     NotificationChannelInput:
       type: object
       description: "Notification channel input"
@@ -20679,6 +20719,8 @@ components:
         enabled:
           type: boolean
           description: "Whether this channel can receive notifications"
+        feishu:
+          $ref: "#/components/schemas/NotificationFeishuTargetInput"
         email:
           $ref: "#/components/schemas/NotificationEmailTarget"
         webhook:
@@ -20691,6 +20733,39 @@ components:
           $ref: "#/components/schemas/NotificationTeamsTargetInput"
         command:
           $ref: "#/components/schemas/NotificationCommandTarget"
+
+    NotificationFeishuTarget:
+      type: object
+      description: "Feishu or Lark channel configuration. The platform is selected by the channel provider."
+      required: [mode, format]
+      properties:
+        mode:
+          type: string
+          description: "app or webhook"
+        format:
+          type: string
+          description: "text, post, card or approval. Approval is restricted to application channels."
+        appId:
+          type: string
+          description: "Application ID configured in Operations"
+        tenantKey:
+          type: string
+          description: "Tenant key for the configured app"
+        recipientType:
+          type: string
+          description: "chat_id for a group or open_id for an individual"
+        recipientId:
+          type: string
+          description: "Identifier within the configured application and tenant"
+        template:
+          type: string
+          description: "Optional read-only message text with {workflow}, {run}, {event}, {time} and {url} substitutions"
+        webhookConfigured:
+          type: boolean
+          description: "Whether a bot URL is stored"
+        signingConfigured:
+          type: boolean
+          description: "Whether a signing secret is stored"
 
     NotificationChannel:
       type: object
@@ -20714,6 +20789,8 @@ components:
         enabled:
           type: boolean
           description: "Whether this channel can receive notifications"
+        feishu:
+          $ref: "#/components/schemas/NotificationFeishuTarget"
         email:
           $ref: "#/components/schemas/NotificationEmailTarget"
         webhook:
@@ -20757,6 +20834,9 @@ components:
         id:
           type: string
           description: "Stable subscription ID. Omit when creating a new subscription."
+        approvalStep:
+          type: string
+          description: "Exact allowlisted step name for an application approval subscription restricted to dag.run.waiting."
         channelId:
           type: string
           description: "Notification channel ID"
@@ -20780,6 +20860,9 @@ components:
         id:
           type: string
           description: "Stable subscription ID"
+        approvalStep:
+          type: string
+          description: "Exact allowlisted step name for an application approval subscription restricted to dag.run.waiting."
         channelId:
           type: string
           description: "Notification channel ID"

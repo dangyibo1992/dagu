@@ -181,6 +181,7 @@ type CardActionReply struct {
 // TransportConfig wires the transport to Feishu, the decision service, and
 // the card store.
 type TransportConfig struct {
+	Resolve func(context.Context, Target) (Scope, error)
 	// AppID and TenantKey name the self-built app and the tenant the
 	// transport serves. A card action from another app or tenant is
 	// rejected at the door, before anything is claimed.
@@ -287,7 +288,7 @@ func NewTransport(cfg TransportConfig) (*Transport, error) {
 		return nil, errors.New("feishu transport needs an app ID")
 	case cfg.TenantKey == "":
 		return nil, errors.New("feishu transport needs a tenant key")
-	case cfg.ChatID == "":
+	case cfg.ChatID == "" && cfg.Resolve == nil:
 		return nil, errors.New("feishu transport needs a chat ID")
 	case !cfg.Domain.official():
 		return nil, errors.New("feishu transport dials only the official Feishu endpoints")
@@ -593,18 +594,35 @@ func (t *Transport) postResult(ctx context.Context, reference string, res Result
 	case StatusUnknown, StatusDenied, StatusInvalid:
 		return
 	}
-	messageID, err := t.cfg.Cards.SentMessage(ctx, reference)
-	if err != nil || messageID == "" {
-		return
-	}
-	cardJSON, err := resultCardJSON(t.displayFor(ctx, reference), res)
-	if err != nil {
-		return
-	}
 	// A result that fails to show is not re-decided for it: the record
 	// already holds the outcome, and the next click answers from the
 	// record and updates the card again.
-	_ = t.patchCard(ctx, messageID, cardJSON)
+	_ = t.UpdateCard(ctx, reference, t.displayFor(ctx, reference), res)
+}
+
+// UpdateCard replaces the card of reference with what became of it, from
+// the result a decision or a reconciliation recorded. It reports an error
+// when the card was never confirmed sent or Feishu rejected the update; a
+// caller that reconciles cards logs it and tries again on the next change
+// of the run, and never decides anything again for it.
+func (t *Transport) UpdateCard(ctx context.Context, reference string, display CardDisplay, res Result) error {
+	switch res.Status {
+	case StatusDecided, StatusDuplicate, StatusSuperseded, StatusExpired:
+	case StatusUnknown, StatusDenied, StatusInvalid:
+		return nil
+	}
+	messageID, err := t.cfg.Cards.SentMessage(ctx, reference)
+	if err != nil || messageID == "" {
+		if err == nil {
+			err = ErrNotFound
+		}
+		return fmt.Errorf("update the card: read the sent message: %w", err)
+	}
+	cardJSON, err := resultCardJSON(display, res)
+	if err != nil {
+		return err
+	}
+	return t.patchCard(ctx, messageID, cardJSON)
 }
 
 // SendApprovalCard issues the card for one waiting instance, sends it to
@@ -612,10 +630,38 @@ func (t *Transport) postResult(ctx context.Context, reference string, res Result
 // card clickable. When the waiting instance already has a live card, it is
 // not sent again: one wait carries one card, wherever the restart happened.
 func (t *Transport) SendApprovalCard(ctx context.Context, w WaitingInstance, display CardDisplay) error {
+	return t.issueCard(ctx, w, display, func(reference string) (string, error) {
+		return approvalCardJSON(reference, display)
+	})
+}
+
+// SendWebDecisionCard issues the card for one waiting instance whose
+// approval must be decided in the web UI: it names what waits and why, and
+// carries no buttons. One wait carries one card, as for a card with
+// buttons, and the card is closed when the wait ends.
+func (t *Transport) SendWebDecisionCard(ctx context.Context, w WaitingInstance, display CardDisplay, reason string) error {
+	return t.issueCard(ctx, w, display, func(string) (string, error) {
+		return webDecisionCardJSON(display, reason)
+	})
+}
+
+// issueCard issues the card of one waiting instance, renders it, sends it,
+// and records the message it went out in.
+func (t *Transport) issueCard(ctx context.Context, w WaitingInstance, display CardDisplay, render func(reference string) (string, error)) error {
 	if !w.Target.complete() || w.ID == "" {
 		return errors.New("send the approval card: the waiting instance needs workflow, run, attempt, step, and an ID")
 	}
-	scope := Scope{TenantKey: t.cfg.TenantKey, AppID: t.cfg.AppID, ChatID: t.cfg.ChatID}
+	scope := DefaultScope(t.cfg.AppID, t.cfg.TenantKey, t.cfg.ChatID, string(t.cfg.Domain))
+	if t.cfg.Resolve != nil {
+		selected, err := t.cfg.Resolve(ctx, w.Target)
+		if err != nil {
+			return err
+		}
+		if selected.AppID != scope.AppID || selected.TenantKey != scope.TenantKey || selected.Platform != scope.Platform {
+			return errRejected
+		}
+		scope = selected
+	}
 	if !scope.complete() {
 		return errors.New("send the approval card: the transport needs a tenant, an app, and a chat")
 	}
@@ -630,11 +676,11 @@ func (t *Transport) SendApprovalCard(ctx context.Context, w WaitingInstance, dis
 	case err != nil && !errors.Is(err, ErrNotFound):
 		return fmt.Errorf("send the approval card: read the sent message: %w", err)
 	}
-	cardJSON, err := approvalCardJSON(card.Reference, display)
+	cardJSON, err := render(card.Reference)
 	if err != nil {
 		return fmt.Errorf("send the approval card: %w", err)
 	}
-	messageID, err := t.sendCard(ctx, cardJSON)
+	messageID, err := t.sendCard(ctx, scope, card.Reference, cardJSON)
 	if err != nil {
 		return fmt.Errorf("send the approval card: %w", err)
 	}
@@ -687,10 +733,26 @@ func (t *Transport) displayFor(ctx context.Context, reference string) CardDispla
 
 // sendCard sends one card at the configured pace and returns the message it
 // became.
-func (t *Transport) sendCard(ctx context.Context, cardJSON string) (string, error) {
+func (t *Transport) sendCard(ctx context.Context, scope Scope, reference, cardJSON string) (string, error) {
 	var messageID string
 	err := t.withSendRetries(ctx, func(ctx context.Context) error {
-		id, err := t.msgs.SendCard(ctx, t.cfg.ChatID, cardJSON)
+		var id string
+		var err error
+		if client, ok := t.msgs.(interface {
+			SendBoundCard(context.Context, Scope, string, string) (string, error)
+		}); ok {
+			id, err = client.SendBoundCard(ctx, scope, reference, cardJSON)
+		} else if scope.OpenID != "" {
+			client, ok := t.msgs.(interface {
+				SendMessage(context.Context, string, string, string, string) (string, error)
+			})
+			if !ok {
+				return errRejected
+			}
+			id, err = client.SendMessage(ctx, "open_id", scope.OpenID, "interactive", cardJSON)
+		} else {
+			id, err = t.msgs.SendCard(ctx, scope.ChatID, cardJSON)
+		}
 		if err != nil {
 			return err
 		}

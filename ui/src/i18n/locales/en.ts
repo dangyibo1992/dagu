@@ -4,6 +4,7 @@
 import { backfillMessages } from '@/features/backfills/messages';
 import { addWorkerMessages } from '@/features/workers/add-worker/messages';
 import { mcpClientMessages } from '@/features/mcp-clients/messages';
+import { feishuMessages } from '@/pages/notifications/feishuMessages';
 import { workspaceMessages } from '@/features/workflow-workspace/messages';
 import { connectionMessages } from '@/pages/connections/messages';
 import { libraryMessages } from '@/pages/library/messages';
@@ -3580,6 +3581,7 @@ export type BaseStaticMessage = keyof typeof baseEnglish;
 // Base entries are listed last: an existing translation always wins over a
 // workspace module entry with the same key.
 export const english = {
+  ...feishuMessages['en'],
   ...workspaceMessages.en,
   ...backfillMessages.en,
   ...addWorkerMessages.en,

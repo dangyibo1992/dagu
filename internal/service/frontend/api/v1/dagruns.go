@@ -1590,6 +1590,9 @@ func (a *API) ApproveDAGRunStep(ctx context.Context, request api.ApproveDAGRunSt
 		if latestNode.Status != ir.NodeWaiting {
 			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
 		}
+		if err := checkStepDecisionGuard(ctx, latest, latestNode); err != nil {
+			return err
+		}
 		if err := validateRequiredInputs(latestNode.Step, request.Body); err != nil {
 			return err
 		}
@@ -1940,6 +1943,9 @@ func (a *API) RejectDAGRunStep(ctx context.Context, request api.RejectDAGRunStep
 		}
 		if latestNode.Status != ir.NodeWaiting {
 			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
+		}
+		if err := checkStepDecisionGuard(ctx, latest, latestNode); err != nil {
+			return err
 		}
 		applyRejection(ctx, latestNode, latest, reason)
 		return nil

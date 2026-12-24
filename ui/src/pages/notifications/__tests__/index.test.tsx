@@ -20,7 +20,16 @@ import {
   type ProjectContextValue,
 } from '@/contexts/ProjectContext';
 import type { Project } from '@/lib/project';
-import { NotificationEventType } from '@/api/v1/schema';
+import {
+  NotificationEventType,
+  NotificationProviderType,
+} from '@/api/v1/schema';
+import { DAGSubscriptionsSection } from '@/features/dags/components/dag-details/notifications/NotificationSections';
+import {
+  blankChannel,
+  defaultDraft,
+  type DraftSubscription,
+} from '@/features/dags/components/dag-details/notifications/notificationDrafts';
 import { hasUnsavedEdits } from '@/lib/unsavedEdits';
 
 vi.hoisted(() => {
@@ -70,6 +79,7 @@ vi.mock('@/components/CloudAlerts', () => ({
   CloudAlerts: () => <p>Dagu Cloud alerts</p>,
 }));
 
+import NotificationsTab from '@/features/dags/components/dag-details/NotificationsTab';
 import NotificationsPage, {
   NotificationChannelsPage,
   NotificationRulesPage,
@@ -264,7 +274,7 @@ describe('NotificationsPage', () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        'Manage Slack, email, webhook, Telegram, and local command destinations.'
+        'Manage Feishu, Lark, Slack, email, webhook, Telegram, Teams and local command destinations.'
       )
     ).toBeVisible();
     expect(setTitle).toHaveBeenCalledWith('Notifications');
@@ -272,6 +282,241 @@ describe('NotificationsPage', () => {
 });
 
 describe('NotificationChannelsPage', () => {
+  it('can disable an existing approval route after its workflow step is removed', async () => {
+    const user = userEvent.setup();
+    const saved = {
+      enabled: true,
+      events: ['dag.run.failed'],
+      subscriptions: [
+        {
+          id: 'sub',
+          channelId: 'review',
+          enabled: true,
+          approvalStep: 'old',
+          events: ['dag.run.waiting'],
+        },
+      ],
+      targets: [],
+    };
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split('?')[0]!;
+        if (init?.method === 'PUT') return new Response(String(init.body));
+        if (path.endsWith('/notification-channels'))
+          return Response.json({
+            channels: [
+              {
+                id: 'review',
+                name: 'Review',
+                enabled: true,
+                type: 'feishu',
+                feishu: { mode: 'app', format: 'approval' },
+              },
+            ],
+          });
+        if (path.endsWith('/notification-routes/global'))
+          return Response.json({ routes: [], enabled: true });
+        if (path.endsWith('/notifications')) return Response.json(saved);
+        if (path.endsWith('/example'))
+          return Response.json({
+            dag: {
+              steps: [
+                { name: 'required', approval: { required: ['ticket'] } },
+                { name: 'regular', approval: {} },
+              ],
+            },
+          });
+        throw new Error('Unexpected request');
+      }
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    render(
+      <MemoryRouter>
+        <ConfigContext.Provider value={{ apiURL: '/api/v1' } as Config}>
+          <NotificationsTab fileName="example" />
+        </ConfigContext.Provider>
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('regular', {}, { timeout: 3000 })
+    ).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'required' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'old' })).toBeDisabled();
+    await user.click(screen.getByLabelText('Toggle Review'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      ).toBeDefined()
+    );
+    const body = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === 'PUT'
+    )?.[1]?.body;
+    expect(JSON.parse(String(body)).subscriptions).toEqual([
+      { ...saved.subscriptions[0], enabled: false },
+    ]);
+  });
+
+  it('only offers eligible approval steps and keeps waiting separate from failure alerts', async () => {
+    const user = userEvent.setup();
+    const approval = blankChannel(NotificationProviderType.feishu);
+    approval.id = 'reviews';
+    approval.feishu.format = 'approval';
+    const alert = blankChannel(NotificationProviderType.lark);
+    alert.id = 'alerts';
+    const waiting = NotificationEventType.dag_run_waiting;
+    const failure = NotificationEventType.dag_run_failed;
+    const draft = defaultDraft();
+    draft.events = [failure, waiting];
+    draft.subscriptions = [
+      { channelId: 'reviews', enabled: true, events: [waiting] },
+      { channelId: 'alerts', enabled: true, events: [failure] },
+    ];
+    const update = vi.fn(
+      (index: number, change: (s: DraftSubscription) => DraftSubscription) => {
+        draft.subscriptions[index] = change(draft.subscriptions[index]!);
+      }
+    );
+    render(
+      <DAGSubscriptionsSection
+        draft={draft}
+        approvalSteps={['review']}
+        channels={[approval, alert]}
+        testingTargetId={null}
+        onAdd={vi.fn()}
+        onDelete={vi.fn()}
+        onTest={vi.fn()}
+        onUpdate={update}
+      />
+    );
+    await user.selectOptions(screen.getByLabelText('Approval step'), 'review');
+    expect(draft.subscriptions[0]).toEqual({
+      channelId: 'reviews',
+      enabled: true,
+      events: [waiting],
+      approvalStep: 'review',
+    });
+    expect(draft.subscriptions[1]).toEqual({
+      channelId: 'alerts',
+      enabled: true,
+      events: [failure],
+    });
+    expect(screen.getAllByText('Customize events')).toHaveLength(1);
+  });
+  it('confirms the intended personal destination before sending a read-only sample', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    onTestFinished(() => {
+      confirm.mockRestore();
+    });
+    renderChannelsPage({}, [
+      {
+        id: 'personal',
+        name: 'Personal',
+        type: 'lark',
+        enabled: true,
+        feishu: {
+          mode: 'app',
+          format: 'text',
+          recipientId: 'ou_demo',
+          recipientType: 'open_id',
+        },
+      },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Test' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('ou_demo'));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+  });
+
+  it('creates an app approval channel and previews without sending a test', async () => {
+    const user = userEvent.setup();
+    const config = {
+      mode: 'app',
+      format: 'approval',
+      appId: 'cli_x',
+      tenantKey: 'tenant_a',
+      recipientType: 'open_id',
+      recipientId: 'ou_operator',
+    };
+    mocks.client.POST.mockResolvedValueOnce({
+      data: {
+        id: 'f',
+        name: 'Feishu',
+        type: 'feishu',
+        enabled: true,
+        feishu: config,
+      },
+    });
+    renderChannelsPage({});
+    await user.click(screen.getByRole('button', { name: 'Add channel' }));
+    await user.click(screen.getByLabelText('Provider'));
+    await user.click(screen.getByRole('option', { name: 'Feishu' }));
+    const editor = within(screen.getByRole('dialog'));
+    await user.type(editor.getByLabelText('App ID'), 'cli_x');
+    await user.type(editor.getByLabelText('Tenant key'), 'tenant_a');
+    await user.selectOptions(editor.getByLabelText('Recipient'), 'open_id');
+    await user.type(editor.getByLabelText('Open ID'), 'ou_operator');
+    await user.selectOptions(
+      editor.getByLabelText('Message format'),
+      'approval'
+    );
+    expect(editor.queryByLabelText('Message template')).toBeNull();
+    expect(editor.getByText(/Review sample request/)).toBeVisible();
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    await user.click(editor.getByRole('button', { name: 'Create channel' }));
+    expect(mocks.client.POST).toHaveBeenCalledWith(
+      '/notification-channels',
+      expect.objectContaining({
+        body: expect.objectContaining({ type: 'feishu', feishu: config }),
+      })
+    );
+    expect(await screen.findByText(/ou_operator/)).toBeVisible();
+  });
+
+  it('edits a Lark bot without showing or replacing saved secrets and blocks approvals', async () => {
+    const user = userEvent.setup();
+    const bot = {
+      id: 'b',
+      name: 'Bot',
+      type: 'lark',
+      enabled: true,
+      feishu: {
+        mode: 'webhook',
+        format: 'post',
+        signingConfigured: true,
+        webhookConfigured: true,
+      },
+    };
+    mocks.client.PUT.mockResolvedValueOnce({ data: bot });
+    renderChannelsPage({}, [bot]);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const editor = within(screen.getByRole('dialog'));
+    for (const label of ['Bot webhook URL', 'Signing secret (optional)']) {
+      expect(editor.getByLabelText(label)).toHaveAttribute('type', 'password');
+      expect(editor.getByLabelText(label)).toHaveValue('');
+    }
+    expect(
+      editor.getByRole('option', { name: 'Approval card' })
+    ).toBeDisabled();
+    await user.click(editor.getByLabelText('Message template'));
+    await user.paste('Monitor {workflow} {run}');
+    expect(editor.getByText('Monitor Sample workflow demo-001')).toBeVisible();
+    await user.click(editor.getByRole('button', { name: 'Save changes' }));
+    expect(
+      JSON.parse(
+        JSON.stringify(mocks.client.PUT.mock.calls[0]?.[1].body.feishu)
+      )
+    ).toEqual({
+      mode: 'webhook',
+      format: 'post',
+      template: 'Monitor {workflow} {run}',
+    });
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+  });
+
   const slackChannel = {
     id: 'slack',
     name: 'slack-test',

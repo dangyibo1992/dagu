@@ -68,6 +68,10 @@ type WaitingInstance struct {
 // Scope is the Feishu context a card belongs to: the tenant, the app, and
 // the chat it was issued for.
 type Scope struct {
+	// Empty platform and route retain compatibility with legacy Feishu groups.
+	Platform  string `json:"platform,omitempty"`
+	RouteID   string `json:"routeID,omitempty"`
+	OpenID    string `json:"openID,omitempty"`
 	TenantKey string `json:"tenantKey"`
 	AppID     string `json:"appId"`
 	ChatID    string `json:"chatId"`
@@ -76,7 +80,7 @@ type Scope struct {
 // complete reports whether the scope names the tenant, app, and chat a card
 // must be bound to before it is sent.
 func (s Scope) complete() bool {
-	return s.TenantKey != "" && s.AppID != "" && s.ChatID != ""
+	return s.TenantKey != "" && s.AppID != "" && ((s.ChatID != "") != (s.OpenID != ""))
 }
 
 // Identity is the verified Feishu origin of one card interaction. The
@@ -123,6 +127,14 @@ func (b Binding) matches(id Identity) bool {
 	return b.MessageID != "" &&
 		b.Scope.TenantKey == id.TenantKey &&
 		b.Scope.AppID == id.AppID &&
-		b.Scope.ChatID == id.ChatID &&
+		((b.Scope.OpenID == "" && b.Scope.ChatID == id.ChatID) || (b.Scope.OpenID != "" && b.Scope.OpenID == id.OpenID)) &&
 		b.MessageID == id.MessageID
+}
+
+// DefaultScope identifies the group used before channel routing was configured.
+func DefaultScope(app, tenant, chat, platform string) Scope {
+	if platform == "feishu" {
+		platform = ""
+	}
+	return Scope{AppID: app, TenantKey: tenant, ChatID: chat, Platform: platform}
 }

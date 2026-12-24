@@ -33,6 +33,7 @@ func TestFeishuSettingsParse(t *testing.T) {
 	s, err := Feishu(feishuItem())
 	require.NoError(t, err)
 	require.Equal(t, FeishuSettings{
+		Platform:  "feishu",
 		AppID:     "cli_app",
 		TenantKey: "tenant_1",
 		ChatID:    "oc_chat",
@@ -160,4 +161,15 @@ func TestFeishuWatchNotifies(t *testing.T) {
 	_, err = Commit(4, "admin", "save", feishuItem())
 	require.NoError(t, err)
 	require.Len(t, secrets, 4)
+}
+
+func TestFeishuPlatformValidation(t *testing.T) {
+	v := feishuItem()
+	v.Fields["platform"] = "lark"
+	s, err := Feishu(v)
+	require.NoError(t, err)
+	require.Equal(t, "lark", s.Platform)
+	v.Fields["platform"] = "https://example.org"
+	_, err = Feishu(v)
+	require.Error(t, err)
 }

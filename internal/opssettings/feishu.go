@@ -17,6 +17,7 @@ const FeishuKind = "feishu"
 // Field and secret names of the feishu item, shared by the settings handler
 // and by whatever reads the item later.
 const (
+	FeishuFieldPlatform  = "platform"
 	FeishuFieldAppID     = "app_id"
 	FeishuFieldTenantKey = "tenant_key"
 	FeishuFieldChatID    = "chat_id"
@@ -40,6 +41,7 @@ type FeishuRoute struct {
 // app secret, so it goes only to the components that connect to Feishu and
 // is never logged, serialized into a response, or shown in the UI.
 type FeishuSettings struct {
+	Platform  string
 	AppID     string
 	TenantKey string
 	ChatID    string
@@ -65,12 +67,24 @@ func Feishu(v Item) (FeishuSettings, error) {
 		return FeishuSettings{}, errors.New("not a Feishu settings item")
 	}
 	s := FeishuSettings{
+		Platform:  v.Fields[FeishuFieldPlatform],
 		AppID:     v.Fields[FeishuFieldAppID],
 		TenantKey: v.Fields[FeishuFieldTenantKey],
 		ChatID:    v.Fields[FeishuFieldChatID],
 		AppSecret: v.Secrets[FeishuSecretApp],
 	}
-	for _, id := range []string{s.AppID, s.TenantKey, s.ChatID} {
+	switch s.Platform {
+	case "":
+		s.Platform = "feishu"
+	case "feishu", "lark":
+	default:
+		return FeishuSettings{}, errors.New("choose Feishu or Lark")
+	}
+	ids := []string{s.AppID, s.TenantKey}
+	if s.ChatID != "" {
+		ids = append(ids, s.ChatID)
+	}
+	for _, id := range ids {
 		if !feishuID.MatchString(id) {
 			return FeishuSettings{}, errors.New("use letters, digits, underscores and hyphens for the Feishu app ID, tenant key, and chat ID")
 		}
