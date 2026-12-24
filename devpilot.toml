@@ -43,3 +43,32 @@ gates = [["test", "-s", "docs/automation/traffic.md"], ["env", "GOPATH=/root/go"
 [tasks."007-operations/T001"]
 paths = ["ui/src/pages/settings/operations/"]
 gates = [["test","-s","ui/src/pages/settings/operations/index.tsx"],["npm","--prefix","ui","exec","--offline","--","vitest","run","--root","ui","src/pages/settings/operations"]]
+
+[tasks."008-feishu/T001"]
+paths = ["internal/feishu/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."]]
+
+[tasks."008-feishu/T002"]
+needs = ["008-feishu/T001"]
+paths = ["internal/opssettings/", "internal/service/frontend/operations.go", "internal/service/frontend/operations_test.go", "internal/service/frontend/operations_feishu.go", "internal/service/frontend/operations_feishu_test.go"]
+gates = [["test", "-s", "internal/service/frontend/operations_feishu_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."008-feishu/T003"]
+needs = ["008-feishu/T002"]
+paths = ["internal/feishu/", "go.mod", "go.sum"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."]]
+
+[tasks."008-feishu/T004"]
+needs = ["008-feishu/T003"]
+paths = ["internal/feishu/", "internal/service/frontend/", "internal/service/notification/", "internal/notification/", "internal/cmd/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/notification"]]
+
+[tasks."008-feishu/T005"]
+needs = ["008-feishu/T004"]
+paths = ["ui/src/pages/settings/operations/"]
+gates = [["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "--root", "ui", "src/pages/settings/operations"]]
+
+[tasks."008-feishu/T006"]
+needs = ["008-feishu/T005"]
+paths = ["docs/automation/feishu.md", "internal/service/frontend/feishu_integration_test.go", "internal/feishu/integration_test.go"]
+gates = [["test", "-s", "docs/automation/feishu.md"], ["test", "-s", "internal/service/frontend/feishu_integration_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"]]
