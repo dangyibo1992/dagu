@@ -1,0 +1,259 @@
+// Copyright The Dagu Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package feishu
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
+)
+
+// fileData is the whole store as it is written to disk.
+type fileData struct {
+	Bindings  map[string]Binding  `json:"bindings"`
+	Decisions map[string]Decision `json:"decisions"`
+}
+
+// fileStore is the local Store: one JSON file replaced atomically on every
+// change, guarded by a mutex. One server process uses it at a time, so the
+// mutex makes claims atomic within the process and the file makes bindings
+// and claims survive a restart.
+type fileStore struct {
+	path string
+	mu   sync.Mutex
+	data fileData
+}
+
+// NewFileStore opens the local card store at path, reading any bindings and
+// decisions a previous process left there. A damaged store file is an
+// error, never a silent reset: the decision records are what keep a repeated
+// callback from deciding twice. The directory is created when missing.
+func NewFileStore(path string) (Store, error) {
+	if path == "" {
+		return nil, errors.New("card store path must not be empty")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create card store directory: %w", err)
+	}
+	s := &fileStore{
+		path: path,
+		data: fileData{
+			Bindings:  map[string]Binding{},
+			Decisions: map[string]Decision{},
+		},
+	}
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *fileStore) load() error {
+	buf, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read card store: %w", err)
+	}
+	if err := json.Unmarshal(buf, &s.data); err != nil {
+		return fmt.Errorf("decode card store %s: %w", s.path, err)
+	}
+	if s.data.Bindings == nil {
+		s.data.Bindings = map[string]Binding{}
+	}
+	if s.data.Decisions == nil {
+		s.data.Decisions = map[string]Decision{}
+	}
+	return nil
+}
+
+// save replaces the store file with the current state. Callers hold the
+// mutex and undo their in-memory change when it fails, so memory and file
+// never disagree about a claim.
+func (s *fileStore) save() error {
+	buf, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode card store: %w", err)
+	}
+	return fileutil.WriteFileAtomic(s.path, buf, 0o600)
+}
+
+func (s *fileStore) SaveBinding(_ context.Context, b Binding) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.data.Bindings[b.Reference]; ok {
+		return ErrConflict
+	}
+	s.data.Bindings[b.Reference] = b
+	if err := s.save(); err != nil {
+		delete(s.data.Bindings, b.Reference)
+		return fmt.Errorf("save card binding: %w", err)
+	}
+	return nil
+}
+
+func (s *fileStore) Binding(_ context.Context, reference string) (Binding, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.data.Bindings[reference]
+	if !ok {
+		return Binding{}, ErrNotFound
+	}
+	return b, nil
+}
+
+func (s *fileStore) LatestBinding(_ context.Context, waitingID string) (Binding, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var latest Binding
+	found := false
+	for _, b := range s.data.Bindings {
+		if b.Waiting.ID != waitingID {
+			continue
+		}
+		if !found || b.CreatedAt.After(latest.CreatedAt) ||
+			(b.CreatedAt.Equal(latest.CreatedAt) && b.Reference > latest.Reference) {
+			latest, found = b, true
+		}
+	}
+	if !found {
+		return Binding{}, ErrNotFound
+	}
+	return latest, nil
+}
+
+func (s *fileStore) MarkSent(_ context.Context, reference, messageID string) error {
+	if messageID == "" {
+		return errors.New("mark card sent: message ID must not be empty")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.data.Bindings[reference]
+	if !ok {
+		return ErrNotFound
+	}
+	if b.MessageID != "" {
+		if b.MessageID == messageID {
+			return nil
+		}
+		return ErrConflict
+	}
+	b.MessageID = messageID
+	s.data.Bindings[reference] = b
+	if err := s.save(); err != nil {
+		b.MessageID = ""
+		s.data.Bindings[reference] = b
+		return fmt.Errorf("mark card sent: %w", err)
+	}
+	return nil
+}
+
+func (s *fileStore) Decision(_ context.Context, reference string) (Decision, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.data.Decisions[reference]
+	if !ok {
+		return Decision{}, ErrNotFound
+	}
+	return d, nil
+}
+
+func (s *fileStore) Claim(_ context.Context, d Decision) (Decision, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if existing, ok := s.data.Decisions[d.Reference]; ok {
+		return existing, false, nil
+	}
+	s.data.Decisions[d.Reference] = d
+	if err := s.save(); err != nil {
+		delete(s.data.Decisions, d.Reference)
+		return Decision{}, false, fmt.Errorf("claim card decision: %w", err)
+	}
+	return d, true, nil
+}
+
+func (s *fileStore) Resolve(_ context.Context, reference string, outcome Outcome, phase Phase, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.data.Decisions[reference]
+	if !ok {
+		return ErrNotFound
+	}
+	if d.State == DecisionDecided {
+		if d.Outcome == outcome && d.Phase == phase {
+			return nil
+		}
+		return ErrConflict
+	}
+	if !validResolution(outcome, phase) {
+		return fmt.Errorf("resolve card decision: %w", errInvalidResolution)
+	}
+	previous := d
+	d.State, d.Outcome, d.Phase, d.ResolvedAt = DecisionDecided, outcome, phase, at
+	s.data.Decisions[reference] = d
+	if err := s.save(); err != nil {
+		s.data.Decisions[reference] = previous
+		return fmt.Errorf("resolve card decision: %w", err)
+	}
+	return nil
+}
+
+func (s *fileStore) Advance(_ context.Context, reference string, phase Phase) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.data.Decisions[reference]
+	if !ok {
+		return ErrNotFound
+	}
+	if d.State != DecisionDecided || d.Outcome == OutcomeSuperseded || d.Outcome == OutcomeUnknown {
+		return ErrConflict
+	}
+	if !phaseAhead(d.Outcome, d.Phase, phase) {
+		return nil
+	}
+	previous := d
+	d.Phase = phase
+	s.data.Decisions[reference] = d
+	if err := s.save(); err != nil {
+		s.data.Decisions[reference] = previous
+		return fmt.Errorf("advance card decision: %w", err)
+	}
+	return nil
+}
+
+func (s *fileStore) PurgeExpired(_ context.Context, cutoff time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	changed := false
+	for reference, b := range s.data.Bindings {
+		if !b.ExpiresAt.After(cutoff) {
+			delete(s.data.Bindings, reference)
+			delete(s.data.Decisions, reference)
+			removed++
+			changed = true
+		}
+	}
+	for reference := range s.data.Decisions {
+		if _, ok := s.data.Bindings[reference]; !ok {
+			delete(s.data.Decisions, reference)
+			changed = true
+		}
+	}
+	if !changed {
+		return removed, nil
+	}
+	if err := s.save(); err != nil {
+		return 0, fmt.Errorf("purge expired cards: %w", err)
+	}
+	return removed, nil
+}
