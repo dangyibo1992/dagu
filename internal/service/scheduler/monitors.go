@@ -48,6 +48,7 @@ func newNotificationService(
 ) *notificationservice.Service {
 	base := []notificationservice.Option{
 		notificationservice.WithPublicURL(cfg.Server.PublicURL),
+		notificationservice.WithCardRuns(dagRunRepository),
 		notificationservice.WithProjectsEnabled(cfg.ProjectsEnabled),
 	}
 	// Command channels run shell commands, so they need the same server

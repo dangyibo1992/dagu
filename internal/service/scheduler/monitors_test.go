@@ -13,13 +13,17 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/crypto"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
+	"github.com/dagucloud/dagu/v2/internal/ir"
 	notificationmodel "github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
+	runfile "github.com/dagucloud/dagu/v2/internal/persis/file/dagrun"
+	"github.com/dagucloud/dagu/v2/internal/service/chatbridge"
 	notificationservice "github.com/dagucloud/dagu/v2/internal/service/notification"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -156,4 +160,35 @@ func newNotificationTestStore(t *testing.T, cfg *config.Config) notificationmode
 	)
 	require.NoError(t, err)
 	return store
+}
+
+func TestSchedulerFeishuWorkflowCard(t *testing.T) {
+	ctx := t.Context()
+	cfg := &config.Config{Paths: config.PathsConfig{DataDir: t.TempDir()}, Server: config.Server{PublicURL: "https://dagu.example.com"}}
+	store := newNotificationTestStore(t, cfg)
+	runs := persis.NewDAGRunRepository(runfile.NewStore(t.TempDir()), nil, persis.DAGRunRepositoryOptions{})
+	dag := &ir.DAG{Name: "report", Notifications: []ir.CardNotification{{Channel: "Feishu", Event: "waiting", Template: ir.CardTemplate{Title: "补购待审批", Color: "orange", Button: "前往审批"}}}}
+	attempt, err := runs.CreateAttempt(ctx, dag, time.Now(), "run1", persis.DAGRunCreateAttemptOptions{})
+	require.NoError(t, err)
+	st := ir.DAGRunStatus{Name: dag.Name, DAGRunID: "run1", AttemptID: attempt.ID(), Status: ir.Waiting}
+	require.NoError(t, attempt.Open(ctx))
+	require.NoError(t, attempt.Write(ctx, st))
+	require.NoError(t, attempt.Close(ctx))
+	ch := &notificationmodel.Channel{ID: "bot", Name: "Feishu", Type: notificationmodel.ProviderFeishu, Enabled: true, Feishu: &notificationmodel.FeishuTarget{Mode: "webhook", Format: "card", WebhookURL: "https://open.feishu.cn/open-apis/bot/v2/hook/fixture"}}
+	require.NoError(t, store.SaveChannel(ctx, ch))
+	events := []eventstore.EventType{eventstore.TypeDAGRunWaiting}
+	require.NoError(t, store.Save(ctx, &notificationmodel.Settings{DAGName: dag.Name, Enabled: true, Events: events, Subscriptions: []notificationmodel.Subscription{{ID: "notify", Enabled: true, ChannelID: ch.ID, Events: events}}}))
+	var payload string
+	client := &http.Client{Transport: notificationRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		b, err := io.ReadAll(req.Body)
+		payload = string(b)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"code":0}`))}, err
+	})}
+	svc := newNotificationService(cfg, store, nil, runs, notificationservice.WithHTTPClient(client))
+	event := chatbridge.NotificationEvent{Type: events[0], Status: &st, DAGFile: dag.Name, ObservedAt: time.Now()}
+	dest := svc.NotificationDestinationsForEvent(event)
+	require.Len(t, dest, 1)
+	require.True(t, svc.FlushNotificationBatch(ctx, dest[0], chatbridge.NotificationBatch{Events: []chatbridge.NotificationEvent{event}}, false))
+	require.Contains(t, payload, "补购待审批")
+	require.Contains(t, payload, "https://dagu.example.com/dag-runs/report/run1")
 }
