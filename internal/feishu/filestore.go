@@ -167,6 +167,16 @@ func (s *fileStore) Decision(_ context.Context, reference string) (Decision, err
 	return d, nil
 }
 
+func (s *fileStore) SentMessage(_ context.Context, reference string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.data.Bindings[reference]
+	if !ok || b.MessageID == "" {
+		return "", ErrNotFound
+	}
+	return b.MessageID, nil
+}
+
 func (s *fileStore) Claim(_ context.Context, d Decision) (Decision, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
