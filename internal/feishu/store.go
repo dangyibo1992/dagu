@@ -32,6 +32,9 @@ type Store interface {
 	// card. It reports ErrNotFound when the binding is missing, and
 	// ErrConflict when the card was already sent in a different message.
 	MarkSent(ctx context.Context, reference, messageID string) error
+	// SentMessage returns the ID of the message a card was sent in, or
+	// ErrNotFound when the card is unknown or was never confirmed sent.
+	SentMessage(ctx context.Context, reference string) (string, error)
 	// Decision returns the decision record for a card reference, or
 	// ErrNotFound.
 	Decision(ctx context.Context, reference string) (Decision, error)
