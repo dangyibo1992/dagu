@@ -33,6 +33,7 @@ type operations struct {
 	mu           sync.Mutex
 	revision     int64
 	cached       *auth.PersonalLogin
+	feishu       feishuLink
 }
 type opsRequest struct {
 	Revision *int64           `json:"revision"`
@@ -50,6 +51,7 @@ var schemas = map[string]schema{
 	"custom":        {[]string{"name"}, []string{"value"}},
 	"git":           {[]string{"repo", "sha"}, nil},
 	"webhook":       {nil, []string{"url"}},
+	"feishu":        {[]string{"app_id", "tenant_key", "chat_id", "allowlist", "bindings"}, []string{"app_secret"}},
 }
 
 func (o *operations) routes(r chi.Router) {
@@ -60,6 +62,7 @@ func (o *operations) routes(r chi.Router) {
 	r.Post(path+"/test", o.ServeHTTP)
 	r.Get(path+"/users", o.manageSSOUsers)
 	r.Put(path+"/users", o.manageSSOUsers)
+	r.Get(path+"/feishu/status", o.serveFeishuStatus)
 }
 
 func (o *operations) login() *auth.PersonalLogin {
@@ -122,17 +125,27 @@ func opsError(w http.ResponseWriter, status int, msg string) {
 	replyOps(w, status, map[string]string{"error": msg})
 }
 
-func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
+// admin authenticates the bearer token as an active administrator and writes
+// the error response itself when it is not one.
+func (o *operations) admin(w http.ResponseWriter, r *http.Request) *model.User {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || token == "" {
 		opsError(w, 401, "Sign in with a local session")
-		return
+		return nil
 	}
 	actor, err := o.users.GetUserFromToken(r.Context(), token)
 	if err != nil || actor == nil || actor.IsDisabled || !actor.Role.IsAdmin() {
 		opsError(w, 403, "Administrator access required")
+		return nil
+	}
+	return actor
+}
+
+func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	actor := o.admin(w, r)
+	if actor == nil {
 		return
 	}
 	st, err := opssettings.Read()
@@ -212,7 +225,7 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "test" {
-		msg := map[string]string{"huaweicloud": "Huawei Cloud IAM verified the account name and AK/SK.", "roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found."}[item.Kind]
+		msg := map[string]string{"huaweicloud": "Huawei Cloud IAM verified the account name and AK/SK.", "roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found.", opssettings.FeishuKind: "Feishu settings are valid. No message was sent."}[item.Kind]
 		if msg == "" {
 			msg = "Credential lookup succeeded."
 		}
@@ -277,7 +290,7 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	// Saved credentials must never be forwarded to a replacement destination.
 	for _, k := range schema.secrets {
 		if v.Secrets[k] == "" {
-			for _, binding := range []string{"issuer", "client_id", "url", "name"} {
+			for _, binding := range []string{"issuer", "client_id", "url", "name", "app_id"} {
 				if old.Secrets[k] != "" && v.Fields[binding] != old.Fields[binding] {
 					return errors.New("re-enter credentials when changing the destination")
 				}
@@ -290,7 +303,9 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	}
 	f := v.Fields
 	for _, k := range schema.fields {
-		if k == "accounts" || k == "grants" || k == "allowedGroups" || (!test && (k == "account" || k == "path" || k == "field")) {
+		optional := k == "accounts" || k == "grants" || k == "allowedGroups" || k == opssettings.FeishuFieldAllowlist || k == opssettings.FeishuFieldBindings ||
+			(!test && (k == "account" || k == "path" || k == "field"))
+		if optional {
 			continue
 		}
 		if f[k] == "" {
@@ -328,6 +343,10 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 		if !opssettings.ValidPin(*v) {
 			return errors.New("use a repository name and a full 40-character commit SHA")
 		}
+	case opssettings.FeishuKind:
+		if err := validateFeishu(v, users); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -348,6 +367,8 @@ func (o *operations) test(ctx context.Context, v, roles opssettings.Item) error 
 		return nil
 	case "webhook":
 		return opssettings.Notify(ctx, v, "Dagu settings test")
+	case opssettings.FeishuKind:
+		return o.probeFeishu(ctx, v)
 	default:
 		return providers.TestManaged(ctx, v)
 	}

@@ -38,6 +38,49 @@ var ErrConflict = errors.New("settings changed, reload")
 var ErrUnavailable = errors.New("settings storage unavailable")
 var lock sync.Mutex
 
+// Change is one saved or deleted item, delivered to watchers after the
+// encrypted file has been replaced. Item carries the stored secrets, so a
+// watcher must never log, serialize, or return it.
+type Change struct {
+	Kind string
+	Item Item
+	// Removed reports a deletion; Item then carries the kind only.
+	Removed bool
+}
+
+var watchers = map[int]func(Change){}
+var nextWatcher int
+
+// Watch registers fn for every committed save or delete, so a running
+// integration learns at once that an administrator disabled or rotated it.
+// The runtime that starts later reads the new values from the store. fn runs
+// in the committing goroutine after the write, so it must return quickly.
+// The returned function unregisters fn.
+func Watch(fn func(Change)) (stop func()) {
+	lock.Lock()
+	defer lock.Unlock()
+	id := nextWatcher
+	nextWatcher++
+	watchers[id] = fn
+	return func() {
+		lock.Lock()
+		defer lock.Unlock()
+		delete(watchers, id)
+	}
+}
+
+func notify(c Change) {
+	lock.Lock()
+	fns := make([]func(Change), 0, len(watchers))
+	for _, fn := range watchers {
+		fns = append(fns, fn)
+	}
+	lock.Unlock()
+	for _, fn := range fns {
+		fn(c)
+	}
+}
+
 func Configured() bool { return os.Getenv("DAGU_OPS_DIR") != "" }
 func open() (string, *crypto.Encryptor, error) {
 	dir := os.Getenv("DAGU_OPS_DIR")
@@ -88,14 +131,22 @@ func Lookup(kind string) (Item, bool, error) {
 // Commit writes the change and its audit event together. A single server writes
 // this file. Workers and other processes only ever read full snapshots.
 func Commit(rev int64, actor, action string, item Item) (State, error) {
+	state, saved, err := commit(rev, actor, action, item)
+	if saved {
+		notify(Change{Kind: item.Kind, Item: item, Removed: action == "delete"})
+	}
+	return state, err
+}
+
+func commit(rev int64, actor, action string, item Item) (State, bool, error) {
 	lock.Lock()
 	defer lock.Unlock()
 	state, err := Read()
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	if rev != state.Revision {
-		return State{}, ErrConflict
+		return State{}, false, ErrConflict
 	}
 	switch action {
 	case "delete":
@@ -104,9 +155,10 @@ func Commit(rev int64, actor, action string, item Item) (State, error) {
 		state.Items[item.Kind] = item
 	case "test", "test_failed", "enable", "disable": // No configuration changes.
 	default:
-		return State{}, errors.New("invalid operation")
+		return State{}, false, errors.New("invalid operation")
 	}
-	if action == "save" || action == "delete" {
+	saved := action == "save" || action == "delete"
+	if saved {
 		state.Revision++
 		if item.Kind == "oidc" || item.Kind == "roles" {
 			state.AccessRevision = state.Revision
@@ -118,23 +170,23 @@ func Commit(rev int64, actor, action string, item Item) (State, error) {
 	}
 	path, enc, err := open()
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	buf, err := json.Marshal(state)
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	cipher, err := enc.Encrypt(string(buf))
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	f, err := os.CreateTemp(dir, ".settings-")
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.WriteString(cipher)
@@ -145,10 +197,10 @@ func Commit(rev int64, actor, action string, item Item) (State, error) {
 		err = closeErr
 	}
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
-	return state, nil
+	return state, saved, nil
 }
