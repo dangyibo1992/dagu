@@ -49,6 +49,8 @@ import {
   CircleCheck,
   EyeOff,
   FolderGit2,
+  FoldVertical,
+  UnfoldVertical,
   GitBranch,
   Info,
   RefreshCw,
@@ -173,6 +175,11 @@ export default function GitSyncPage() {
   const [batchDeleteModal, setBatchDeleteModal] = useState(false);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
+  // A bulk toggle only changes the default and clears individual exceptions.
+  const [folders, setFolders] = useState(() => ({
+    open: false,
+    exceptions: new Set<string>(),
+  }));
   const [sectionOverrides, setSectionOverrides] = useState<
     Partial<Record<SyncStatus, boolean>>
   >({});
@@ -362,14 +369,35 @@ export default function GitSyncPage() {
     [syncRows, typeFilter, query]
   );
 
-  const shownChangeCount = filteredRows.filter(isChange).length;
+  const hasFolders = useMemo(
+    () => filteredRows.some((row) => row.item.filePath.includes('/')),
+    [filteredRows]
+  );
+  const isFolderOpen = useCallback(
+    (id: string) => !!query || folders.open !== folders.exceptions.has(id),
+    [folders, query]
+  );
+  const toggleFolder = (id: string) =>
+    setFolders((previous) => {
+      const exceptions = new Set(previous.exceptions);
+      if (!exceptions.delete(id)) exceptions.add(id);
+      return { ...previous, exceptions };
+    });
+  const toggleAllFolders = (open: boolean) => {
+    setFolders({ open, exceptions: new Set() });
+    if (open)
+      setSectionOverrides(
+        Object.fromEntries(STATUS_ORDER.map((status) => [status, true]))
+      );
+  };
+  const hasChanges = useMemo(() => filteredRows.some(isChange), [filteredRows]);
   // Synced files fold while changes are shown; a search opens every section.
   const isExpanded = useCallback(
     (section: SyncStatus) =>
       query !== '' ||
       (sectionOverrides[section] ??
-        (section !== SyncStatus.synced || shownChangeCount === 0)),
-    [query, sectionOverrides, shownChangeCount]
+        (section !== SyncStatus.synced || !hasChanges)),
+    [query, sectionOverrides, hasChanges]
   );
   const toggleSection = (section: SyncStatus) =>
     setSectionOverrides((prev) => ({
@@ -377,18 +405,23 @@ export default function GitSyncPage() {
       [section]: !isExpanded(section),
     }));
 
-  // A wide window always shows a file: the one asked for, else the first
-  // change, else the first file.
-  const firstShown = useMemo(
-    () =>
-      [...filteredRows].sort(
-        (a, b) =>
-          STATUS_ORDER.indexOf(a.item.status) -
-            STATUS_ORDER.indexOf(b.item.status) ||
-          a.item.displayName.localeCompare(b.item.displayName)
-      )[0]?.itemId,
-    [filteredRows]
-  );
+  // Avoid fetching a hidden file and its history on initial load.
+  const firstShown = useMemo(() => {
+    let first: SyncRow | undefined;
+    for (const row of filteredRows) {
+      if (!query && row.item.filePath.includes('/')) continue;
+      if (!isExpanded(row.item.status)) continue;
+      if (
+        !first ||
+        STATUS_ORDER.indexOf(row.item.status) <
+          STATUS_ORDER.indexOf(first.item.status) ||
+        (row.item.status === first.item.status &&
+          row.item.filePath.localeCompare(first.item.filePath) < 0)
+      )
+        first = row;
+    }
+    return first?.itemId;
+  }, [filteredRows, query, isExpanded]);
   const activeId =
     activeParam && rowByID.has(activeParam)
       ? activeParam
@@ -962,6 +995,22 @@ export default function GitSyncPage() {
                 ))}
               </SelectContent>
             </Select>
+            {hasFolders && !query && (
+              <>
+                <IconButton
+                  label={ts('Expand all folders')}
+                  icon={UnfoldVertical}
+                  size="sm"
+                  onClick={() => toggleAllFolders(true)}
+                />
+                <IconButton
+                  label={ts('Collapse all folders')}
+                  icon={FoldVertical}
+                  size="sm"
+                  onClick={() => toggleAllFolders(false)}
+                />
+              </>
+            )}
           </div>
 
           {status.summary === SyncSummary.synced &&
@@ -990,6 +1039,8 @@ export default function GitSyncPage() {
                   : null
               }
               isExpanded={isExpanded}
+              isFolderOpen={isFolderOpen}
+              onToggleFolder={toggleFolder}
               onToggleSection={query ? undefined : toggleSection}
               sectionActions={sectionActions}
               empty={listEmpty}
