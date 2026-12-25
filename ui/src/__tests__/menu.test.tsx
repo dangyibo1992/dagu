@@ -401,6 +401,7 @@ describe('sidebar menu', () => {
       ['Workflows', '/dags'],
       ['Executions', '/dag-runs'],
       ['Queues', '/queues'],
+      ['Approvals', '/approvals'],
       ['Administration', '/administration'],
     ]);
     for (const name of ['Resources', 'Monitor', 'Configure']) {

@@ -108,6 +108,7 @@ const ServiceAccountPage = React.lazy(
 const APIDocsPage = React.lazy(() => import('./pages/api-docs'));
 const ArtifactsPage = React.lazy(() => import('./pages/artifacts'));
 const AuditLogsPage = React.lazy(() => import('./pages/audit-logs'));
+const ApprovalsPage = React.lazy(() => import('./pages/approvals'));
 const BaseConfigPage = React.lazy(() => import('./pages/base-config'));
 const CalendarsPage = React.lazy(() => import('./pages/calendars'));
 const CalendarPage = React.lazy(() => import('./pages/calendars/calendar'));
@@ -1258,6 +1259,10 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/queues/:name"
                                             element={<QueueDetailsPage />}
+                                          />
+                                          <Route
+                                            path="/approvals"
+                                            element={<ApprovalsPage />}
                                           />
                                           <Route
                                             path="/backfills/:backfillId"

@@ -47,6 +47,7 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/nodes': 'navigation.nodes',
   '/wiki': 'navigation.wiki',
   '/queues': 'navigation.queues',
+  '/approvals': 'navigation.approvals',
   '/dag-runs': 'navigation.executions',
   '/artifacts': 'navigation.artifacts',
   '/system-status': 'navigation.systemStatus',
