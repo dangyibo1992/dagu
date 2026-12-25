@@ -345,6 +345,7 @@ func (a *API) GetSyncItemDiff(ctx context.Context, req api.GetSyncItemDiffReques
 		RemoteDeleted:    ptrOf(diff.RemoteDeleted),
 		LocalExecutable:  diff.LocalExecutable,
 		RemoteExecutable: diff.RemoteExecutable,
+		LastChange:       (*api.SyncFileChange)(diff.LastChange),
 	}
 	if diff.Binary {
 		resp.Binary = ptrOf(true)

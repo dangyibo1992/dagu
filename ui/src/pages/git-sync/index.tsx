@@ -356,6 +356,7 @@ export default function GitSyncPage() {
           (typeFilter === null || kind === typeFilter) &&
           (query === '' ||
             itemId.toLowerCase().includes(query) ||
+            item.filePath.toLowerCase().includes(query) ||
             item.displayName.toLowerCase().includes(query))
       ),
     [syncRows, typeFilter, query]

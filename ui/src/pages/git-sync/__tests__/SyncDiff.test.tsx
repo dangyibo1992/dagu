@@ -15,6 +15,53 @@ import { SyncDiff } from '../SyncDiff';
 const base = { itemId: 'scripts/run.sh', filePath: 'scripts/run.sh' };
 
 describe('SyncDiff', () => {
+  it('shows file history independently of the sync revision', () => {
+    const { container } = render(
+      <SyncDiff
+        view="split"
+        diff={{
+          ...base,
+          status: SyncStatus.synced,
+          remoteCommit: 'a12345678',
+          localContent: 'echo "$USER"',
+          lastChange: {
+            author: 'Alice',
+            hash: 'abcdef012345',
+            committedAt: '2026-12-01T10:05:00Z',
+            subject: 'Update greeting',
+          },
+        }}
+      />
+    );
+    expect(screen.getByText('Alice')).toBeVisible();
+    expect(screen.getByText('abcdef01')).toBeVisible();
+    expect(screen.getByText('Update greeting')).toBeVisible();
+    expect(container.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-01T10:05:00Z'
+    );
+    expect(container.querySelector('.token.builtin')).toHaveTextContent('echo');
+  });
+
+  it.each([
+    ['py', 'def run():'],
+    ['yaml', 'name: hello'],
+    ['mjs', 'const x = 1'],
+    ['go', 'package main'],
+  ])('highlights %s files', (ext, localContent) => {
+    const { container } = render(
+      <SyncDiff
+        view="split"
+        diff={{
+          ...base,
+          filePath: 'demo/file.' + ext,
+          status: SyncStatus.synced,
+          localContent,
+        }}
+      />
+    );
+    expect(container.querySelector('.token:not(.plain)')).toBeInTheDocument();
+  });
   it('compares sizes instead of content for binary items', () => {
     render(
       <SyncDiff

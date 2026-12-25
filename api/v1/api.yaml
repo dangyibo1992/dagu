@@ -27499,10 +27499,26 @@ components:
       required:
         - message
 
+    SyncFileChange:
+      type: object
+      description: "Last commit that changed this path, when known from local history"
+      required: [hash, author, committedAt, subject]
+      properties:
+        hash:
+          type: string
+        author:
+          type: string
+        committedAt:
+          type: string
+          format: date-time
+        subject:
+          type: string
     SyncItemDiffResponse:
       type: object
       description: "Diff between local and remote versions of a sync item"
       properties:
+        lastChange:
+          $ref: "#/components/schemas/SyncFileChange"
         itemId:
           type: string
           description: "The sync item identifier"

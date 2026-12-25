@@ -40,9 +40,10 @@ type GitClient struct {
 	tokens TokenSource
 	// sentToken is the token of AuthTypeConnection last sent, which errors
 	// leave out, as they leave out the configured token.
-	sentToken atomic.Pointer[string]
-	repo      *git.Repository
-	mu        sync.Mutex
+	sentToken      atomic.Pointer[string]
+	repo           *git.Repository
+	historyChecked bool
+	mu             sync.Mutex
 }
 
 // TrackedFile describes a regular file at HEAD.
@@ -55,6 +56,8 @@ type TrackedFile struct {
 // enough to recover missing parent commits. Depth 0 does not repair a stale
 // shallow boundary once the remote-tracking ref already points at the new tip.
 const shallowRepairDepth = 2147483647
+
+const fileHistoryDepth = 64
 
 // NewGitClient creates a new Git client.
 func NewGitClient(cfg *Config, repoPath string) *GitClient {
@@ -223,7 +226,7 @@ func (c *GitClient) Clone(ctx context.Context) error {
 		Auth:          auth,
 		ReferenceName: plumbing.NewBranchReferenceName(c.cfg.Branch),
 		SingleBranch:  true,
-		Depth:         1, // Shallow clone for performance
+		Depth:         fileHistoryDepth,
 		Progress:      nil,
 	}
 
@@ -233,6 +236,7 @@ func (c *GitClient) Clone(ctx context.Context) error {
 	}
 
 	c.repo = repo
+	c.historyChecked = true
 	return nil
 }
 
@@ -307,13 +311,98 @@ func (c *GitClient) Fetch(ctx context.Context) error {
 	err = c.repo.FetchContext(ctx, &git.FetchOptions{
 		Auth:       auth,
 		RemoteName: "origin",
-		Depth:      1,
+		Depth:      fileHistoryDepth,
 		Force:      true,
 	})
 	if err != nil && err != git.NoErrAlreadyUpToDate {
 		return c.wrapAuthError(err, "fetch")
 	}
 
+	return nil
+}
+
+// Older checkouts were cloned with depth one. Backfill once per client,
+// outside the preview request. Missing history must not block synchronization.
+func (c *GitClient) backfillHistory(ctx context.Context) {
+	if c.historyChecked {
+		return
+	}
+	c.historyChecked = true
+	if !c.isShallow() {
+		return
+	}
+	head, err := c.repo.Head()
+	if err != nil {
+		return
+	}
+	commit, err := c.repo.CommitObject(head.Hash())
+	for i := 0; i < fileHistoryDepth && err == nil; i++ {
+		if commit.NumParents() == 0 {
+			return
+		}
+		commit, err = commit.Parent(0)
+	}
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		_ = c.Fetch(ctx)
+	}
+}
+
+// FileChange identifies the last known change to a repository path.
+type FileChange struct {
+	Author      string    `json:"author"`
+	CommittedAt time.Time `json:"committedAt"`
+	Hash        string    `json:"hash"`
+	Subject     string    `json:"subject"`
+}
+
+func pathEntry(commit *object.Commit, name string) (*object.TreeEntry, error) {
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, err
+	}
+	return tree.FindEntry(name)
+}
+
+// Follow the matching parent of a merge. Never attribute a shallow boundary
+// or an unreadable tree to the author of an unrelated commit.
+func (c *GitClient) lastChange(ctx context.Context, revision, name string) *FileChange {
+	if c.repo == nil || !plumbing.IsHash(revision) {
+		return nil
+	}
+	current, err := c.repo.CommitObject(plumbing.NewHash(revision))
+	if err != nil {
+		return nil
+	}
+	entry, err := pathEntry(current, name)
+	if err != nil {
+		return nil
+	}
+	for i := 0; i < fileHistoryDepth && ctx.Err() == nil; i++ {
+		var match *object.Commit
+		for j := 0; j < current.NumParents(); j++ {
+			parent, err := current.Parent(j)
+			if err != nil {
+				return nil
+			}
+			before, err := pathEntry(parent, name)
+			if errors.Is(err, object.ErrEntryNotFound) || errors.Is(err, object.ErrDirectoryNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil
+			}
+			if before.Hash == entry.Hash && before.Mode == entry.Mode {
+				match = parent
+				break
+			}
+		}
+		if match == nil {
+			subject, _, _ := strings.Cut(current.Message, "\n")
+			return &FileChange{Author: current.Author.Name, CommittedAt: current.Committer.When,
+				Hash: current.Hash.String(), Subject: strings.TrimSpace(subject)}
+		}
+		current = match
+	}
 	return nil
 }
 

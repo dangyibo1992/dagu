@@ -173,6 +173,7 @@ type ConnectionResult struct {
 // SyncItemDiff represents the diff between local and remote versions of an item.
 // Binary items carry sizes instead of content.
 type SyncItemDiff struct {
+	LastChange       *FileChange  `json:"lastChange,omitempty"`
 	ItemID           string       `json:"dagId"`
 	Kind             SyncItemKind `json:"kind"`
 	FileExtension    string       `json:"fileExtension"`
@@ -447,6 +448,7 @@ func (s *serviceImpl) Pull(ctx context.Context) (*SyncResult, error) {
 		return result, err
 	}
 
+	s.gitClient.backfillHistory(ctx)
 	// Fetch and pull
 	pullResult, err := s.gitClient.Pull(ctx)
 	if err != nil {
@@ -2670,7 +2672,7 @@ func (s *serviceImpl) GetSyncItemStatus(_ context.Context, itemID string) (*Sync
 }
 
 // GetSyncItemDiff returns the diff between local and remote versions of an item.
-func (s *serviceImpl) GetSyncItemDiff(_ context.Context, itemID string) (*SyncItemDiff, error) {
+func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*SyncItemDiff, error) {
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
 	}
@@ -2742,6 +2744,11 @@ func (s *serviceImpl) GetSyncItemDiff(_ context.Context, itemID string) (*SyncIt
 		remotePresent = itemState.BaseCommit != ""
 	}
 
+	if remotePresent && diff.RemoteCommit != "" {
+		if name, err := s.safeItemRepoPath(itemID, itemState.Kind, diff.FileExtension); err == nil && s.gitClient.Open() == nil {
+			diff.LastChange = s.gitClient.lastChange(ctx, diff.RemoteCommit, name)
+		}
+	}
 	if remotePresent && itemState.Status != StatusSynced {
 		remoteSize, remoteBinary, err = s.inspectRemoteItem(
 			itemID,

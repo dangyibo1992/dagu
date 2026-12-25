@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { ReactNode } from 'react';
+import { GitCommitHorizontal } from 'lucide-react';
+import { Highlight, Prism, themes } from 'prism-react-renderer';
 import ReactDiffViewer, {
   DiffMethod,
   type ReactDiffViewerStylesOverride,
@@ -17,6 +19,32 @@ export type DiffView = 'split' | 'unified';
 // Lines of context kept around each change; the rest fold.
 const CONTEXT_LINES = 3;
 const SHORT_COMMIT = 7;
+
+const aliases = new Map(
+  Object.entries({
+    js: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
+    ts: 'typescript',
+    py: 'python',
+    yml: 'yaml',
+    md: 'markdown',
+    sh: 'shell',
+    bash: 'shell',
+    zsh: 'shell',
+    rs: 'rust',
+  })
+);
+
+// The bundled Prism grammars omit shell scripts.
+Prism.languages.shell ??= {
+  comment: /(^|\s)#.*/m,
+  string: /"(?:\\.|[^"\\])*"|'[^']*'/,
+  keyword:
+    /\b(?:if|then|else|elif|fi|for|in|do|done|case|esac|while|function|return|exit|export|local|set)\b/,
+  variable: /\$(?:\w+|\{[^}]*\}|[?@#*])/,
+  builtin: /\b(?:echo|cd|printf|read|test|source|exec|shift|trap)\b/,
+};
 
 // Tints of the status tokens, so the diff matches the rest of the UI.
 const DIFF_STYLES: ReactDiffViewerStylesOverride = {
@@ -118,6 +146,29 @@ export function SyncDiff({
 
   const notes = (
     <>
+      {diff.lastChange && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/30 px-4 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <GitCommitHorizontal aria-hidden className="size-4" />
+            {ts('Last change')}
+            <code title={diff.lastChange.hash}>
+              {diff.lastChange.hash.slice(0, 8)}
+            </code>
+          </span>
+          <span className="max-w-full truncate font-medium">
+            {diff.lastChange.author}
+          </span>
+          <time
+            className="tabular-nums text-muted-foreground"
+            dateTime={diff.lastChange.committedAt}
+          >
+            {new Date(diff.lastChange.committedAt).toLocaleString()}
+          </time>
+          <span className="w-full truncate" title={diff.lastChange.subject}>
+            {diff.lastChange.subject}
+          </span>
+        </div>
+      )}
       {diff.remoteDeleted && (
         <DiffNote>{ts('Deleted in the repository.')}</DiffNote>
       )}
@@ -155,7 +206,11 @@ export function SyncDiff({
     return (
       <div className="min-w-0">
         {notes}
-        <FileContent text={diff.localContent ?? ''} />
+        <FileContent
+          text={diff.localContent ?? ''}
+          path={diff.filePath}
+          dark={isDarkMode}
+        />
       </div>
     );
   }
@@ -197,8 +252,45 @@ export function SyncDiff({
 }
 
 /** The lines of a file, numbered, as the diff shows them. */
-function FileContent({ text }: { text: string }) {
-  const lines = text.replace(/\n$/, '').split('\n');
+function FileContent({
+  text,
+  path,
+  dark,
+}: {
+  text: string;
+  path: string;
+  dark: boolean;
+}) {
+  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  const language = aliases.get(ext) ?? ext;
+  const code = text.replace(/\n$/, '');
+  if (
+    !Object.prototype.hasOwnProperty.call(Prism.languages, language) ||
+    typeof Prism.languages[language] !== 'object' ||
+    code.length > 200_000
+  ) {
+    return <Lines lines={code.split('\n')} />;
+  }
+  return (
+    <Highlight
+      code={code}
+      language={language}
+      theme={dark ? themes.vsDark : themes.github}
+    >
+      {({ tokens, getTokenProps }) => (
+        <Lines
+          lines={tokens.map((line) =>
+            line.map((token, key) => (
+              <span key={key} {...getTokenProps({ token })} />
+            ))
+          )}
+        />
+      )}
+    </Highlight>
+  );
+}
+
+function Lines({ lines }: { lines: ReactNode[] }) {
   return (
     <table className="w-full border-collapse font-mono text-xs leading-5">
       <tbody>

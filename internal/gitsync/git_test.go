@@ -447,3 +447,27 @@ func commitGitTestFile(t *testing.T, repo *git.Repository, repoPath, filePath, c
 	require.NoError(t, err)
 	return hash
 }
+
+func TestGitClientFileChange(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	repo := initGitTestRepo(t, dir)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "workflows", "demo"), 0755))
+	const name = "workflows/demo/run.py"
+	commitGitTestFile(t, repo, dir, name, "first", "initial")
+	changed := commitGitTestFile(t, repo, dir, name, "next", "update script\n\nbody")
+	head := commitGitTestFile(t, repo, dir, "other.yaml", "other", "unrelated")
+	client := NewGitClient(&Config{Enabled: true, Repository: dir, Branch: "main"}, t.TempDir())
+	_, err := git.PlainClone(client.repoPath, false, &git.CloneOptions{URL: dir, Depth: 1, SingleBranch: true, ReferenceName: plumbing.NewBranchReferenceName("main")})
+	require.NoError(t, err)
+	require.NoError(t, client.Open())
+	require.Nil(t, client.lastChange(ctx, head.String(), name))
+	client.backfillHistory(ctx)
+	change := client.lastChange(ctx, head.String(), name)
+	require.NotNil(t, change)
+	require.Equal(t, changed.String(), change.Hash)
+	require.Equal(t, "Test User", change.Author)
+	require.Equal(t, "update script", change.Subject)
+	require.False(t, change.CommittedAt.IsZero())
+	require.Nil(t, client.lastChange(ctx, head.String(), "missing.py"))
+}

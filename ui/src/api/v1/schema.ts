@@ -11537,8 +11537,17 @@ export interface components {
             itemId?: string;
             message: string;
         };
+        /** @description Last commit that changed this path, when known from local history */
+        SyncFileChange: {
+            hash: string;
+            author: string;
+            /** Format: date-time */
+            committedAt: string;
+            subject: string;
+        };
         /** @description Diff between local and remote versions of a sync item */
         SyncItemDiffResponse: {
+            lastChange?: components["schemas"]["SyncFileChange"];
             /** @description The sync item identifier */
             itemId: string;
             /** @description Relative file path with extension */

@@ -149,6 +149,12 @@ func TestPullSyncsTrackedSupportingFiles(t *testing.T) {
 	require.Contains(t, status.Items, "scripts/run.sh")
 	assert.Equal(t, gitsync.SyncItemKindFile, status.Items["scripts/run.sh"].Kind)
 
+	script, err := svc.GetSyncItemDiff(ctx, "scripts/run.sh")
+	require.NoError(t, err)
+	require.NotNil(t, script.LastChange)
+	assert.Equal(t, "script", script.LastChange.Subject)
+	assert.NotEqual(t, script.RemoteCommit, script.LastChange.Hash)
+
 	localBinary := filepath.Join(dagsDir, "data", "blob.bin")
 	require.NoError(t, os.WriteFile(localBinary, []byte{0x00, 0x02}, 0600))
 	status, err = svc.GetStatus(ctx)
