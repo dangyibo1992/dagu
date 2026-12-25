@@ -3193,6 +3193,7 @@ export const baseGerman = {
   runs: 'Läufe',
   'In progress': 'Läuft',
   'Up next': 'Als Nächstes',
+  upcoming: 'bevorstehende',
   Fit: 'Einpassen',
   '24h': '24 Std.',
   'Open Executions': 'Ausführungen öffnen',

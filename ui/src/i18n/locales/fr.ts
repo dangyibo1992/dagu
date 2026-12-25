@@ -3239,6 +3239,7 @@ export const baseFrench = {
   runs: 'exécutions',
   'In progress': 'En cours',
   'Up next': 'Prochaines exécutions',
+  upcoming: 'à venir',
   Fit: 'Ajuster',
   '24h': '24\u00a0h',
   'Open Executions': 'Ouvrir les exécutions',

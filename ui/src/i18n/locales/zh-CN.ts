@@ -3065,6 +3065,7 @@ export const baseChinese = {
   runs: '次运行',
   'In progress': '进行中',
   'Up next': '即将运行',
+  upcoming: '即将运行',
   Fit: '适应',
   '24h': '24 小时',
   'Open Executions': '打开执行记录',

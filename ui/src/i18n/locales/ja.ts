@@ -3184,6 +3184,7 @@ export const baseJapanese = {
   runs: '件の実行',
   'In progress': '進行中',
   'Up next': '次の実行',
+  upcoming: '件の予定',
   Fit: 'フィット',
   '24h': '24 時間',
   'Open Executions': '実行一覧を開く',

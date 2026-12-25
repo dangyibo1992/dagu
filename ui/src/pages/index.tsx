@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { Activity, Search } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { AppBarContext } from '../contexts/AppBarContext';
@@ -392,15 +391,14 @@ function Dashboard(): React.ReactElement {
           runs={filteredRuns}
           window={windowRange}
           hasMore={hasMore}
+          upcoming={live ? filteredActivity.upcoming.length : undefined}
         />
-        <div
-          className={cn(
-            'grid min-w-0 gap-6',
-            live && 'xl:grid-cols-[minmax(0,1fr)_18rem]'
-          )}
-        >
-          <div className="flex min-w-0 flex-col gap-6">
-            {live && (
+        {/* The first screen reads top down: what needs a person, then the
+            runs coming up and the ones going on, and only then the history,
+            with the services last. Narrow screens stack in this order. */}
+        <div className="flex min-w-0 flex-col gap-6">
+          {live && (
+            <>
               <NeedsAttention
                 alerts={
                   activity ? systemAlerts(activity, schedulerRunning) : []
@@ -414,124 +412,122 @@ function Dashboard(): React.ReactElement {
                 remoteNode={remoteNode}
                 onChanged={() => void refresh()}
               />
-            )}
-            <ServiceDAGStrip nameFilter={filter} className="px-0" />
-            <section className="flex min-w-0 flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-medium text-foreground">
-                  <I18nText text={'Runs over time'} />
-                </h2>
-                {live && (
-                  <ToggleGroup aria-label={ts('Time range')} className="p-0.5">
-                    <ToggleButton
-                      value="fit"
-                      groupValue={scale}
-                      onClick={() => setScale('fit')}
-                      className="h-7 px-2.5"
-                    >
-                      <I18nText text={'Fit'} />
-                    </ToggleButton>
-                    <ToggleButton
-                      value="window"
-                      groupValue={scale}
-                      onClick={() => setScale('window')}
-                      className="h-7 px-2.5"
-                    >
-                      <I18nText text={'24h'} />
-                    </ToggleButton>
-                  </ToggleGroup>
-                )}
+              <div className="grid min-w-0 gap-6 md:grid-cols-2">
+                <UpNext
+                  upcoming={filteredActivity.upcoming}
+                  remoteNode={remoteNode}
+                  tzOffsetSeconds={tzOffset}
+                />
+                <InProgress
+                  runs={inProgressRuns(filteredActivity)}
+                  queues={filteredActivity.queues}
+                  remoteNode={remoteNode}
+                  nowSeconds={nowSeconds}
+                  serviceDAGsRunning={
+                    filteredServiceDAGs.filter(
+                      (dag) => dag.state === ServiceDAGState.running
+                    ).length
+                  }
+                />
               </div>
-              {laneRuns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {live ? (
-                    <I18nText text={'No runs in the last 24 hours'} />
-                  ) : (
-                    <I18nText text={'No runs in this range'} />
-                  )}
-                </p>
-              ) : filteredLaneRuns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  <I18nText text={'No workflows match the filter.'} />
-                </p>
-              ) : (
-                <div className="rounded-lg border border-border bg-card px-3">
-                  <ActivityLanes
-                    runs={filteredLaneRuns}
-                    active={filteredActivity.active}
-                    window={windowRange}
-                    hasMore={hasMore}
-                    range={range}
-                    nowSeconds={nowSeconds}
-                    remoteNode={remoteNode}
-                    tzOffsetSeconds={tzOffset}
-                    onZoom={(zoomed) =>
-                      setActivityWindow({ kind: 'fixed', ...zoomed })
+            </>
+          )}
+          <section className="flex min-w-0 flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-foreground">
+                <I18nText text={'Runs over time'} />
+              </h2>
+              {live && (
+                <ToggleGroup aria-label={ts('Time range')} className="p-0.5">
+                  <ToggleButton
+                    value="fit"
+                    groupValue={scale}
+                    onClick={() => setScale('fit')}
+                    className="h-7 px-2.5"
+                  >
+                    <I18nText text={'Fit'} />
+                  </ToggleButton>
+                  <ToggleButton
+                    value="window"
+                    groupValue={scale}
+                    onClick={() => setScale('window')}
+                    className="h-7 px-2.5"
+                  >
+                    <I18nText text={'24h'} />
+                  </ToggleButton>
+                </ToggleGroup>
+              )}
+            </div>
+            {laneRuns.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {live ? (
+                  <I18nText text={'No runs in the last 24 hours'} />
+                ) : (
+                  <I18nText text={'No runs in this range'} />
+                )}
+              </p>
+            ) : filteredLaneRuns.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                <I18nText text={'No workflows match the filter.'} />
+              </p>
+            ) : (
+              <div className="rounded-lg border border-border bg-card px-3">
+                <ActivityLanes
+                  runs={filteredLaneRuns}
+                  active={filteredActivity.active}
+                  window={windowRange}
+                  hasMore={hasMore}
+                  range={range}
+                  nowSeconds={nowSeconds}
+                  remoteNode={remoteNode}
+                  tzOffsetSeconds={tzOffset}
+                  onZoom={(zoomed) =>
+                    setActivityWindow({ kind: 'fixed', ...zoomed })
+                  }
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                {hasMore ? (
+                  <I18nText
+                    text={
+                      'Showing the latest {count} runs. Drag across a lane to zoom in, or click a mark for one run.'
+                    }
+                    values={{ count: runs.length }}
+                  />
+                ) : (
+                  <I18nText
+                    text={
+                      'Drag across a lane to zoom in, or click a mark for one run.'
                     }
                   />
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  {hasMore ? (
-                    <I18nText
-                      text={
-                        'Showing the latest {count} runs. Drag across a lane to zoom in, or click a mark for one run.'
-                      }
-                      values={{ count: runs.length }}
-                    />
+                )}
+              </span>
+              {hasMore && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadMore()}
+                  disabled={isLoadingMore}
+                >
+                  {isLoadingMore ? (
+                    <I18nText text={'Loading more runs...'} />
+                  ) : loadMoreError ? (
+                    <I18nText text={'Retry loading more'} />
                   ) : (
-                    <I18nText
-                      text={
-                        'Drag across a lane to zoom in, or click a mark for one run.'
-                      }
-                    />
+                    <I18nText text={'Load more'} />
                   )}
+                </Button>
+              )}
+              {loadMoreError && !isLoadingMore && (
+                <span role="alert" className="text-error">
+                  {loadMoreError}
                 </span>
-                {hasMore && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void loadMore()}
-                    disabled={isLoadingMore}
-                  >
-                    {isLoadingMore ? (
-                      <I18nText text={'Loading more runs...'} />
-                    ) : loadMoreError ? (
-                      <I18nText text={'Retry loading more'} />
-                    ) : (
-                      <I18nText text={'Load more'} />
-                    )}
-                  </Button>
-                )}
-                {loadMoreError && !isLoadingMore && (
-                  <span role="alert" className="text-error">
-                    {loadMoreError}
-                  </span>
-                )}
-              </div>
-            </section>
-          </div>
-          {live && (
-            <div className="flex flex-col gap-6">
-              <InProgress
-                runs={inProgressRuns(filteredActivity)}
-                queues={filteredActivity.queues}
-                remoteNode={remoteNode}
-                nowSeconds={nowSeconds}
-                serviceDAGsRunning={
-                  filteredServiceDAGs.filter(
-                    (dag) => dag.state === ServiceDAGState.running
-                  ).length
-                }
-              />
-              <UpNext
-                upcoming={filteredActivity.upcoming}
-                remoteNode={remoteNode}
-                tzOffsetSeconds={tzOffset}
-              />
+              )}
             </div>
-          )}
+          </section>
+          <ServiceDAGStrip nameFilter={filter} className="px-0" />
         </div>
       </>
     );

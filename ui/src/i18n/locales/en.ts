@@ -3152,6 +3152,7 @@ export const baseEnglish = {
   runs: 'runs',
   'In progress': 'In progress',
   'Up next': 'Up next',
+  upcoming: 'upcoming',
   Fit: 'Fit',
   '24h': '24h',
   'Open Executions': 'Open Executions',

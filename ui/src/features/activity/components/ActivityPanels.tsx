@@ -197,6 +197,49 @@ function systemAlertText(
   }
 }
 
+/** Category order of the attention items: problems, then waits, then slow. */
+function attentionRank(item: AttentionItem): number {
+  return item.kind === 'waiting' ? 1 : item.kind === 'slow' ? 2 : 0;
+}
+
+/**
+ * The time a todo entry is about, when the run records it: a failure's is
+ * when the run finished, a wait's is when it paused for input — the backend
+ * keeps that pause time as the finish time — and a slow run's is when it
+ * started, which measures how long it has held out. Undefined when the run
+ * has no usable time, a nonsensical one, or a finish before its start, so
+ * clock skew cannot order the list; entries without a usable time sort last.
+ */
+function attentionAt(item: AttentionItem): number | undefined {
+  const { finishedAt, startedAt } = item.run;
+  if (item.kind === 'slow') {
+    return startedAt !== undefined && startedAt > 0 ? startedAt : undefined;
+  }
+  if (finishedAt === undefined || finishedAt <= 0) return undefined;
+  if (startedAt !== undefined && finishedAt < startedAt) return undefined;
+  return finishedAt;
+}
+
+/**
+ * Reads the todo top down: the failure that finished most recently first,
+ * then the waits ordered by when each paused for input, the longest first,
+ * then the slow runs that have held out longest first. Entries without a
+ * usable time stay at the end of their group, in the order the model built
+ * them. Sorts a copy, so the caller's order stays as the model built it.
+ */
+function byUrgency(items: AttentionItem[]): AttentionItem[] {
+  return [...items].sort((left, right) => {
+    const rank = attentionRank(left) - attentionRank(right);
+    if (rank !== 0) return rank;
+    const leftAt = attentionAt(left);
+    const rightAt = attentionAt(right);
+    if (leftAt === undefined && rightAt === undefined) return 0;
+    if (leftAt === undefined) return 1;
+    if (rightAt === undefined) return -1;
+    return attentionRank(left) === 0 ? rightAt - leftAt : leftAt - rightAt;
+  });
+}
+
 /**
  * What needs a person now; one quiet line when nothing does. System alerts,
  * which hold back work of many runs, come first.
@@ -214,6 +257,7 @@ export function NeedsAttention({
 }): React.ReactElement {
   const { ts } = useI18n();
   const canAccessSystemStatus = useCanAccessSystemStatus();
+  const rankedItems = byUrgency(items);
   // Kept mounted across refreshes, so a screen reader announces an alert
   // when a refresh adds it.
   const alertStatus = (
@@ -242,7 +286,7 @@ export function NeedsAttention({
         aria-labelledby="needs-attention-title"
       >
         <div id="needs-attention-title">
-          <SectionTitle count={items.length + alerts.length}>
+          <SectionTitle count={rankedItems.length + alerts.length}>
             <I18nText text={'Needs attention'} />
           </SectionTitle>
         </div>
@@ -254,7 +298,7 @@ export function NeedsAttention({
               canAccessSystemStatus={canAccessSystemStatus}
             />
           ))}
-          {items.map((item) => {
+          {rankedItems.map((item) => {
             const summary =
               item.kind === 'failing'
                 ? retrySummary(item.name, item.run)
@@ -301,11 +345,23 @@ export function NeedsAttention({
                     </Ticker>
                   )}
                 </span>
-                <RelativeTime
-                  timestamp={isoTime(item.run.startedAt)}
-                  compact
-                  className="text-xs text-muted-foreground"
-                />
+                {item.kind === 'waiting' && attentionAt(item) === undefined ? (
+                  // No pause time to show: say when the run started, so the
+                  // row never implies a wait it did not measure.
+                  <span className="text-xs text-muted-foreground">
+                    {ts('Started')}{' '}
+                    <RelativeTime
+                      timestamp={isoTime(item.run.startedAt)}
+                      compact
+                    />
+                  </span>
+                ) : (
+                  <RelativeTime
+                    timestamp={isoTime(attentionAt(item) ?? item.run.startedAt)}
+                    compact
+                    className="text-xs text-muted-foreground"
+                  />
+                )}
                 <div className="flex items-center gap-1">
                   {summary && (
                     <DAGRunActions
@@ -489,7 +545,8 @@ export function UpNext({
   tzOffsetSeconds?: number;
 }): React.ReactElement {
   return (
-    <section className="flex flex-col gap-2">
+    // The stats row links here, so the id must hold wherever the panel sits.
+    <section id="up-next" className="flex flex-col gap-2">
       <SectionTitle>
         <I18nText text={'Up next'} />
       </SectionTitle>
@@ -555,15 +612,67 @@ export function ActivityCounts({
   runs,
   window: range,
   hasMore,
+  upcoming,
 }: {
   runs: ActivityRun[];
   window: TimeRange;
   hasMore: boolean;
+  /** Runs the scheduler will start next; passed on the live view only. */
+  upcoming?: number;
 }): React.ReactElement {
   const { ts } = useI18n();
   const counts = new Map<Status, number>();
   for (const run of runs) {
     counts.set(run.status, (counts.get(run.status) ?? 0) + 1);
+  }
+  const links: React.ReactElement[] = [];
+  for (const status of COUNT_ORDER) {
+    const count = counts.get(status) ?? 0;
+    if (count > 0 || status === Status.Success || status === Status.Failed) {
+      links.push(
+        <Link
+          key={status}
+          to={executionsURL({ ...range, status })}
+          className="group flex items-baseline gap-1.5"
+        >
+          <span
+            className={
+              status === Status.Failed && count > 0
+                ? 'text-xl font-semibold text-error tabular-nums group-hover:underline'
+                : 'text-xl font-semibold text-foreground tabular-nums group-hover:underline'
+            }
+          >
+            {count.toLocaleString()}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {ts(runStatusText(status)).toLowerCase()}
+          </span>
+        </Link>
+      );
+    }
+    // Scheduled runs follow the queued ones, as work that has not started
+    // either. They are not in the window, so they link to the list below.
+    if (status === Status.Queued && upcoming) {
+      links.push(
+        <Link
+          key="upcoming"
+          to="#up-next"
+          onClick={() => {
+            // The router scrolls to a hash only inside a data router, so
+            // bring the panel into view here.
+            document.getElementById('up-next')?.scrollIntoView();
+          }}
+          className="group flex items-baseline gap-1.5"
+        >
+          <span className="text-xl font-semibold text-foreground tabular-nums group-hover:underline">
+            {upcoming.toLocaleString()}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {ts('upcoming')}
+          </span>
+        </Link>
+      );
+    }
   }
   return (
     <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
@@ -582,31 +691,7 @@ export function ActivityCounts({
           )}
         </span>
       </Link>
-      {COUNT_ORDER.filter(
-        (status) =>
-          (counts.get(status) ?? 0) > 0 ||
-          status === Status.Success ||
-          status === Status.Failed
-      ).map((status) => (
-        <Link
-          key={status}
-          to={executionsURL({ ...range, status })}
-          className="group flex items-baseline gap-1.5"
-        >
-          <span
-            className={
-              status === Status.Failed && (counts.get(status) ?? 0) > 0
-                ? 'text-xl font-semibold text-error tabular-nums group-hover:underline'
-                : 'text-xl font-semibold text-foreground tabular-nums group-hover:underline'
-            }
-          >
-            {(counts.get(status) ?? 0).toLocaleString()}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {ts(runStatusText(status)).toLowerCase()}
-          </span>
-        </Link>
-      ))}
+      {links}
     </div>
   );
 }
