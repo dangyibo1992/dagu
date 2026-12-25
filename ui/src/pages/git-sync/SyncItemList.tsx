@@ -48,7 +48,7 @@ type Entry =
 function visibleEntries(
   root: FolderNode,
   status: SyncStatus,
-  collapsed: Set<string> | null
+  isFolderOpen: (id: string) => boolean
 ) {
   const entries: Entry[] = [];
   function visit(node: FolderNode, prefix: string, depth: number) {
@@ -56,7 +56,7 @@ function visibleEntries(
       a.localeCompare(b)
     )) {
       const id = prefix + '/' + name;
-      const open = !collapsed?.has(id);
+      const open = isFolderOpen(id);
       entries.push({ id, name, depth, open, count: child.count });
       if (open) visit(child, id, depth + 1);
     }
@@ -86,6 +86,8 @@ type SyncItemListProps = {
     onToggle: (itemId: string) => void;
     onToggleMany: (itemIds: string[], select: boolean) => void;
   } | null;
+  isFolderOpen: (id: string) => boolean;
+  onToggleFolder: (id: string) => void;
   /** Whether a section shows its rows. */
   isExpanded: (status: SyncStatus) => boolean;
   /** Absent while every section shows, as during a search. */
@@ -108,20 +110,14 @@ export function SyncItemList({
   onActivate,
   selection,
   isExpanded,
+  isFolderOpen,
+  onToggleFolder,
   onToggleSection,
   sectionActions,
   empty,
 }: SyncItemListProps): React.ReactElement {
   const { ts } = useI18n();
   const buttons = React.useRef(new Map<string, HTMLButtonElement>());
-  const [collapsed, setCollapsed] = React.useState(new Set<string>());
-  const toggleFolder = (id: string) =>
-    setCollapsed((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-
   const sections = React.useMemo(() => {
     const byStatus = new Map<SyncStatus, SyncRow[]>();
     for (const row of rows) {
@@ -133,21 +129,23 @@ export function SyncItemList({
       const list = byStatus.get(status);
       if (!list) return [];
       list.sort((a, b) => a.item.filePath.localeCompare(b.item.filePath));
-      return [{ status, rows: list, root: fileTree(list) }];
+      return [
+        { status, ids: list.map((row) => row.itemId), root: fileTree(list) },
+      ];
     });
   }, [rows]);
 
   // The rows that show, in the order the keys move through them.
-  const groups = sections.map((section) => ({
-    ...section,
-    entries: isExpanded(section.status)
-      ? visibleEntries(
-          section.root,
-          section.status,
-          onToggleSection ? collapsed : null
-        )
-      : [],
-  }));
+  const groups = React.useMemo(
+    () =>
+      sections.map((section) => ({
+        ...section,
+        entries: isExpanded(section.status)
+          ? visibleEntries(section.root, section.status, isFolderOpen)
+          : [],
+      })),
+    [sections, isExpanded, isFolderOpen]
+  );
   const shown = groups.flatMap(({ entries }) =>
     entries.flatMap((entry) => ('row' in entry ? [entry.row] : []))
   );
@@ -185,10 +183,9 @@ export function SyncItemList({
 
   return (
     <div className="pb-2">
-      {groups.map(({ status, rows: sectionRows, entries }) => {
+      {groups.map(({ status, ids, entries }) => {
         const meta = statusMeta[status];
         const open = isExpanded(status);
-        const ids = sectionRows.map((row) => row.itemId);
         const picked = selection
           ? ids.filter((id) => selection.selected.has(id)).length
           : 0;
@@ -235,7 +232,7 @@ export function SyncItemList({
                 />
                 <span className="truncate">{ts(meta.section)}</span>
                 <span className="font-normal tabular-nums text-muted-foreground">
-                  {sectionRows.length}
+                  {ids.length}
                 </span>
               </button>
               {sectionActions?.(status)}
@@ -252,7 +249,7 @@ export function SyncItemList({
                           type="button"
                           aria-expanded={entry.open}
                           disabled={!onToggleSection}
-                          onClick={() => toggleFolder(entry.id)}
+                          onClick={() => onToggleFolder(entry.id)}
                           style={{ paddingLeft }}
                           className="flex h-7 w-full items-center gap-1.5 pr-3 text-xs font-medium hover:bg-muted/60 focus-visible:ring-1 focus-visible:ring-inset"
                         >

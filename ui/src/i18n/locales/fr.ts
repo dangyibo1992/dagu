@@ -3239,6 +3239,7 @@ export const baseFrench = {
   runs: 'exécutions',
   'In progress': 'En cours',
   'Up next': 'Prochaines exécutions',
+  upcoming: 'à venir',
   Fit: 'Ajuster',
   '24h': '24\u00a0h',
   'Open Executions': 'Ouvrir les exécutions',
@@ -3680,6 +3681,12 @@ export const baseFrench = {
     'Aucune réponse n’est arrivée lors du réglage de l’expiration de l’ancienne clé, elle peut donc expirer ou non. Vérifiez l’ancienne clé et supprimez-la dès que la nouvelle est utilisée.',
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'auth.builtin.service_accounts dans la configuration du serveur définit ce compte et sa clé. Ici, il peut seulement être désactivé et activé.',
+  'Workflow README': 'README du workflow',
+  'Loading the workflow README...': 'Chargement du README du workflow...',
+  'No README.md next to this workflow.': 'Aucun README.md à côté de ce workflow.',
+  'You do not have permission to read this workflow README.':
+    'Vous n’avez pas le droit de lire le README de ce workflow.',
+  'Failed to load the workflow README.': 'Échec du chargement du README du workflow.',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a

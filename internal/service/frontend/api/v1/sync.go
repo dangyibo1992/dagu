@@ -5,9 +5,13 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +19,11 @@ import (
 	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
+	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
+	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
+	"github.com/dagucloud/dagu/v2/internal/project"
+	"github.com/dagucloud/dagu/v2/internal/service/projectaccess"
 )
 
 // SyncService is the interface for Git sync operations.
@@ -46,6 +54,60 @@ var errSyncNotConfigured = &Error{
 	Code:       api.ErrorCodeInternalError,
 	Message:    "Git sync is not configured",
 	HTTPStatus: http.StatusServiceUnavailable,
+}
+
+var (
+	syncURLUserinfo  = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*)://([^\s"'<>]*)@`)
+	syncBareUserinfo = regexp.MustCompile(`\b[^\s:/@]+:[^\s/@]+@([^\s/@]+)`)
+	syncAuthHeader   = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`)
+	syncSecretKV     = regexp.MustCompile(`(?i)\b((?:access[_-]?token|token|password|passwd|secret|api[_-]?key|authorization)\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?[^\s,;'"&]+`)
+	syncTokenPrefix  = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|glpat-[A-Za-z0-9_-]{10,})\b`)
+)
+
+// RedactSyncText returns text without repository credentials or tokens.
+// When cfg is given, it also removes the credentials cfg holds in every
+// form a URL or an HTTP basic auth header may spell them.
+func RedactSyncText(text string, cfg *gitsync.Config) string {
+	if cfg != nil {
+		text = redactConfigCredentials(text, cfg)
+	}
+	text = syncURLUserinfo.ReplaceAllString(text, "${1}://REDACTED@")
+	text = syncSecretKV.ReplaceAllString(text, "${1}REDACTED")
+	text = syncAuthHeader.ReplaceAllString(text, "${1} REDACTED")
+	text = syncBareUserinfo.ReplaceAllString(text, "REDACTED@${1}")
+	text = syncTokenPrefix.ReplaceAllString(text, "REDACTED")
+	return text
+}
+
+func redactConfigCredentials(text string, cfg *gitsync.Config) string {
+	secrets := []string{cfg.Auth.Token, cfg.Auth.SSHPassphrase, cfg.Auth.SSHKey}
+	if cfg.Auth.Token != "" {
+		secrets = append(secrets, base64.StdEncoding.EncodeToString([]byte("git:"+cfg.Auth.Token)))
+	}
+	if !gitsync.IsSCPLike(cfg.Repository) {
+		full := cfg.Repository
+		if !strings.Contains(full, "://") {
+			full = "https://" + full
+		}
+		if u, err := url.Parse(full); err == nil && u.User != nil {
+			password, hasPassword := u.User.Password()
+			secret := password
+			if !hasPassword && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
+				secret = u.User.Username()
+			}
+			if secret != "" {
+				secrets = append(secrets,
+					base64.StdEncoding.EncodeToString([]byte(u.User.Username()+":"+password)),
+					secret, url.PathEscape(secret), url.QueryEscape(secret), url.User(secret).String())
+			}
+		}
+	}
+	for _, secret := range secrets {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, "REDACTED")
+		}
+	}
+	return text
 }
 
 // requireSyncService checks if the sync service is available.
@@ -131,6 +193,10 @@ func (a *API) GetSyncStatus(ctx context.Context, _ api.GetSyncStatusRequestObjec
 	if err != nil {
 		return nil, internalError(err)
 	}
+	cfg, err := a.syncService.GetConfig(ctx)
+	if err != nil {
+		cfg = nil
+	}
 
 	return api.GetSyncStatus200JSONResponse{
 		Enabled:        status.Enabled,
@@ -140,7 +206,7 @@ func (a *API) GetSyncStatus(ctx context.Context, _ api.GetSyncStatusRequestObjec
 		LastSyncAt:     status.LastSyncAt,
 		LastSyncCommit: ptrOf(status.LastSyncCommit),
 		LastSyncStatus: ptrOf(status.LastSyncStatus),
-		LastError:      status.LastError,
+		LastError:      redactSyncError(status.LastError, status.Repository, cfg),
 		PendingPath:    ptrOf(status.PendingPath),
 		Items:          toAPISyncItems(status.Items),
 		Counts:         toAPISyncCounts(status.Counts),
@@ -161,6 +227,116 @@ func disabledSyncStatusResponse() api.GetSyncStatus200JSONResponse {
 			Missing:   0,
 		},
 	}
+}
+
+// SyncRepositories lists the Git sync of every project the caller has a
+// role in: its repository, branch, folder, last sync time, status, and
+// error summary, and never its credentials. While projects are off it
+// lists the default Git sync alone, to whoever may read Git sync of the
+// whole workspace. A project being deleted has no entry, and one whose
+// stores cannot be read yet has none until they open.
+func (a *API) SyncRepositories(ctx context.Context, _ api.SyncRepositoriesRequestObject) (api.SyncRepositoriesResponseObject, error) {
+	if a.projectRequests == nil || a.projectAPIs == nil || a.config == nil || !a.config.ProjectsEnabled {
+		// Projects are off: the default project's Git sync is the only one.
+		if err := a.requireSyncRead(ctx); err != nil {
+			return nil, err
+		}
+		entry, err := syncRepositoryEntry(ctx, projectaccess.Access{Project: project.Project{Name: project.DefaultName}}, a)
+		if err != nil {
+			return nil, err
+		}
+		return api.SyncRepositories200JSONResponse{Repositories: []api.SyncRepository{entry}}, nil
+	}
+
+	user, err := a.projectCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	visible, err := a.projectRequests.List(ctx, user)
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+	slices.SortStableFunc(visible, func(x, y projectaccess.Access) int {
+		return strings.Compare(x.Project.Name, y.Project.Name)
+	})
+	repositories := make([]api.SyncRepository, 0, len(visible))
+	for _, access := range visible {
+		p := access.Project
+		if p.Deleting {
+			continue
+		}
+		target, ok := a.projectAPIs(p)
+		if !ok {
+			// Its stores have not opened yet; the project joins the list
+			// once they have.
+			continue
+		}
+		entry, err := syncRepositoryEntry(withProjectScope(ctx, access), access, target)
+		if err != nil {
+			// A Git sync that cannot be read hides only its project's own
+			// entry, so the list still serves the rest.
+			logger.Warn(ctx, "Failed to read a project's Git sync", tag.Name(p.Name), tag.Error(err))
+			continue
+		}
+		repositories = append(repositories, entry)
+	}
+	return api.SyncRepositories200JSONResponse{Repositories: repositories}, nil
+}
+
+// syncRepositoryEntry builds one entry of SyncRepositories from target's
+// Git sync. Its status and settings handlers check the caller's access to
+// the project the context scopes, so an entry names no project the caller
+// cannot see.
+func syncRepositoryEntry(ctx context.Context, access projectaccess.Access, target *API) (api.SyncRepository, error) {
+	entry := api.SyncRepository{
+		Project:     access.Project.Name,
+		DisplayName: ptrOf(access.Project.DisplayName),
+	}
+
+	statusResp, err := target.GetSyncStatus(ctx, api.GetSyncStatusRequestObject{})
+	if err != nil {
+		return api.SyncRepository{}, err
+	}
+	status, ok := statusResp.(api.GetSyncStatus200JSONResponse)
+	if !ok {
+		return api.SyncRepository{}, errSyncNotConfigured
+	}
+	entry.Enabled = status.Enabled
+	entry.Summary = status.Summary
+	if status.Repository != nil {
+		entry.Repository = ptrOf(gitsync.DisplayURL(*status.Repository))
+	}
+	entry.Branch = status.Branch
+	entry.LastSyncAt = status.LastSyncAt
+	entry.LastSyncStatus = status.LastSyncStatus
+	repository := ""
+	if status.Repository != nil {
+		repository = *status.Repository
+	}
+	entry.LastError = redactSyncError(status.LastError, repository, nil)
+
+	// The folder is only shown, so its absence keeps the rest of the entry.
+	configResp, err := target.GetSyncConfig(ctx, api.GetSyncConfigRequestObject{})
+	if err != nil {
+		logger.Warn(ctx, "Failed to read a project's Git sync settings", tag.Name(access.Project.Name), tag.Error(err))
+	} else if cfg, ok := configResp.(api.GetSyncConfig200JSONResponse); ok {
+		entry.Path = cfg.Path
+	}
+	return entry, nil
+}
+
+func redactSyncError(err *string, repository string, cfg *gitsync.Config) *string {
+	if err == nil {
+		return nil
+	}
+	if cfg == nil {
+		cfg = &gitsync.Config{Repository: repository}
+	} else if cfg.Repository == "" {
+		copied := *cfg
+		copied.Repository = repository
+		cfg = &copied
+	}
+	return ptrOf(RedactSyncText(*err, cfg))
 }
 
 // SyncPull pulls changes from the remote repository.

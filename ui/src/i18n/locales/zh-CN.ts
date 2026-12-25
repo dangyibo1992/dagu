@@ -3065,6 +3065,7 @@ export const baseChinese = {
   runs: '次运行',
   'In progress': '进行中',
   'Up next': '即将运行',
+  upcoming: '即将运行',
   Fit: '适应',
   '24h': '24 小时',
   'Open Executions': '打开执行记录',
@@ -3472,6 +3473,12 @@ export const baseChinese = {
     '设置旧密钥过期时间时没有收到响应，因此无法确定它是否会过期。请检查旧密钥，并在新密钥投入使用后将其删除。',
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     '此账号及其密钥由服务器配置中的 auth.builtin.service_accounts 定义。此处只能禁用和启用。',
+  'Workflow README': '工作流 README',
+  'Loading the workflow README...': '正在加载工作流 README...',
+  'No README.md next to this workflow.': '此工作流旁没有 README.md。',
+  'You do not have permission to read this workflow README.':
+    '你没有权限读取此工作流的 README。',
+  'Failed to load the workflow README.': '加载工作流 README 失败。',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a

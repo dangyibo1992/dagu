@@ -3184,6 +3184,7 @@ export const baseJapanese = {
   runs: '件の実行',
   'In progress': '進行中',
   'Up next': '次の実行',
+  upcoming: '件の予定',
   Fit: 'フィット',
   '24h': '24 時間',
   'Open Executions': '実行一覧を開く',
@@ -3609,6 +3610,12 @@ export const baseJapanese = {
     '旧キーの有効期限を設定した応答が返りませんでした。期限が設定されたかどうかは分かりません。旧キーを確認し、新しいキーに切り替えたら削除してください。',
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'このアカウントとそのキーは、サーバー設定の auth.builtin.service_accounts で定義されます。ここでは無効化と有効化のみ行えます。',
+  'Workflow README': 'ワークフロー README',
+  'Loading the workflow README...': 'ワークフロー README を読み込み中...',
+  'No README.md next to this workflow.': 'このワークフローの README.md はありません。',
+  'You do not have permission to read this workflow README.':
+    'このワークフローの README を読む権限がありません。',
+  'Failed to load the workflow README.': 'ワークフロー README の読み込みに失敗しました。',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a

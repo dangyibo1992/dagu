@@ -593,6 +593,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dags/{fileName}/readme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the README beside a DAG
+         * @description Returns the README.md that Git sync tracks in the same directory as the DAG's YAML file in the addressed project. The path is relative to the project's DAG directory and never names a file outside it.
+         */
+        get: operations["getDAGReadme"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dags/{fileName}/start": {
         parameters: {
             query?: never;
@@ -3884,6 +3904,26 @@ export interface paths {
          * @description Returns centralized event log entries matching the filter criteria. Manager or admin only.
          */
         get: operations["listEventLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Git sync of every project the caller can see
+         * @description Returns the Git sync of each project the caller has a role in: its repository, branch, folder, last sync time, summary status, and error summary. While projects are off it lists the default Git sync alone. Naming a project with project answers 400: this path serves no single project. Credentials are never returned: repository omits the credentials its URL may carry.
+         */
+        get: operations["syncRepositories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7273,6 +7313,13 @@ export interface components {
             trigger?: components["schemas"]["TriggerType"];
             /** @description Dates the slot's run gets, in declaration order; absent when the DAG declares none */
             dates?: components["schemas"]["RunDateValue"][];
+        };
+        /** @description The README.md that Git sync tracks beside a DAG's YAML file. path is relative to the project's DAG directory and never names a file outside it. */
+        DAGReadme: {
+            /** @description The README path relative to the project's DAG directory, such as transforms/README.md */
+            path: string;
+            /** @description The README content of the locally tracked copy */
+            content: string;
         };
         /** @description Generic error response object */
         Error: {
@@ -11532,6 +11579,36 @@ export interface components {
             items: components["schemas"]["SyncItem"][];
             counts: components["schemas"]["SyncStatusCounts"];
         };
+        /** @description The Git sync of every project the caller can see. */
+        SyncRepositoriesResponse: {
+            /** @description One entry per visible project, ordered by project name. */
+            repositories: components["schemas"]["SyncRepository"][];
+        };
+        /** @description The Git sync of one project the caller can see. */
+        SyncRepository: {
+            /** @description Name of the project whose Git sync this is. */
+            project: string;
+            /** @description Display name of the project, when it has one. */
+            displayName?: string;
+            /** @description Whether Git sync is on for the project. */
+            enabled: boolean;
+            /** @description The repository URL as shown, without the credentials its URL may carry. Empty while Git sync is off. */
+            repository?: string;
+            /** @description The branch the project syncs. Empty while Git sync is off. */
+            branch?: string;
+            /** @description The folder of the repository the project syncs. Empty syncs the whole repository. */
+            path?: string;
+            summary: components["schemas"]["SyncSummary"];
+            /**
+             * Format: date-time
+             * @description When the project's Git sync last ran.
+             */
+            lastSyncAt?: string;
+            /** @description Status of last sync (success/error) */
+            lastSyncStatus?: string;
+            /** @description The error of the last failed sync, or why a Git sync that is on does not run. */
+            lastError?: string;
+        };
         /** @description Error during sync operation */
         SyncError: {
             itemId?: string;
@@ -15714,6 +15791,61 @@ export interface operations {
                 content?: never;
             };
             /** @description DAG not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Generic error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getDAGReadme: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path: {
+                /** @description the name of the DAG file */
+                fileName: components["parameters"]["DAGFileName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tracked README beside the DAG */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DAGReadme"];
+                };
+            };
+            /** @description The user may not read Git sync status */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The DAG is not found, is not tracked by Git sync, or has no tracked README.md in its directory */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -26264,6 +26396,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unexpected error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    syncRepositories: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Git sync of every visible project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRepositoriesResponse"];
                 };
             };
             /** @description Unexpected error */

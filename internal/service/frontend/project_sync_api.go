@@ -95,9 +95,9 @@ func (s projectSyncService) GetStatus(ctx context.Context) (*gitsync.OverallStat
 	status := &gitsync.OverallStatus{}
 	if running.err != nil {
 		settings := s.syncs.settingsOf(s.project)
-		message := s.notRunning(running.err).Message
+		message := apiv1.RedactSyncText(s.notRunning(running.err).Message, settings)
 		status.Enabled = true
-		status.Repository = settings.Repository
+		status.Repository = gitsync.DisplayURL(settings.Repository)
 		status.Branch = settings.Branch
 		status.Summary = gitsync.SummaryError
 		status.LastError = &message

@@ -3152,6 +3152,7 @@ export const baseEnglish = {
   runs: 'runs',
   'In progress': 'In progress',
   'Up next': 'Up next',
+  upcoming: 'upcoming',
   Fit: 'Fit',
   '24h': '24h',
   'Open Executions': 'Open Executions',
@@ -3574,6 +3575,12 @@ export const baseEnglish = {
     "No answer came when setting the old key's expiry, so it may or may not expire. Check the old key, and delete it once the new key is in use.",
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.',
+  'Workflow README': 'Workflow README',
+  'Loading the workflow README...': 'Loading the workflow README...',
+  'No README.md next to this workflow.': 'No README.md next to this workflow.',
+  'You do not have permission to read this workflow README.':
+    'You do not have permission to read this workflow README.',
+  'Failed to load the workflow README.': 'Failed to load the workflow README.',
 } as const;
 
 export type BaseStaticMessage = keyof typeof baseEnglish;

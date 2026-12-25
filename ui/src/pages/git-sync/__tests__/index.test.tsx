@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   isAdmin: false,
   mutateConfig: vi.fn(),
+  mutateRepositories: vi.fn(),
   mutateStatus: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
@@ -98,19 +99,35 @@ function renderPage(search = '?type=file', projects = PROJECTS_OFF) {
 function withoutSync(
   source: SyncConfigResponseSource | null = SyncConfigResponseSource.settings
 ) {
-  mocks.useQuery.mockImplementation((path: string) =>
-    path === '/sync/status'
-      ? { data: { enabled: false }, mutate: mocks.mutateStatus }
-      : {
-          data: {
-            enabled: false,
-            branch: '',
-            auth: { type: '' },
-            ...(source && { source }),
-          },
-          mutate: mocks.mutateConfig,
-        }
-  );
+  mocks.useQuery.mockImplementation((path: string) => {
+    if (path === '/sync/status') {
+      return { data: { enabled: false }, mutate: mocks.mutateStatus };
+    }
+    if (path === '/sync/repositories') {
+      return {
+        data: {
+          repositories: [
+            {
+              project: 'default',
+              displayName: 'Default',
+              enabled: false,
+              summary: SyncSummary.synced,
+            },
+          ],
+        },
+        mutate: mocks.mutateRepositories,
+      };
+    }
+    return {
+      data: {
+        enabled: false,
+        branch: '',
+        auth: { type: '' },
+        ...(source && { source }),
+      },
+      mutate: mocks.mutateConfig,
+    };
+  });
 }
 
 beforeEach(() => {
@@ -158,9 +175,26 @@ beforeEach(() => {
     },
     mutate: mocks.mutateConfig,
   };
-  mocks.useQuery.mockImplementation((path: string) =>
-    path === '/sync/status' ? statusQuery : configQuery
-  );
+  const repositoriesQuery = {
+    data: {
+      repositories: [
+        {
+          project: 'default',
+          displayName: 'Default',
+          enabled: true,
+          repository: 'repo',
+          branch: 'main',
+          summary: SyncSummary.pending,
+        },
+      ],
+    },
+    mutate: mocks.mutateRepositories,
+  };
+  mocks.useQuery.mockImplementation((path: string) => {
+    if (path === '/sync/status') return statusQuery;
+    if (path === '/sync/repositories') return repositoriesQuery;
+    return configQuery;
+  });
 });
 
 describe('GitSyncPage', () => {
@@ -187,8 +221,32 @@ describe('GitSyncPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('lists calendars under their own filter', () => {
+  it('starts folded, expands every status and restores folded paths after search', async () => {
+    const user = userEvent.setup();
+    renderPage('');
+    const file = () => screen.queryByTitle(itemID);
+    expect(file()).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Expand all folders' })
+    );
+    expect(file()).toBeVisible();
+    expect(screen.getByTitle('calendars/jp.yaml')).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Collapse all folders' })
+    );
+    expect(file()).toBeNull();
+    expect(screen.queryByTitle('calendars/jp.yaml')).toBeNull();
+    const input = screen.getByRole('textbox', { name: 'Filter files' });
+    await user.type(input, 'a,b');
+    expect(await screen.findByTitle(itemID)).toBeVisible();
+    await user.clear(input);
+    await waitFor(() => expect(file()).toBeNull());
+  });
+
+  it('lists calendars under their own filter', async () => {
+    const user = userEvent.setup();
     renderPage('?type=calendar');
+    await user.click(screen.getByRole('button', { name: /^calendars/i }));
 
     expect(
       screen.getByRole('combobox', { name: 'File type' })
@@ -234,6 +292,7 @@ describe('GitSyncPage', () => {
     const user = userEvent.setup();
     renderPage();
 
+    await user.click(screen.getByRole('button', { name: /^scripts/i }));
     const checkbox = screen.getByRole('checkbox', {
       name: `Select ${itemID}`,
     });

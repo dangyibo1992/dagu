@@ -1879,6 +1879,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /dags/{fileName}/readme:
+    get:
+      summary: "Read the README beside a DAG"
+      description: "Returns the README.md that Git sync tracks in the same directory as the DAG's YAML file in the addressed project. The path is relative to the project's DAG directory and never names a file outside it."
+      operationId: "getDAGReadme"
+      tags:
+        - "dags"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/DAGFileName"
+      responses:
+        "200":
+          description: "The tracked README beside the DAG"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DAGReadme"
+        "403":
+          description: "The user may not read Git sync status"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "The DAG is not found, is not tracked by Git sync, or has no tracked README.md in its directory"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: "Generic error response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /dags/{fileName}/start:
     post:
       summary: "Create and execute a DAG-run from DAG"
@@ -10472,6 +10509,29 @@ paths:
                 $ref: "#/components/schemas/Error"
 
   # Git Sync endpoints
+  /sync/repositories:
+    get:
+      summary: "List the Git sync of every project the caller can see"
+      description: "Returns the Git sync of each project the caller has a role in: its repository, branch, folder, last sync time, summary status, and error summary. While projects are off it lists the default Git sync alone. Naming a project with project answers 400: this path serves no single project. Credentials are never returned: repository omits the credentials its URL may carry."
+      operationId: "syncRepositories"
+      tags:
+        - "sync"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+      responses:
+        "200":
+          description: "Git sync of every visible project"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncRepositoriesResponse"
+        default:
+          description: "Unexpected error"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /sync/status:
     get:
       summary: "Get Git sync status"
@@ -19592,6 +19652,20 @@ components:
         - slot
         - status
 
+    DAGReadme:
+      type: object
+      description: "The README.md that Git sync tracks beside a DAG's YAML file. path is relative to the project's DAG directory and never names a file outside it."
+      properties:
+        path:
+          type: string
+          description: "The README path relative to the project's DAG directory, such as transforms/README.md"
+        content:
+          type: string
+          description: "The README content of the locally tracked copy"
+      required:
+        - path
+        - content
+
     Error:
       type: object
       description: "Generic error response object"
@@ -27487,6 +27561,57 @@ components:
         - summary
         - items
         - counts
+
+    SyncRepositoriesResponse:
+      type: object
+      description: "The Git sync of every project the caller can see."
+      properties:
+        repositories:
+          type: array
+          description: "One entry per visible project, ordered by project name."
+          items:
+            $ref: "#/components/schemas/SyncRepository"
+      required:
+        - repositories
+
+    SyncRepository:
+      type: object
+      description: "The Git sync of one project the caller can see."
+      properties:
+        project:
+          type: string
+          description: "Name of the project whose Git sync this is."
+        displayName:
+          type: string
+          description: "Display name of the project, when it has one."
+        enabled:
+          type: boolean
+          description: "Whether Git sync is on for the project."
+        repository:
+          type: string
+          description: "The repository URL as shown, without the credentials its URL may carry. Empty while Git sync is off."
+        branch:
+          type: string
+          description: "The branch the project syncs. Empty while Git sync is off."
+        path:
+          type: string
+          description: "The folder of the repository the project syncs. Empty syncs the whole repository."
+        summary:
+          $ref: "#/components/schemas/SyncSummary"
+        lastSyncAt:
+          type: string
+          format: date-time
+          description: "When the project's Git sync last ran."
+        lastSyncStatus:
+          type: string
+          description: "Status of last sync (success/error)"
+        lastError:
+          type: string
+          description: "The error of the last failed sync, or why a Git sync that is on does not run."
+      required:
+        - project
+        - enabled
+        - summary
 
     SyncError:
       type: object
