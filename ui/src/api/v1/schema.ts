@@ -11545,9 +11545,16 @@ export interface components {
             committedAt: string;
             subject: string;
         };
+        /** @description Git attribution for a verified, synchronized text file */
+        SyncLineHistory: {
+            commits: components["schemas"]["SyncFileChange"][];
+            /** @description Zero-based index into commits for each source line */
+            lines: number[];
+        };
         /** @description Diff between local and remote versions of a sync item */
         SyncItemDiffResponse: {
             lastChange?: components["schemas"]["SyncFileChange"];
+            lineHistory?: components["schemas"]["SyncLineHistory"];
             /** @description The sync item identifier */
             itemId: string;
             /** @description Relative file path with extension */

@@ -27513,12 +27513,29 @@ components:
           format: date-time
         subject:
           type: string
+    SyncLineHistory:
+      type: object
+      description: "Git attribution for a verified, synchronized text file"
+      required: [commits, lines]
+      properties:
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncFileChange"
+        lines:
+          description: "Zero-based index into commits for each source line"
+          type: array
+          items:
+            type: integer
+
     SyncItemDiffResponse:
       type: object
       description: "Diff between local and remote versions of a sync item"
       properties:
         lastChange:
           $ref: "#/components/schemas/SyncFileChange"
+        lineHistory:
+          $ref: "#/components/schemas/SyncLineHistory"
         itemId:
           type: string
           description: "The sync item identifier"

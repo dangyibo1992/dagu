@@ -8,7 +8,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RelativeTime } from '@/components/ui/relative-time';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
-import { syncKindIcons, syncKindLabels, type SyncKind } from './sync-kind';
+import { SyncFileIcon } from './SyncFileIcon';
+import type { SyncKind } from './sync-kind';
 import { STATUS_ORDER, statusMeta, statusTime } from './sync-status';
 
 type SyncItem = components['schemas']['SyncItem'];
@@ -324,7 +325,6 @@ function SyncItemRow({
 }): React.ReactElement {
   const { ts } = useI18n();
   const { itemId, item, kind } = row;
-  const Icon = syncKindIcons[kind];
   return (
     <li
       style={{ paddingLeft }}
@@ -353,11 +353,7 @@ function SyncItemRow({
         title={item.filePath}
         className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <Icon
-          className="size-3.5 shrink-0 text-muted-foreground"
-          aria-label={ts(syncKindLabels[kind].singular)}
-          role="img"
-        />
+        <SyncFileIcon path={item.filePath} kind={kind} />
         <span className="truncate font-mono">
           {item.filePath.split('/').pop()}
         </span>

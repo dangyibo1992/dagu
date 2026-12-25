@@ -347,6 +347,13 @@ func (a *API) GetSyncItemDiff(ctx context.Context, req api.GetSyncItemDiffReques
 		RemoteExecutable: diff.RemoteExecutable,
 		LastChange:       (*api.SyncFileChange)(diff.LastChange),
 	}
+	if h := diff.LineHistory; h != nil {
+		commits := make([]api.SyncFileChange, len(h.Commits))
+		for i, change := range h.Commits {
+			commits[i] = api.SyncFileChange(change)
+		}
+		resp.LineHistory = &api.SyncLineHistory{Commits: commits, Lines: h.Lines}
+	}
 	if diff.Binary {
 		resp.Binary = ptrOf(true)
 		resp.LocalSize = diff.LocalSize

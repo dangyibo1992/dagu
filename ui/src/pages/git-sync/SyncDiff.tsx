@@ -1,7 +1,10 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { ReactNode } from 'react';
+import { SourceLines } from './SourceLines';
+import { SyncMarkdown } from './SyncMarkdown';
+import { fileLanguage } from './SyncFileIcon';
+import { useState, type ReactNode } from 'react';
 import { GitCommitHorizontal } from 'lucide-react';
 import { Highlight, Prism, themes } from 'prism-react-renderer';
 import ReactDiffViewer, {
@@ -19,22 +22,6 @@ export type DiffView = 'split' | 'unified';
 // Lines of context kept around each change; the rest fold.
 const CONTEXT_LINES = 3;
 const SHORT_COMMIT = 7;
-
-const aliases = new Map(
-  Object.entries({
-    js: 'javascript',
-    mjs: 'javascript',
-    cjs: 'javascript',
-    ts: 'typescript',
-    py: 'python',
-    yml: 'yaml',
-    md: 'markdown',
-    sh: 'shell',
-    bash: 'shell',
-    zsh: 'shell',
-    rs: 'rust',
-  })
-);
 
 // The bundled Prism grammars omit shell scripts.
 Prism.languages.shell ??= {
@@ -129,11 +116,14 @@ function formatBytes(size: number | undefined, ts: (s: string) => string) {
 export function SyncDiff({
   diff,
   view,
+  openPath,
 }: {
+  openPath?: (path: string) => void;
   diff: SyncItemDiffResponse;
   view: DiffView;
 }) {
   const { ts } = useI18n();
+  const [source, setSource] = useState(false);
   const isDarkMode = useResolvedTheme() === 'dark';
   const commit = diff.remoteCommit?.slice(0, SHORT_COMMIT);
   const repositoryTitle = commit
@@ -203,14 +193,39 @@ export function SyncDiff({
   }
 
   if (diff.status === SyncStatus.synced) {
+    const markdown = fileLanguage(diff.filePath) === 'markdown';
     return (
       <div className="min-w-0">
         {notes}
-        <FileContent
-          text={diff.localContent ?? ''}
-          path={diff.filePath}
-          dark={isDarkMode}
-        />
+        {markdown && (
+          <div className="flex gap-1 border-b px-3 py-1.5">
+            {[false, true].map((mode) => (
+              <button
+                key={String(mode)}
+                type="button"
+                aria-pressed={source === mode}
+                className="rounded px-3 py-1 text-xs text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground"
+                onClick={() => setSource(mode)}
+              >
+                {ts(mode ? 'Source' : 'Preview')}
+              </button>
+            ))}
+          </div>
+        )}
+        {markdown && !source ? (
+          <SyncMarkdown
+            text={diff.localContent ?? ''}
+            path={diff.filePath}
+            openPath={openPath}
+          />
+        ) : (
+          <FileContent
+            history={diff.lineHistory}
+            text={diff.localContent ?? ''}
+            path={diff.filePath}
+            dark={isDarkMode}
+          />
+        )}
       </div>
     );
   }
@@ -256,20 +271,21 @@ function FileContent({
   text,
   path,
   dark,
+  history,
 }: {
+  history?: SyncItemDiffResponse['lineHistory'];
   text: string;
   path: string;
   dark: boolean;
 }) {
-  const ext = path.split('.').pop()?.toLowerCase() ?? '';
-  const language = aliases.get(ext) ?? ext;
+  const language = fileLanguage(path);
   const code = text.replace(/\n$/, '');
   if (
     !Object.prototype.hasOwnProperty.call(Prism.languages, language) ||
     typeof Prism.languages[language] !== 'object' ||
     code.length > 200_000
   ) {
-    return <Lines lines={code.split('\n')} />;
+    return <SourceLines history={history} lines={code.split('\n')} />;
   }
   return (
     <Highlight
@@ -278,7 +294,8 @@ function FileContent({
       theme={dark ? themes.vsDark : themes.github}
     >
       {({ tokens, getTokenProps }) => (
-        <Lines
+        <SourceLines
+          history={history}
           lines={tokens.map((line) =>
             line.map((token, key) => (
               <span key={key} {...getTokenProps({ token })} />
@@ -287,23 +304,6 @@ function FileContent({
         />
       )}
     </Highlight>
-  );
-}
-
-function Lines({ lines }: { lines: ReactNode[] }) {
-  return (
-    <table className="w-full border-collapse font-mono text-xs leading-5">
-      <tbody>
-        {lines.map((line, index) => (
-          <tr key={index}>
-            <td className="w-12 select-none pr-3 text-right align-top text-[11px] text-muted-foreground">
-              {index + 1}
-            </td>
-            <td className="whitespace-pre-wrap break-all pr-4">{line}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 

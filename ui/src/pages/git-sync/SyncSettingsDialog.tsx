@@ -49,7 +49,6 @@ import {
   GitHubRepositoryField,
   isGitHubRepository,
   type GitHubAccount,
-  type GitHubAccounts,
 } from './GitHubFields';
 
 type SyncConfig = components['schemas']['SyncConfigResponse'];

@@ -471,3 +471,20 @@ func TestGitClientFileChange(t *testing.T) {
 	require.False(t, change.CommittedAt.IsZero())
 	require.Nil(t, client.lastChange(ctx, head.String(), "missing.py"))
 }
+
+func TestLineHistory(t *testing.T) {
+	dir := t.TempDir()
+	repo := initGitTestRepo(t, dir)
+	client := NewGitClient(&Config{}, dir)
+	first := commitGitTestFile(t, repo, dir, "task.py", "one\ntwo", "original")
+	const text = "one\nnew\ntwo"
+	second := commitGitTestFile(t, repo, dir, "task.py", text, "insert")
+	head := commitGitTestFile(t, repo, dir, "unrelated", "xyz", "other")
+	history := client.lineHistory(t.Context(), head.String(), "task.py", text)
+	require.NotNil(t, history)
+	require.Equal(t, []int{0, 1, 0}, history.Lines)
+	require.Equal(t, first.String(), history.Commits[0].Hash)
+	require.Equal(t, second.String(), history.Commits[1].Hash)
+	require.Equal(t, "insert", history.Commits[1].Subject)
+	require.Nil(t, client.lineHistory(t.Context(), head.String(), "task.py", "unsaved"))
+}

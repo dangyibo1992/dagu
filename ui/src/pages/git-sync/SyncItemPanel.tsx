@@ -32,7 +32,7 @@ import { WIDE_QUERY } from '@/lib/breakpoints';
 import { cn } from '@/lib/utils';
 import { SyncDiff, type DiffView } from './SyncDiff';
 import type { SyncRow } from './SyncItemList';
-import { syncKindIcons, syncKindLabels } from './sync-kind';
+import { SyncFileIcon } from './SyncFileIcon';
 import { STATUS_POLL_MS, statusMeta } from './sync-status';
 
 const DIFF_VIEW_KEY = 'dagu.gitSync.diffView';
@@ -81,12 +81,14 @@ function useDiffView(): [DiffView, (view: DiffView) => void] {
  */
 export function SyncItemPanel({
   row,
+  openPath,
   remoteNode,
   actions,
   refreshKey,
   onClose,
 }: {
   row: SyncRow;
+  openPath?: (path: string) => void;
   remoteNode: string;
   actions: SyncItemActions;
   /** Changes when the reader asks for fresh data. */
@@ -137,7 +139,6 @@ export function SyncItemPanel({
     diff.status !== SyncStatus.untracked &&
     diff.status !== SyncStatus.missing &&
     diff.status !== SyncStatus.synced;
-  const Icon = syncKindIcons[kind];
   const meta = statusMeta[item.status];
   // Beside the name, the actions wrap under it when the two do not fit. A
   // dialog, which may be as narrow as a phone, gives them a row of their own.
@@ -154,7 +155,7 @@ export function SyncItemPanel({
 
   let body: React.ReactNode;
   if (diff) {
-    body = <SyncDiff diff={diff} view={view} />;
+    body = <SyncDiff diff={diff} view={view} openPath={openPath} />;
   } else if (error) {
     body = (
       <div className="p-6">
@@ -175,11 +176,7 @@ export function SyncItemPanel({
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
             <div className="flex h-7 min-w-0 flex-[1_1_10rem] items-center gap-2">
-              <Icon
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-label={ts(syncKindLabels[kind].singular)}
-                role="img"
-              />
+              <SyncFileIcon path={item.filePath} kind={kind} />
               <h2
                 className="min-w-0 truncate font-mono text-sm font-medium"
                 title={item.filePath}

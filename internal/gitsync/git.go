@@ -43,6 +43,7 @@ type GitClient struct {
 	sentToken      atomic.Pointer[string]
 	repo           *git.Repository
 	historyChecked bool
+	blameCache     lineCache
 	mu             sync.Mutex
 }
 

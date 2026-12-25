@@ -400,6 +400,16 @@ export default function GitSyncPage() {
   // rows there only moves the focus.
   const dialogRow = wide ? undefined : activeRow;
 
+  const openPath = (path: string) => {
+    const target = syncRows.find((row) => row.item.filePath === path);
+    if (target) {
+      setSearchQuery('');
+      updateParams((params) => {
+        params.delete('type');
+        params.set('item', target.itemId);
+      });
+    }
+  };
   const activate = (itemId: string, open: boolean) => {
     if (open || wide) setActiveItem(itemId);
   };
@@ -1028,6 +1038,7 @@ export default function GitSyncPage() {
           >
             {activeRow ? (
               <SyncItemPanel
+                openPath={openPath}
                 key={activeRow.itemId}
                 row={activeRow}
                 remoteNode={remoteNode}
@@ -1060,6 +1071,7 @@ export default function GitSyncPage() {
           </DialogDescription>
           {dialogRow && (
             <SyncItemPanel
+              openPath={openPath}
               row={dialogRow}
               remoteNode={remoteNode}
               actions={itemActions}
