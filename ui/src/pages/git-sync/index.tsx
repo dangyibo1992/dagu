@@ -75,7 +75,8 @@ import { DeleteMissingDialog } from './DeleteMissingDialog';
 import { ForgetDialog } from './ForgetDialog';
 import { MoveDialog } from './MoveDialog';
 import { PublishComposer } from './PublishComposer';
-import { repositoryLabel } from './repository';
+import { RepositoryPicker } from './RepositoryPicker';
+import { redactGitText, repositoryLabel } from './repository';
 import { SyncItemList, type SyncRow } from './SyncItemList';
 import {
   CommitHash,
@@ -215,6 +216,16 @@ export default function GitSyncPage() {
     error: configError,
     mutate: mutateConfig,
   } = useQuery('/sync/config', {
+    params: {
+      query: { remoteNode },
+    },
+  });
+
+  const {
+    data: repositoriesData,
+    error: repositoriesError,
+    mutate: mutateRepositories,
+  } = useQuery('/sync/repositories', {
     params: {
       query: { remoteNode },
     },
@@ -560,7 +571,7 @@ export default function GitSyncPage() {
     setIsRefreshing(true);
     setRefreshKey((key) => key + 1);
     try {
-      await mutateStatus();
+      await Promise.all([mutateStatus(), mutateRepositories()]);
     } finally {
       setIsRefreshing(false);
     }
@@ -671,6 +682,7 @@ export default function GitSyncPage() {
     void mutateConfig(saved);
     setEditingSettings(false);
     void mutateStatus();
+    void mutateRepositories();
     if (saved.warnings?.length) {
       showError(
         saved.warnings.join('\n'),
@@ -727,6 +739,11 @@ export default function GitSyncPage() {
   if (!status.enabled) {
     return (
       <>
+        <RepositoryPicker
+          repositories={repositoriesData?.repositories}
+          error={repositoriesError}
+          onRetry={() => void mutateRepositories()}
+        />
         <EmptyState
           headingLevel={1}
           icon={<GitBranch />}
@@ -821,6 +838,11 @@ export default function GitSyncPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      <RepositoryPicker
+        repositories={repositoriesData?.repositories}
+        error={repositoriesError}
+        onRetry={() => void mutateRepositories()}
+      />
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold tracking-[-0.01em]">
@@ -835,14 +857,14 @@ export default function GitSyncPage() {
                   target="_blank"
                   rel="noreferrer"
                   className="truncate font-mono text-foreground underline-offset-2 hover:underline"
-                  title={status.repository}
+                  title={repository.name}
                 >
                   {repository.name}
                 </a>
               ) : (
                 <span
                   className="truncate font-mono text-foreground"
-                  title={status.repository}
+                  title={repository.name}
                 >
                   {repository.name}
                 </span>
@@ -923,7 +945,7 @@ export default function GitSyncPage() {
           <p className="font-medium">{ts('The last sync failed')}</p>
           {status.lastError && (
             <p className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[11px] opacity-90">
-              {status.lastError}
+              {redactGitText(status.lastError)}
             </p>
           )}
         </Banner>

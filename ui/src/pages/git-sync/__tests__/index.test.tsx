@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   isAdmin: false,
   mutateConfig: vi.fn(),
+  mutateRepositories: vi.fn(),
   mutateStatus: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
@@ -98,19 +99,35 @@ function renderPage(search = '?type=file', projects = PROJECTS_OFF) {
 function withoutSync(
   source: SyncConfigResponseSource | null = SyncConfigResponseSource.settings
 ) {
-  mocks.useQuery.mockImplementation((path: string) =>
-    path === '/sync/status'
-      ? { data: { enabled: false }, mutate: mocks.mutateStatus }
-      : {
-          data: {
-            enabled: false,
-            branch: '',
-            auth: { type: '' },
-            ...(source && { source }),
-          },
-          mutate: mocks.mutateConfig,
-        }
-  );
+  mocks.useQuery.mockImplementation((path: string) => {
+    if (path === '/sync/status') {
+      return { data: { enabled: false }, mutate: mocks.mutateStatus };
+    }
+    if (path === '/sync/repositories') {
+      return {
+        data: {
+          repositories: [
+            {
+              project: 'default',
+              displayName: 'Default',
+              enabled: false,
+              summary: SyncSummary.synced,
+            },
+          ],
+        },
+        mutate: mocks.mutateRepositories,
+      };
+    }
+    return {
+      data: {
+        enabled: false,
+        branch: '',
+        auth: { type: '' },
+        ...(source && { source }),
+      },
+      mutate: mocks.mutateConfig,
+    };
+  });
 }
 
 beforeEach(() => {
@@ -158,9 +175,26 @@ beforeEach(() => {
     },
     mutate: mocks.mutateConfig,
   };
-  mocks.useQuery.mockImplementation((path: string) =>
-    path === '/sync/status' ? statusQuery : configQuery
-  );
+  const repositoriesQuery = {
+    data: {
+      repositories: [
+        {
+          project: 'default',
+          displayName: 'Default',
+          enabled: true,
+          repository: 'repo',
+          branch: 'main',
+          summary: SyncSummary.pending,
+        },
+      ],
+    },
+    mutate: mocks.mutateRepositories,
+  };
+  mocks.useQuery.mockImplementation((path: string) => {
+    if (path === '/sync/status') return statusQuery;
+    if (path === '/sync/repositories') return repositoriesQuery;
+    return configQuery;
+  });
 });
 
 describe('GitSyncPage', () => {

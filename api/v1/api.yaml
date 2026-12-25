@@ -10472,6 +10472,29 @@ paths:
                 $ref: "#/components/schemas/Error"
 
   # Git Sync endpoints
+  /sync/repositories:
+    get:
+      summary: "List the Git sync of every project the caller can see"
+      description: "Returns the Git sync of each project the caller has a role in: its repository, branch, folder, last sync time, summary status, and error summary. While projects are off it lists the default Git sync alone. Naming a project with project answers 400: this path serves no single project. Credentials are never returned: repository omits the credentials its URL may carry."
+      operationId: "syncRepositories"
+      tags:
+        - "sync"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+      responses:
+        "200":
+          description: "Git sync of every visible project"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncRepositoriesResponse"
+        default:
+          description: "Unexpected error"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /sync/status:
     get:
       summary: "Get Git sync status"
@@ -27487,6 +27510,57 @@ components:
         - summary
         - items
         - counts
+
+    SyncRepositoriesResponse:
+      type: object
+      description: "The Git sync of every project the caller can see."
+      properties:
+        repositories:
+          type: array
+          description: "One entry per visible project, ordered by project name."
+          items:
+            $ref: "#/components/schemas/SyncRepository"
+      required:
+        - repositories
+
+    SyncRepository:
+      type: object
+      description: "The Git sync of one project the caller can see."
+      properties:
+        project:
+          type: string
+          description: "Name of the project whose Git sync this is."
+        displayName:
+          type: string
+          description: "Display name of the project, when it has one."
+        enabled:
+          type: boolean
+          description: "Whether Git sync is on for the project."
+        repository:
+          type: string
+          description: "The repository URL as shown, without the credentials its URL may carry. Empty while Git sync is off."
+        branch:
+          type: string
+          description: "The branch the project syncs. Empty while Git sync is off."
+        path:
+          type: string
+          description: "The folder of the repository the project syncs. Empty syncs the whole repository."
+        summary:
+          $ref: "#/components/schemas/SyncSummary"
+        lastSyncAt:
+          type: string
+          format: date-time
+          description: "When the project's Git sync last ran."
+        lastSyncStatus:
+          type: string
+          description: "Status of last sync (success/error)"
+        lastError:
+          type: string
+          description: "The error of the last failed sync, or why a Git sync that is on does not run."
+      required:
+        - project
+        - enabled
+        - summary
 
     SyncError:
       type: object
