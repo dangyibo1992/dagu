@@ -155,6 +155,7 @@ const operations = [
   'POST /dags/{fileName}/notifications/test',
   'DELETE /dags/{fileName}/pin',
   'PUT /dags/{fileName}/pin',
+  'GET /dags/{fileName}/readme',
   'POST /dags/{fileName}/rename',
   'GET /dags/{fileName}/run-history/availability',
   'GET /dags/{fileName}/run-history/events',
