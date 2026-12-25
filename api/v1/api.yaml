@@ -1879,6 +1879,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /dags/{fileName}/readme:
+    get:
+      summary: "Read the README beside a DAG"
+      description: "Returns the README.md that Git sync tracks in the same directory as the DAG's YAML file in the addressed project. The path is relative to the project's DAG directory and never names a file outside it."
+      operationId: "getDAGReadme"
+      tags:
+        - "dags"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/DAGFileName"
+      responses:
+        "200":
+          description: "The tracked README beside the DAG"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DAGReadme"
+        "403":
+          description: "The user may not read Git sync status"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "The DAG is not found, is not tracked by Git sync, or has no tracked README.md in its directory"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: "Generic error response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /dags/{fileName}/start:
     post:
       summary: "Create and execute a DAG-run from DAG"
@@ -19614,6 +19651,20 @@ components:
       required:
         - slot
         - status
+
+    DAGReadme:
+      type: object
+      description: "The README.md that Git sync tracks beside a DAG's YAML file. path is relative to the project's DAG directory and never names a file outside it."
+      properties:
+        path:
+          type: string
+          description: "The README path relative to the project's DAG directory, such as transforms/README.md"
+        content:
+          type: string
+          description: "The README content of the locally tracked copy"
+      required:
+        - path
+        - content
 
     Error:
       type: object

@@ -3625,6 +3625,12 @@ export const baseGerman = {
     'Beim Setzen des Ablaufs des alten Schlüssels kam keine Antwort, daher ist offen, ob er abläuft. Prüfen Sie den alten Schlüssel und löschen Sie ihn, sobald der neue verwendet wird.',
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'auth.builtin.service_accounts in der Serverkonfiguration legt dieses Konto und seinen Schlüssel fest. Hier lässt es sich nur abschalten und einschalten.',
+  'Workflow README': 'Workflow-README',
+  'Loading the workflow README...': 'Workflow-README wird geladen...',
+  'No README.md next to this workflow.': 'Keine README.md neben diesem Workflow.',
+  'You do not have permission to read this workflow README.':
+    'Sie dürfen das Workflow-README nicht lesen.',
+  'Failed to load the workflow README.': 'Das Workflow-README konnte nicht geladen werden.',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a

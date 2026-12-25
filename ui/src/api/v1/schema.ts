@@ -593,6 +593,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dags/{fileName}/readme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the README beside a DAG
+         * @description Returns the README.md that Git sync tracks in the same directory as the DAG's YAML file in the addressed project. The path is relative to the project's DAG directory and never names a file outside it.
+         */
+        get: operations["getDAGReadme"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dags/{fileName}/start": {
         parameters: {
             query?: never;
@@ -7293,6 +7313,13 @@ export interface components {
             trigger?: components["schemas"]["TriggerType"];
             /** @description Dates the slot's run gets, in declaration order; absent when the DAG declares none */
             dates?: components["schemas"]["RunDateValue"][];
+        };
+        /** @description The README.md that Git sync tracks beside a DAG's YAML file. path is relative to the project's DAG directory and never names a file outside it. */
+        DAGReadme: {
+            /** @description The README path relative to the project's DAG directory, such as transforms/README.md */
+            path: string;
+            /** @description The README content of the locally tracked copy */
+            content: string;
         };
         /** @description Generic error response object */
         Error: {
@@ -15764,6 +15791,61 @@ export interface operations {
                 content?: never;
             };
             /** @description DAG not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Generic error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getDAGReadme: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path: {
+                /** @description the name of the DAG file */
+                fileName: components["parameters"]["DAGFileName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tracked README beside the DAG */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DAGReadme"];
+                };
+            };
+            /** @description The user may not read Git sync status */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The DAG is not found, is not tracked by Git sync, or has no tracked README.md in its directory */
             404: {
                 headers: {
                     [name: string]: unknown;
