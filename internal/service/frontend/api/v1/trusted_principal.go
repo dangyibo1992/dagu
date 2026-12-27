@@ -11,6 +11,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/ir"
+	"github.com/dagucloud/dagu/v2/internal/project"
 )
 
 // errNoActiveUser reports that no active stored user has the given ID.
@@ -33,6 +34,18 @@ func (a *API) TrustedUserContext(ctx context.Context, userID string, source audi
 	user, err := a.authService.GetUser(ctx, userID)
 	if err != nil || user == nil || user.ID != userID || user.IsDisabled {
 		return nil, errNoActiveUser
+	}
+	// Card callbacks use the default project's run store directly, without
+	// HTTP project dispatch. Resolve its grant again for the bound account.
+	if a.config != nil && a.config.ProjectsEnabled {
+		if a.projectAccess == nil {
+			return nil, errInsufficientPermissions
+		}
+		access, err := a.projectAccess.Get(ctx, user, project.DefaultName)
+		if err != nil || access.Project.Deleting {
+			return nil, errInsufficientPermissions
+		}
+		ctx = withProjectScope(ctx, access)
 	}
 	source.SubjectType, source.SubjectID, source.SubjectName = "user", user.ID, user.Username
 	ctx = auth.WithUser(ctx, user)

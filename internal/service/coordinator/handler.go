@@ -755,7 +755,7 @@ func (h *Handler) Poll(ctx context.Context, req *coordinatorv1.PollRequest) (*co
 // It fails if no pollers are available or no workers match the selector
 func (h *Handler) Dispatch(ctx context.Context, req *coordinatorv1.DispatchRequest) (*coordinatorv1.DispatchResponse, error) {
 	ctx = h.eventContext(ctx)
-	if req.Task == nil {
+	if req.GetTask() == nil {
 		return nil, status.Error(codes.InvalidArgument, "task is required")
 	}
 	ctx, err := h.inProjectOf(ctx, req.Task.GetProject())
@@ -770,6 +770,28 @@ func (h *Handler) Dispatch(ctx context.Context, req *coordinatorv1.DispatchReque
 	}
 	if req.Task.AttemptId != "" && !dispatchAttemptIDPattern.MatchString(req.Task.AttemptId) {
 		return nil, status.Error(codes.InvalidArgument, "invalid task.AttemptId")
+	}
+	if req.Task.PreviousStatus != nil {
+		previous, err := convert.ProtoToDAGRunStatus(req.Task.PreviousStatus)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid previous status of the task: "+err.Error())
+		}
+		if req.Task.Operation == coordinatorv1.Operation_OPERATION_RETRY {
+			if err := previous.ValidateRetryInputs(req.Task.Params, req.Task.ParallelItem); err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+		}
+	}
+	if err := h.restoreWaitingBundle(ctx, req.Task); err != nil {
+		// A reply may have been lost after a resumed child already started a
+		// new attempt. A confirmed repeat needs no new copy of the files.
+		if h.dispatchTaskStore != nil && h.stores(ctx).DAGRunRepository != nil {
+			if admitted, checkErr := h.admittedRepeat(ctx, req.Task, true); checkErr == nil && admitted {
+				return &coordinatorv1.DispatchResponse{}, nil
+			}
+		}
+		h.releaseAdmissionToken(ctx, admissionToken)
+		return nil, err
 	}
 	if err := h.ensureWorkspaceBundle(ctx, req.Task); err != nil {
 		return nil, err
@@ -1053,17 +1075,18 @@ func taskDefinitionLoadOptions(task *coordinatorv1.Task) []spec.LoadOption {
 // those of the run it retries.
 func taskDefinitionLoadOptionsWithParams(task *coordinatorv1.Task) ([]spec.LoadOption, error) {
 	loadOpts := append(taskDefinitionLoadOptions(task), spec.WithQueue(task.QueueName))
+	previous, err := retriedStatus(task)
+	if err != nil {
+		return nil, err
+	}
+	if err := previous.ValidateRetryInputs(task.Params, task.ParallelItem); err != nil {
+		return nil, err
+	}
 	if task.Params != "" {
 		return append(loadOpts, spec.WithParams(task.Params)), nil
 	}
-	if task.Operation == coordinatorv1.Operation_OPERATION_RETRY && task.PreviousStatus != nil {
-		previousStatus, err := convert.ProtoToDAGRunStatus(task.PreviousStatus)
-		if err != nil {
-			return nil, fmt.Errorf("decode previous task status: %w", err)
-		}
-		if previousStatus != nil && len(previousStatus.ParamsList) > 0 {
-			loadOpts = append(loadOpts, spec.WithParams(spec.QuoteRuntimeParams(previousStatus.ParamsList, nil)))
-		}
+	if len(previous.ParamsList) > 0 {
+		loadOpts = append(loadOpts, spec.WithParams(spec.QuoteRuntimeParams(previous.ParamsList, nil)))
 	}
 	return loadOpts, nil
 }
@@ -1141,7 +1164,7 @@ func queueDispatchStatusForTask(task *coordinatorv1.Task) (*ir.DAGRunStatus, err
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode previous task status: %w", err)
 	}
-	if status == nil || status.Status != ir.Queued {
+	if status.Status != ir.Queued {
 		return nil, nil
 	}
 	return status, nil
@@ -1223,6 +1246,17 @@ func (h *Handler) createAttemptForTask(ctx context.Context, task *coordinatorv1.
 				statusLabel = existingStatus.Status.String()
 			}
 			return nil, staleQueueDispatchError("latest attempt is " + statusLabel)
+		}
+	}
+	// Recheck the checkpoint under the run lock. Dropping Resume from a
+	// caller's previous status must not turn an approval into a fresh retry.
+	if existingStatus != nil && resumesWaitingBundle(existingStatus) &&
+		(existingStatus.WaitingBundle != nil || task.WorkspaceBundleDigest != "") {
+		previous, err := retriedStatus(task)
+		saved := existingStatus.WaitingBundle
+		if err != nil || !resumesWaitingBundle(previous) || previous.AttemptID != existingAttempt.ID() ||
+			saved == nil || saved.Digest != task.WorkspaceBundleDigest || saved.DAGPath != task.WorkspaceBundleDagPath {
+			return nil, staleQueueDispatchError("reviewed workspace changed")
 		}
 	}
 	// A fresh start has no queue identity; an existing run keeps the queue it
@@ -1727,52 +1761,53 @@ func (h *Handler) dispatchOutstanding(ctx context.Context, attemptKey string, fr
 // writeInitialStatus writes an initial NotStarted status to the attempt.
 // This ensures the status file is not empty when read before the worker reports its first status.
 func (h *Handler) writeInitialStatus(ctx context.Context, attempt dagrun.Attempt, task *coordinatorv1.Task, dagName string, root ir.DAGRunRef, labels []string) error {
-	nodeList, err := retriedNodeList(task)
+	previous, err := retriedStatus(task)
 	if err != nil {
 		return err
 	}
 	initialStatus := ir.DAGRunStatus{
-		Name:             dagName,
-		DAGRunID:         task.DagRunId,
-		AttemptID:        attempt.ID(),
-		AttemptKey:       task.AttemptKey,
-		Status:           ir.NotStarted,
-		StartedAt:        stringutil.FormatTime(time.Now().UTC()),
-		Root:             root,
-		Labels:           labels,
-		TriggerActor:     task.TriggerActor,
-		TriggerType:      ir.ParseTriggerType(task.TriggerType),
-		ScheduleTime:     task.ScheduleTime,
-		IntervalStart:    task.IntervalStart,
-		NextScheduledAt:  task.NextScheduledAt,
-		ScheduleTimezone: task.ScheduleTimezone,
-		DefinitionID:     task.DefinitionId,
-		ProfileName:      task.ProfileName,
-		TargetNodes:      task.TargetNodes,
-		NodeList:         nodeList,
+		Name:               dagName,
+		DAGRunID:           task.DagRunId,
+		AttemptID:          attempt.ID(),
+		AttemptKey:         task.AttemptKey,
+		Status:             ir.NotStarted,
+		StartedAt:          stringutil.FormatTime(time.Now().UTC()),
+		Root:               root,
+		Labels:             labels,
+		TriggerActor:       task.TriggerActor,
+		TriggerType:        ir.ParseTriggerType(task.TriggerType),
+		ScheduleTime:       task.ScheduleTime,
+		IntervalStart:      task.IntervalStart,
+		NextScheduledAt:    task.NextScheduledAt,
+		ScheduleTimezone:   task.ScheduleTimezone,
+		DefinitionID:       task.DefinitionId,
+		ProfileName:        task.ProfileName,
+		TargetNodes:        task.TargetNodes,
+		MaskedParams:       previous.MaskedParams,
+		MaskedParallelItem: previous.MaskedParallelItem,
 		// Only a run bound to a worker node names its node in the task.
 		BoundWorker: task.BoundNode,
 		// Every step's model usage is recorded from the start.
 		ModelUsageRecorded: true,
 	}
+	// Preserve a narrowed run even if the worker never reports a status.
+	if len(task.TargetNodes) > 0 {
+		initialStatus.NodeList = previous.NodeList
+	}
 	return attempt.Write(ctx, initialStatus)
 }
 
-// retriedNodeList returns the record of the node list that a retry of a
-// narrowed run continues, so an attempt lost before its agent writes a
-// status keeps it.
-func retriedNodeList(task *coordinatorv1.Task) (*ir.NodeListRecord, error) {
-	if len(task.TargetNodes) == 0 || task.Operation != coordinatorv1.Operation_OPERATION_RETRY || task.PreviousStatus == nil {
-		return nil, nil
+// retriedStatus returns the status of the run that task retries, which is
+// empty when task starts a run.
+func retriedStatus(task *coordinatorv1.Task) (*ir.DAGRunStatus, error) {
+	if task.Operation != coordinatorv1.Operation_OPERATION_RETRY || task.PreviousStatus == nil {
+		return &ir.DAGRunStatus{}, nil
 	}
 	previous, err := convert.ProtoToDAGRunStatus(task.PreviousStatus)
 	if err != nil {
 		return nil, fmt.Errorf("decode previous task status: %w", err)
 	}
-	if previous == nil {
-		return nil, nil
-	}
-	return previous.NodeList, nil
+	return previous, nil
 }
 
 // applyTaskWorkerSelector records the selector the task was dispatched with in
@@ -3341,7 +3376,7 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 	if h.stores(ctx).DAGRunRepository == nil {
 		return nil, status.Error(codes.FailedPrecondition, "status reporting not configured: DAG run storage not available")
 	}
-	if req.Status == nil {
+	if req.GetStatus() == nil {
 		return nil, status.Error(codes.InvalidArgument, "status is required")
 	}
 
@@ -3350,6 +3385,8 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 	if convErr != nil {
 		return nil, status.Error(codes.InvalidArgument, "failed to convert status: "+convErr.Error())
 	}
+	// Only an authenticated claim can identify the files of a checkpoint.
+	dagRunStatus.WaitingBundle = nil
 	if len(dagRunStatus.Labels) == 0 {
 		dagRunStatus.Labels = splitTaskLabels(req.Labels)
 	}
@@ -3458,6 +3495,17 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 		return nil, status.Error(codes.Internal, "failed to resolve artifact path: "+err.Error())
 	}
 	h.keepLegacyLogPaths(ctx, latestStatus, dagRunStatus)
+	// Older workers can echo live retry inputs without the masking flags.
+	// Keep the safe display values for both status and output metadata.
+	if latestStatus.MaskedParams && !dagRunStatus.MaskedParams {
+		dagRunStatus.MaskedParams = true
+		dagRunStatus.Params = latestStatus.Params
+		dagRunStatus.ParamsList = slices.Clone(latestStatus.ParamsList)
+	}
+	if latestStatus.MaskedParallelItem && !dagRunStatus.MaskedParallelItem {
+		dagRunStatus.MaskedParallelItem = true
+		dagRunStatus.ParallelItem = latestStatus.ParallelItem
+	}
 	if len(latestStatus.Labels) > 0 {
 		dagRunStatus.Labels = append([]string(nil), latestStatus.Labels...)
 	}
@@ -3495,6 +3543,15 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 	}
 
 	attempt := latestAttempt
+	// A terminal report may be repeated after the lease has been released.
+	// It cannot cancel the binding needed for a parent-managed step retry.
+	if leaseMissing && latestStatus.Status.IsTerminal() && latestStatus.Status == dagRunStatus.Status {
+		dagRunStatus.WaitingBundle = latestStatus.WaitingBundle
+	}
+	if err := h.keepWaitingBundle(ctx, attempt, dagRunStatus, activeLease); err != nil {
+		logger.Error(ctx, "Failed to save the files of a waiting run", tag.RunID(dagRunStatus.DAGRunID), tag.Error(err))
+		return nil, status.Error(codes.Internal, "failed to save the files of a waiting run")
+	}
 	if dagRunStatus.Status == ir.Waiting {
 		h.closeCachedAttemptForRun(ctx, context.WithoutCancel(ctx), dagRunStatus.DAGRunID, latestAttempt.ID())
 		persisted, swapped, err := h.stores(ctx).DAGRunRepository.CompareAndSwapLatestAttemptStatus(

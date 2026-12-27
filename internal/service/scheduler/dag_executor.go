@@ -238,6 +238,9 @@ func (e *DAGExecutor) executeDAG(
 	if err := validateDispatchOperation(operation); err != nil {
 		return err
 	}
+	if err := previousStatus.ValidateRetryInputs("", ""); err != nil {
+		return err
+	}
 
 	triggerActor := ""
 	if previousStatus != nil {

@@ -7,12 +7,24 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/dagucloud/dagu/v2/internal/connection"
+	frontendauth "github.com/dagucloud/dagu/v2/internal/service/frontend/auth"
 )
+
+func TestTunnelOrigin(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/v1/oauth-apps", nil)
+	r.RemoteAddr = "127.0.0.1:50000"
+	for _, client := range []netip.AddrPort{{}, netip.MustParseAddrPort("203.0.113.1:8080")} {
+		ctx := frontendauth.WithTunnelClient(r.Context(), client)
+		assert.Empty(t, localOrigin(r.WithContext(ctx)))
+	}
+}
 
 // A request to localhost or a loopback address gives its origin, with the
 // base path, as the usable public URL when the server has none, also from
@@ -46,6 +58,7 @@ func TestLocalhostPublicURL(t *testing.T) {
 	assert.Empty(t, publicURL(a, "127.0.0.1:8080", local, map[string]string{"X-Forwarded-For": "192.0.2.10"}), "a proxy that says so")
 	assert.Empty(t, publicURL(a, "127.0.0.1:8080", local, map[string]string{"X-Forwarded-Server": "proxy.example.com"}), "any X-Forwarded- header")
 	assert.Empty(t, publicURL(a, "127.0.0.1:8080", local, map[string]string{"X-Real-IP": "192.0.2.10"}), "a proxy that names the client")
+	assert.Empty(t, publicURL(a, "127.0.0.1:8080", local, map[string]string{"True-Client-IP": "192.0.2.10"}), "a CDN that names the client")
 	assert.Empty(t, publicURL(a, "127.0.0.1:8080", local, map[string]string{"Referer": "https://dagu.example.com/connections"}), "a proxy that rewrote Host")
 	assert.Empty(t, publicURL(a, "127.0.0.1:8080", local, map[string]string{"Origin": "https://dagu.example.com"}), "a proxy that rewrote Host")
 

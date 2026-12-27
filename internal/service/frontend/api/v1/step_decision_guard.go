@@ -6,7 +6,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 
+	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 )
 
@@ -27,8 +30,8 @@ var errStepWaitChanged = errors.New("the step waits for approval again as a new 
 // latest state and the waiting step. A caller that decides for a person who
 // saw one particular wait of a step, such as a card in a chat, sets one so
 // the decision cannot land on a later wait of the same step that began
-// between the caller's check and the write. Without a guard the handlers
-// decide whatever wait is current, as they do for the web UI.
+// between the caller's check and the write. Web requests can separately
+// identify the iteration the reviewer saw.
 func WithStepDecisionGuard(ctx context.Context, guard StepDecisionGuard) context.Context {
 	if guard == nil {
 		return ctx
@@ -47,4 +50,41 @@ func checkStepDecisionGuard(ctx context.Context, status *ir.DAGRunStatus, node *
 		return errStepWaitChanged
 	}
 	return nil
+}
+
+var errReviewChanged = errors.New("the reviewed step has run again. Refresh and review the new result before deciding")
+
+// compareAndSwapApproval validates the review under the same lock as the
+// decision. A push-back can leave both the run and the step waiting again.
+func (a *API) compareAndSwapApproval(
+	ctx context.Context, ref ir.DAGRunRef, status *ir.DAGRunStatus,
+	stepName string, reviewed *int, decide func(*ir.DAGRunStatus, *ir.Node) error,
+) (*ir.DAGRunStatus, bool, error) {
+	if reviewed != nil && *reviewed < 0 {
+		return nil, false, badRequest("expectedIteration must be non-negative")
+	}
+	updated, swapped, err := a.compareAndSwapManualStatus(ctx, ref, status, func(latest *ir.DAGRunStatus) error {
+		idx := findStepByName(latest.Nodes, stepName)
+		if idx < 0 {
+			return fmt.Errorf("step %s not found in DAG %s", stepName, latest.Name)
+		}
+		node := latest.Nodes[idx]
+		if err := requireApprovalNode(node, stepName); err != nil {
+			return err
+		}
+		if node.Status != ir.NodeWaiting {
+			return fmt.Errorf("step %s is not waiting for approval (status: %s)", stepName, node.Status)
+		}
+		if reviewed != nil && *reviewed != node.ApprovalIteration {
+			return errReviewChanged
+		}
+		if err := checkStepDecisionGuard(ctx, latest, node); err != nil {
+			return err
+		}
+		return decide(latest, node)
+	})
+	if errors.Is(err, errReviewChanged) {
+		return nil, false, &Error{HTTPStatus: http.StatusConflict, Code: api.ErrorCodeConflict, Message: errReviewChanged.Error()}
+	}
+	return updated, swapped, err
 }

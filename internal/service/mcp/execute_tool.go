@@ -111,7 +111,7 @@ func executeToolInputSchema() json.RawMessage {
 			"action": {
 				"type": "string",
 				"enum": ["start", "enqueue", "retry", "stop", "approve", "reject", "push_back", "backfill", "backfill_resume", "backfill_cancel", "add_worker", "upgrade"],
-				"description": "Execution action. approve, reject, and push_back decide a step that waits for a person: an approval gate or a human task, as listed under the steps of dagu_read target=run. approve completes a human task; human tasks cannot be rejected. backfill plans and submits runs of the DAG for past schedule slots, oldest first; backfill_resume runs again a backfill's slots that have not succeeded; backfill_cancel cancels one. add_worker, admin only, returns whether the coordinators accept workers from other hosts and what to change, and with address creates a worker invite once they do; it takes no name. upgrade, admin only, upgrades Dagu to the latest release and restarts it; it takes no other field."
+				"description": "Execution action. approve, reject, and push_back decide a step that waits for a person: an approval gate or a human task, as listed under the steps of dagu_read target=run. approve completes a human task; human tasks cannot be rejected. backfill plans and submits runs of the DAG for past schedule slots, oldest first; backfill_resume runs again a backfill's slots that have not succeeded; backfill_cancel cancels one. add_worker, admin only, returns whether the coordinators accept workers from other hosts and what to change, and with address creates a worker invite once they do; it takes no name. upgrade is unavailable on this fork. Admins can read dagu_read target=upgrade for manual deployment guidance."
 			},
 			"targetType": {
 				"type": "string",

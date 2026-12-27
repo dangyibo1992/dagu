@@ -340,14 +340,17 @@ func (r *Runner) dispatchRetryWithStatus(
 	return nil
 }
 
-func (r *Runner) buildStartTask(req executor.SubWorkflowRequest) (*dispatch.DispatchTask, error) {
-	params := req.Params
+func childTaskParams(req executor.SubWorkflowRequest) string {
 	// A command step's child loads the parent's definition, so it takes the
 	// parent run's param values.
 	if req.NodeStep != "" && req.ParentDAG != nil {
-		params = strings.Join(spec.QuoteRuntimeParams(req.ParentDAG.Params, req.ParentDAG.ParamDefs), " ")
+		return strings.Join(spec.QuoteRuntimeParams(req.ParentDAG.Params, req.ParentDAG.ParamDefs), " ")
 	}
-	opts, err := r.taskOptions(req, executor.WithTaskParams(params), executor.WithTriggerType(ir.TriggerTypeSubDAG))
+	return req.Params
+}
+
+func (r *Runner) buildStartTask(req executor.SubWorkflowRequest) (*dispatch.DispatchTask, error) {
+	opts, err := r.taskOptions(req, executor.WithTaskParams(childTaskParams(req)), executor.WithTriggerType(ir.TriggerTypeSubDAG))
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +371,14 @@ func (r *Runner) buildRetryTask(
 	bypassPreconditions bool,
 ) (*dispatch.DispatchTask, error) {
 	extra := []executor.TaskOption{executor.WithPreviousStatus(previousStatus)}
+	params := childTaskParams(req)
+	if err := previousStatus.ValidateRetryInputs(params, req.ParallelItem); err != nil {
+		return nil, err
+	}
+	if previousStatus != nil && previousStatus.MaskedParams {
+		// Keep the display-only ParamsList intact and send fresh inputs separately.
+		extra = append(extra, executor.WithTaskParams(params))
+	}
 	if stepName != "" {
 		extra = append(extra, executor.WithStep(stepName))
 	}
@@ -397,15 +408,16 @@ func (r *Runner) buildRetryTask(
 // values with the task anyway, and no other secret of the parent run
 // (Spec 103).
 func withCarriedSecrets(task *dispatch.DispatchTask, req executor.SubWorkflowRequest) *dispatch.DispatchTask {
-	texts := append([]string{task.Params, task.ParallelItem, req.Params}, task.PassedEnv...)
-	if req.NodeStep != "" && req.ParentDAG != nil {
+	texts := append([]string{task.Params, task.ParallelItem}, task.PassedEnv...)
+	if task.Params != "" && req.NodeStep != "" && req.ParentDAG != nil {
 		texts = append(texts, req.ParentDAG.Params...)
 	}
-	if task.PreviousStatus != nil {
-		texts = append(texts, task.PreviousStatus.Params)
+	if prev := task.PreviousStatus; prev != nil {
+		texts = append(texts, prev.Params, prev.ParallelItem)
+		texts = append(texts, prev.ParamsList...)
 	}
 	for _, secret := range req.ParentSecrets {
-		masker := masking.NewValueMasker([]string{secret})
+		masker := masking.NewValueMaskerWithJSON([]string{secret})
 		if slices.ContainsFunc(texts, masker.Matches) {
 			task.ParentSecrets = append(task.ParentSecrets, secret)
 		}

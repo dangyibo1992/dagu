@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
+	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/humantask"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
@@ -302,6 +303,16 @@ func TestRunHumanTaskCompleteTimeoutSaysToWait(t *testing.T) {
 	err := runHumanTaskCompleteWith(fixture.ctx, []string{"human-task-test"}, fixture.deps())
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.ErrorContains(t, err, "; wait 30 seconds, then run the same completion command again to retry")
+}
+
+func TestMissingReviewedFiles(t *testing.T) {
+	fixture := newHumanTaskCompleteFixture(t, nil, false)
+	fixture.queue.enqueueErrors = []error{dispatch.ErrMissingWaitingBundle}
+	err := runHumanTaskCompleteWith(fixture.ctx, []string{"human-task-test"}, fixture.deps())
+	require.ErrorIs(t, err, dispatch.ErrMissingWaitingBundle)
+	assert.ErrorContains(t, err, "was completed")
+	assert.ErrorContains(t, err, "start a new run")
+	assert.NotContains(t, err.Error(), "same completion command")
 }
 
 func TestRunHumanTaskCompleteContinuesWhenOSUserLookupFails(t *testing.T) {

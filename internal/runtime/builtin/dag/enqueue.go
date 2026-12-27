@@ -269,7 +269,7 @@ func (e *enqueueExecutor) enqueueOne(ctx context.Context, runParams executor.Run
 			tag.SubDAG(dagCopy.Name),
 			tag.SubRunID(runParams.RunID),
 			tag.Queue(queueName),
-			slog.Any("params", dagCopy.Params),
+			slog.Int("paramCount", len(dagCopy.Params)),
 		)
 	}
 

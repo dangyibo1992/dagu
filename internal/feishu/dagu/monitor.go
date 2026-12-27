@@ -425,15 +425,24 @@ func (m *Monitor) reconcileCard(ctx context.Context, settings opssettings.Feishu
 	}
 	target := b.Waiting.Target
 	phase := d.Phase
-	if status != nil && status.AttemptID == target.AttemptID {
+	// A push-back can reopen the step within the same run attempt. Never
+	// put a later review's prompt, outcome or terminal phase on the old card.
+	var prompt string
+	if status != nil {
+		node, err := status.NodeByName(target.StepName)
+		if err != nil || node == nil || waitingID(status, node) != b.Waiting.ID {
+			status = nil
+		} else {
+			prompt = approvalPrompt(node)
+		}
+	}
+	if status != nil {
 		switch {
 		case status.Status.IsTerminal():
 			phase = finalPhase(status.Status)
 		case d.Outcome == feishu.OutcomeApproved && status.Status != ir.Waiting:
 			phase = feishu.PhaseResuming
 		}
-	} else {
-		status = nil
 	}
 	if phase != d.Phase {
 		if err := m.cfg.Cards.Advance(ctx, reference, phase); err != nil {
@@ -454,19 +463,7 @@ func (m *Monitor) reconcileCard(ctx context.Context, settings opssettings.Feishu
 		res.Status = feishu.StatusSuperseded
 		res.Reason = settledReason(status, target.StepName)
 	}
-	return m.cfg.Sender.UpdateCard(ctx, reference, m.cardDisplay(status, target), res)
-}
-
-// cardDisplay is what the card of a target shows, with the approval prompt
-// the run's current attempt carries for the step, when it does.
-func (m *Monitor) cardDisplay(status *ir.DAGRunStatus, target feishu.Target) feishu.CardDisplay {
-	prompt := ""
-	if status != nil && status.AttemptID == target.AttemptID {
-		if node, err := status.NodeByName(target.StepName); err == nil && node != nil {
-			prompt = approvalPrompt(node)
-		}
-	}
-	return m.display(prompt, target)
+	return m.cfg.Sender.UpdateCard(ctx, reference, m.display(prompt, target), res)
 }
 
 // Retry from current Dagu state and permissions, never from cached content.

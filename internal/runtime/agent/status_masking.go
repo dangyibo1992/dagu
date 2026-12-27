@@ -17,12 +17,30 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/ir"
 )
 
+func (a *Agent) displayParams(params []string) []string {
+	if masker := a.statusSecretMasker(); masker != nil {
+		return maskStrings(masker, params)
+	}
+	return params
+}
+
 func (a *Agent) maskStatusSecrets(status *ir.DAGRunStatus) {
 	masker := a.statusSecretMasker()
 	if masker == nil {
 		return
 	}
 
+	// The builder shares ParamsList with the live DAG. Only the parent
+	// can supply fresh child arguments on retry. Root inputs remain replayable.
+	if !status.Parent.Zero() || !a.parentDAGRun.Zero() {
+		params := masker.MaskString(status.Params)
+		list := maskStrings(masker, status.ParamsList)
+		status.MaskedParams = status.MaskedParams || params != status.Params || !slices.Equal(list, status.ParamsList)
+		status.Params, status.ParamsList = params, list
+		item := masker.MaskString(status.ParallelItem)
+		status.MaskedParallelItem = status.MaskedParallelItem || item != status.ParallelItem
+		status.ParallelItem = item
+	}
 	for _, node := range status.Nodes {
 		maskNodeSecrets(masker, node)
 	}
@@ -100,30 +118,11 @@ func newStatusSecretMasker(secretEnvs []string) *masking.Masker {
 	}
 	secrets := make([]string, 0, len(secretEnvs))
 	for _, env := range secretEnvs {
-		secrets = append(secrets, env)
-		name, value, ok := strings.Cut(env, "=")
-		if !ok || value == "" {
-			continue
-		}
-		for _, escapeHTML := range []bool{true, false} {
-			if escaped := jsonStringBody(value, escapeHTML); escaped != value {
-				secrets = append(secrets, name+"="+escaped)
-			}
+		if _, value, ok := strings.Cut(env, "="); ok && value != "" {
+			secrets = append(secrets, value)
 		}
 	}
-	return masking.NewMasker(masking.SourcedEnvVars{Secrets: secrets})
-}
-
-// jsonStringBody returns value encoded as a JSON string, without the quotes.
-func jsonStringBody(value string, escapeHTML bool) string {
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(escapeHTML)
-	if err := encoder.Encode(value); err != nil {
-		return value
-	}
-	encoded := strings.TrimSuffix(buf.String(), "\n")
-	return encoded[1 : len(encoded)-1]
+	return masking.NewValueMaskerWithJSON(secrets)
 }
 
 func maskNodeSecrets(masker *masking.Masker, node *ir.Node) {
@@ -133,6 +132,8 @@ func maskNodeSecrets(masker *masking.Masker, node *ir.Node) {
 	node.Step = maskStepSecrets(masker, node.Step)
 	node.Error = masker.MaskString(node.Error)
 	node.StatusDetails = maskNodeStatusDetails(masker, node.StatusDetails)
+	node.SubRuns = maskSubRuns(masker, node.SubRuns)
+	node.SubRunsRepeated = maskSubRuns(masker, node.SubRunsRepeated)
 	// A node is masked on every status write, and text masked earlier no
 	// longer changes, so the record starts from the earlier one.
 	masked := node.MaskedOutputs.Clone()
@@ -185,6 +186,17 @@ func maskNodeStatusDetails(masker *masking.Masker, details []ir.NodeStatusDetail
 	masked := append([]ir.NodeStatusDetail(nil), details...)
 	for i := range masked {
 		masked[i].Label = masker.MaskString(masked[i].Label)
+	}
+	return masked
+}
+
+// maskSubRuns masks what a step passed to its child runs. The status only shows
+// these values. A retry must recover masked inputs from the parent step.
+func maskSubRuns(masker *masking.Masker, runs []ir.SubDAGRun) []ir.SubDAGRun {
+	masked := slices.Clone(runs)
+	for i := range masked {
+		masked[i].Params = masker.MaskString(masked[i].Params)
+		masked[i].ParallelItem = masker.MaskString(masked[i].ParallelItem)
 	}
 	return masked
 }

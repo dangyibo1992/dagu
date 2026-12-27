@@ -382,6 +382,11 @@ func (m *StateManager) Save(state *State) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// A caller can be saving edits made directly to the cached state.
+	// On failure the next reader must reload the last persisted baseline.
+	if state == m.state {
+		m.state = nil
+	}
 	// Ensure directory exists
 	dir := filepath.Dir(m.statePath)
 	if err := os.MkdirAll(dir, 0750); err != nil {

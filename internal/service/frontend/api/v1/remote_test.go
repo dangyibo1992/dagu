@@ -123,7 +123,7 @@ func TestRemoteDAGEnvRedaction(t *testing.T) {
 	}{
 		{name: "details", method: http.MethodGet, path: "/api/v1/dags/demo", role: auth.RoleViewer, remote: body, status: http.StatusOK, want: masked},
 		{name: "spec", method: http.MethodGet, path: "/api/v1/dags/demo/spec", role: auth.RoleOperator, remote: body, status: http.StatusOK, want: masked},
-		{name: "validation", method: http.MethodPost, path: "/api/v1/dags/validate", role: auth.RoleViewer, remote: body, status: http.StatusOK, want: masked},
+		{name: "validation", method: http.MethodPost, path: "/api/v1/dags/validate", role: auth.RoleViewer, remote: body, status: http.StatusForbidden},
 		{name: "developer", method: http.MethodGet, path: "/api/v1/dags/demo", role: auth.RoleDeveloper, remote: body, status: http.StatusOK, want: body},
 		{name: "invalid env", method: http.MethodGet, path: "/api/v1/dags/demo", role: auth.RoleViewer, remote: `{"dag":{"env":"TOKEN=secret"}}`, status: http.StatusBadGateway},
 	} {
@@ -196,6 +196,10 @@ func TestRemoteNodeAuthorization(t *testing.T) {
 		{name: "run permission applies to admins", method: http.MethodPost, path: "/api/v1/dags/deploy/start", user: admin, permissions: writeOnly},
 		{name: "operator cannot edit a spec", method: http.MethodPut, path: "/api/v1/dags/deploy/spec", user: operator, permissions: writeAndRun},
 		{name: "developer edits a spec", method: http.MethodPut, path: "/api/v1/dags/deploy/spec", user: developer, permissions: writeAndRun, wantCall: true},
+		{name: "viewer cannot validate", method: http.MethodPost, path: "/api/v1/dags/validate", user: viewer, permissions: writeOnly},
+		{name: "operator cannot validate", method: http.MethodPost, path: "/api/v1/dags/validate", user: operator, permissions: writeOnly},
+		{name: "developer validates", method: http.MethodPost, path: "/api/v1/dags/validate", user: developer, permissions: writeOnly, wantCall: true},
+		{name: "validation needs write permission", method: http.MethodPost, path: "/api/v1/dags/validate", user: admin, permissions: map[config.Permission]bool{config.PermissionRunDAGs: true}},
 		{name: "inline spec needs run permission", method: http.MethodPost, path: "/api/v1/dag-runs", user: developer, permissions: writeOnly},
 		{name: "operator previews a run", method: http.MethodPost, path: "/api/v1/dags/deploy/start-preview", user: operator, permissions: writeAndRun, wantCall: true},
 		{name: "viewer cannot preview a run", method: http.MethodPost, path: "/api/v1/dags/deploy/start-preview", user: viewer, permissions: writeAndRun},
@@ -252,6 +256,29 @@ func TestRemoteNodeAuthorization(t *testing.T) {
 				assert.Equal(t, http.StatusForbidden, status)
 			}
 		})
+	}
+}
+
+// A project grant belongs to a local project ID. It cannot authorize a
+// request sent as the remote node's stored credential.
+func TestRemoteNodeProjectOnly(t *testing.T) {
+	t.Parallel()
+	u := &auth.User{Role: auth.RoleNone, WorkspaceAccess: auth.AllWorkspaceAccess(),
+		ProjectGrants: []auth.ProjectGrant{{ProjectID: "payments", Role: auth.RoleDeveloper}}}
+	var called atomic.Bool
+	router := remoteNodeRouter(t, &API{
+		config: &config.Config{ProjectsEnabled: true, Server: config.Server{
+			APIBasePath: "/api/v1", Auth: config.Auth{Mode: config.AuthModeBuiltin},
+		}},
+		authService: remoteSyncAuthService{user: u},
+	}, recordingRemoteNode(&called))
+	for _, suffix := range []string{"", "&project=payments", "&project=infra"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/dags?remoteNode=edge"+suffix, nil)
+		request.Header.Set("Authorization", "Bearer caller-token")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		assert.Equal(t, http.StatusForbidden, recorder.Code, suffix)
+		assert.False(t, called.Load(), suffix)
 	}
 }
 
@@ -496,6 +523,10 @@ func TestRemoteNodeStreamAuthorization(t *testing.T) {
 	}{
 		{name: "local stream", query: "", user: scoped, wantNext: true},
 		{name: "viewer opens a remote stream", query: "?remoteNode=edge", user: viewer, wantNext: true},
+		{name: "project-only user cannot open a remote stream", query: "?remoteNode=edge", user: &auth.User{
+			WorkspaceAccess: auth.AllWorkspaceAccess(),
+			ProjectGrants:   []auth.ProjectGrant{{ProjectID: "payments", Role: auth.RoleDeveloper}},
+		}},
 		{name: "scoped user cannot open a remote stream", query: "?remoteNode=edge", user: scoped},
 	}
 

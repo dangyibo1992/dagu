@@ -13,9 +13,8 @@ import (
 	"github.com/dagucloud/dagu/v2/conformance/harness"
 )
 
-// dagu upgrade leaves an install with an install-owner marker to its owner:
-// it names the owner's way to update and changes nothing, neither the binary
-// nor the profile, which it does not open.
+// dagu upgrade identifies the install owner and requires manual deployment
+// without modifying the binary or opening the profile.
 func TestUpgradeRefusesOwnedInstall(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -25,10 +24,10 @@ func TestUpgradeRefusesOwnedInstall(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "dagu")
 
 	owners := []struct{ marker, message string }{
-		{"desktop", "Installed with Dagu Desktop. Update from Dagu Desktop."},
-		{"apt", "Installed with apt. Update with apt."},
-		{"dnf", "Installed with dnf. Update with dnf."},
-		{"managed-copy", "Managed by Dagu Desktop. Update from Dagu Desktop."},
+		{"desktop", "Installed with Dagu Desktop."},
+		{"apt", "Installed with apt."},
+		{"dnf", "Installed with dnf."},
+		{"managed-copy", "Managed by Dagu Desktop."},
 	}
 	for _, owner := range owners {
 		t.Run(owner.marker, func(t *testing.T) {
@@ -36,7 +35,8 @@ func TestUpgradeRefusesOwnedInstall(t *testing.T) {
 
 			result := harness.NewRunner(t).WithBinary(binary).RunWithEnv([]string{"DAGU_HOME=" + home}, "upgrade")
 			result.ExpectExitCode(1)
-			result.ExpectStderrContains(owner.message)
+			result.ExpectStderrContains(owner.message + " This independent Dagu fork")
+			result.ExpectStderrContains("Deploy a reviewed build of this fork manually.")
 		})
 	}
 
@@ -61,5 +61,6 @@ func TestUpgradeRefusesAppBundleInstall(t *testing.T) {
 
 	result := harness.NewRunner(t).WithBinary(binary).RunWithEnv([]string{"DAGU_HOME=" + filepath.Join(t.TempDir(), "dagu")}, "upgrade")
 	result.ExpectExitCode(1)
-	result.ExpectStderrContains("Installed with Dagu Desktop. Update from Dagu Desktop.")
+	result.ExpectStderrContains("Installed with Dagu Desktop. This independent Dagu fork")
+	result.ExpectStderrContains("Deploy a reviewed build of this fork manually.")
 }

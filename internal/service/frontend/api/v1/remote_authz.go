@@ -49,7 +49,7 @@ var errRemoteNodeOperationUnavailable = &Error{
 // remoteNodeOperationAccess mirrors the permission each local handler
 // enforces, keyed by OpenAPI operation ID.
 var remoteNodeOperationAccess = map[string]remoteNodeAccess{
-	// Reads that every signed-in user can make locally.
+	// Reads available to any server-wide role.
 	"ListArtifacts":                   remoteNodeAccessRead,
 	"GetCurrentUser":                  remoteNodeAccessRead,
 	"ListCalendars":                   remoteNodeAccessRead,
@@ -105,7 +105,6 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"GetAllDAGLabels":                 remoteNodeAccessRead,
 	"SearchDAGs":                      remoteNodeAccessRead,
 	"GetAllDAGTags":                   remoteNodeAccessRead,
-	"ValidateDAGSpec":                 remoteNodeAccessRead,
 	"GetDAGDetails":                   remoteNodeAccessRead,
 	"GetDAGMissedSlots":               remoteNodeAccessRead,
 	"GetDAGDAGRunHistory":             remoteNodeAccessRead,
@@ -196,6 +195,7 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"DeleteDAG":                remoteNodeAccessWrite,
 	"RenameDAG":                remoteNodeAccessWrite,
 	"UpdateDAGSpec":            remoteNodeAccessWrite,
+	"ValidateDAGSpec":          remoteNodeAccessWrite,
 	"SyncCleanup":              remoteNodeAccessWrite,
 	"SyncDeleteBatch":          remoteNodeAccessWrite,
 	"SyncDeleteMissing":        remoteNodeAccessWrite,
@@ -581,7 +581,9 @@ func (a *API) requireRemoteNodeAccess(ctx context.Context, access remoteNodeAcce
 func (access remoteNodeAccess) allows(role auth.Role) bool {
 	switch access {
 	case remoteNodeAccessRead:
-		return true
+		// Project grants identify local projects only. The remote node
+		// uses its own credentials, even for a project of the same name.
+		return role.Valid()
 	case remoteNodeAccessExecute:
 		return role.CanExecute()
 	case remoteNodeAccessWrite, remoteNodeAccessWriteAndRun, remoteNodeAccessDeveloper:

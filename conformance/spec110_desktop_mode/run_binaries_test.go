@@ -60,7 +60,8 @@ func TestRunBinaryCopy(t *testing.T) {
 
 	result := harness.NewRunner(t).WithBinary(binary).RunWithEnv(install.env, "upgrade")
 	result.ExpectExitCode(1)
-	result.ExpectStderrContains("Managed by Dagu Desktop. Update from Dagu Desktop.")
+	result.ExpectStderrContains("Managed by Dagu Desktop. This independent Dagu fork")
+	result.ExpectStderrContains("Deploy a reviewed build of this fork manually.")
 }
 
 // TestRunUsesLaunchingProfile shows a run that a start-all in desktop mode

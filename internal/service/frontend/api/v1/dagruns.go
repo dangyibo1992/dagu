@@ -712,6 +712,9 @@ func (a *API) loadInlineDAG(ctx context.Context, specContent string, name *strin
 }
 
 func (a *API) restoreDAGRunSnapshot(ctx context.Context, dag *ir.DAG, status *ir.DAGRunStatus) (*ir.DAG, string, error) {
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		return nil, "", retryDisabledError(err)
+	}
 	dag, err := a.refreshBaseSMTP(ctx, dag, status)
 	if err != nil {
 		return nil, "", err
@@ -1348,6 +1351,13 @@ func (a *API) GetDAGRunStepLog(ctx context.Context, request api.GetDAGRunStepLog
 	if err != nil {
 		return nil, err
 	}
+	if valueOf(request.Params.Progress) || request.Params.ProgressAttempt != nil {
+		history, err := readStepPhases(node, valueOf(request.Params.Progress), request.Params.ProgressAttempt)
+		if err != nil {
+			return nil, err
+		}
+		return api.GetDAGRunStepLog200JSONResponse{Progress: history}, nil
+	}
 	logFile := selectLogFile(node, valueOf(request.Params.Stream))
 
 	content, lineCount, totalLines, hasMore, isEstimate, err := fileutil.ReadLogContent(logFile, options)
@@ -1578,21 +1588,7 @@ func (a *API) ApproveDAGRunStep(ctx context.Context, request api.ApproveDAGRunSt
 		}, nil
 	}
 
-	updated, swapped, err := a.compareAndSwapManualStatus(ctx, ref, dagStatus, func(latest *ir.DAGRunStatus) error {
-		latestStepIdx := findStepByName(latest.Nodes, request.StepName)
-		if latestStepIdx < 0 {
-			return fmt.Errorf("step %s not found in DAG %s", request.StepName, request.Name)
-		}
-		latestNode := latest.Nodes[latestStepIdx]
-		if err := requireApprovalNode(latestNode, request.StepName); err != nil {
-			return err
-		}
-		if latestNode.Status != ir.NodeWaiting {
-			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
-		}
-		if err := checkStepDecisionGuard(ctx, latest, latestNode); err != nil {
-			return err
-		}
+	updated, swapped, err := a.compareAndSwapApproval(ctx, ref, dagStatus, request.StepName, request.Params.ExpectedIteration, func(latest *ir.DAGRunStatus, latestNode *ir.Node) error {
 		if err := validateRequiredInputs(latestNode.Step, request.Body); err != nil {
 			return err
 		}
@@ -1716,18 +1712,7 @@ func (a *API) ApproveSubDAGRunStep(ctx context.Context, request api.ApproveSubDA
 		}, nil
 	}
 
-	updated, swapped, err := a.compareAndSwapManualStatus(ctx, mutationRef, dagStatus, func(latest *ir.DAGRunStatus) error {
-		latestStepIdx := findStepByName(latest.Nodes, request.StepName)
-		if latestStepIdx < 0 {
-			return fmt.Errorf("step %s not found in sub DAG-run %s", request.StepName, request.SubDAGRunId)
-		}
-		latestNode := latest.Nodes[latestStepIdx]
-		if err := requireApprovalNode(latestNode, request.StepName); err != nil {
-			return err
-		}
-		if latestNode.Status != ir.NodeWaiting {
-			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
-		}
+	updated, swapped, err := a.compareAndSwapApproval(ctx, mutationRef, dagStatus, request.StepName, request.Params.ExpectedIteration, func(latest *ir.DAGRunStatus, latestNode *ir.Node) error {
 		if err := validateRequiredInputs(latestNode.Step, request.Body); err != nil {
 			return err
 		}
@@ -1932,21 +1917,7 @@ func (a *API) RejectDAGRunStep(ctx context.Context, request api.RejectDAGRunStep
 	if request.Body != nil {
 		reason = request.Body.Reason
 	}
-	_, swapped, err := a.compareAndSwapManualStatus(ctx, ref, dagStatus, func(latest *ir.DAGRunStatus) error {
-		latestStepIdx := findStepByName(latest.Nodes, request.StepName)
-		if latestStepIdx < 0 {
-			return fmt.Errorf("step %s not found in DAG %s", request.StepName, request.Name)
-		}
-		latestNode := latest.Nodes[latestStepIdx]
-		if err := requireApprovalNode(latestNode, request.StepName); err != nil {
-			return err
-		}
-		if latestNode.Status != ir.NodeWaiting {
-			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
-		}
-		if err := checkStepDecisionGuard(ctx, latest, latestNode); err != nil {
-			return err
-		}
+	_, swapped, err := a.compareAndSwapApproval(ctx, ref, dagStatus, request.StepName, request.Params.ExpectedIteration, func(latest *ir.DAGRunStatus, latestNode *ir.Node) error {
 		applyRejection(ctx, latestNode, latest, reason)
 		return nil
 	})
@@ -2050,18 +2021,7 @@ func (a *API) RejectSubDAGRunStep(ctx context.Context, request api.RejectSubDAGR
 	if request.Body != nil {
 		reason = request.Body.Reason
 	}
-	_, swapped, err := a.compareAndSwapManualStatus(ctx, mutationRef, dagStatus, func(latest *ir.DAGRunStatus) error {
-		latestStepIdx := findStepByName(latest.Nodes, request.StepName)
-		if latestStepIdx < 0 {
-			return fmt.Errorf("step %s not found in sub DAG-run %s", request.StepName, request.SubDAGRunId)
-		}
-		latestNode := latest.Nodes[latestStepIdx]
-		if err := requireApprovalNode(latestNode, request.StepName); err != nil {
-			return err
-		}
-		if latestNode.Status != ir.NodeWaiting {
-			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
-		}
+	_, swapped, err := a.compareAndSwapApproval(ctx, mutationRef, dagStatus, request.StepName, request.Params.ExpectedIteration, func(latest *ir.DAGRunStatus, latestNode *ir.Node) error {
 		applyRejection(ctx, latestNode, latest, reason)
 		return nil
 	})
@@ -2167,18 +2127,7 @@ func (a *API) PushBackDAGRunStep(ctx context.Context, request api.PushBackDAGRun
 	}
 
 	var original *ir.DAGRunStatus
-	updated, swapped, err := a.compareAndSwapManualStatus(ctx, ref, dagStatus, func(latest *ir.DAGRunStatus) error {
-		latestStepIdx := findStepByName(latest.Nodes, request.StepName)
-		if latestStepIdx < 0 {
-			return fmt.Errorf("step %s not found in DAG %s", request.StepName, request.Name)
-		}
-		latestNode := latest.Nodes[latestStepIdx]
-		if err := requireApprovalNode(latestNode, request.StepName); err != nil {
-			return err
-		}
-		if latestNode.Status != ir.NodeWaiting {
-			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
-		}
+	updated, swapped, err := a.compareAndSwapApproval(ctx, ref, dagStatus, request.StepName, request.Params.ExpectedIteration, func(latest *ir.DAGRunStatus, latestNode *ir.Node) error {
 		if err := validatePushBackInputs(latestNode.Step, request.Body); err != nil {
 			return err
 		}
@@ -2315,18 +2264,7 @@ func (a *API) PushBackSubDAGRunStep(ctx context.Context, request api.PushBackSub
 	}
 
 	var original *ir.DAGRunStatus
-	updated, swapped, err := a.compareAndSwapManualStatus(ctx, mutationRef, dagStatus, func(latest *ir.DAGRunStatus) error {
-		latestStepIdx := findStepByName(latest.Nodes, request.StepName)
-		if latestStepIdx < 0 {
-			return fmt.Errorf("step %s not found in sub DAG-run %s", request.StepName, request.SubDAGRunId)
-		}
-		latestNode := latest.Nodes[latestStepIdx]
-		if err := requireApprovalNode(latestNode, request.StepName); err != nil {
-			return err
-		}
-		if latestNode.Status != ir.NodeWaiting {
-			return fmt.Errorf("step %s is not waiting for approval (status: %s)", request.StepName, latestNode.Status)
-		}
+	updated, swapped, err := a.compareAndSwapApproval(ctx, mutationRef, dagStatus, request.StepName, request.Params.ExpectedIteration, func(latest *ir.DAGRunStatus, latestNode *ir.Node) error {
 		if err := validatePushBackInputs(latestNode.Step, request.Body); err != nil {
 			return err
 		}
@@ -3019,6 +2957,11 @@ func (a *API) DownloadSubDAGRunArtifact(ctx context.Context, request api.Downloa
 
 func (a *API) GetSubDAGRunStepLog(ctx context.Context, request api.GetSubDAGRunStepLogRequestObject) (api.GetSubDAGRunStepLogResponseObject, error) {
 	root := ir.NewDAGRunRef(request.Name, request.DagRunId)
+	if valueOf(request.Params.Progress) {
+		if err := a.requireDAGRunVisible(ctx, root); err != nil {
+			return nil, dagRunLookupError(err, "dag-run ID %s not found for DAG %s", root.ID, root.Name)
+		}
+	}
 	dagStatus, err := a.getReferencedDAGRunStatus(ctx, root, request.SubDAGRunId, "")
 	if err != nil {
 		if !isDAGRunLookupNotFound(err) {
@@ -3044,6 +2987,13 @@ func (a *API) GetSubDAGRunStepLog(ctx context.Context, request api.GetSubDAGRunS
 	options, err := a.buildLogReadOptions(request.Params.Head, request.Params.Tail, request.Params.Offset, request.Params.Limit)
 	if err != nil {
 		return nil, err
+	}
+	if valueOf(request.Params.Progress) || request.Params.ProgressAttempt != nil {
+		history, err := readStepPhases(node, valueOf(request.Params.Progress), request.Params.ProgressAttempt)
+		if err != nil {
+			return nil, err
+		}
+		return &api.GetSubDAGRunStepLog200JSONResponse{Progress: history}, nil
 	}
 	logFile := selectLogFile(node, valueOf(request.Params.Stream))
 
@@ -3498,6 +3448,9 @@ func (a *API) retryDAGRun(ctx context.Context, dagName, dagRunID string, opts re
 	if err := queue.CheckRetryable(prevStatus); err != nil {
 		return retryDAGRunResult{}, retryDisabledError(err)
 	}
+	if err := prevStatus.ValidateRetryInputs("", ""); err != nil {
+		return retryDAGRunResult{}, retryDisabledError(err)
+	}
 	retryPath, steps, err := a.resolveStepRetry(ctx, ir.NewDAGRunRef(dagName, sourceDagRunID), dag, prevStatus, stepName, subDAGRunID, opts.preview)
 	if err != nil {
 		return retryDAGRunResult{}, err
@@ -3608,7 +3561,7 @@ func (a *API) retryDAGRun(ctx context.Context, dagName, dagRunID string, opts re
 		if triggerActor := triggerActorFromContext(ctx); triggerActor != "" {
 			opts = append(opts, executor.WithTriggerActor(triggerActor))
 		}
-		if retryValidationStatus.ParallelItem != "" {
+		if !retryValidationStatus.MaskedParallelItem && retryValidationStatus.ParallelItem != "" {
 			opts = append(opts, executor.WithParallelItem(retryValidationStatus.ParallelItem))
 		}
 		task := executor.CreateTask(
@@ -3633,7 +3586,9 @@ func (a *API) retryDAGRun(ctx context.Context, dagName, dagRunID string, opts re
 	// Local retry path: launch the retry subprocess asynchronously so the API
 	// returns immediately instead of blocking until the DAG run completes.
 	retryStatus := *prevStatus
-	retryStatus.ParallelItem = retryValidationStatus.ParallelItem
+	if !retryValidationStatus.MaskedParallelItem {
+		retryStatus.ParallelItem = retryValidationStatus.ParallelItem
+	}
 	prepared, err := a.prepareRetryDAGForSubprocess(ctx, dag, &retryStatus)
 	if err != nil {
 		return retryDAGRunResult{}, fmt.Errorf("error preparing DAG retry env: %w", err)
@@ -4664,6 +4619,9 @@ func applyRejection(ctx context.Context, node *ir.Node, status *ir.DAGRunStatus,
 // resumeWaitingDAGRun accepts a manual resume only while its attempt and status
 // still match the accepted action.
 func (a *API) resumeWaitingDAGRun(ctx context.Context, ref ir.DAGRunRef, status *ir.DAGRunStatus) error {
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		return retryDisabledError(err)
+	}
 	ctx, cancel := context.WithTimeout(a.withEventContext(context.WithoutCancel(ctx)), manualResumeTimeout)
 	defer cancel()
 	attempt, err := a.dagRunRepository.FindAttempt(ctx, ref)
@@ -4720,6 +4678,9 @@ func (a *API) resumeSubDAGRun(ctx context.Context, rootRef ir.DAGRunRef, subDAGR
 	}
 	if status.Status == ir.Running {
 		return fmt.Errorf("sub DAG-run is not waiting for resume (status: %s)", status.Status)
+	}
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		return retryDisabledError(err)
 	}
 
 	admission, err := queue.PrepareRetry(ctx, a.dagRunRepository, dag, status, queue.EnqueueRetryOptions{
@@ -4909,6 +4870,9 @@ type retryAdmission interface {
 // hops retries path.RootStep along path instead of running the default retry
 // plan, and pathOwner is the worker that holds the sessions it resumes.
 func (a *API) resumeManagedAttempt(ctx context.Context, dag *ir.DAG, status *ir.DAGRunStatus, runID string, admission retryAdmission, path dagrun.RetryPath, pathOwner string) error {
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		return retryDisabledError(err)
+	}
 	step := path.RootStep()
 	owner := pathOwner
 	if len(path.Hops) == 0 {

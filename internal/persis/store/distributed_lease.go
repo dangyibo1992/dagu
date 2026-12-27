@@ -210,6 +210,8 @@ func mergeDAGRunLease(current, incoming dispatch.DAGRunLease) (dispatch.DAGRunLe
 	}
 	if current.WorkspaceBundleDigest == "" {
 		current.WorkspaceBundleDigest = incoming.WorkspaceBundleDigest
+		current.WorkspaceBundleDAGPath = incoming.WorkspaceBundleDAGPath
+		current.WorkspaceBundleReviewed = incoming.WorkspaceBundleReviewed
 	}
 	// A lease keeps the certificate it was created with, also none, so a
 	// later write cannot make a lease that named none a removed

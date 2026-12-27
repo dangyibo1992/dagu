@@ -22,6 +22,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
+	"github.com/dagucloud/dagu/v2/internal/cmn/masking"
 	"github.com/dagucloud/dagu/v2/internal/cmn/stringutil"
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
@@ -132,7 +133,11 @@ type remoteTaskHandler struct {
 }
 
 // Handle executes a task in-process with remote status/log streaming
-func (h *remoteTaskHandler) Handle(ctx context.Context, task *coordinatorv1.Task) error {
+func (h *remoteTaskHandler) Handle(ctx context.Context, task *coordinatorv1.Task) (err error) {
+	// The poller logs the returned error independently of the failure status.
+	if len(task.ParentSecrets) > 0 {
+		defer func() { err = maskTaskError(task.ParentSecrets, err) }()
+	}
 	h = h.inProject(task)
 	logger.Info(ctx, "Executing remote task",
 		slog.String("operation", task.Operation.String()),
@@ -154,6 +159,25 @@ func (h *remoteTaskHandler) Handle(ctx context.Context, task *coordinatorv1.Task
 	default:
 		return fmt.Errorf("unsupported operation: %v", task.Operation)
 	}
+}
+
+type maskedTaskError struct {
+	err  error
+	text string
+}
+
+func (e *maskedTaskError) Error() string { return e.text }
+func (e *maskedTaskError) Unwrap() error { return e.err }
+
+func maskTaskError(secrets []string, err error) error {
+	if err == nil || len(secrets) == 0 {
+		return err
+	}
+	text := err.Error()
+	if masked := masking.NewValueMaskerWithJSON(secrets).MaskString(text); masked != text {
+		return &maskedTaskError{err: err, text: masked}
+	}
+	return err
 }
 
 // inProject returns h, or a copy of h for task when it is a task of another
@@ -314,24 +338,19 @@ func retryTaskProfileName(status *ir.DAGRunStatus) string {
 	return status.ProfileName
 }
 
-func (h *remoteTaskHandler) reportTaskLoadFailure(ctx context.Context, run remoteRun, loadErr error) {
+// failureStatus builds the report for a run that failed before the agent
+// could mask its own status. The task and the live DAG keep their inputs.
+func (run remoteRun) failureStatus(target, message string, params []string) ir.DAGRunStatus {
 	task := run.task
-	statusPusher := coordreport.NewTaskStatusPusher(h.runClient(), h.workerID, task, run.owner)
-	finishedAt := stringutil.FormatTime(time.Now())
-	logger.Warn(ctx, "Failed to load DAG on worker",
-		tag.Target(task.Target),
-		tag.RunID(task.DagRunId),
-		tag.Error(loadErr),
-	)
 	status := ir.DAGRunStatus{
 		Root:         run.root,
 		Parent:       run.parent,
-		Name:         task.Target,
+		Name:         target,
 		DAGRunID:     task.DagRunId,
 		AttemptID:    task.AttemptId,
 		Status:       ir.Failed,
-		FinishedAt:   finishedAt,
-		Error:        sanitizeTaskLoadError(task.Target, loadErr),
+		FinishedAt:   stringutil.FormatTime(time.Now()),
+		Error:        message,
 		Params:       task.Params,
 		ParallelItem: task.ParallelItem,
 		ProfileName:  run.profileName,
@@ -343,12 +362,44 @@ func (h *remoteTaskHandler) reportTaskLoadFailure(ctx context.Context, run remot
 		// The run ended before any step could use a model.
 		ModelUsageRecorded: true,
 	}
+	if params != nil {
+		status.ParamsList = slices.Clone(params)
+		status.Params = strings.Join(params, " ")
+	}
+	if run.retry != nil && run.retry.target != nil {
+		status.MaskedParams = task.Params == "" && run.retry.target.MaskedParams
+		status.MaskedParallelItem = task.ParallelItem == "" && run.retry.target.MaskedParallelItem
+	}
+	if len(task.ParentSecrets) > 0 {
+		masker := masking.NewValueMaskerWithJSON(task.ParentSecrets)
+		original := status.Params
+		status.Params = masker.MaskString(original)
+		for i, param := range params {
+			status.ParamsList[i] = masker.MaskString(param)
+		}
+		status.MaskedParams = status.MaskedParams || status.Params != original || !slices.Equal(params, status.ParamsList)
+		status.ParallelItem = masker.MaskString(status.ParallelItem)
+		status.MaskedParallelItem = status.MaskedParallelItem || status.ParallelItem != task.ParallelItem
+		status.Error = masker.MaskString(status.Error)
+	}
+	return status
+}
+
+func (h *remoteTaskHandler) reportTaskLoadFailure(ctx context.Context, run remoteRun, loadErr error) {
+	task := run.task
+	statusPusher := coordreport.NewTaskStatusPusher(h.runClient(), h.workerID, task, run.owner)
+	status := run.failureStatus(task.Target, sanitizeTaskLoadError(task.Target, loadErr), nil)
+	logger.Warn(ctx, "Failed to load DAG on worker",
+		tag.Target(task.Target),
+		tag.RunID(task.DagRunId),
+		tag.Error(status.Error),
+	)
 
 	if err := statusPusher.Push(ctx, status); err != nil {
 		logger.Warn(ctx, "Failed to report load failure status",
 			tag.Target(task.Target),
 			tag.RunID(task.DagRunId),
-			tag.Error(err),
+			tag.Error(maskTaskError(task.ParentSecrets, err)),
 		)
 	}
 }
@@ -362,13 +413,13 @@ func (h *remoteTaskHandler) reportTaskInitFailure(
 		return
 	}
 
-	h.reportDAGRunInitFailure(ctx, run.task.Target, run.task.Params, run, initErr)
+	h.reportDAGRunInitFailure(ctx, run.task.Target, nil, run, initErr)
 }
 
 func (h *remoteTaskHandler) reportDAGRunInitFailure(
 	ctx context.Context,
 	target string,
-	params string,
+	params []string,
 	run remoteRun,
 	initErr error,
 ) {
@@ -378,37 +429,18 @@ func (h *remoteTaskHandler) reportDAGRunInitFailure(
 		return
 	}
 
-	finishedAt := stringutil.FormatTime(time.Now())
+	status := run.failureStatus(target, initErr.Error(), params)
 	logger.Warn(ctx, "Failed to initialize DAG on worker",
 		tag.Target(target),
 		tag.RunID(task.DagRunId),
-		tag.Error(initErr),
+		tag.Error(status.Error),
 	)
-	status := ir.DAGRunStatus{
-		Root:         run.root,
-		Parent:       run.parent,
-		Name:         target,
-		DAGRunID:     task.DagRunId,
-		AttemptID:    task.AttemptId,
-		Status:       ir.Failed,
-		FinishedAt:   finishedAt,
-		Error:        initErr.Error(),
-		Params:       params,
-		ProfileName:  run.profileName,
-		DefinitionID: task.DefinitionId,
-		TriggerActor: task.TriggerActor,
-		TriggerType:  run.triggerType(),
-		TargetNodes:  run.targetNodes(),
-		NodeList:     run.nodeList(),
-		// The run ended before any step could use a model.
-		ModelUsageRecorded: true,
-	}
 
 	if err := statusPusher.Push(ctx, status); err != nil {
 		logger.Warn(ctx, "Failed to report init failure status",
 			tag.Target(target),
 			tag.RunID(task.DagRunId),
-			tag.Error(err),
+			tag.Error(maskTaskError(task.ParentSecrets, err)),
 		)
 	}
 }
@@ -747,27 +779,30 @@ func stagingPrefix(dagRunID string) string {
 
 // createAgentEnv creates temporary directories for agent execution.
 // The cleanup function must be called after execution completes.
-// Includes workerID in path to prevent collisions with concurrent workers on the same host.
+// Run IDs can repeat across DAGs, and two attempts of one run can overlap.
+// Give each invocation its own directories so cleanup affects only its files.
 func (h *remoteTaskHandler) createAgentEnv(ctx context.Context, dag *ir.DAG, dagRunID string) (*agentEnv, error) {
-	logDir := filepath.Join(h.projectDir(filepath.Join(os.TempDir(), "dagu", "worker-logs", h.workerID)), dagRunID)
-	if err := os.MkdirAll(logDir, 0o750); err != nil {
+	logRoot := h.projectDir(filepath.Join(os.TempDir(), "dagu", "worker-logs", h.workerID))
+	if err := os.MkdirAll(logRoot, 0o750); err != nil {
+		return nil, fmt.Errorf("failed to create log directory: %w", err)
+	}
+	logDir, err := os.MkdirTemp(logRoot, stagingPrefix(dagRunID))
+	if err != nil {
 		return nil, fmt.Errorf("failed to create log directory: %w", err)
 	}
 
 	// Staging only. The coordinator assigns the durable path when it persists
 	// the reported status, so this name never needs to match the server tree.
-	//
-	// It does need to be unique. The worker tracks tasks by attempt, not by
-	// run, so two attempts of one run can execute here at once, and the
-	// cleanup below removes whatever it was given.
 	artifactDir := ""
 	if dag != nil && dag.ArtifactsEnabled() {
 		stagingRoot := filepath.Join(os.TempDir(), "dagu", "worker-artifacts", h.workerID)
 		if err := os.MkdirAll(stagingRoot, 0o750); err != nil {
+			_ = os.Remove(logDir)
 			return nil, fmt.Errorf("failed to create artifact directory: %w", err)
 		}
 		dir, err := os.MkdirTemp(stagingRoot, stagingPrefix(dagRunID))
 		if err != nil {
+			_ = os.Remove(logDir)
 			return nil, fmt.Errorf("failed to create artifact directory: %w", err)
 		}
 		artifactDir = dir
@@ -896,10 +931,10 @@ func (h *remoteTaskHandler) executeDAGRun(
 	if err != nil {
 		if schedulerFinalizer != nil && statusPusher != nil {
 			target := dagRunID
-			params := ""
+			var params []string
 			if dag != nil {
 				target = dag.Name
-				params = strings.Join(dag.Params, " ")
+				params = dag.Params
 			}
 			failedRun := run
 			failedRun.handlers.status = statusPusher
@@ -1038,7 +1073,7 @@ func (h *remoteTaskHandler) executeDAGRun(
 	if err := agentInstance.Run(ctx); err != nil {
 		logger.Error(ctx, "DAG execution failed",
 			tag.RunID(dagRunID),
-			tag.Error(err))
+			tag.Error(maskTaskError(task.ParentSecrets, err)))
 		return err
 	}
 
@@ -1158,14 +1193,14 @@ func (h *remoteTaskHandler) dagToolsBasePath() string {
 
 // taskLoadParams returns the runtime params a task's DAG is loaded with.
 // Params are always applied so that a task without params still enforces the
-// DAG's required params. A retry without params reuses the previous attempt's.
+// DAG's required params. Display-only inputs need fresh values from the parent.
 func taskLoadParams(task *coordinatorv1.Task) (any, error) {
-	if task.Params != "" {
-		return task.Params, nil
-	}
 	params, err := previousStatusParams(task)
 	if err != nil {
 		return nil, err
+	}
+	if task.Params != "" {
+		return task.Params, nil
 	}
 	return spec.QuoteRuntimeParams(params, nil), nil
 }
@@ -1179,6 +1214,11 @@ func previousStatusParams(task *coordinatorv1.Task) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode previous task status: %w", err)
 	}
-
-	return append([]string(nil), status.ParamsList...), nil
+	if err := status.ValidateRetryInputs(task.Params, task.ParallelItem); err != nil {
+		return nil, err
+	}
+	if task.Params != "" {
+		return nil, nil
+	}
+	return status.ParamsList, nil
 }

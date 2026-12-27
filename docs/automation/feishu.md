@@ -2,6 +2,11 @@
 
 The Dagu frontend can send an interactive approval card for an explicitly allowed step of a root workflow. A click submits an ordinary Dagu step decision under the mapped user. The workflow controls all subsequent actions. Only the first valid decision from the web UI or the card takes effect. A rejection applies to one waiting instance. A new run can ask again immediately.
 
+For distributed workflows, the coordinator verifies the [reviewed file
+snapshot](project-safeguards.md#distributed-file-review) before a resume.
+If a decision was recorded but execution did not resume, check the run
+before acting on the card again.
+
 ## Prepare one receiver
 
 * Use one frontend pod with built-in authentication, run events, a persistent data directory and [encrypted Operations settings](operations-settings.md). Keep the key file separate from the settings snapshot. Preserve the card database at `<data-dir>/feishu/cards.json` across restarts. It contains bindings, decisions and the event position. Restrict access to the server account.
@@ -20,6 +25,12 @@ The Dagu frontend can send an interactive approval card for an explicitly allowe
 Only supported approval steps offer buttons. Prompts longer than 500 characters, required inputs, open chats and human tasks need a web decision. Nested workflows are excluded. Cards normally expire after 24 hours. Check the run in Dagu for the authoritative status. Acknowledging a click, recording a decision, queueing a continuation and completing the run are separate events.
 
 ## Recovery and rollback
+
+With projects enabled, the receiver watches the default project's run store.
+The mapped user must have execution rights there. Grants on other projects
+or old workspace labels cannot authorize a click. After a push-back or retry,
+review the new card. A previous card cannot approve the new result or display
+its terms. Duplicate clicks after a restart use the stored decision.
 
 If a card is missing, check the connection, application publication, bot membership, exact workflow and step names, event storage and the intended recipient. On a refused click check the tenant, original message, identity binding, current Dagu role and whether the step still waits. A disconnected bot leaves web approval available. For an ambiguous result inspect the existing run and audit history before taking any further action. Never replay a purchase or payment from a notification.
 

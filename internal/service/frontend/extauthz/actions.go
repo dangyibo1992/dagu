@@ -26,9 +26,9 @@ const (
 	// webhook, notifications, incident policy and schedule slots.
 	ActionWorkflowsRead Action = "workflows.read"
 	// ActionWorkflowsWrite creates, edits, renames, deletes or pins one
-	// workflow, or changes its settings, webhook, notifications or incident
-	// policy. Asked on a library workflow, it changes the definition that
-	// every project runs.
+	// workflow, validates its definition, or changes its settings, webhook,
+	// notifications or incident policy. Asked on a library workflow, it
+	// changes the definition that every project runs.
 	//
 	// It sets the commands the workflow runs, on its schedule too, and the
 	// name its runs are recorded under. Those commands run with Dagu's

@@ -235,11 +235,29 @@ func (c passingStopHealthClient) Check(context.Context, *grpc_health_v1.HealthCh
 type dispatchCountingClient struct {
 	coordinatorv1.CoordinatorServiceClient
 	dispatches int
+	err        error
 }
 
 func (c *dispatchCountingClient) Dispatch(context.Context, *coordinatorv1.DispatchRequest, ...grpc.CallOption) (*coordinatorv1.DispatchResponse, error) {
 	c.dispatches++
+	if c.err != nil {
+		return nil, c.err
+	}
 	return &coordinatorv1.DispatchResponse{}, nil
+}
+
+func TestDispatchMissingWaitingBundle(t *testing.T) {
+	member := serviceregistry.HostInfo{ID: "coord-1", Host: "127.0.0.1", Port: 1}
+	cli := New(staticStateRegistry{members: []serviceregistry.HostInfo{member}}, DefaultConfig()).(*clientImpl)
+	server := &dispatchCountingClient{err: missingWaitingBundle()}
+	stubMember(cli, member, &client{
+		client: server, healthClient: passingStopHealthClient{stop: func() {}},
+	})
+	err := cli.Dispatch(t.Context(), dispatch.DispatchRequest{
+		Task: &dispatch.DispatchTask{Operation: dispatch.DispatchOperationStart, Target: "deploy", DAGRunID: "run"},
+	})
+	require.ErrorIs(t, err, dispatch.ErrMissingWaitingBundle)
+	require.Equal(t, 1, server.dispatches)
 }
 
 // No Dispatch request starts once the call's attempts stop, here right after

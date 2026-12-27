@@ -310,6 +310,21 @@ func TestDAGExecutor_DistributedRetryTargetsManagedAgentOwner(t *testing.T) {
 	require.Equal(t, "worker-a", dispatcher.req.Task.TargetWorkerID)
 }
 
+func TestDAGExecutor_RejectsMaskedInputs(t *testing.T) {
+	t.Parallel()
+	dispatcher := &capturingDispatcher{}
+	exec := scheduler.NewDAGExecutor(dispatcher, nil, config.ExecutionModeDistributed, "")
+	dag := &ir.DAG{Name: "child", WorkerSelector: map[string]string{"region": "east"}}
+	for _, status := range []*ir.DAGRunStatus{
+		{Status: ir.Queued, MaskedParams: true, Params: "token=*******"},
+		{Status: ir.Queued, MaskedParallelItem: true, ParallelItem: "item-*******"},
+	} {
+		err := exec.ExecuteDAG(t.Context(), dag, dispatch.DispatchOperationRetry, "run", status, ir.TriggerTypeRetry, "")
+		require.ErrorIs(t, err, ir.ErrMaskedParams)
+		require.Nil(t, dispatcher.req.Task)
+	}
+}
+
 func TestDAGExecutor_DistributedRetryPassesLegacyQueuedParams(t *testing.T) {
 	t.Parallel()
 

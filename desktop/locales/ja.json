@@ -4,7 +4,7 @@
   "tray.shortcuts": "キーボードショートカット…",
   "tray.retry": "再試行",
   "tray.otherPort": "別のポートを使用",
-  "tray.getRelease": "Dagu {version} を入手…",
+  "tray.previousRelease": "以前のバージョン: Dagu {version}",
   "tray.switch": "このインストールに切り替える",
   "tray.allowLogin": "ログイン項目で Dagu Desktop を許可",
   "tray.open": "Dagu を開く",

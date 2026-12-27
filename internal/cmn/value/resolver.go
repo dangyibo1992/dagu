@@ -18,7 +18,6 @@ type Resolver struct {
 	static                      StaticScope
 	runtime                     RuntimeScope
 	notices                     ValueReferenceNoticeSink
-	disableCommandSubstitution  bool
 	rejectUnqualifiedItemFields bool
 }
 
@@ -41,13 +40,6 @@ func WithValueReferenceNotices(sink ValueReferenceNoticeSink) ResolverOption {
 	}
 }
 
-// WithoutCommandSubstitution prevents resolver policies from executing command substitutions.
-func WithoutCommandSubstitution() ResolverOption {
-	return func(r *Resolver) {
-		r.disableCommandSubstitution = true
-	}
-}
-
 // RejectUnqualifiedItemFields makes resolution fail when a field resolved with
 // foreach item scope contains ${<as>.<field>}, the current item's field
 // written without the foreach namespace, and nothing else resolves it.
@@ -60,6 +52,15 @@ func RejectUnqualifiedItemFields() ResolverOption {
 // String resolves raw according to field.
 func (r Resolver) String(ctx context.Context, raw string, field Field) (string, error) {
 	return r.resolveString(ctx, raw, field)
+}
+
+// ReportNotices checks strict bindings without expanding the field or
+// executing any command substitutions.
+func (r Resolver) ReportNotices(ctx context.Context, raw string, field Field) {
+	if raw == "" || r.notices == nil || !policyForField(field).strict {
+		return
+	}
+	_, _, _ = resolveBindings(r.withRuntimeEnv(ctx), raw, r.bindingScope(), field, r.notices)
 }
 
 // ResolveRef resolves an exact scoped reference to a non-empty string.
@@ -266,9 +267,6 @@ func (r Resolver) optionsFor(policy resolverPolicy) []option {
 		opts = append(opts, withStepMap(r.runtime.Steps))
 	}
 	opts = append(opts, policy.options...)
-	if r.disableCommandSubstitution {
-		opts = append(opts, withoutSubstitute(), withoutShellCommandSubstitution())
-	}
 	return opts
 }
 
@@ -331,7 +329,7 @@ func policyForKind(field Field) resolverPolicy {
 	case fieldRuntimeDAGEnv:
 		return resolverPolicy{strict: true, envVariables: envVariablesUser, options: []option{withoutSubstitute()}}
 	case fieldDAGEnvCompletion:
-		return resolverPolicy{strict: true, envVariables: envVariablesUser, options: []option{withoutSubstitute(), withoutDollarEscape()}}
+		return resolverPolicy{strict: true, envVariables: envVariablesUser, options: []option{withoutSubstitute(), withoutDollarEscape(), withResolvedInput()}}
 	case fieldStepEnv, fieldContainerEnv:
 		return resolverPolicy{strict: true, options: []option{withoutSubstitute()}}
 	case fieldDynamicParamEval:

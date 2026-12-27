@@ -90,9 +90,9 @@ func redactConfigCredentials(text string, cfg *gitsync.Config) string {
 			full = "https://" + full
 		}
 		if u, err := url.Parse(full); err == nil && u.User != nil {
-			password, hasPassword := u.User.Password()
+			password, _ := u.User.Password()
 			secret := password
-			if !hasPassword && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
+			if password == "" && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
 				secret = u.User.Username()
 			}
 			if secret != "" {
@@ -363,6 +363,12 @@ func (a *API) SyncPull(ctx context.Context, _ api.SyncPullRequestObject) (api.Sy
 	return api.SyncPull200JSONResponse(toAPISyncResult(result)), nil
 }
 
+// A remote change, an interrupted sync or an outstanding path change requires
+// a fresh pull. Keep per-item conflict details when the service supplies them.
+func syncWriteConflict(err error) bool {
+	return gitsync.IsConflict(err) || errors.Is(err, gitsync.ErrPathPullPending)
+}
+
 // SyncPublishAll publishes selected sync items.
 func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestObject) (api.SyncPublishAllResponseObject, error) {
 	if err := a.requireSyncWrite(ctx); err != nil {
@@ -380,6 +386,13 @@ func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestO
 		status, err := a.syncService.GetStatus(ctx)
 		if err != nil {
 			return nil, internalError(err)
+		}
+		if status != nil && status.Items == nil && status.LastError != nil {
+			// The current status could not be read. A saved error alongside
+			// a non-nil item map belongs to an earlier sync.
+			cfg, _ := a.syncService.GetConfig(ctx)
+			message := redactSyncError(status.LastError, status.Repository, cfg)
+			return nil, internalError(errors.New(*message))
 		}
 		itemIDs = collectPublishableItemIDs(status)
 	} else {
@@ -399,7 +412,7 @@ func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestO
 		if gitsync.IsNotEnabled(err) {
 			return nil, errSyncNotConfigured
 		}
-		if errors.Is(err, gitsync.ErrPathPullPending) {
+		if syncWriteConflict(err) {
 			return api.SyncPublishAll409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
 		}
 		var validationErr *gitsync.ValidationError
@@ -638,11 +651,8 @@ func (a *API) PublishSyncItem(ctx context.Context, req api.PublishSyncItemReques
 	message, force := extractPublishOptions(req.Body)
 
 	result, err := a.syncService.Publish(ctx, req.ItemId, message, force)
-	if errors.Is(err, gitsync.ErrPathPullPending) {
-		return api.PublishSyncItem409JSONResponse{ItemId: req.ItemId, Message: err.Error()}, nil
-	}
 	if err != nil {
-		return handlePublishError(err)
+		return handlePublishError(req.ItemId, err)
 	}
 
 	a.logAudit(ctx, audit.CategoryGitSync, "sync_publish", map[string]any{
@@ -664,6 +674,9 @@ func (a *API) DiscardSyncItemChanges(ctx context.Context, req api.DiscardSyncIte
 	}
 
 	if err := a.syncService.Discard(ctx, req.ItemId); err != nil {
+		if syncWriteConflict(err) {
+			return api.DiscardSyncItemChanges409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
+		}
 		if gitsync.IsDAGNotFound(err) {
 			return api.DiscardSyncItemChanges404JSONResponse{
 				Code:    api.ErrorCodeNotFound,
@@ -762,7 +775,7 @@ func (a *API) DeleteSyncItem(ctx context.Context, req api.DeleteSyncItemRequestO
 	}
 
 	if err := a.syncService.Delete(ctx, req.ItemId, message, force); err != nil {
-		if errors.Is(err, gitsync.ErrPathPullPending) {
+		if syncWriteConflict(err) {
 			return api.DeleteSyncItem409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
 		}
 		if gitsync.IsDAGNotFound(err) {
@@ -813,7 +826,7 @@ func (a *API) SyncDeleteMissing(ctx context.Context, req api.SyncDeleteMissingRe
 
 	deleted, err := a.syncService.DeleteAllMissing(ctx, message)
 	if err != nil {
-		if errors.Is(err, gitsync.ErrPathPullPending) {
+		if syncWriteConflict(err) {
 			return api.SyncDeleteMissing409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
 		}
 		if _, ok := errors.AsType[*gitsync.ValidationError](err); ok || errors.Is(err, gitsync.ErrPushDisabled) {
@@ -866,7 +879,7 @@ func (a *API) SyncDeleteBatch(ctx context.Context, req api.SyncDeleteBatchReques
 
 	deleted, err := a.syncService.DeleteBatch(ctx, req.Body.ItemIds, message, force)
 	if err != nil {
-		if errors.Is(err, gitsync.ErrPathPullPending) {
+		if syncWriteConflict(err) {
 			return api.SyncDeleteBatch409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
 		}
 		if gitsync.IsDAGNotFound(err) {
@@ -935,9 +948,6 @@ func (a *API) MoveSyncItem(ctx context.Context, req api.MoveSyncItemRequestObjec
 	}
 
 	if err := a.syncService.Move(ctx, req.ItemId, req.Body.NewItemId, message, force); err != nil {
-		if errors.Is(err, gitsync.ErrPathPullPending) {
-			return api.MoveSyncItem409JSONResponse{ItemId: req.ItemId, Message: err.Error()}, nil
-		}
 		if gitsync.IsDAGNotFound(err) {
 			return api.MoveSyncItem404JSONResponse{
 				Code:    api.ErrorCodeNotFound,
@@ -964,6 +974,9 @@ func (a *API) MoveSyncItem(ctx context.Context, req api.MoveSyncItemRequestObjec
 				RemoteMessage: ptrOf(conflictErr.RemoteMessage),
 				Message:       conflictErr.Error(),
 			}, nil
+		}
+		if syncWriteConflict(err) {
+			return api.MoveSyncItem409JSONResponse{ItemId: req.ItemId, Message: err.Error()}, nil
 		}
 		if gitsync.IsInvalidDAGID(err) {
 			return api.MoveSyncItem400JSONResponse{
@@ -1278,7 +1291,7 @@ func extractPublishOptions(body *api.PublishSyncItemJSONRequestBody) (message st
 }
 
 // handlePublishError handles errors from the publish operation.
-func handlePublishError(err error) (api.PublishSyncItemResponseObject, error) {
+func handlePublishError(itemID string, err error) (api.PublishSyncItemResponseObject, error) {
 	if conflictErr, ok := errors.AsType[*gitsync.ConflictError](err); ok {
 		return api.PublishSyncItem409JSONResponse{
 			ItemId:        conflictErr.DAGID,
@@ -1287,6 +1300,9 @@ func handlePublishError(err error) (api.PublishSyncItemResponseObject, error) {
 			RemoteMessage: ptrOf(conflictErr.RemoteMessage),
 			Message:       conflictErr.Error(),
 		}, nil
+	}
+	if syncWriteConflict(err) {
+		return api.PublishSyncItem409JSONResponse{ItemId: itemID, Message: err.Error()}, nil
 	}
 	if gitsync.IsDAGNotFound(err) {
 		return api.PublishSyncItem404JSONResponse{

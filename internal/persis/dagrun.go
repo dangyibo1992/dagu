@@ -367,6 +367,9 @@ type DAGRunCompareAndSwapOptions struct {
 	RootDAGRun ir.DAGRunRef
 	// ExpectedAttemptKey rejects an update when the persisted key differs.
 	ExpectedAttemptKey string
+	// FromRetriedOutcome treats undoing a queued retry as a transition
+	// from its saved result, so it never announces that result twice.
+	FromRetriedOutcome bool
 }
 
 // DAGRunRetentionOptions configures retention cleanup.

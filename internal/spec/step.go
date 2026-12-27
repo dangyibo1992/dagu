@@ -68,6 +68,8 @@ type step struct {
 	// Can be "separate" (default) for separate .out and .err files,
 	// or "merged" for a single combined .log file.
 	LogOutput types.LogOutputValue `yaml:"log_output,omitempty"`
+	// Progress opts this step into program-reported phases.
+	Progress bool `yaml:"progress,omitempty"`
 	// Output is the variable name to store the output.
 	// Can be a string for captured stdout or an object for structured step output.
 	Output any `yaml:"output,omitempty"`
@@ -493,6 +495,7 @@ var stepLogOutputStage = stepTransformStage{
 		}),
 	stepField("stdin", buildStepStdin, func(out *ir.Step, v string) { out.Stdin = v }),
 	stepField("log_output", buildStepLogOutput, func(out *ir.Step, v ir.LogOutputMode) { out.LogOutput = v }),
+	stepField("progress", buildStepProgress, func(out *ir.Step, v bool) { out.Progress = v }),
 }
 
 var stepExecutionPlacementStage = stepTransformStage{
@@ -624,6 +627,7 @@ var stepCommandValidationStage = stepValidationStage{
 	{"script", validateScript},
 	{"shell", validateShell},
 	{"stdin", validateStdin},
+	{"progress", validateStepProgress},
 }
 
 var stepExecutionValidationStage = stepValidationStage{
@@ -874,6 +878,10 @@ func buildStepLogOutput(_ stepBuildContext, s *step) (ir.LogOutputMode, error) {
 	return s.LogOutput.Mode(), nil
 }
 
+func buildStepProgress(_ stepBuildContext, s *step) (bool, error) {
+	return s.Progress, nil
+}
+
 func buildStepMailOnError(_ stepBuildContext, s *step) (bool, error) {
 	return s.MailOnError, nil
 }
@@ -1042,7 +1050,10 @@ func buildStepRetryPolicy(_ stepBuildContext, s *step) (ir.RetryPolicy, error) {
 
 	// Parse maxIntervalSec
 	if s.RetryPolicy.MaxIntervalSec > 0 {
-		result.MaxInterval = time.Second * time.Duration(s.RetryPolicy.MaxIntervalSec)
+		result.MaxInterval, err = ir.DurationFromSeconds(int64(s.RetryPolicy.MaxIntervalSec))
+		if err != nil {
+			return ir.RetryPolicy{}, ir.NewValidationError("retry_policy.max_interval_sec", s.RetryPolicy.MaxIntervalSec, err)
+		}
 	}
 
 	return result, nil
@@ -1069,16 +1080,16 @@ func parseStepRetryLimit(val any) (int, string, error) {
 }
 
 func parseStepRetryInterval(val any) (time.Duration, string, error) {
+	var seconds int64
 	switch v := val.(type) {
 	case int:
-		return time.Second * time.Duration(v), "", nil
+		seconds = int64(v)
 	case int64:
-		return time.Second * time.Duration(v), "", nil
+		seconds = v
 	case uint64:
-		if v > math.MaxInt64 {
-			return 0, "", ir.NewValidationError("retry_policy.interval_sec", v, fmt.Errorf("value %d exceeds maximum int64", v))
-		}
-		return time.Second * time.Duration(v), "", nil
+		// A value past int64 is past a duration's range too, so saturating
+		// lets the range check below reject it.
+		seconds = int64(min(v, math.MaxInt64))
 	case string:
 		return 0, v, nil
 	case nil:
@@ -1086,6 +1097,12 @@ func parseStepRetryInterval(val any) (time.Duration, string, error) {
 	default:
 		return 0, "", ir.NewValidationError("retry_policy.interval_sec", v, fmt.Errorf("invalid type: %T", v))
 	}
+
+	interval, err := ir.DurationFromSeconds(seconds)
+	if err != nil {
+		return 0, "", ir.NewValidationError("retry_policy.interval_sec", val, err)
+	}
+	return interval, "", nil
 }
 
 // parseBackoffValue parses a backoff value from various types (bool, int, float64).
@@ -2135,6 +2152,18 @@ func validateStdin(result *ir.Step) error {
 	return nil
 }
 
+func validateStepProgress(result *ir.Step) error {
+	if !result.Progress {
+		return nil
+	}
+	executor := result.ExecutorConfig
+	local := executor.IsCommand() || executor.Type == "shell"
+	if result.HumanTask != nil || result.Nodes != nil || (!local && !isKubernetesExecutorType(executor.Type)) {
+		return ir.NewValidationError("progress", nil, errors.New("progress requires a local command or kubernetes.run"))
+	}
+	return nil
+}
+
 // validateContainer checks if the executor type supports the container field.
 func validateContainer(result *ir.Step) error {
 	if result.Container == nil {
@@ -2853,6 +2882,10 @@ func parseForeachSteps(ctx stepBuildContext, value any, defs *defaults) ([]ir.St
 		builtStep, err := buildStepFromRaw(ctx, idx, stepMap, names, defs)
 		if err != nil {
 			return nil, ir.NewValidationError("foreach.steps", rawStep, err)
+		}
+		if builtStep.Progress {
+			return nil, ir.NewValidationError("foreach.steps.progress", builtStep.Name,
+				errors.New("progress cannot be enabled inside foreach.steps because each item has its own logs"))
 		}
 		steps = append(steps, *builtStep)
 	}

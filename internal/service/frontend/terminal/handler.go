@@ -23,24 +23,30 @@ type Handler struct {
 	licenseChecker license.Checker
 	manager        *Manager
 	shell          string
+	allowTunnel    bool
 }
 
 // NewHandler creates a new terminal handler. A connection that acts as the
 // socket user acts as the user that frontendauth.SocketUserMiddleware puts in
 // its context.
-func NewHandler(authSvc *authservice.Service, auditSvc *audit.Service, licenseChecker license.Checker, manager *Manager, shell string) *Handler {
+func NewHandler(authSvc *authservice.Service, auditSvc *audit.Service, licenseChecker license.Checker, manager *Manager, shell string, allowTunnel bool) *Handler {
 	return &Handler{
 		authService:    authSvc,
 		auditService:   auditSvc,
 		licenseChecker: licenseChecker,
 		manager:        manager,
 		shell:          shell,
+		allowTunnel:    allowTunnel,
 	}
 }
 
 // ServeHTTP handles WebSocket upgrade and terminal connection.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if _, tunneled := frontendauth.TunnelClient(ctx); tunneled && !h.allowTunnel {
+		http.Error(w, "Terminal access through the tunnel is disabled", http.StatusForbidden)
+		return
+	}
 
 	user, socketUser := auth.UserFromContext(ctx)
 	var err error

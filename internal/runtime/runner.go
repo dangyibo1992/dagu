@@ -581,10 +581,7 @@ func (r *Runner) runGraphLoop(ctx context.Context, plan *Plan, nodes []*Node, pr
 				var err error
 				ctx, err = r.setupVariables(ctx, plan, n)
 				if err != nil {
-					err = preferMaskedRead(ctx, n, err)
-					r.setLastError(err)
-					n.MarkError(err)
-					n.SetStatus(ir.NodeFailed)
+					r.reportSetupFailure(ctx, n, progressCh, err)
 					return
 				}
 				if n.Step().HumanTask != nil {
@@ -594,19 +591,13 @@ func (r *Runner) runGraphLoop(ctx context.Context, plan *Plan, nodes []*Node, pr
 				}
 				if !r.dry {
 					if err := validateBuildRuntimeRedirectAliases(ctx, plan, n); err != nil {
-						err = preferMaskedRead(ctx, n, err)
-						r.setLastError(err)
-						n.MarkError(err)
-						n.SetStatus(ir.NodeFailed)
+						r.reportSetupFailure(ctx, n, progressCh, err)
 						return
 					}
 				}
 
 				if err := r.prepareNode(ctx, n); err != nil {
-					err = preferMaskedRead(ctx, n, err)
-					r.setLastError(err)
-					n.MarkError(err)
-					n.SetStatus(ir.NodeFailed)
+					r.reportSetupFailure(ctx, n, progressCh, err)
 					return
 				}
 
@@ -1129,6 +1120,16 @@ func (r *Runner) PreconditionResults() []ir.ConditionResult {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return slices.Clone(r.preconditions)
+}
+
+// Setup failures bypass execution's status updates. Publish the failure now
+// so a retry does not appear queued until an unrelated step finishes.
+func (r *Runner) reportSetupFailure(ctx context.Context, node *Node, progressCh chan ProgressUpdate, err error) {
+	err = preferMaskedRead(ctx, node, err)
+	r.setLastError(err)
+	node.MarkError(err)
+	node.SetStatus(ir.NodeFailed)
+	r.report(ctx, progressCh, node)
 }
 
 func (r *Runner) prepareNode(ctx context.Context, node *Node) error {

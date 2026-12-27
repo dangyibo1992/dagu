@@ -253,7 +253,6 @@ func TestLoad_Env(t *testing.T) {
 		"DAGU_TUNNEL_TAILSCALE_FUNNEL":                     "false",
 		"DAGU_TUNNEL_TAILSCALE_HTTPS":                      "true",
 		"DAGU_TUNNEL_ALLOW_TERMINAL":                       "true",
-		"DAGU_TUNNEL_RATE_LIMITING_ENABLED":                "true",
 		"DAGU_TUNNEL_RATE_LIMITING_LOGIN_ATTEMPTS":         "10",
 		"DAGU_TUNNEL_RATE_LIMITING_WINDOW_SECONDS":         "600",
 		"DAGU_TUNNEL_RATE_LIMITING_BLOCK_DURATION_SECONDS": "1800",
@@ -476,8 +475,8 @@ func TestLoad_Env(t *testing.T) {
 				Funnel:   false,
 				HTTPS:    true,
 			},
+			// Off: the limit needs built-in authentication, and this test uses basic.
 			RateLimiting: TunnelRateLimitConfig{
-				Enabled:              true,
 				LoginAttempts:        10,
 				WindowSeconds:        600,
 				BlockDurationSeconds: 1800,
@@ -3561,7 +3560,7 @@ server:
 func TestLoad_CheckUpdates(t *testing.T) {
 	t.Run("CheckUpdatesDefault", func(t *testing.T) {
 		cfg := loadFromYAML(t, "# empty")
-		assert.True(t, cfg.Server.CheckUpdates)
+		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
 	t.Run("CheckUpdatesDisabled", func(t *testing.T) {
@@ -3571,11 +3570,11 @@ check_updates: false
 		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
-	t.Run("CheckUpdatesEnabled", func(t *testing.T) {
+	t.Run("CheckUpdatesEnabledIsIgnored", func(t *testing.T) {
 		cfg := loadFromYAML(t, `
 check_updates: true
 `)
-		assert.True(t, cfg.Server.CheckUpdates)
+		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
 	t.Run("CheckUpdatesDisabledFromEnv", func(t *testing.T) {
@@ -3585,11 +3584,11 @@ check_updates: true
 		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
-	t.Run("CheckUpdatesEnvOverridesYAML", func(t *testing.T) {
+	t.Run("CheckUpdatesEnabledFromEnvIsIgnored", func(t *testing.T) {
 		cfg := loadWithEnv(t, `
-check_updates: true
+check_updates: false
 `, map[string]string{
-			"DAGU_CHECK_UPDATES": "false",
+			"DAGU_CHECK_UPDATES": "true",
 		})
 		assert.False(t, cfg.Server.CheckUpdates)
 	})
@@ -3601,16 +3600,16 @@ func TestLoad_AllowWebUpgrade(t *testing.T) {
 		assert.False(t, cfg.Server.AllowWebUpgrade)
 	})
 
-	t.Run("Enabled", func(t *testing.T) {
+	t.Run("EnabledIsIgnored", func(t *testing.T) {
 		cfg := loadFromYAML(t, "allow_web_upgrade: true\n")
-		assert.True(t, cfg.Server.AllowWebUpgrade)
+		assert.False(t, cfg.Server.AllowWebUpgrade)
 	})
 
-	t.Run("EnabledFromEnv", func(t *testing.T) {
+	t.Run("EnabledFromEnvIsIgnored", func(t *testing.T) {
 		cfg := loadWithEnv(t, "# empty", map[string]string{
 			"DAGU_ALLOW_WEB_UPGRADE": "true",
 		})
-		assert.True(t, cfg.Server.AllowWebUpgrade)
+		assert.False(t, cfg.Server.AllowWebUpgrade)
 	})
 }
 
@@ -3833,6 +3832,17 @@ tunnel:
 `)
 		assert.False(t, cfg.Tunnel.Enabled)
 		assert.Empty(t, cfg.Tunnel.Tailscale.Hostname)
+	})
+
+	t.Run("TunnelInvalidAllowedIP", func(t *testing.T) {
+		err := loadWithErrorFromYAML(t, `
+tunnel:
+  enabled: true
+  allowed_ips:
+    - 100.64.0.0/10
+    - 10.0.0.0/33
+`)
+		require.ErrorContains(t, err, `tunnel.allowed_ips[1] "10.0.0.0/33"`)
 	})
 }
 

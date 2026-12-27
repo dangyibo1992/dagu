@@ -12,6 +12,9 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/ir"
 )
 
+// ErrMissingWaitingBundle blocks resuming a distributed checkpoint with unreviewed files.
+var ErrMissingWaitingBundle = errors.New("the reviewed files are missing or corrupt; restore the snapshot or start a new run")
+
 // DispatchOperation identifies the operation requested for a distributed DAG run.
 type DispatchOperation int32
 

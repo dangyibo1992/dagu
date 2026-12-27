@@ -524,6 +524,9 @@ func buildStepFromSpec(
 ) (*ir.Step, error) {
 	written := raw
 	if raw != nil {
+		if value, set := raw["progress"]; set && value == nil {
+			return nil, ir.NewValidationError("progress", nil, fmt.Errorf("progress must be a boolean"))
+		}
 		_, hasRun := raw["run"]
 		_, hasAction := raw["action"]
 		if hasRun || hasAction {

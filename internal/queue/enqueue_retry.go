@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/google/uuid"
@@ -277,9 +278,21 @@ func prepareRetry(
 			if opts.AutoRetry && latest.HasUnsettledFailure() {
 				return ErrAutoRetryUnsettled
 			}
+			// A pre-upgrade worker wait cannot be reconstructed from live files.
+			// Check before clearing WorkerID or publishing the queue item.
+			if opts.Resume && latest.WorkerID != "" && latest.WorkerID != "local" &&
+				latest.WaitingBundle == nil && dag.HasFileDependencies() {
+				return dispatch.ErrMissingWaitingBundle
+			}
 			snapshot := *latest
 			originalStatus = &snapshot
 			now := time.Now()
+			latest.Retried = &ir.RetriedOutcome{
+				Status: latest.Status, Conditions: latest.Conditions,
+				TriggerType: latest.TriggerType, TriggerActor: latest.TriggerActor,
+				WorkerID: latest.WorkerID, QueuedAt: latest.QueuedAt,
+				AutoRetryCount: latest.AutoRetryCount,
+			}
 			latest.Status = ir.Queued
 			latest.QueuedAt = nextRetryQueuedAt(latest.QueuedAt, now)
 			latest.Conditions = nil
@@ -337,6 +350,18 @@ func nextRetryQueuedAt(previous string, now time.Time) string {
 	return queuedAt
 }
 
+// A retry may be cancelled and queued again on the same attempt. Only
+// change the admission that the caller observed.
+func sameRetryAdmission(latest, queued *ir.DAGRunStatus) bool {
+	if latest.QueuedAt != queued.QueuedAt {
+		return false
+	}
+	if latest.ResumeAdmission == nil || queued.ResumeAdmission == nil {
+		return latest.ResumeAdmission == queued.ResumeAdmission
+	}
+	return latest.ResumeAdmission.ID == queued.ResumeAdmission.ID
+}
+
 func rollbackQueuedRetry(
 	ctx context.Context,
 	dagRunRepository *persis.DAGRunRepository,
@@ -354,11 +379,7 @@ func rollbackQueuedRetry(
 		queued.AttemptID,
 		ir.Queued,
 		func(latest *ir.DAGRunStatus) error {
-			ownsAdmission := latest.ResumeAdmission == nil && queued.ResumeAdmission == nil
-			if latest.ResumeAdmission != nil && queued.ResumeAdmission != nil {
-				ownsAdmission = latest.ResumeAdmission.ID == queued.ResumeAdmission.ID && !latest.ResumeAdmission.Admitted
-			}
-			if latest.QueuedAt != queued.QueuedAt || !ownsAdmission {
+			if !sameRetryAdmission(latest, queued) || (latest.ResumeAdmission != nil && latest.ResumeAdmission.Admitted) {
 				return ErrRetryStaleLatest
 			}
 			if rollbackGuard != nil {
@@ -367,6 +388,7 @@ func rollbackQueuedRetry(
 				}
 			}
 			latest.Status = original.Status
+			latest.Retried = original.Retried
 			latest.QueuedAt = original.QueuedAt
 			latest.Conditions = original.Conditions
 			latest.WorkerID = original.WorkerID
@@ -380,7 +402,7 @@ func rollbackQueuedRetry(
 			latest.AutoRetryCount = original.AutoRetryCount
 			latest.Root = original.Root
 			return nil
-		}, persis.DAGRunCompareAndSwapOptions{RootDAGRun: root, ExpectedAttemptKey: queued.AttemptKey},
+		}, persis.DAGRunCompareAndSwapOptions{RootDAGRun: root, ExpectedAttemptKey: queued.AttemptKey, FromRetriedOutcome: true},
 	)
 	if err != nil {
 		return err

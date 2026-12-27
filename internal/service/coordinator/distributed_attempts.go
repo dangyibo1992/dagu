@@ -320,6 +320,8 @@ func (o *attemptOwnership) upsertLeaseFromStatus(
 	if existing, err := o.leaseStore.Get(ctx, attemptKey); err == nil && existing != nil {
 		lease.ClaimedAt = existing.ClaimedAt
 		lease.WorkspaceBundleDigest = existing.WorkspaceBundleDigest
+		lease.WorkspaceBundleDAGPath = existing.WorkspaceBundleDAGPath
+		lease.WorkspaceBundleReviewed = existing.WorkspaceBundleReviewed
 		if lease.ProfileName == "" {
 			lease.ProfileName = existing.ProfileName
 		}
@@ -509,23 +511,30 @@ func (o *attemptOwnership) leaseFromTask(
 	if queueName == "" {
 		queueName = task.Target
 	}
+	reviewed := false
+	if task.WorkspaceBundleDigest != "" {
+		previous, err := retriedStatus(task)
+		reviewed = err == nil && resumesWaitingBundle(previous)
+	}
 	return dispatch.DAGRunLease{
 		AttemptKey: task.AttemptKey,
 		DAGRun: ir.DAGRunRef{
 			Name: task.Target,
 			ID:   task.DagRunId,
 		},
-		Root:                  root,
-		AttemptID:             task.AttemptId,
-		ProfileName:           task.ProfileName,
-		QueueName:             queueName,
-		WorkerID:              workerID,
-		Owner:                 owner,
-		ClaimToken:            task.ClaimToken,
-		WorkspaceBundleDigest: task.WorkspaceBundleDigest,
-		ClaimedAt:             now.UnixMilli(),
-		LastHeartbeatAt:       now.UnixMilli(),
-		Project:               convert.ProtoToProjectScope(task.GetProject()),
+		Root:                    root,
+		AttemptID:               task.AttemptId,
+		ProfileName:             task.ProfileName,
+		QueueName:               queueName,
+		WorkerID:                workerID,
+		Owner:                   owner,
+		ClaimToken:              task.ClaimToken,
+		WorkspaceBundleDigest:   task.WorkspaceBundleDigest,
+		WorkspaceBundleDAGPath:  task.WorkspaceBundleDagPath,
+		WorkspaceBundleReviewed: reviewed,
+		ClaimedAt:               now.UnixMilli(),
+		LastHeartbeatAt:         now.UnixMilli(),
+		Project:                 convert.ProtoToProjectScope(task.GetProject()),
 	}
 }
 

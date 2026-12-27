@@ -5,6 +5,7 @@ package spec
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -36,6 +37,79 @@ steps:
 	assert.Equal(t, "bash", step.Shell)
 	assert.Equal(t, []string{"-e", "-c"}, step.ShellArgs)
 	assert.Equal(t, []string{"curl"}, step.ShellPackages)
+}
+
+func TestStepProgress(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		step    string
+		enabled bool
+	}{
+		{"default", "run: echo legacy", false},
+		{"disabled", "action: noop, progress: false", false},
+		{"shell", "run: echo ok, progress: true, output: RESULT", true},
+		{"python", "run: python3 -u job.py, progress: true", true},
+		{"exec", "action: exec, with: {command: python3, args: [job.py]}, progress: true", true},
+		{"kubernetes", "action: kubernetes.run, with: {image: alpine}, progress: true", true},
+		{"k8s", "action: k8s.run, with: {image: alpine}, progress: true", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dag, err := LoadYAML(t.Context(), []byte("steps:\n  - {"+tc.step+"}\n"))
+			require.NoError(t, err)
+			require.Len(t, dag.Steps, 1)
+			step := dag.Steps[0]
+			require.Equal(t, tc.enabled, step.Progress)
+
+			stored, err := json.Marshal(step)
+			require.NoError(t, err)
+			if !tc.enabled {
+				require.NotContains(t, string(stored), `"progress"`)
+			}
+			var restored ir.Step
+			require.NoError(t, json.Unmarshal(stored, &restored))
+			require.Equal(t, tc.enabled, restored.Progress)
+		})
+	}
+}
+
+func TestStepProgressValidation(t *testing.T) {
+	t.Parallel()
+
+	for _, step := range []string{
+		"run: echo test, progress: 'true'",
+		"run: echo test, progress: 1",
+		"run: echo test, progress: null",
+		"run: echo test, progress: {enabled: true}",
+		"action: noop, progress: true",
+		"action: human.task, id: review, with: {prompt: Review}, progress: true",
+		"action: ssh.run, with: {host: example.invalid, command: date}, progress: true",
+		"run: echo test, nodes: web, progress: true",
+	} {
+		_, err := LoadYAML(t.Context(), []byte("steps:\n  - {"+step+"}\n"))
+		require.ErrorContains(t, err, "progress", step)
+	}
+}
+
+func TestStepProgressForeach(t *testing.T) {
+	t.Parallel()
+
+	const body = `
+steps:
+  - id: each
+    foreach:
+      items: [one]
+      steps:
+        - id: process
+          run: echo ok
+`
+	for _, setting := range []string{"", "          progress: false\n"} {
+		_, err := LoadYAML(t.Context(), []byte(body+setting))
+		require.NoError(t, err)
+	}
+	_, err := LoadYAML(t.Context(), []byte(body+"          progress: true\n"))
+	require.ErrorContains(t, err, "progress cannot be enabled inside foreach.steps")
 }
 
 func TestStepSchemaV2_RunRejectsMixedExecutionFields(t *testing.T) {

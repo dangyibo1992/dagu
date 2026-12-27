@@ -4,7 +4,10 @@ The [capability matrix](capabilities.md) describes the starting point. This bran
 
 | Component | Intended use | Boundary |
 | --- | --- | --- |
+| [Fork releases](fork-releases.md) | Deploy a reviewed build and plan rollback | Manual deployment only. The original release feed is disabled. |
+| [Project safeguards](project-safeguards.md) | Resolve access, Git and review conflicts | Includes retry behavior and the limits of credential masking. |
 | [Operations settings](operations-settings.md) | Configure integrations and inspect recent changes from Settings | One server writer, trusted workflows and a separate mounted encryption key. |
+| [Step progress](step-progress.md) | Follow phases reported by a long-running program and review past attempts | Local commands and Kubernetes Jobs launched by the local runner. Phase reports are informational. |
 | [Personal OIDC](../../PERSONAL_OIDC.md) | Require an exact match in a verified groups claim in addition to a subject binding | Optional user and group rules create accounts for matching identities. |
 | [CloudTools](cloudtools.md) | Fetch a batch of direct secret references once per resolution | Set the admin endpoint and token file on the worker. Prefer individual fields. |
 | [Vault AppRole](vault-approle.md) | Log in to read a KV v2 field | Use short-lived, narrowly scoped roles. Each resolution can consume a Secret ID use. |

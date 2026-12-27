@@ -1,0 +1,16 @@
+# A single POSIX shell process reports two phases. No host changes are made.
+steps:
+  - name: maintenance
+    progress: true
+    with:
+      shell: sh
+    run: |
+      set -eu
+      printf '%s\n' '::dagu::{"event":"phase_start","name":"patch"}'
+      printf '%s\n' '::dagu::{"event":"progress","current":26,"total":40,"message":"Applying updates"}'
+      sleep 5
+      printf '%s\n' '::dagu::{"event":"progress","current":40,"total":40}'
+      printf '%s\n' '::dagu::{"event":"phase_end","name":"patch","status":"success"}'
+      printf '%s\n' '::dagu::{"event":"phase_start","name":"verify","message":"Checking the image"}'
+      sleep 3
+      printf '%s\n' '::dagu::{"event":"phase_end","name":"verify","status":"success"}'

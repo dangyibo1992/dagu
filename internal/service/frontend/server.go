@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -35,7 +34,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/audit"
 	authmodel "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/backfill"
-	"github.com/dagucloud/dagu/v2/internal/cmn/backoff"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
@@ -207,14 +205,12 @@ type Server struct {
 	terminalManager      *terminal.Manager
 	metricsRegistry      *prometheus.Registry
 	tunnelAPIOpts        []apiv1.APIOption
-	tunnelService        *tunnel.Service
+	tunnel               tunnelEndpoint // nil without a tunnel
 	dagRepository        *persis.DAGRepository
 	dagRunRepository     *persis.DAGRunRepository
 	ephemeralCleanup     ephemeralCleanupConfig
 	licenseManager       *license.Manager
 	remoteNodeResolver   *remotenode.Resolver
-	upgradeStore         upgrade.CacheStore
-	restartRequested     <-chan struct{} // Closes once an upgrade needs a restart
 	routeRegistrars      []RouteRegistrar
 	workspaceDeprecation deprecation.Sources
 
@@ -236,6 +232,9 @@ type Server struct {
 	// socketServed closes once it stops serving.
 	socketServer *http.Server
 	socketServed chan struct{}
+	// tunnelServer serves the requests that come through the tunnel while it
+	// is connected.
+	tunnelServer *http.Server
 
 	// tcpOptional keeps the server running when TCP does not listen;
 	// tcpErr and socketErr say why TCP and the local socket do not listen.
@@ -298,11 +297,12 @@ func WithLicenseManager(m *license.Manager) ServerOption {
 	}
 }
 
-// WithTunnelService enables real-time tunnel status via the API.
+// WithTunnelService serves the requests that come through the tunnel once
+// it is connected, and enables real-time tunnel status via the API.
 func WithTunnelService(ts *tunnel.Service) ServerOption {
 	return func(s *Server) {
 		if ts != nil {
-			s.tunnelService = ts
+			s.tunnel = ts
 			s.tunnelAPIOpts = append(s.tunnelAPIOpts, apiv1.WithTunnelService(ts))
 		}
 	}
@@ -723,7 +723,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to create proxy authentication provisioning service: %w", err)
 			}
-			proxySources, err := newIPAccessPolicy(cfg.Server.IPAccess)
+			proxySources, err := newIPAccessPolicy(cfg.Server.IPAccess, nil)
 			if err != nil {
 				return nil, fmt.Errorf("configure IP access: %w", err)
 			}
@@ -931,14 +931,8 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		apiOpts = append(apiOpts, apiv1.WithIncidentService(incidentSvc))
 	}
 
-	upgradeStore := stores.Upgrade
-	restartRequested := make(chan struct{})
-	var restartOnce sync.Once
-	upgrader := newSelfUpgrader(ctx, cfg, upgradeStore, func() {
-		restartOnce.Do(func() { close(restartRequested) })
-	})
-	apiOpts = append(apiOpts, apiv1.WithSelfUpgrader(upgrader))
-	updateInfoChecker := newUpdateChecker(ctx, upgradeStore, upgrader.available)
+	apiOpts = append(apiOpts, apiv1.WithSelfUpgrader(manualUpgrader{}))
+	updateInfoChecker := newUpdateChecker(ctx)
 
 	workspaceDeprecation := workspaceDeprecationSources(cfg, dr, stores, authSvc)
 	apiOpts = append(apiOpts, apiv1.WithWorkspaceDeprecation(workspaceDeprecation))
@@ -969,8 +963,6 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		dagRepository:        dr,
 		dagRunRepository:     dagRunRepository,
 		remoteNodeResolver:   remoteNodeResolver,
-		upgradeStore:         upgradeStore,
-		restartRequested:     restartRequested,
 		workspaceDeprecation: workspaceDeprecation,
 		funcsConfig: funcsConfig{
 			NavbarColor:           cfg.UI.NavbarColor,
@@ -1006,8 +998,8 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		if srv.config.Server.PublicURL != "" {
 			return srv.config.Server.PublicURL
 		}
-		if srv.tunnelService != nil {
-			return publicURLWithBasePath(srv.tunnelService.PublicURL(), evaluatedBasePath)
+		if srv.tunnel != nil {
+			return publicURLWithBasePath(srv.tunnel.PublicURL(), evaluatedBasePath)
 		}
 		return ""
 	}
@@ -1179,44 +1171,31 @@ func (srv *Server) initFeishu(cfg *config.Config) error {
 	return nil
 }
 
-// updateChecker implements UpdateChecker from the upgrade cache store and the
-// binary the server started from.
+// updateChecker watches the local executable. This fork has no remote
+// release feed, and any upgrade cache belongs to an earlier installation.
 type updateChecker struct {
-	store         upgrade.CacheStore // nil when update checks are disabled
 	binary        *upgrade.RunningBinary
 	installMethod upgrade.InstallMethod
-	webUpgrade    bool // An administrator can upgrade from the web UI
 }
 
-func newUpdateChecker(ctx context.Context, store upgrade.CacheStore, webUpgrade bool) *updateChecker {
+func newUpdateChecker(ctx context.Context) *updateChecker {
 	binary, err := upgrade.CaptureRunningBinary()
 	if err != nil {
 		logger.Debug(ctx, "Cannot detect replacement of the running binary", tag.Error(err))
 	}
 	return &updateChecker{
-		store:         store,
 		binary:        binary,
 		installMethod: upgrade.DetectInstallMethod(),
-		webUpgrade:    webUpgrade,
 	}
 }
 
 func (u *updateChecker) UpdateStatus() UpdateStatus {
 	status := UpdateStatus{
-		UpgradeCommand:  u.installMethod.UpgradeCommand(),
 		InstallMethod:   u.installMethod.String(),
 		RestartRequired: u.binary != nil && u.binary.Replaced(),
 	}
-	if u.store != nil {
-		if cache := upgrade.GetCachedUpdateInfo(u.store); cache != nil {
-			status.UpdateAvailable = cache.UpdateAvailable
-			status.LatestVersion = cache.LatestVersion
-		}
-	}
-	status.WebUpgradeAvailable = u.webUpgrade && status.UpdateAvailable && !status.RestartRequired
-	// The service is read only once a restart is due or offered, so the
-	// notice reflects changes made to it since, such as keeping runs.
-	if status.RestartRequired || status.WebUpgradeAvailable {
+	// Read service configuration only once a restart is due.
+	if status.RestartRequired {
 		if service := upgrade.DetectService(); service != nil {
 			status.RestartCommand = service.RestartCommand
 			status.RestartStopsRuns = service.StopsRuns
@@ -1228,10 +1207,10 @@ func (u *updateChecker) UpdateStatus() UpdateStatus {
 
 // tunnelHosts returns the tunnel's host name while one is connected.
 func (srv *Server) tunnelHosts() []string {
-	if srv.tunnelService == nil {
+	if srv.tunnel == nil {
 		return nil
 	}
-	tunnelURL, err := url.Parse(srv.tunnelService.PublicURL())
+	tunnelURL, err := url.Parse(srv.tunnel.PublicURL())
 	if err != nil || tunnelURL.Hostname() == "" {
 		return nil
 	}
@@ -1423,7 +1402,7 @@ func skipPathsMiddleware(mw func(http.Handler) http.Handler, skip map[string]str
 func (srv *Server) Serve(ctx context.Context) error {
 	r := chi.NewMux()
 	apiV1BasePath := srv.configureAPIPath(ctx)
-	ipAccessPolicy, err := newIPAccessPolicy(srv.config.Server.IPAccess)
+	ipAccessPolicy, err := newIPAccessPolicy(srv.config.Server.IPAccess, srv.config.Tunnel.AllowedIPs)
 	if err != nil {
 		return fmt.Errorf("configure IP access: %w", err)
 	}
@@ -1535,6 +1514,7 @@ func (srv *Server) Serve(ctx context.Context) error {
 	}
 
 	srv.startLocalSocket(ctx)
+	srv.startTunnel(ctx, r)
 	var webURL string
 	if srv.listener != nil {
 		webURL = LocalURL(srv.listener.Addr(), srv.config.Server.TLS != nil, srv.funcsConfig.BasePath)
@@ -1543,7 +1523,6 @@ func (srv *Server) Serve(ctx context.Context) error {
 	if srv.listener != nil {
 		logger.Info(ctx, "Server is starting", tag.Addr(srv.listener.Addr().String()), tag.URL(webURL))
 	}
-	srv.startPeriodicUpdateCheck(ctx)
 	srv.startEphemeralRunCleanup(ctx)
 
 	serveErr := make(chan error, 1)
@@ -1699,48 +1678,6 @@ func incidentMonitorConfig() chatbridge.NotificationMonitorConfig {
 	return cfg
 }
 
-// startPeriodicUpdateCheck runs an initial update check and then repeats
-// every CacheTTL interval so that long-running servers pick up new releases.
-func (srv *Server) startPeriodicUpdateCheck(ctx context.Context) {
-	if srv.upgradeStore == nil {
-		return
-	}
-	go func() {
-		srv.runAutomaticUpdateCheck(ctx)
-
-		ticker := time.NewTicker(upgrade.CacheTTL)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				srv.runAutomaticUpdateCheck(ctx)
-			}
-		}
-	}()
-}
-
-func (srv *Server) runAutomaticUpdateCheck(ctx context.Context) {
-	retryCtx := backoff.WithRetryFailureLogLevel(ctx, slog.LevelDebug)
-	result, err := upgrade.CheckAndUpdateCache(retryCtx, srv.upgradeStore, config.Version)
-	if err != nil {
-		logger.Debug(ctx, "Automatic update check failed", tag.Error(err))
-		return
-	}
-	if result == nil || !result.UpdateAvailable {
-		return
-	}
-	attrs := []slog.Attr{
-		tag.Version(config.Version),
-		slog.String("latest-version", result.LatestVersion),
-	}
-	if command := upgrade.DetectInstallMethod().UpgradeCommand(); command != "" {
-		attrs = append(attrs, tag.Command(command))
-	}
-	logger.Info(ctx, "Update available", attrs...)
-}
-
 func (srv *Server) configureAPIPath(_ context.Context) string {
 	return pathutil.BuildMountedAPIPath(srv.funcsConfig.BasePath, srv.config.Server.APIBasePath)
 }
@@ -1792,15 +1729,31 @@ func (srv *Server) setupRoutes(ctx context.Context, r *chi.Mux) error {
 		r.Get(pathutil.BuildPublicEndpointPath(basePath, "personal-oidc/callback"), srv.personalLogin.Callback)
 	}
 
-	indexHandler := srv.useTemplate(ctx, "index.gohtml", "index")
+	indexHandler := srv.useTemplate(ctx, "index.gohtml", "index", &srv.funcsConfig)
+	tunnelIndexHandler := srv.useTemplate(ctx, "index.gohtml", "index", srv.tunnelPageConfig())
 	r.Route("/", func(r chi.Router) {
-		r.Get("/*", func(w http.ResponseWriter, _ *http.Request) {
+		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			if _, ok := auth.TunnelClient(r.Context()); ok {
+				tunnelIndexHandler(w, nil)
+				return
+			}
 			indexHandler(w, nil)
 		})
 	})
 
 	return nil
+}
+
+// tunnelPageConfig returns what a page shows to a client of the tunnel: the
+// shell of the host stays closed there unless tunnel.allow_terminal.
+func (srv *Server) tunnelPageConfig() *funcsConfig {
+	cfg := srv.funcsConfig
+	if cfg.TerminalEnabled && !srv.config.Tunnel.AllowTerminal {
+		cfg.TerminalEnabled = false
+		cfg.TunnelBlocksTerminal = true
+	}
+	return &cfg
 }
 
 // HealthPath returns the path of the health endpoint that a server with cfg
@@ -2009,7 +1962,7 @@ func (srv *Server) setupTerminalRoute(ctx context.Context, r *chi.Mux, apiV1Base
 	if srv.licenseManager != nil {
 		auditChecker = srv.licenseManager.Checker()
 	}
-	termHandler := terminal.NewHandler(srv.authService, srv.auditService, auditChecker, srv.terminalManager, shell)
+	termHandler := terminal.NewHandler(srv.authService, srv.auditService, auditChecker, srv.terminalManager, shell, srv.config.Tunnel.AllowTerminal)
 	wsPath := path.Join(apiV1BasePath, "terminal/ws")
 	r.With(auth.SocketUserMiddleware(srv.socketUser)).Get(wsPath, termHandler.ServeHTTP)
 	logger.Info(ctx, "Terminal WebSocket route configured", slog.String("path", wsPath))
@@ -2705,8 +2658,6 @@ func (srv *Server) setupGracefulShutdown(ctx context.Context, serveErr <-chan er
 		case <-ctx.Done():
 			logger.Info(ctx, "Context done, shutting down server")
 		case failure = <-serveErr:
-		case <-srv.restartRequested:
-			failure = ErrRestartRequested
 		}
 	} else {
 		quit := make(chan os.Signal, 1)
@@ -2719,8 +2670,6 @@ func (srv *Server) setupGracefulShutdown(ctx context.Context, serveErr <-chan er
 			received = sig
 			logger.Info(ctx, "Received shutdown signal", slog.String("signal", sig.String()))
 		case failure = <-serveErr:
-		case <-srv.restartRequested:
-			failure = ErrRestartRequested
 		}
 		signal.Stop(quit)
 	}

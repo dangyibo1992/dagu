@@ -33,6 +33,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/proc"
 	"github.com/dagucloud/dagu/v2/internal/queue"
 	runtimepkg "github.com/dagucloud/dagu/v2/internal/runtime"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
 	"github.com/dagucloud/dagu/v2/internal/test/nettest"
 	"github.com/dagucloud/dagu/v2/internal/testutil"
 	"github.com/goccy/go-yaml"
@@ -1201,6 +1202,31 @@ func TestWaitForManualStepMutationReadyWaitsForLocalPersistence(t *testing.T) {
 	assert.Equal(t, 2, attempt.reads)
 }
 
+func TestApprovalIterationAtWrite(t *testing.T) {
+	t.Parallel()
+	// A second reviewer pushed the step back and it finished again while
+	// this request was in flight. The attempt and run status did not change.
+	seen := &ir.DAGRunStatus{
+		Name: "review", DAGRunID: "run", AttemptID: "attempt", Status: ir.Waiting,
+		Nodes: []*ir.Node{{Step: ir.Step{Name: "gate", Approval: &ir.ApprovalConfig{}}, Status: ir.NodeWaiting}},
+	}
+	latest, err := cloneManualStatus(seen)
+	require.NoError(t, err)
+	latest.Nodes[0].ApprovalIteration = 1
+	backend := &manualCASStore{status: latest}
+	a := &API{dagRunRepository: persis.NewDAGRunRepository(backend, nil, persis.DAGRunRepositoryOptions{})}
+	_, swapped, err := a.compareAndSwapApproval(t.Context(), seen.DAGRun(), seen, "gate",
+		&seen.Nodes[0].ApprovalIteration, func(*ir.DAGRunStatus, *ir.Node) error {
+			t.Fatal("applied a decision to a different iteration")
+			return nil
+		})
+	require.Error(t, err)
+	require.False(t, swapped)
+	code, _, status := a.resolveError(err)
+	require.Equal(t, openapiv1.ErrorCodeConflict, code)
+	require.Equal(t, http.StatusConflict, status)
+}
+
 func TestApproveDAGRunStepReturnsInternalErrorWhenStatusWriteFails(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1939,6 +1965,14 @@ func TestSubDAGRunDataRequiresRootAndChildWorkspaceAccess(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, http.StatusNotFound, apiErr.HTTPStatus)
 
+	progress := openapiv1.GetSubDAGRunStepLogRequestObject{
+		Name: rootRef.Name, DagRunId: rootRef.ID, SubDAGRunId: "child-run", StepName: "main",
+		Params: openapiv1.GetSubDAGRunStepLogParams{Progress: ptrOf(true)},
+	}
+	_, err = a.GetSubDAGRunStepLog(ctx, progress)
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.HTTPStatus)
+
 	// Diagnosis reports the hidden child as a gap and leaves its failure out.
 	diagnosis, err := a.DiagnoseDAGRun(ctx, rootRef.Name, rootRef.ID)
 	require.NoError(t, err)
@@ -1957,6 +1991,104 @@ func TestSubDAGRunDataRequiresRootAndChildWorkspaceAccess(t *testing.T) {
 	apiErr = nil
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, http.StatusNotFound, apiErr.HTTPStatus)
+	_, err = a.GetSubDAGRunStepLog(ctx, progress)
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.HTTPStatus)
+	_, err = a.GetDAGRunStepLog(ctx, openapiv1.GetDAGRunStepLogRequestObject{
+		Name: rootRef.Name, DagRunId: rootRef.ID, StepName: "call",
+		Params: openapiv1.GetDAGRunStepLogParams{Progress: ptrOf(true)},
+	})
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.HTTPStatus)
+}
+
+func TestStepPhaseRevision(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "main.out")
+	node := &ir.Node{Step: ir.Step{Name: "main", Progress: true}, Stdout: path, Status: ir.NodeRunning}
+	status := ir.DAGRunStatus{Nodes: []*ir.Node{node}}
+	require.Nil(t, ToDAGRunDetails(status).Nodes[0].ProgressRevision)
+
+	recorder := stepprogress.NewRecorder(path, 1, nil, nil, nil)
+	defer recorder.Finish(false)
+	_, err := io.WriteString(recorder.Stdout, `::dagu::{"event":"phase_start","name":"private phase"}`+"\n")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return stepprogress.Revision(path) != "" }, 5*time.Second, 10*time.Millisecond)
+	live := ToDAGRunDetails(status)
+	require.NotNil(t, live.Nodes[0].ProgressRevision)
+	payload, err := json.Marshal(live)
+	require.NoError(t, err)
+	require.NotContains(t, string(payload), "private phase")
+	history, err := readStepPhases(node, true, nil)
+	require.NoError(t, err)
+	require.Equal(t, openapiv1.StepPhaseStatusRunning, history.Phases[0].Status)
+
+	// If a process disappeared mid-phase, recover from the node's final state
+	// without mutating the snapshot or reporting success on its behalf.
+	node.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	for state, want := range map[ir.NodeStatus]openapiv1.StepPhaseStatus{
+		ir.NodeAborted:   openapiv1.StepPhaseStatusCanceled,
+		ir.NodeFailed:    openapiv1.StepPhaseStatusInterrupted,
+		ir.NodeSucceeded: openapiv1.StepPhaseStatusInterrupted,
+	} {
+		node.Status = state
+		history, err := readStepPhases(node, true, nil)
+		require.NoError(t, err)
+		require.Equal(t, want, history.Phases[0].Status)
+		require.NotNil(t, history.Phases[0].FinishedAt)
+	}
+	recorder.Finish(false)
+	require.NotEqual(t, live.Nodes[0].ProgressRevision, ToDAGRunDetails(status).Nodes[0].ProgressRevision)
+}
+
+func TestStepPhaseRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := t.TempDir()
+	openAPI := func() *API {
+		repo := testutil.NewFileDAGRunRepository(dir, persis.DAGRunRepositoryOptions{})
+		cfg := &config.Config{}
+		return &API{config: cfg, dagRunRepository: repo, dagRunMgr: runtimepkg.NewManager(repo, nil, cfg)}
+	}
+	server := openAPI()
+	dag := &ir.DAG{Name: "job", Steps: []ir.Step{{Name: "main", Progress: true}}}
+	attempt, err := server.dagRunRepository.CreateAttempt(ctx, dag, time.Now(), "run", persis.DAGRunCreateAttemptOptions{})
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "main.out")
+	status := ir.InitialStatus(dag)
+	status.DAGRunID, status.AttemptID, status.Status = "run", attempt.ID(), ir.Failed
+	status.Nodes[0].Stdout, status.Nodes[0].Status = path, ir.NodeFailed
+	status.Nodes[0].Continuous = true
+	require.NoError(t, attempt.Open(ctx))
+	require.NoError(t, attempt.Write(ctx, status))
+	require.NoError(t, attempt.Close(ctx))
+
+	// No log file exists. A fresh API must recover from the snapshot alone.
+	recorder := stepprogress.NewContinuousRecorder(path, 15, nil, nil, nil)
+	_, err = io.WriteString(recorder.Stdout, `::dagu::{"event":"phase_start","name":"verify"}`)
+	recorder.Finish(false)
+	require.NoError(t, err)
+	request := openapiv1.GetDAGRunStepLogRequestObject{
+		Name: dag.Name, DagRunId: "run", StepName: "main",
+		Params: openapiv1.GetDAGRunStepLogParams{Progress: ptrOf(true)},
+	}
+	before, err := server.GetDAGRunStepLog(ctx, request)
+	require.NoError(t, err)
+	restarted := openAPI()
+	after, err := restarted.GetDAGRunStepLog(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	progress := after.(openapiv1.GetDAGRunStepLog200JSONResponse).Progress
+	require.NotNil(t, progress)
+	require.Equal(t, 15, progress.Attempt)
+	require.Equal(t, ptrOf(6), progress.EarliestAttempt)
+	require.Len(t, progress.Phases, 1)
+	require.Equal(t, "verify", progress.Phases[0].Name)
+	// A reconnect uses the same fetcher as the initial SSE subscription.
+	event, err := restarted.GetDAGRunDetailsData(ctx, "job/run")
+	require.NoError(t, err)
+	details := event.(openapiv1.GetDAGRunDetails200JSONResponse).DagRunDetails
+	require.Equal(t, ptrOf(stepprogress.Revision(path)), details.Nodes[0].ProgressRevision)
 }
 
 // The live step log stream feeds a stdout-only viewer, so reading stderr on

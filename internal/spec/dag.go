@@ -767,6 +767,7 @@ func (s *dagBuildState) prepareParamEnvStage() {
 	if len(buildEnv) > 0 {
 		baseScope = baseScope.WithEntries(buildEnv, cmnvalue.EnvSourceDotEnv)
 	}
+	baseScope = baseScope.WithMaskedSecrets(s.envSecretMasks(baseScope))
 	var consts map[string]any
 	if s.ctx.baseDAG != nil && len(s.ctx.baseDAG.Consts) > 0 {
 		consts = maps.Clone(s.ctx.baseDAG.Consts)
@@ -778,6 +779,25 @@ func (s *dagBuildState) prepareParamEnvStage() {
 		consts:   consts,
 	}
 	s.ctx.paramsState = &paramsState{}
+}
+
+// envSecretMasks labels the value of each variable that an env secret reads.
+func (s *dagBuildState) envSecretMasks(scope *cmnvalue.EnvScope) map[string]string {
+	masks := make(map[string]string)
+	add := func(provider, key string) {
+		if value, ok := scope.Get(key); ok && provider == "env" {
+			masks["env-secret:"+key] = value
+		}
+	}
+	for _, secret := range s.spec.Secrets {
+		add(secret.Provider, secret.Key)
+	}
+	if s.ctx.baseDAG != nil {
+		for _, secret := range s.ctx.baseDAG.Secrets {
+			add(secret.Provider, secret.Key)
+		}
+	}
+	return masks
 }
 
 func (s *dagBuildState) runFieldStages() {
@@ -2656,11 +2676,7 @@ func parseDAGRetryInterval(v any) (time.Duration, string, error) {
 	if v == nil {
 		return 60 * time.Second, "", nil
 	}
-	interval, intervalStr, err := parseConcreteDAGRetryInt("retry_policy.interval_sec", v, false)
-	if err != nil {
-		return 0, "", err
-	}
-	return time.Second * time.Duration(interval), intervalStr, nil
+	return parseDAGRetrySeconds("retry_policy.interval_sec", v)
 }
 
 func parseDAGRetryBackoff(v any) (float64, error) {
@@ -2675,11 +2691,22 @@ func parseDAGRetryMaxInterval(v any) (time.Duration, error) {
 	if v == nil {
 		return time.Hour, nil
 	}
-	seconds, _, err := parseConcreteDAGRetryInt("retry_policy.max_interval_sec", v, false)
+	maxInterval, _, err := parseDAGRetrySeconds("retry_policy.max_interval_sec", v)
+	return maxInterval, err
+}
+
+// parseDAGRetrySeconds parses a DAG retry policy field given in positive
+// seconds. The string it returns is the field's value when given as a string.
+func parseDAGRetrySeconds(fieldName string, v any) (time.Duration, string, error) {
+	seconds, raw, err := parseConcreteDAGRetryInt(fieldName, v, false)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return time.Second * time.Duration(seconds), nil
+	d, err := ir.DurationFromSeconds(int64(seconds))
+	if err != nil {
+		return 0, "", ir.NewValidationError(fieldName, v, err)
+	}
+	return d, raw, nil
 }
 
 func parseDAGRetryLimit(v any) (int, error) {

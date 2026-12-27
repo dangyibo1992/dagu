@@ -35,6 +35,7 @@ import (
 	runtimeexec "github.com/dagucloud/dagu/v2/internal/runtime/executor"
 	"github.com/dagucloud/dagu/v2/internal/runtime/stepmock"
 	"github.com/dagucloud/dagu/v2/internal/spec"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
 	"github.com/dagucloud/dagu/v2/internal/test"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -499,6 +500,40 @@ func retryOutputSequenceScript(counterFile string, outputs []string, successAtte
 	body.WriteString("\t\t\t\t\t\t*)\n\t\t\t\t\t\t\texit 1\n\t\t\t\t\t\t\t;;\n")
 	body.WriteString("\t\t\t\t\tesac\n")
 	return body.String()
+}
+
+func TestRunnerStepProgressRetryAndRepeat(t *testing.T) {
+	t.Parallel()
+	r := setupRunner(t)
+	outputs := []string{
+		`::dagu::{"event":"phase_start","name":"setup"}`,
+		`::dagu::{"event":"phase_start","name":"verify"}`,
+		"complete",
+	}
+	script := retryOutputSequenceScript(filepath.Join(t.TempDir(), "attempt"), outputs, 3)
+	step := newStep("install", withScript(script), withRetryPolicy(1, 0), withOutput("RESULT"))
+	step.Progress = true
+	step.RepeatPolicy = ir.RepeatPolicy{RepeatMode: ir.RepeatModeUntil, Limit: 2}
+	result := r.newPlan(t, step).assertRun(t, ir.Succeeded)
+	node := result.nodeByName(t, step.Name)
+	require.Equal(t, 1, node.GetRetryCount())
+	require.Equal(t, 2, node.GetDoneCount())
+	require.Equal(t, "complete", node.OutputVariablesMap()["RESULT"])
+
+	// The same log covers a failed command, its retry and a repeat with
+	// no events. Each attempt retains only the phases it reported.
+	for i, name := range []string{"setup", "verify"} {
+		h, err := stepprogress.Read(node.GetStdout(), i+1)
+		require.NoError(t, err)
+		require.Len(t, h.Phases, 1)
+		require.Equal(t, 1, h.Phases[0].Sequence)
+		require.Equal(t, name, h.Phases[0].Name)
+		require.Equal(t, "interrupted", h.Phases[0].Status)
+	}
+	last, err := stepprogress.Read(node.GetStdout(), 0)
+	require.NoError(t, err)
+	require.Equal(t, 3, last.Attempt)
+	require.Empty(t, last.Phases)
 }
 
 func TestRunner(t *testing.T) {
@@ -6685,6 +6720,45 @@ func TestRunner_ReportsHandlerStart(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []ir.NodeStatus{ir.NodeRunning, ir.NodeSucceeded}, <-drained)
+}
+
+// An early failure must reach the status writer even when the executor
+// never starts and another step may run for hours.
+func TestRunner_ReportsSetupFailure(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		step ir.Step
+		want string
+	}{
+		{"Variables", ir.Step{Name: "deploy", Env: []string{"invalid"}}, "invalid environment variable format"},
+		{"Output", ir.Step{Name: "deploy", Stdout: t.TempDir(), Progress: true}, "failed to setup outputs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			helper := setupRunner(t)
+			plan := helper.newPlan(t, tc.step)
+			dag := &ir.DAG{Name: "test_dag", WorkingDir: plan.workDir}
+			logFile := filepath.Join(helper.cfg.LogDir, dag.Name+".log")
+			ctx := runtime.NewContext(helper.Context, dag, helper.cfg.DAGRunID, logFile)
+
+			updates := make(chan runtime.ProgressUpdate)
+			done := make(chan error, 1)
+			go func() {
+				done <- helper.runner.Run(ctx, plan.Plan, updates)
+				close(updates)
+			}()
+			var states []runtime.NodeState
+			for update := range updates {
+				states = append(states, update.Node.State())
+				update.Ack(nil)
+			}
+			require.ErrorContains(t, <-done, tc.want)
+			require.Len(t, states, 1)
+			require.Equal(t, ir.NodeFailed, states[0].Status)
+			require.ErrorContains(t, states[0].Error, tc.want)
+		})
+	}
 }
 
 // Each inline retry is reported, so that its count is persisted before the

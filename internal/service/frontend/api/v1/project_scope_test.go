@@ -164,6 +164,28 @@ func TestProjectParam_HidesProjectsWithoutRole(t *testing.T) {
 		WithBearerToken(viewer.Key).ExpectStatus(http.StatusForbidden).Send(t)
 }
 
+// A developer grant on one project does not authorize validation in
+// another project, even for a workflow with the same name.
+func TestProjectParam_ValidationRequiresProjectWrite(t *testing.T) {
+	t.Parallel()
+	server, admin := setupProjectDAGsServer(t)
+	key := createAPIKey(t, server, admin, newProjectAPIKeyRequest("project-editor",
+		api.ProjectGrant{Project: "payments", Role: api.UserRoleDeveloper},
+		api.ProjectGrant{Project: "infra", Role: api.UserRoleViewer}))
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{
+		{"?project=payments", http.StatusOK},
+		{"?project=infra", http.StatusForbidden},
+		{"", http.StatusNotFound},
+	} {
+		server.Client().Post("/api/v1/dags/validate"+tc.query, api.ValidateDAGSpecJSONRequestBody{
+			Name: new("etl"), Spec: projectTestDAG,
+		}).WithBearerToken(key.Key).ExpectStatus(tc.status).Send(t)
+	}
+}
+
 // A run started or queued in a project belongs there and is read only
 // through that project.
 func TestProjectParam_RunsInProject(t *testing.T) {

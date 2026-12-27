@@ -6,6 +6,7 @@ package dagu
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,8 +20,10 @@ import (
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
 	filedag "github.com/dagucloud/dagu/v2/internal/persis/file/dag"
 	persiststore "github.com/dagucloud/dagu/v2/internal/persis/store"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	frontendapi "github.com/dagucloud/dagu/v2/internal/service/frontend/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/service/projectaccess"
 	"github.com/dagucloud/dagu/v2/internal/spec"
 	"github.com/dagucloud/dagu/v2/internal/testutil"
 	"github.com/prometheus/client_golang/prometheus"
@@ -152,11 +155,10 @@ func newFixture(t *testing.T) *fixture {
 
 // newAPI builds the API over the fixture's stores under cfg, with the
 // stored users when withAuth is set.
-func (f *fixture) newAPI(cfg *config.Config, withAuth bool) *frontendapi.API {
+func (f *fixture) newAPI(cfg *config.Config, withAuth bool, opts ...frontendapi.APIOption) *frontendapi.API {
 	procs := persisfile.NewProcRepository(cfg)
 	queueStore := persiststore.NewQueueStore(persisfile.NewBackend(cfg.Paths).Collection(persis.CollectionQueue))
 	dags := testutil.NewFileDAGRepository(f.t.TempDir(), filedag.WithSkipExamples(true))
-	var opts []frontendapi.APIOption
 	if withAuth {
 		opts = append(opts, frontendapi.WithAuthService(f.auth))
 	}
@@ -350,6 +352,99 @@ func TestDeciderApprovesAsTheBoundUser(t *testing.T) {
 	assert.Equal(t, fixtureBob, node.ApprovedByID)
 	_, err = f.source.Current(context.Background(), f.target("charge"))
 	assert.ErrorIs(t, err, feishu.ErrNotWaiting)
+}
+
+type cardProjects struct{ project.Registry }
+
+func (cardProjects) Get(_ context.Context, name string) (project.Project, error) {
+	if name != project.DefaultName {
+		return project.Project{}, project.ErrNotFound
+	}
+	return project.Project{ID: "default-id", Name: project.DefaultName}, nil
+}
+
+func TestCardRechecksProjectGrant(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.cfg.ProjectsEnabled = true
+	f.api = f.newAPI(f.cfg, true, frontendapi.WithProjectAccess(projectaccess.New(cardProjects{})))
+	f.source.API, f.decider.API = f.api, f.api
+	user := f.auth.users[fixtureBob]
+	user.Role = auth.RoleViewer
+	user.WorkspaceAccess = &auth.WorkspaceAccess{}
+	user.ProjectGrants = []auth.ProjectGrant{{ProjectID: "default-id", Role: auth.RoleOperator}}
+	wait := f.wait("charge")
+	allowed, err := f.source.CanDecide(ctx, user.ID, wait.Instance.Target)
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	// A grant in a different project cannot replace the default grant
+	// revoked between checking the click and invoking the handler.
+	user.ProjectGrants[0].ProjectID = "other-id"
+	allowed, err = f.source.CanDecide(ctx, user.ID, wait.Instance.Target)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	for _, action := range []feishu.Action{feishu.ActionApprove, feishu.ActionReject} {
+		_, err := f.decide(f.decider, wait, action, user.ID)
+		require.ErrorIs(t, err, feishu.ErrRefused)
+	}
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
+	user.ProjectGrants[0].ProjectID = "default-id"
+	_, err = f.decide(f.decider, wait, feishu.ActionApprove, user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, user.ID, f.node("charge").ApprovedByID)
+}
+
+func TestCardDeniesMissingProjectRegistry(t *testing.T) {
+	f := newFixture(t)
+	f.cfg.ProjectsEnabled = true
+	_, err := f.decide(f.decider, f.wait("charge"), feishu.ActionReject, fixtureBob)
+	require.ErrorIs(t, err, feishu.ErrRefused)
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
+}
+
+func TestPreviousCardAfterRestart(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "cards.json")
+	scope := feishu.Scope{AppID: f.settings.AppID, TenantKey: f.settings.TenantKey, ChatID: f.settings.ChatID}
+	open := func() (*feishu.DecisionService, feishu.Store) {
+		store, err := feishu.NewFileStore(path)
+		require.NoError(t, err)
+		service, err := feishu.NewDecisionService(feishu.Config{
+			Store: store, Approvals: f.source, Directory: f.source, Permissions: f.source, Decider: f.decider,
+		})
+		require.NoError(t, err)
+		return service, store
+	}
+	issue := func(service *feishu.DecisionService, store feishu.Store, msg string) feishu.Callback {
+		card, err := service.Issue(ctx, scope, f.wait("charge").Instance, 0)
+		require.NoError(t, err)
+		require.NoError(t, store.MarkSent(ctx, card.Reference, msg))
+		return feishu.Callback{Card: card, Action: feishu.ActionApprove, Identity: feishu.Identity{
+			AppID: scope.AppID, TenantKey: scope.TenantKey, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: msg,
+		}}
+	}
+	service, store := open()
+	previous := issue(service, store, "previous")
+	f.pushBack(t, "charge")
+	service, store = open()
+	current := issue(service, store, "current")
+	require.NotEqual(t, previous.Card, current.Card)
+	res, err := service.HandleAction(ctx, previous)
+	require.NoError(t, err)
+	require.Equal(t, feishu.StatusSuperseded, res.Status)
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
+	res, err = service.HandleAction(ctx, current)
+	require.NoError(t, err)
+	require.Equal(t, feishu.StatusDecided, res.Status)
+	service, _ = open()
+	current.Action = feishu.ActionReject
+	res, err = service.HandleAction(ctx, current)
+	require.NoError(t, err)
+	require.Equal(t, feishu.StatusDuplicate, res.Status)
+	assert.Equal(t, feishu.OutcomeApproved, res.Outcome)
+	assert.Equal(t, ir.NodeSucceeded, f.node("charge").Status)
 }
 
 func TestDeciderRejectsAsTheBoundUser(t *testing.T) {

@@ -1,0 +1,6 @@
+- [x] T001 Define and test the opt-in configuration and V1 event parser.
+- [x] T002 Observe local command and Kubernetes output without changing the output or exit code.
+- [x] T003 Save masked histories with retry isolation, bounded continuous retention and run cleanup.
+- [x] T004 Extend the authorized log API, generated clients and live run detail revisions.
+- [x] T005 Add accessible progress, prior attempts and log navigation to the Step view.
+- [x] T006 Exercise shell, Python, simulated Jobs, browser reload, server restart and denial of anonymous access.

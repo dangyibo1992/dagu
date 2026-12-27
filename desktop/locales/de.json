@@ -4,7 +4,7 @@
   "tray.shortcuts": "Tastenkürzel…",
   "tray.retry": "Erneut versuchen",
   "tray.otherPort": "Anderen Port verwenden",
-  "tray.getRelease": "Dagu {version} herunterladen…",
+  "tray.previousRelease": "Vorherige Version: Dagu {version}",
   "tray.switch": "Zu dieser Installation wechseln",
   "tray.allowLogin": "Dagu Desktop in Anmeldeobjekten erlauben",
   "tray.open": "Dagu öffnen",

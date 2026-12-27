@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/cmn/backoff"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
@@ -22,6 +23,8 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 type testQueuedItem struct {
@@ -42,7 +45,10 @@ func (i testQueuedItem) Data() (*ir.DAGRunRef, error) {
 }
 
 func TestResumeAdmissionDispatch(t *testing.T) {
-	for _, scenario := range []string{"pending", "acknowledged", "dispatch error", "superseded", "ack error"} {
+	for _, scenario := range []string{
+		"pending", "acknowledged", "dispatch error", "superseded", "ack error",
+		"missing bundle", "newer resume", "other precondition", "unavailable storage",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newQueueFixture(t).withDAG("resume-dispatch", 1).
 				withProcessor(config.Queues{}).simulateQueue(1, false)
@@ -61,8 +67,30 @@ func TestResumeAdmissionDispatch(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, created)
 			dispatcher := &mockDispatcher{}
-			if scenario == "dispatch error" {
+			switch scenario {
+			case "dispatch error":
 				dispatcher.errFunc = func(int32) error { return errors.New("dispatch unavailable") }
+			case "other precondition":
+				// Text alone must never cause a permanent rejection.
+				dispatcher.errFunc = func(int32) error {
+					return backoff.PermanentError(grpcstatus.Error(codes.FailedPrecondition, dispatch.ErrMissingWaitingBundle.Error()))
+				}
+			case "unavailable storage":
+				dispatcher.errFunc = func(int32) error { return grpcstatus.Error(codes.Unavailable, "cannot read bundle") }
+			case "missing bundle", "newer resume":
+				dispatcher.errFunc = func(int32) error {
+					if scenario == "newer resume" {
+						// A new generation took over while the handoff was in flight.
+						_, swapped, err := f.dagRunRepository.CompareAndSwapLatestAttemptStatus(f.ctx, status.DAGRun(), status.AttemptID, ir.Queued,
+							func(latest *ir.DAGRunStatus) error {
+								latest.ResumeAdmission = &ir.ResumeAdmission{ID: "new-generation"}
+								return nil
+							}, persis.DAGRunCompareAndSwapOptions{})
+						assert.NoError(t, err)
+						assert.True(t, swapped)
+					}
+					return backoff.PermanentError(dispatch.ErrMissingWaitingBundle)
+				}
 			}
 			f.processor.dagExecutor = NewDAGExecutor(dispatcher, nil, config.ExecutionModeDistributed, "")
 			activeStore := store.NewActiveDistributedRunStore(file.NewCollection(filepath.Join(f.distributedDir, "active-runs")))
@@ -90,13 +118,35 @@ func TestResumeAdmissionDispatch(t *testing.T) {
 			require.NoError(t, err)
 			items, err := f.queueStore.List(f.ctx, f.dag.Name)
 			require.NoError(t, err)
+			if dispatcher.callCount.Load() > 0 && dispatcher.errFunc != nil {
+				token := dispatcher.LastRequest().AdmissionReservationToken
+				require.NotEmpty(t, token)
+				require.ErrorIs(t, dispatchStore.ReleaseAdmissionToken(f.ctx, token), dispatch.ErrDispatchAdmissionNotFound)
+			}
 			switch scenario {
 			case "ack error":
 				assert.Zero(t, dispatcher.callCount.Load())
 				assert.False(t, latest.ResumeAdmission.Admitted)
 				require.Len(t, items, 1)
-			case "dispatch error":
+			case "missing bundle":
 				assert.EqualValues(t, 1, dispatcher.callCount.Load())
+				assert.Equal(t, ir.Failed, latest.Status)
+				assert.NotEmpty(t, latest.FinishedAt)
+				assert.Contains(t, latest.Error, "start a new run")
+				assert.True(t, latest.RetryDisabled)
+				assert.False(t, latest.Resume)
+				assert.Nil(t, latest.ResumeAdmission)
+				assert.ErrorIs(t, queuedomain.CheckRetryable(latest), queuedomain.ErrRetryDisabled)
+				assert.Empty(t, items)
+			case "newer resume":
+				assert.Equal(t, ir.Queued, latest.Status)
+				assert.Equal(t, "new-generation", latest.ResumeAdmission.ID)
+				assert.False(t, latest.RetryDisabled)
+				assert.Empty(t, items)
+			case "dispatch error", "other precondition", "unavailable storage":
+				assert.EqualValues(t, 1, dispatcher.callCount.Load())
+				assert.Equal(t, ir.Queued, latest.Status)
+				assert.False(t, latest.RetryDisabled)
 				assert.True(t, latest.ResumeAdmission.Admitted)
 				require.Len(t, items, 1)
 				assert.True(t, queuedomain.MatchesRetryAdmission(items[0], latest))

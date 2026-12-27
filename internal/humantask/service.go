@@ -90,12 +90,14 @@ type processRepository interface {
 
 // CompleteRequest identifies one human task and its typed input.
 type CompleteRequest struct {
-	DAGName       string
-	DAGRunID      string
-	StepID        string
-	Input         Input
-	CompletedBy   string
-	CompletedByID string
+	DAGName  string
+	DAGRunID string
+	StepID   string
+	Input    Input
+	// ExpectedIteration pins the request to the review the caller saw.
+	ExpectedIteration *int
+	CompletedBy       string
+	CompletedByID     string
 }
 
 // Result describes the observable outcome of a completion or resume request.

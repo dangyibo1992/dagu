@@ -212,6 +212,30 @@ func TestRunCreateTarGzAndList(t *testing.T) {
 	}
 }
 
+func TestArchiveFinalWriteFailure(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"zip", "tar", "tar.gz"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			format, err := formatFromString(name, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// With no files, only the final archive records need writing.
+			// A closed pipe fails those writes on every operating system.
+			r, w := io.Pipe()
+			_ = r.Close()
+			defer w.Close()
+			err = archiveTo(t.Context(), w, format, nil)
+			if !errors.Is(err, io.ErrClosedPipe) || (!errors.Is(err, ErrCreate) && !errors.Is(err, ErrDestination)) {
+				t.Fatalf("archiveTo error = %v, want a wrapped write error", err)
+			}
+		})
+	}
+}
+
 func makeZip(t *testing.T, path string, files map[string]string) {
 	t.Helper()
 

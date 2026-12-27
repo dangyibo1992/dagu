@@ -489,6 +489,7 @@ type queuedConditionStage struct {
 	runRef       ir.DAGRunRef
 	attemptID    string
 	queuedAt     string
+	resumeID     string
 	observations []ir.DAGRunCondition
 	flushed      bool
 }
@@ -521,7 +522,15 @@ func (d *queueDispatcher) newQueuedConditionStage(
 		runRef:     runRef,
 		attemptID:  attemptID,
 		queuedAt:   status.QueuedAt,
+		resumeID:   resumeAdmissionID(status),
 	}
+}
+
+func resumeAdmissionID(status *ir.DAGRunStatus) string {
+	if status.ResumeAdmission != nil {
+		return status.ResumeAdmission.ID
+	}
+	return ""
 }
 
 func (d *queueDispatcher) newQueuedConditionStageFromItem(
@@ -887,6 +896,14 @@ func (d *queueDispatcher) dispatchQueuedItem(
 	}
 
 	conditionStage := d.newQueuedConditionStage(runRef, queueName, item.ID(), attempt, status)
+	// A queue retry can only replay saved inputs. A masked child must be
+	// launched by its parent and cannot become runnable on a later pass.
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		if failErr := d.failQueuedRunBeforeStartup(ctx, queueName, runRef, err, conditionStage); failErr != nil {
+			logger.Error(ctx, "Failed to record masked input rejection", tag.Error(failErr))
+		}
+		return false
+	}
 	dag, err := attempt.ReadDAG(ctx)
 	if err != nil {
 		// A definition that is gone or cannot be decoded never reads, so
@@ -1049,27 +1066,8 @@ func (d *queueDispatcher) abortQueuedRun(
 	if itemID == "" {
 		return errors.New("delete aborted DAG run queue item: missing queue item ID")
 	}
-	finishedAt := stringutil.FormatTime(time.Now().UTC())
-	currentStatus, swapped, err := d.dagRunRepository.CompareAndSwapLatestAttemptStatus(
-		ctx,
-		runRef,
-		attemptID,
-		ir.Queued,
-		func(latest *ir.DAGRunStatus) error {
-			if latest.QueuedAt != status.QueuedAt {
-				return errQueuedStateChanged
-			}
-			latest.Status = ir.Aborted
-			latest.FinishedAt = finishedAt
-			latest.Error = reason
-			latest.WorkerID = ""
-			latest.PID = 0
-			latest.PIDStartedAt = 0
-			latest.LeaseAt = 0
-			return nil
-		}, persis.DAGRunCompareAndSwapOptions{},
-	)
-	if errors.Is(err, errQueuedStateChanged) {
+	currentStatus, swapped, err := queuedomain.CancelQueuedAttempt(ctx, d.dagRunRepository, runRef, attemptID, status, reason)
+	if errors.Is(err, queuedomain.ErrRetryStaleLatest) {
 		if _, deleteErr := d.queueStore.DeleteByItemIDs(ctx, queueName, []string{itemID}); deleteErr != nil {
 			return fmt.Errorf("delete superseded DAG run queue item: %w", deleteErr)
 		}
@@ -1084,8 +1082,8 @@ func (d *queueDispatcher) abortQueuedRun(
 	}
 
 	if swapped {
-		logger.Info(ctx, "Aborted queued DAG run before dispatch",
-			tag.Status(ir.Aborted.String()),
+		logger.Info(ctx, "Cancelled queued DAG run before dispatch",
+			tag.Status(currentStatusString(currentStatus)),
 			slog.String("trigger_type", status.TriggerType.String()),
 			slog.String("reason", reason),
 		)
@@ -1137,6 +1135,14 @@ func (d *queueDispatcher) dispatchAndWaitForStartupWithConditions(
 				tag.Error(staleErr),
 			)
 			return true, nil
+		}
+		// Only an explicit refusal from the coordinator proves that the
+		// reviewed files cannot be recovered. A storage outage can pass.
+		if errors.Is(err, dispatch.ErrMissingWaitingBundle) {
+			if finalizeErr := d.failQueuedRunBeforeStartup(ctx, queueName, runRef, dispatch.ErrMissingWaitingBundle, conditionStage); finalizeErr != nil {
+				logger.Error(ctx, "Failed to finalize a queued run missing reviewed files", tag.Error(finalizeErr))
+			}
+			return false, nil
 		}
 		// A definition that cannot be built can never be dispatched; fail the
 		// run with the build error instead of requeueing it forever behind a
@@ -1351,17 +1357,10 @@ func (d *queueDispatcher) failQueuedRunBeforeStartup(
 	failure error,
 	conditionStage *queuedConditionStage,
 ) error {
-	attemptID := ""
-	itemID := ""
-	queuedAt := ""
-	if conditionStage != nil {
-		attemptID = conditionStage.attemptID
-		itemID = conditionStage.itemID
-		queuedAt = conditionStage.queuedAt
-	}
-	if itemID == "" {
+	if conditionStage == nil || conditionStage.itemID == "" {
 		return errors.New("delete failed DAG run queue item: missing queue item ID")
 	}
+	attemptID, itemID := conditionStage.attemptID, conditionStage.itemID
 	if attemptID == "" {
 		attempt, err := d.dagRunRepository.FindAttempt(ctx, runRef)
 		if err != nil {
@@ -1377,12 +1376,20 @@ func (d *queueDispatcher) failQueuedRunBeforeStartup(
 		attemptID,
 		ir.Queued,
 		func(latest *ir.DAGRunStatus) error {
-			if latest.QueuedAt != queuedAt {
+			if latest.QueuedAt != conditionStage.queuedAt || resumeAdmissionID(latest) != conditionStage.resumeID {
 				return errQueuedStateChanged
 			}
 			latest.Status = ir.Failed
 			latest.FinishedAt = finishedAt
 			latest.Error = startupFailureMessage(failure)
+			if errors.Is(failure, dispatch.ErrMissingWaitingBundle) {
+				// A normal retry could skip review of changed files.
+				latest.Error = "The reviewed files are missing or corrupt. Please start a new run and review its files again."
+				latest.RetryDisabled = true
+				latest.Resume = false
+				latest.ResumeAdmission = nil
+				latest.Retried = nil
+			}
 			latest.WorkerID = ""
 			latest.PID = 0
 			latest.PIDStartedAt = 0

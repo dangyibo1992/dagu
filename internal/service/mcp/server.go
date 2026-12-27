@@ -82,7 +82,8 @@ type resourceWatcher struct {
 
 // NewHTTPHandler returns a Streamable HTTP MCP handler backed by the Dagu API.
 // Clients on protocol revision 2026-07-28 or later are served without a
-// session; clients on earlier revisions initialize one. A session ends after
+// session; clients on earlier revisions initialize one bound to their
+// identity and access at initialization. A session ends after
 // an hour with no request in flight; an open event stream counts as one. Open
 // event streams carry periodic SSE comments so proxies keep them open.
 // watchTopic opens the live-update topics that dagu_watch waits on.
@@ -94,7 +95,7 @@ func NewHTTPHandler(api *frontendapi.API, watchTopic func(*frontendapi.API, stri
 // an SSE comment on open event streams every heartbeat, and ends a session
 // once none of its requests has been in flight for idle.
 func newHTTPHandler(server *mcpsdk.Server, heartbeat, idle time.Duration) http.Handler {
-	sessions := withSessionIdleTimeout(newSessionHandler(server), server, idle)
+	sessions := withSessions(newSessionHandler(server), server, idle)
 	sessionless := newSessionlessHandler(server)
 	return withSSEHeartbeat(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every request of a sessionless revision names it in this header. A
@@ -270,7 +271,7 @@ func registerTools(server *mcpsdk.Server, svc *Service) {
 		Meta:        runInspectorToolMeta(),
 		Name:        toolExecute,
 		Title:       "Execute DAG-runs and decide waiting steps",
-		Description: "Run control entry point. action=start or enqueue launches a DAG or inline spec; action=retry retries a DAG-run or a step in it or one of its child runs; use dryRun=true with stepName to preview the retry scope; action=stop terminates a DAG-run. action=add_worker, admin only, walks through Add worker: it reports what to change until the coordinators accept workers from other hosts, and with address creates a worker invite and the commands that join a worker. action=upgrade, admin only, upgrades Dagu to the latest release and restarts it; dagu_read target=upgrade first shows the versions, and why this install cannot upgrade itself when it cannot. When dagu_read target=run shows a step waiting for a person (approval or humanTask), action=approve, reject, or push_back decides that step; pass the run's attemptId from that read so a decision based on a stale read is refused. Set wait=true to wait for the run result." + projectsToolDescription(projects, toolExecute),
+		Description: "Run control entry point. action=start or enqueue launches a DAG or inline spec; action=retry retries a DAG-run or a step in it or one of its child runs; use dryRun=true with stepName to preview the retry scope; action=stop terminates a DAG-run. action=add_worker, admin only, walks through Add worker: it reports what to change until the coordinators accept workers from other hosts, and with address creates a worker invite and the commands that join a worker. action=upgrade is unavailable on this fork. An admin can read dagu_read target=upgrade for the installed version and manual deployment guidance. When dagu_read target=run shows a step waiting for a person (approval or humanTask), action=approve, reject, or push_back decides that step; pass the run's attemptId from that read so a decision based on a stale read is refused. Set wait=true to wait for the run result." + projectsToolDescription(projects, toolExecute),
 		InputSchema: withProjectFields(executeToolInputSchema(), projects, executeProjectFields),
 		Annotations: &mcpsdk.ToolAnnotations{
 			DestructiveHint: truePtr,
@@ -309,9 +310,9 @@ func changeToolDescription(projects bool) string {
 // while they are on.
 func readToolDescription(connections bool) string {
 	if connections {
-		return "Read DAG specs and default profiles, workspace-aware Wiki pages, DAG-run details, failure diagnosis (target=diagnose), logs, list views, node inventories, the state of a Dagu upgrade, connections, and Dagu MCP reference resources."
+		return "Read DAG specs and default profiles, workspace-aware Wiki pages, DAG-run details, failure diagnosis (target=diagnose), logs, list views, node inventories, the installed Dagu version, connections, and Dagu MCP reference resources."
 	}
-	return "Read DAG specs and default profiles, workspace-aware Wiki pages, DAG-run details, failure diagnosis (target=diagnose), logs, list views, node inventories, the state of a Dagu upgrade, and Dagu MCP reference resources."
+	return "Read DAG specs and default profiles, workspace-aware Wiki pages, DAG-run details, failure diagnosis (target=diagnose), logs, list views, node inventories, the installed Dagu version, and Dagu MCP reference resources."
 }
 
 func registerResources(server *mcpsdk.Server, svc *Service) {

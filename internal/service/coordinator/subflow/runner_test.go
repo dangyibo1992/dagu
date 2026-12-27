@@ -278,15 +278,15 @@ func TestRunnerRunCarriesParentSecrets(t *testing.T) {
 		RootDAGRun:    ir.NewDAGRunRef("parent", "root-1"),
 		ParentDAGRun:  ir.NewDAGRunRef("parent", "parent-1"),
 		RunID:         "child-1",
-		Params:        "TOKEN=in-params",
+		Params:        `TOKEN=in-params JSON="{\"value\":\"a\\u003cb\"}"`,
 		PassedEnv:     []string{`BODY={"key":"in-\"env\""}`},
 		ParallelItem:  "in-item",
-		ParentSecrets: []string{"in-params", `in-"env"`, "in-item", "not-sent"},
+		ParentSecrets: []string{"in-params", `in-"env"`, "in-item", "a<b", "not-sent"},
 	})
 	require.NoError(t, err)
 
 	require.Len(t, dispatcher.dispatches, 1)
-	assert.Equal(t, []string{"in-params", `in-"env"`, "in-item"}, dispatcher.dispatches[0].ParentSecrets)
+	assert.Equal(t, []string{"in-params", `in-"env"`, "in-item", "a<b"}, dispatcher.dispatches[0].ParentSecrets)
 }
 
 // A child bound to a worker node is dispatched to that worker with its node,
@@ -741,6 +741,92 @@ func TestRunnerRunDispatchesRetryWhenChildRunExists(t *testing.T) {
 	assert.Equal(t, previous, task.PreviousStatus)
 	assert.Equal(t, "queue-a", task.QueueName)
 	assert.Equal(t, ir.Succeeded, result.Status)
+}
+
+func TestChildRetryParams(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		masked    bool
+		stepRetry bool
+		nodeStep  bool
+		noItem    bool
+		params    string
+		want      string
+		wantErr   bool
+	}{
+		{name: "existing run", masked: true, params: "key=fresh", want: "key=fresh"},
+		{name: "step retry", masked: true, stepRetry: true, params: "key=fresh", want: "key=fresh"},
+		{name: "bound command", masked: true, nodeStep: true, want: `key="fresh"`},
+		{name: "missing", masked: true, wantErr: true},
+		{name: "literal asterisks", masked: true, stepRetry: true, params: "key=fresh*******", want: "key=fresh*******"},
+		{name: "item only missing", noItem: true, wantErr: true},
+		{name: "fresh params but missing item", masked: true, noItem: true, stepRetry: true, params: "key=fresh", wantErr: true},
+		{name: "ordinary retry with masked item", params: "key=unused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := &ir.DAGRunStatus{
+				Name:               "child",
+				DAGRunID:           "child-1",
+				Status:             ir.Failed,
+				Params:             "key=original",
+				ParamsList:         []string{"key=original"},
+				ParallelItem:       "*******",
+				MaskedParams:       tc.masked,
+				MaskedParallelItem: true,
+			}
+			if tc.masked {
+				previous.Params, previous.ParamsList[0] = "key=*******", "key=*******"
+			}
+			dispatcher := &mockDispatcher{statuses: []*dispatch.DAGRunStatusResult{
+				{Found: true, Status: previous},
+				{Found: true, Status: &ir.DAGRunStatus{Name: "child", DAGRunID: "child-1", Status: ir.Succeeded}},
+			}}
+			runner := newFastRunner(dispatcher)
+			req := runtimeexec.SubWorkflowRequest{
+				DAG:           &ir.DAG{Name: "child", YamlData: []byte("name: child")},
+				RootDAGRun:    ir.NewDAGRunRef("parent", "root-1"),
+				ParentDAGRun:  ir.NewDAGRunRef("parent", "root-1"),
+				RunID:         "child-1",
+				Params:        tc.params,
+				ParallelItem:  "current-item",
+				ParentSecrets: []string{"fresh", "current-item", "unused"},
+			}
+			if tc.noItem {
+				req.ParallelItem = ""
+			}
+			if tc.nodeStep {
+				req.ParentDAG = &ir.DAG{Name: "parent", Params: []string{"key=fresh"}}
+				req.NodeStep, req.TargetWorkerID = "deploy", "worker"
+			}
+
+			var err error
+			if tc.stepRetry {
+				_, err = runner.Retry(t.Context(), runtimeexec.SubWorkflowRetryRequest{SubWorkflowRequest: req, StepName: "deploy"})
+			} else {
+				_, err = runner.Run(t.Context(), req)
+			}
+			if tc.wantErr {
+				require.ErrorIs(t, err, ir.ErrMaskedParams)
+				require.Empty(t, dispatcher.dispatches)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, dispatcher.dispatches, 1)
+			task := dispatcher.dispatches[0]
+			require.Equal(t, tc.want, task.Params)
+			require.Equal(t, "current-item", task.ParallelItem)
+			require.Equal(t, "*******", task.PreviousStatus.ParallelItem)
+			if tc.masked {
+				require.Equal(t, "key=*******", task.PreviousStatus.Params)
+				require.Equal(t, []string{"key=*******"}, task.PreviousStatus.ParamsList)
+				require.Equal(t, []string{"fresh", "current-item"}, task.ParentSecrets)
+			} else {
+				require.Equal(t, []string{"key=original"}, task.PreviousStatus.ParamsList)
+				require.Equal(t, []string{"current-item"}, task.ParentSecrets)
+			}
+		})
+	}
 }
 
 func TestRunnerRunReusesSucceededChildForExternalStepRetry(t *testing.T) {

@@ -157,9 +157,10 @@ inside() {
 	fi
 	ldconfig -p | grep -q 'libayatana-appindicator3\.so\.1' || fail "the tray library is missing"
 	if "$folder/dagu" upgrade >"$log" 2>&1; then
-		fail "dagu upgrade did not defer to $owner"
+		fail "dagu upgrade did not refuse self-upgrade"
 	fi
-	grep -qF "Installed with $owner. Update with $owner." "$log" || fail "dagu upgrade did not name $owner"
+	grep -qF "Installed with $owner. This independent Dagu fork" "$log" || fail "dagu upgrade did not name $owner"
+	grep -qF "Deploy a reviewed build of this fork manually." "$log" || fail "dagu upgrade omitted manual deployment guidance"
 	echo "installed with $owner"
 
 	useradd --create-home "$user"

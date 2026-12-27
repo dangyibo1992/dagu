@@ -288,7 +288,7 @@ pub(crate) async fn read_notifications() -> Result<Notifications, String> {
         muted: notifications.muted,
         muted_workflows: notifications.muted_workflows,
         muted_workspaces: notifications.muted_workspaces,
-        updates: update::notifies(),
+        updates: update::enabled(),
     })
 }
 
@@ -296,8 +296,8 @@ pub(crate) async fn read_notifications() -> Result<Notifications, String> {
 /// runs, or of updates.
 #[tauri::command]
 pub(crate) async fn set_notified(key: String, on: bool) -> Result<(), String> {
-    let known =
-        key == update::NOTICE_KIND || runs::TOLD_STATUSES.iter().any(|(_, told)| *told == key);
+    let known = (key == update::NOTICE_KIND && update::enabled())
+        || runs::TOLD_STATUSES.iter().any(|(_, told)| *told == key);
     if !known {
         return Err(tf("notify.unknownStatus", &[("key", &key)]));
     }

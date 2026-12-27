@@ -519,6 +519,20 @@ func TestQuoteParamValues(t *testing.T) {
 	}
 }
 
+func TestRestoreDAGFromStatus_RejectsMaskedInputs(t *testing.T) {
+	t.Parallel()
+	for _, status := range []*ir.DAGRunStatus{
+		{MaskedParams: true, ParamsList: []string{"token=*******"}},
+		{MaskedParallelItem: true, ParallelItem: "item-*******"},
+	} {
+		dag := &ir.DAG{Name: "child"}
+		_, err := restoreDAGFromStatus(t.Context(), dag, status, nil, nil)
+		require.ErrorIs(t, err, ir.ErrMaskedParams)
+		require.Empty(t, dag.Params)
+		require.False(t, dag.RuntimeResolved)
+	}
+}
+
 func TestRestoreDAGFromStatus_ParamsWithSpaces(t *testing.T) {
 	t.Parallel()
 

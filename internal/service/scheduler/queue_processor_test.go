@@ -1476,6 +1476,26 @@ func TestQueueProcessor_SuspendedSchedulerManagedQueuedRunsAreAbortedAndDequeued
 	}
 }
 
+func TestQueueProcessor_RejectsMaskedInputs(t *testing.T) {
+	const name = "masked-child"
+	f := newQueueFixture(t).withDAG(name, 1).withProcessor(config.Queues{}).simulateQueue(1, false)
+	f.enqueueRunWithTrigger("run-1", ir.TriggerTypeRetry, func(st *ir.DAGRunStatus) {
+		st.MaskedParams = true
+		st.ParamsList = []string{"token=*******"}
+	})
+	f.processor.ProcessQueueItems(f.ctx, name)
+
+	items, err := f.queueStore.List(f.ctx, name)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	attempt, err := f.dagRunRepository.FindAttempt(f.ctx, ir.NewDAGRunRef(name, "run-1"))
+	require.NoError(t, err)
+	status, err := attempt.ReadStatus(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, ir.Failed, status.Status)
+	require.Contains(t, status.Error, ir.ErrMaskedParams.Error())
+}
+
 // A queued run of a DAG disabled since it was queued is aborted and leaves its
 // queue, whatever queued it.
 func TestQueueProcessor_DisabledDAGQueuedRunsAreAborted(t *testing.T) {
@@ -1540,6 +1560,34 @@ func TestQueueProcessor_DisabledDAGResumeStarts(t *testing.T) {
 		t.Fatal("the resume of a waiting run of a disabled DAG did not start")
 	}
 	assert.FileExists(t, launched)
+}
+
+func TestQueueProcessor_SuspensionPreservesRetriedResult(t *testing.T) {
+	const name = "suspended-retry"
+	f := newQueueFixture(t).withDAG(name, 1).
+		withProcessor(config.Queues{}, WithIsSuspended(func(context.Context, string) (bool, error) {
+			return true, nil
+		})).simulateQueue(1, false)
+	f.enqueueRunWithTrigger("run-1", ir.TriggerTypeRetry, func(st *ir.DAGRunStatus) {
+		st.Retried = &ir.RetriedOutcome{Status: ir.Failed, TriggerType: ir.TriggerTypeManual}
+		st.Error = "original failure"
+		st.FinishedAt = "2025-01-01T01:00:00Z"
+	})
+
+	f.processor.ProcessQueueItems(f.ctx, name)
+
+	items, err := f.queueStore.List(f.ctx, name)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	attempt, err := f.dagRunRepository.FindAttempt(f.ctx, ir.NewDAGRunRef(name, "run-1"))
+	require.NoError(t, err)
+	status, err := attempt.ReadStatus(f.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, ir.Failed, status.Status)
+	assert.Equal(t, ir.TriggerTypeManual, status.TriggerType)
+	assert.Equal(t, "original failure", status.Error)
+	assert.Equal(t, "2025-01-01T01:00:00Z", status.FinishedAt)
+	assert.Nil(t, status.Retried)
 }
 
 func TestQueueProcessor_SuspendedCleanupPreservesNewRetry(t *testing.T) {

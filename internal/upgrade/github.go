@@ -6,6 +6,7 @@ package upgrade
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -15,11 +16,7 @@ import (
 	"github.com/go-resty/resty/v2"
 )
 
-const (
-	githubAPIURL = "https://api.github.com/repos/dagucloud/dagu/releases"
-
-	defaultTimeout = 30 * time.Second
-)
+const defaultTimeout = 30 * time.Second
 
 // Release represents a GitHub release.
 type Release struct {
@@ -41,7 +38,8 @@ type Asset struct {
 
 // GitHubClient is an HTTP client for the GitHub Releases API.
 type GitHubClient struct {
-	client *resty.Client
+	client      *resty.Client
+	releasesURL string // Empty in fork builds. Tests point at a local HTTP server.
 }
 
 // NewGitHubClient creates a new GitHub API client.
@@ -56,13 +54,16 @@ func NewGitHubClient() *GitHubClient {
 // GetLatestRelease fetches the latest release from GitHub.
 // If includePreRelease is true, it may return a pre-release version.
 func (c *GitHubClient) GetLatestRelease(ctx context.Context, includePreRelease bool) (*Release, error) {
+	if c.releasesURL == "" {
+		return nil, errors.New(ManualUpdateReason)
+	}
 	policy := newUpgradeRetryPolicy()
 
 	if !includePreRelease {
 		var release Release
 		err := backoff.Retry(ctx, func(ctx context.Context) error {
 			resp, err := c.client.R().SetContext(ctx).SetResult(&release).
-				Get(githubAPIURL + "/latest")
+				Get(c.releasesURL + "/latest")
 			if err != nil {
 				return err
 			}
@@ -77,7 +78,7 @@ func (c *GitHubClient) GetLatestRelease(ctx context.Context, includePreRelease b
 	var releases []Release
 	err := backoff.Retry(ctx, func(ctx context.Context) error {
 		resp, err := c.client.R().SetContext(ctx).SetResult(&releases).
-			SetQueryParam("per_page", "10").Get(githubAPIURL)
+			SetQueryParam("per_page", "10").Get(c.releasesURL)
 		if err != nil {
 			return err
 		}
@@ -98,6 +99,9 @@ func (c *GitHubClient) GetLatestRelease(ctx context.Context, includePreRelease b
 
 // GetRelease fetches a specific release by tag.
 func (c *GitHubClient) GetRelease(ctx context.Context, tag string) (*Release, error) {
+	if c.releasesURL == "" {
+		return nil, errors.New(ManualUpdateReason)
+	}
 	tag = NormalizeVersionTag(tag)
 	if err := ValidateVersionTag(tag); err != nil {
 		return nil, err
@@ -107,7 +111,7 @@ func (c *GitHubClient) GetRelease(ctx context.Context, tag string) (*Release, er
 	var release Release
 	err := backoff.Retry(ctx, func(ctx context.Context) error {
 		resp, err := c.client.R().SetContext(ctx).SetResult(&release).
-			Get(fmt.Sprintf("%s/tags/%s", githubAPIURL, url.PathEscape(tag)))
+			Get(fmt.Sprintf("%s/tags/%s", c.releasesURL, url.PathEscape(tag)))
 		if err != nil {
 			return err
 		}

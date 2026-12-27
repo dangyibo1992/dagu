@@ -33,6 +33,7 @@ func Sync() *cobra.Command {
 
 Git sync synchronizes workflows, Wiki content, calendars, and supporting files with a remote Git repository.
 This enables version control, collaboration, and backup of your workflow definitions.
+The CLI manages the default project. For another project, use its Git sync page.
 
 Available Commands:
   status    Show the current sync status
@@ -76,15 +77,28 @@ Example:
 	)
 }
 
+// An unreadable status has no items and carries its cause in LastError.
+// A non-nil map can be empty and still include an earlier pull's error.
+func readSyncStatus(ctx *Context, svc gitsync.Service) (*gitsync.OverallStatus, error) {
+	status, err := svc.GetStatus(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get sync status: %w", err)
+	}
+	if status.Items == nil && status.LastError != nil {
+		return nil, fmt.Errorf("failed to get sync status: %s", *status.LastError)
+	}
+	return status, nil
+}
+
 func runSyncStatus(ctx *Context, _ []string) error {
 	syncSvc, err := newSyncService(ctx)
 	if err != nil {
 		return err
 	}
 
-	status, err := syncSvc.GetStatus(ctx)
+	status, err := readSyncStatus(ctx, syncSvc)
 	if err != nil {
-		return fmt.Errorf("failed to get sync status: %w", err)
+		return err
 	}
 
 	if !status.Enabled {
@@ -94,7 +108,7 @@ func runSyncStatus(ctx *Context, _ []string) error {
 	}
 
 	// Print overall status
-	fmt.Printf("Repository:  %s\n", status.Repository)
+	fmt.Printf("Repository:  %s\n", gitsync.DisplayURL(status.Repository))
 	fmt.Printf("Branch:      %s\n", status.Branch)
 	fmt.Printf("Status:      %s\n", status.Summary)
 
@@ -253,9 +267,9 @@ func runSyncPublish(ctx *Context, args []string) error {
 
 	if publishAll {
 		fmt.Println("Publishing all modified sync items...")
-		status, statusErr := syncSvc.GetStatus(ctx)
+		status, statusErr := readSyncStatus(ctx, syncSvc)
 		if statusErr != nil {
-			return fmt.Errorf("failed to get sync status: %w", statusErr)
+			return statusErr
 		}
 		var itemIDs []string
 		for id, itemState := range status.Items {
@@ -275,11 +289,8 @@ func runSyncPublish(ctx *Context, args []string) error {
 	}
 
 	if err != nil {
-		if gitsync.IsConflict(err) {
-			fmt.Println("Conflict detected!")
-			fmt.Println("The sync item has been modified on the remote since your last sync.")
-			fmt.Println("Use --force to overwrite remote changes, or pull first to resolve.")
-			return err
+		if gitsync.IsConflict(err) || errors.Is(err, gitsync.ErrPathPullPending) {
+			return fmt.Errorf("pull and review the changes before publishing: %w", err)
 		}
 		return fmt.Errorf("failed to publish: %w", err)
 	}
@@ -433,9 +444,9 @@ func runSyncCleanup(ctx *Context, _ []string) error {
 
 	if dryRun {
 		// Get status to show what would be cleaned up
-		status, err := syncSvc.GetStatus(ctx)
+		status, err := readSyncStatus(ctx, syncSvc)
 		if err != nil {
-			return fmt.Errorf("failed to get sync status: %w", err)
+			return err
 		}
 
 		var missing []string
@@ -528,9 +539,9 @@ func runSyncDelete(ctx *Context, args []string) error {
 		}
 
 		if dryRun {
-			status, err := syncSvc.GetStatus(ctx)
+			status, err := readSyncStatus(ctx, syncSvc)
 			if err != nil {
-				return fmt.Errorf("failed to get sync status: %w", err)
+				return err
 			}
 			var missing []string
 			for id, itemState := range status.Items {
@@ -640,9 +651,9 @@ func runSyncMove(ctx *Context, args []string) error {
 	skipConfirm, _ := ctx.Command.Flags().GetBool("yes")
 
 	if dryRun {
-		status, err := syncSvc.GetStatus(ctx)
+		status, err := readSyncStatus(ctx, syncSvc)
 		if err != nil {
-			return fmt.Errorf("failed to get sync status: %w", err)
+			return err
 		}
 		oldState, exists := status.Items[oldID]
 		if !exists {
@@ -771,6 +782,11 @@ func syncConnectionTokens(ctx *Context) (gitsync.TokenSource, error) {
 
 // newSyncService creates a new GitSync service from the context configuration.
 func newSyncService(ctx *Context) (gitsync.Service, error) {
+	// The CLI opens the global clone and settings. Never use them for a
+	// project selected by a flag, the environment or the working directory.
+	if ctx.Config.ProjectsEnabled && !strings.EqualFold(ctx.project.Name, project.DefaultName) {
+		return nil, fmt.Errorf("dagu sync only manages the default project. For project %q, use its Git sync page", ctx.project.Name)
+	}
 	syncCfg, err := gitSyncSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -787,8 +803,6 @@ func newSyncService(ctx *Context) (gitsync.Service, error) {
 		gitsync.WithDAGFileLocks(ctx.Persistence.DAGRepository.WithFileLocks),
 	}
 	if syncCfg.InventoryPath != "" {
-		// git_sync belongs to the default project, whatever project the
-		// command addresses.
 		settings, err := file.NewProjectSettings(ctx.Config, ctx.serverStores, project.DefaultName)
 		if err != nil {
 			return nil, err

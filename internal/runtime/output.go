@@ -25,6 +25,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runctx"
 	"github.com/dagucloud/dagu/v2/internal/runtime/executor"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
 )
 
 type OutputCoordinator struct {
@@ -64,6 +65,11 @@ type OutputCoordinator struct {
 	// failOnOutput matches the output of the attempt against the step's
 	// fail_on.output.
 	failOnOutput *outputMatcher
+
+	// The phase ordinal is local to one log. A manual retry can carry
+	// retry and repeat counters into a new log with no previous attempts.
+	phaseAttempt int
+	phases       *stepprogress.Recorder
 
 	// tokenMasker masks the connection tokens the step uses in the output
 	// it captures, which becomes its outputs and run status. The run masks
@@ -354,6 +360,43 @@ func (oc *OutputCoordinator) setup(ctx context.Context, data NodeData) (err erro
 	return oc.checkArtifactRedirects(data)
 }
 
+func (oc *OutputCoordinator) startPhases(ctx context.Context, name string, continuous bool, changed func()) {
+	oc.mu.Lock()
+	if oc.stdoutFile == nil || oc.closed {
+		oc.mu.Unlock()
+		return
+	}
+	path := oc.stdoutFileName
+	oc.phaseAttempt++
+	attempt := oc.phaseAttempt
+	masker := oc.masker
+	if masker == nil {
+		masker = oc.tokenMaskerLocked()
+	}
+	oc.mu.Unlock()
+
+	newRecorder := stepprogress.NewRecorder
+	if continuous {
+		newRecorder = stepprogress.NewContinuousRecorder
+	}
+	recorder := newRecorder(path, attempt, masker.MaskLogString, func(err error) {
+		logger.Warn(ctx, "Failed to save step progress", tag.Step(name), tag.Error(err))
+	}, changed)
+	oc.mu.Lock()
+	oc.phases = recorder
+	oc.mu.Unlock()
+}
+
+func (oc *OutputCoordinator) finishPhases(canceled bool) {
+	oc.mu.Lock()
+	recorder := oc.phases
+	oc.phases = nil
+	oc.mu.Unlock()
+	if recorder != nil {
+		recorder.Finish(canceled)
+	}
+}
+
 func (oc *OutputCoordinator) setupExecutorIO(ctx context.Context, cmd executor.Executor, data NodeData) error {
 	oc.mu.Lock()
 	defer oc.mu.Unlock()
@@ -414,6 +457,11 @@ func (oc *OutputCoordinator) setupExecutorIO(ctx context.Context, cmd executor.E
 		stdout = newFlushableMultiWriter(stdout, matcher.stream())
 	}
 
+	// Observe the same bytes after log, capture and fail_on processing.
+	// Each physical stream keeps its own partial line even for merged logs.
+	if oc.phases != nil {
+		stdout = newFlushableMultiWriter(stdout, oc.phases.Stdout)
+	}
 	cmd.SetStdout(stdout)
 
 	// If stdoutRedirectWriter is set, we write to it as well
@@ -446,6 +494,9 @@ func (oc *OutputCoordinator) setupExecutorIO(ctx context.Context, cmd executor.E
 	}
 	if oc.failOnOutput != nil {
 		stderr = newFlushableMultiWriter(stderr, oc.failOnOutput.stream())
+	}
+	if oc.phases != nil {
+		stderr = newFlushableMultiWriter(stderr, oc.phases.Stderr)
 	}
 	cmd.SetStderr(stderr)
 
@@ -784,6 +835,9 @@ func (oc *OutputCoordinator) setupLocalWriters(_ context.Context, data NodeData)
 		stdoutWriter = masking.NewLogMaskingWriter(oc.stdoutFile, oc.masker)
 	}
 	oc.stdoutWriter = newSafeBufferedWriter(stdoutWriter)
+	if oc.stdoutFileName != data.State.Stdout {
+		oc.phaseAttempt = 0
+	}
 	oc.stdoutFileName = data.State.Stdout
 
 	// stderr - if merged, reuse the same file and writer

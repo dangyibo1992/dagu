@@ -326,6 +326,9 @@ func (cli *clientImpl) Dispatch(ctx context.Context, req dispatch.DispatchReques
 				// FailedPrecondition means permanent misconfiguration (e.g. selector mismatch).
 				// Stop retrying across coordinators and across the outer backoff loop.
 				if st, ok := status.FromError(err); ok && st.Code() == codes.FailedPrecondition {
+					if detailReason(st) == reasonMissingWaitingBundle {
+						return backoff.PermanentError(dispatch.ErrMissingWaitingBundle)
+					}
 					if staleErr, ok := queue.ParseStaleQueueDispatchError(st.Message()); ok {
 						return backoff.PermanentError(fmt.Errorf("failed to dispatch task to coordinator %s: %w", member.ID, staleErr))
 					}
@@ -421,7 +424,16 @@ func newDispatchAttemptID() string {
 }
 
 func (cli *clientImpl) prepareTaskWorkspace(ctx context.Context, task *dispatch.DispatchTask) error {
+	if task.Operation == dispatch.DispatchOperationRetry {
+		if err := task.PreviousStatus.ValidateRetryInputs(task.Params, task.ParallelItem); err != nil {
+			return err
+		}
+	}
 	if task.WorkspaceBundleDigest != "" || strings.TrimSpace(task.Definition) == "" {
+		return nil
+	}
+	// A manual resume must also work when the original sources no longer exist.
+	if task.Operation == dispatch.DispatchOperationRetry && task.PreviousStatus != nil && resumesWaitingBundle(task.PreviousStatus) {
 		return nil
 	}
 

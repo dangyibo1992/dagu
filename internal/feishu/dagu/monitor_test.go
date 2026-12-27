@@ -109,18 +109,50 @@ type failingSender struct {
 	CardSender
 	sends, updates int
 	fail           bool
+	display        feishu.CardDisplay
+	result         feishu.Result
 }
 
 func (s *failingSender) SendApprovalCard(context.Context, feishu.WaitingInstance, feishu.CardDisplay) error {
 	s.sends++
 	return errors.New("offline")
 }
-func (s *failingSender) UpdateCard(context.Context, string, feishu.CardDisplay, feishu.Result) error {
+func (s *failingSender) UpdateCard(_ context.Context, _ string, display feishu.CardDisplay, result feishu.Result) error {
 	s.updates++
+	s.display, s.result = display, result
 	if s.fail {
 		return errors.New("offline")
 	}
 	return nil
+}
+
+func TestCardDoesNotInheritLaterReview(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	store, err := feishu.NewFileStore(filepath.Join(t.TempDir(), "cards.json"))
+	require.NoError(t, err)
+	card := feishu.Binding{
+		Reference: "old", MessageID: "message", Waiting: f.wait("charge").Instance,
+		Scope:     feishu.Scope{AppID: f.settings.AppID, TenantKey: f.settings.TenantKey, ChatID: f.settings.ChatID},
+		ExpiresAt: time.Now().Add(time.Hour),
+	}
+	require.NoError(t, store.SaveBinding(ctx, card))
+	sender := &failingSender{}
+	m, err := NewMonitor(MonitorConfig{Events: &feed{}, Waits: f.source, Cards: store, Sender: sender, Settings: f.source.Settings})
+	require.NoError(t, err)
+	status, _, err := f.source.Waits(ctx, f.ref())
+	require.NoError(t, err)
+	node, err := status.NodeByName("charge")
+	require.NoError(t, err)
+	node.ApprovalIteration++
+	node.Step.Approval.Prompt = "terms for a different review"
+	node.Status, status.Status = ir.NodeRejected, ir.Rejected
+	require.NoError(t, m.reconcileCard(ctx, f.settings, runKey{fixtureDAGName, fixtureDAGRunID}, card.Reference, status, nil))
+	require.Equal(t, 1, sender.updates)
+	require.Equal(t, feishu.StatusSuperseded, sender.result.Status)
+	require.Empty(t, sender.display.Prompt)
+	require.Equal(t, feishu.PhaseUnknown, sender.result.Phase)
+	require.NotContains(t, sender.result.Reason, "rejected")
 }
 
 func TestMonitorRecovery(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,8 +70,8 @@ type span struct {
 }
 
 // NewMasker creates a masker from sourced environment variables. Each value
-// is masked as written and as it appears inside a JSON string, so a secret
-// that JSON escaping rewrites is still hidden in JSON text.
+// is masked as written and as it appears inside a JSON or Go string, so a
+// secret that escaping rewrites is still hidden in quoted text.
 func NewMasker(sources SourcedEnvVars) *Masker {
 	values := make([]string, 0, len(sources.Secrets))
 	for _, env := range sources.Secrets {
@@ -87,6 +88,25 @@ func NewValueMasker(values []string, patterns ...*regexp.Regexp) *Masker {
 	m := &Masker{patterns: patterns, secrets: slices.Clone(values)}
 	m.values.Store(newValueTrie(maskForms(m.secrets)))
 	return m
+}
+
+// NewValueMaskerWithJSON also protects values in JSON text embedded in
+// another quoted parameter or status field. Both layers can escape HTML.
+func NewValueMaskerWithJSON(values []string) *Masker {
+	forms := slices.Clone(values)
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		body := jsonStringBody(value, false)
+		if body != value {
+			forms = append(forms, body)
+		}
+		if escaped := jsonStringBody(value, true); escaped != body {
+			forms = append(forms, escaped)
+		}
+	}
+	return NewValueMasker(forms)
 }
 
 // Add makes m also mask each of values, as NewValueMasker does, in every
@@ -109,7 +129,7 @@ func (m *Masker) Add(values ...string) {
 }
 
 // maskForms returns the distinct forms of values to mask: each as written
-// and as it appears inside a JSON string. Empty values are skipped.
+// and as it appears inside a quoted string. Empty values are skipped.
 func maskForms(values []string) []string {
 	seen := make(map[string]bool)
 	forms := make([]string, 0, len(values))
@@ -118,7 +138,7 @@ func maskForms(values []string) []string {
 		if val == "" {
 			continue
 		}
-		for _, form := range jsonForms(val) {
+		for _, form := range quotedForms(val) {
 			if !seen[form] {
 				seen[form] = true
 				forms = append(forms, form)
@@ -128,20 +148,35 @@ func maskForms(values []string) []string {
 	return forms
 }
 
-// jsonForms returns val and its distinct spellings inside a JSON string:
-// escaped with and without HTML characters as \u escapes, each as written
-// and as ASCII only.
-func jsonForms(val string) []string {
-	forms := []string{val}
-	for _, escapeHTML := range []bool{false, true} {
-		body := jsonStringBody(val, escapeHTML)
-		for _, form := range []string{body, asciiOnly(body)} {
-			if !slices.Contains(forms, form) {
-				forms = append(forms, form)
-			}
+// quotedForms returns val and its spellings inside quotes, with repeats: in a
+// quoted param, and in a JSON string that holds val or such a param. The JSON
+// ones are escaped with and without HTML characters as \u escapes, each as
+// written and as ASCII only.
+func quotedForms(val string) []string {
+	var forms []string
+	for _, text := range append([]string{val}, paramBodies(val)...) {
+		forms = append(forms, text)
+		for _, escapeHTML := range []bool{false, true} {
+			body := jsonStringBody(text, escapeHTML)
+			forms = append(forms, body, asciiOnly(body))
 		}
 	}
 	return forms
+}
+
+// paramBodies returns additional spellings of val between the quotes of a param, which
+// Dagu quotes as a Go string. spec.QuoteParamValue writes a backslash at the
+// end of a param as a hex escape.
+func paramBodies(val string) []string {
+	quoted := strconv.Quote(val)
+	body := quoted[1 : len(quoted)-1]
+	if body == val {
+		return nil
+	}
+	if before, ok := strings.CutSuffix(body, `\\`); ok {
+		return []string{body, before + `\x5c`}
+	}
+	return []string{body}
 }
 
 // jsonStringBody encodes val as a JSON string and returns the text between
@@ -181,11 +216,28 @@ func (m *Masker) MaskString(input string) string {
 	return m.mask(input, false)
 }
 
+// MaskLogString masks one decoded log field, including the provider token
+// formats that NewLogMaskingWriter masks in a stream.
+func (m *Masker) MaskLogString(input string) string {
+	return m.mask(input, true)
+}
+
 // Matches reports whether a value or pattern of m appears in text, in any
 // spelling that MaskString masks. Unlike a comparison with the masked text,
 // it also finds a value that equals the mask.
 func (m *Masker) Matches(text string) bool {
 	return len(m.spans(text, false)) > 0
+}
+
+// Ranges returns the start and end offset of each part of text that MaskString
+// masks, in order. No two of them overlap.
+func (m *Masker) Ranges(text string) [][2]int {
+	spans := m.spans(text, false)
+	ranges := make([][2]int, len(spans))
+	for i, s := range spans {
+		ranges[i] = [2]int{s.start, s.end}
+	}
+	return ranges
 }
 
 // mask masks input as MaskString does, and also masks provider token

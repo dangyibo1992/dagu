@@ -117,6 +117,20 @@ func TestHasStepRuntimeOutputReference(t *testing.T) {
 	}
 }
 
+func TestHasReferenceToName(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]bool{
+		`$TOKEN`:              true,
+		`${params.LOGIN.key}`: true,
+		`${FALLBACK:-$TOKEN}`: true,
+		`\${TOKEN}`:           false,
+		`$TOKEN_SUFFIX`:       false,
+		`TOKEN`:               false,
+	} {
+		assert.Equal(t, want, value.HasReferenceToName(raw, "TOKEN", "LOGIN"), "%q", raw)
+	}
+}
+
 func TestHasReferenceToNamespace(t *testing.T) {
 	t.Parallel()
 

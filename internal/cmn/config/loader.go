@@ -1716,8 +1716,10 @@ func (l *ConfigLoader) warnIfWeakValue(value string, weakList []string, msg stri
 
 func (l *ConfigLoader) loadServerDefaults(cfg *Config, def Definition) {
 	cfg.Server.BasePath = cleanServerBasePath(cfg.Server.BasePath)
-	cfg.Server.CheckUpdates = l.v.GetBool("check_updates")
-	cfg.Server.AllowWebUpgrade = l.v.GetBool("allow_web_upgrade")
+	// Accept legacy YAML and environment keys, but never enable upstream
+	// checks or binary replacement on this independently maintained fork.
+	cfg.Server.CheckUpdates = false
+	cfg.Server.AllowWebUpgrade = false
 	cfg.Server.CORSAllowedOrigins = parseStringList(l.v.Get("cors_allowed_origins"))
 	cfg.Server.AllowedHosts = parseStringList(l.v.Get("allowed_hosts"))
 	if slices.Contains(cfg.Server.AllowedHosts, "*") {
@@ -2769,7 +2771,7 @@ func (l *ConfigLoader) setViperDefaultValues(paths Paths) {
 	l.v.SetDefault("debug", false)
 	l.v.SetDefault("base_path", "")
 	l.v.SetDefault("api_base_path", "/api/v1")
-	l.v.SetDefault("check_updates", true)
+	l.v.SetDefault("check_updates", false)
 	l.v.SetDefault(connectionsSwitchKey, true)
 	l.v.SetDefault("allow_web_upgrade", false)
 	l.v.SetDefault("latest_status_today", false)

@@ -20,6 +20,46 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestRemoteRetryMaskedParams(t *testing.T) {
+	t.Parallel()
+	previous, err := convert.DAGRunStatusToProto(&ir.DAGRunStatus{
+		Name: "child", DAGRunID: "run-1", ParamsList: []string{"TOKEN=*******"}, MaskedParams: true,
+	})
+	require.NoError(t, err)
+	task := &coordinatorv1.Task{
+		Target: "child", DagRunId: "run-1", Operation: coordinatorv1.Operation_OPERATION_RETRY,
+		Definition:     "params:\n  - TOKEN: default\nsteps:\n  - run: echo test\n",
+		PreviousStatus: previous,
+	}
+	dag, cleanup, err := worker.LoadRemoteTaskDAGForTest(t.Context(), &config.Config{}, task)
+	if cleanup != nil {
+		defer cleanup()
+	}
+	require.ErrorIs(t, err, ir.ErrMaskedParams)
+	require.Nil(t, dag)
+
+	task.Params = "TOKEN=fresh"
+	dag, cleanup, err = worker.LoadRemoteTaskDAGForTest(t.Context(), &config.Config{}, task)
+	require.NoError(t, err)
+	defer cleanup()
+	require.Equal(t, []string{"TOKEN=fresh"}, dag.Params)
+
+	task.PreviousStatus, err = convert.DAGRunStatusToProto(&ir.DAGRunStatus{
+		Name: "child", DAGRunID: "run-1", ParallelItem: "*******", MaskedParallelItem: true,
+	})
+	require.NoError(t, err)
+	_, cleanup, err = worker.LoadRemoteTaskDAGForTest(t.Context(), &config.Config{}, task)
+	if cleanup != nil {
+		defer cleanup()
+	}
+	require.ErrorIs(t, err, ir.ErrMaskedParams)
+	task.ParallelItem = "new-item"
+	dag, cleanup, err = worker.LoadRemoteTaskDAGForTest(t.Context(), &config.Config{}, task)
+	require.NoError(t, err)
+	defer cleanup()
+	require.Equal(t, []string{"TOKEN=fresh"}, dag.Params)
+}
+
 func TestRemoteRetryLoadDAGUsesPreviousStatusParamsList(t *testing.T) {
 	t.Parallel()
 
@@ -74,32 +114,34 @@ steps:
 func TestRemoteRetryLoadDAGCleansTempFileWhenPreviousStatusInvalid(t *testing.T) {
 	t.Parallel()
 
-	target := "cleanup-retry-params"
-	pattern := filepath.Join(os.TempDir(), "dagu", "worker-dags", target+"-*.yaml")
-	before, err := filepath.Glob(pattern)
-	require.NoError(t, err)
+	for name, jsonData := range map[string]string{"malformed": "{", "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	task := &coordinatorv1.Task{
-		Operation: coordinatorv1.Operation_OPERATION_RETRY,
-		Target:    target,
-		Definition: `
-name: cleanup-retry-params
-steps:
-  - name: noop
-    run: echo noop
-`,
-		DagRunId:       "run-1",
-		PreviousStatus: &coordinatorv1.DAGRunStatusProto{JsonData: "{"},
+			// A longer name is cut in the file's name, which pattern then misses.
+			target := "retry-params-" + name
+			pattern := filepath.Join(os.TempDir(), "dagu", "worker-dags", target+"-*.yaml")
+			before, err := filepath.Glob(pattern)
+			require.NoError(t, err)
+
+			task := &coordinatorv1.Task{
+				Operation:      coordinatorv1.Operation_OPERATION_RETRY,
+				Target:         target,
+				Definition:     "steps:\n  - name: noop\n    run: echo noop\n",
+				DagRunId:       "run-1",
+				PreviousStatus: &coordinatorv1.DAGRunStatusProto{JsonData: jsonData},
+			}
+
+			dag, cleanup, err := worker.LoadRemoteTaskDAGForTest(context.Background(), &config.Config{}, task)
+			require.Error(t, err)
+			require.Nil(t, dag)
+			require.Nil(t, cleanup)
+
+			after, err := filepath.Glob(pattern)
+			require.NoError(t, err)
+			require.ElementsMatch(t, before, after)
+		})
 	}
-
-	dag, cleanup, err := worker.LoadRemoteTaskDAGForTest(context.Background(), &config.Config{}, task)
-	require.Error(t, err)
-	require.Nil(t, dag)
-	require.Nil(t, cleanup)
-
-	after, err := filepath.Glob(pattern)
-	require.NoError(t, err)
-	require.ElementsMatch(t, before, after)
 }
 
 func workerTestEnvValue(env []string, key string) string {

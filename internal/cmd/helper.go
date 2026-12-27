@@ -241,6 +241,9 @@ func (c *Context) restoreRunDAG(dag *ir.DAG, status *ir.DAGRunStatus) (*ir.DAG, 
 // from JSON serialization (env, params JSON, registryAuths, etc.). SMTP is
 // refreshed from the base config that baseOpts apply.
 func restoreDAGFromStatus(ctx context.Context, dag *ir.DAG, status *ir.DAGRunStatus, repository *persis.DAGRunRepository, baseOpts []spec.LoadOption) (*ir.DAG, error) {
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		return nil, err
+	}
 	dag, err := refreshRunBaseSMTP(ctx, dag, status, repository, baseOpts)
 	if err != nil {
 		return nil, err

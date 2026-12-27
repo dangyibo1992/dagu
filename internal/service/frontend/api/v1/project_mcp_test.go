@@ -147,6 +147,36 @@ func TestProjectParam_MCPReads(t *testing.T) {
 	require.NoError(t, session.Subscribe(t.Context(), &mcpsdk.SubscribeParams{URI: "dagu://runs/report/r1?project=infra"}))
 }
 
+// The same token remains valid after a grant changes. Its old session must
+// not keep the permissions that were active at initialization.
+func TestProjectParam_MCPRevokedGrant(t *testing.T) {
+	t.Parallel()
+	server, admin := setupProjectDAGsServer(t)
+	created := createUser(t, server, admin, newProjectUserRequest("alice",
+		api.ProjectGrant{Project: "infra", Role: api.UserRoleViewer}))
+	token := loginAndGetToken(t, server, "alice", "testpass123")
+	const revision = "2025-11-25"
+	session := connectMCPOn(t, server, token, revision)
+	require.NotEmpty(t, session.ID())
+	infra := map[string]any{"target": "dags", "project": "infra"}
+	require.ElementsMatch(t, []string{"etl", "report"}, mcpDAGNames(t, readMCP(t, session, infra)))
+
+	grants := api.ProjectGrants{{Project: "payments", Role: api.UserRoleViewer}}
+	server.Client().Patch("/api/v1/users/"+created.Id, api.UpdateUserRequest{ProjectGrants: &grants}).
+		WithBearerToken(admin).ExpectStatus(http.StatusOK).Send(t)
+	server.Client().Post("/mcp", map[string]any{"jsonrpc": "2.0", "id": 100, "method": "ping"}).
+		WithBearerToken(token).WithHeader("Mcp-Session-Id", session.ID()).
+		WithHeader("Mcp-Protocol-Version", revision).WithHeader("Accept", "application/json, text/event-stream").
+		ExpectStatus(http.StatusNotFound).Send(t)
+
+	fresh := connectMCPOn(t, server, token, revision)
+	require.NotEqual(t, session.ID(), fresh.ID())
+	_, failed := callMCP(t, fresh, "dagu_read", infra)
+	require.True(t, failed)
+	payments := map[string]any{"target": "dags", "project": "payments"}
+	assert.Equal(t, []string{"etl"}, mcpDAGNames(t, readMCP(t, fresh, payments)))
+}
+
 // A DAG search that names no project covers every project the caller can
 // see, and each result links to its project's DAG (Spec 102 "Search").
 func TestProjectParam_MCPSearchAcrossProjects(t *testing.T) {

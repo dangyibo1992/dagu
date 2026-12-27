@@ -806,6 +806,7 @@ func withRetryAgent(ctx *Context, dag *ir.DAG, status *ir.DAGRunStatus, opts run
 			PeerConfig:               ctx.Config.Core.Peer,
 			TriggerType:              triggerType,
 			TriggerActor:             opts.triggerActor,
+			ParallelItem:             opts.parallelItem,
 			DefaultExecMode:          ctx.Config.DefaultExecMode,
 			ArtifactDir:              artifactDir,
 			SkillsDir:                ctx.projectSkillsDir(),

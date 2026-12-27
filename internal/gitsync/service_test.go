@@ -41,6 +41,38 @@ func newTestService(t *testing.T, cfg *Config) (*serviceImpl, string) {
 	return svc.(*serviceImpl), dagsDir
 }
 
+func TestSyncErrorSurvivesFailedSave(t *testing.T) {
+	t.Parallel()
+	cfg := *testCfgReadWrite
+	cfg.Auth.Token = "private-credential"
+	s, _ := newTestService(t, &cfg)
+	state, err := s.stateManager.GetState()
+	require.NoError(t, err)
+	require.NoError(t, s.updateSuccessStateWithCommit(state, "previous"))
+	path := s.stateManager.statePath
+	s.stateManager.statePath = t.TempDir() // A file cannot replace a directory.
+	s.updateLastSyncError(errors.New("failure: " + cfg.Auth.Token))
+	require.Error(t, s.syncErr)
+	cfg.Auth.Token = "replacement"
+	s.stateManager.statePath = path
+	status, err := s.GetStatus(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, status.LastError)
+	assert.Contains(t, *status.LastError, "failure")
+	assert.NotContains(t, *status.LastError, "private-credential")
+	assert.Equal(t, SummaryError, status.Summary)
+	assert.Equal(t, "previous", status.LastSyncCommit)
+
+	s.stateManager.statePath = t.TempDir()
+	require.Error(t, s.updateSuccessStateWithCommit(state, "unfinished"))
+	s.stateManager.statePath = path
+	saved, err := s.stateManager.GetState()
+	require.NoError(t, err)
+	assert.Equal(t, "previous", saved.LastSyncCommit)
+	require.NoError(t, s.updateSuccessStateWithCommit(saved, "next"))
+	assert.NoError(t, s.syncErr)
+}
+
 // An auto-sync interval too long for a duration, as a setting saved before
 // the API bounded it may hold, must not crash the server when the sync
 // starts: Start creates the ticker in the loop that Stop waits for.

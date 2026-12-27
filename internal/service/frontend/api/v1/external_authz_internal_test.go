@@ -358,6 +358,38 @@ func TestExternalAuthzBodyNamedWorkflows(t *testing.T) {
 	}, env.pdp.questions())
 }
 
+func TestExternalAuthzValidate(t *testing.T) {
+	t.Parallel()
+	env := newExternalTestEnv(t,
+		"alice workflows.write workflow:payments/etl",
+		"alice workflows.read workflow:infra/etl",
+		"alice workflows.read project:infra",
+	)
+	for _, tc := range []struct {
+		project string
+		name    *string
+		status  int
+	}{
+		{"payments", new("etl"), http.StatusOK},
+		{"infra", new("etl"), http.StatusForbidden},
+		{"infra", nil, http.StatusForbidden},
+	} {
+		route := externalRoute{
+			method: http.MethodPost, pattern: "/api/v1/dags/validate", operationID: "ValidateDAGSpec", takesProject: true,
+			scope:   inProject(tc.project),
+			request: generatedapi.ValidateDAGSpecRequestObject{Body: &generatedapi.ValidateDAGSpecJSONRequestBody{Name: tc.name}},
+		}
+		code, called := env.serve(t, route, "/api/v1/dags/validate?project="+tc.project, "alice")
+		assert.Equal(t, tc.status, code)
+		assert.Equal(t, tc.status == http.StatusOK, called)
+	}
+	require.Equal(t, []string{
+		"alice workflows.write workflow:payments/etl",
+		"alice workflows.write workflow:infra/etl",
+		"alice workflows.write project:infra",
+	}, env.pdp.questions())
+}
+
 // Reading the model choices of a DAG also writes the workflow that its dag
 // query parameter names, since only someone who may edit the DAG reads them.
 func TestExternalAuthzModelChoices(t *testing.T) {

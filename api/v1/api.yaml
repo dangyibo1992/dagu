@@ -5134,6 +5134,7 @@ paths:
         - $ref: "#/components/parameters/DAGName"
         - $ref: "#/components/parameters/DAGRunConcreteId"
         - $ref: "#/components/parameters/HumanTaskStepId"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: true
         description: "Typed form input. The JSON request body is limited to 16 MiB."
@@ -5198,13 +5199,7 @@ paths:
         - $ref: "#/components/parameters/DAGName"
         - $ref: "#/components/parameters/DAGRunConcreteId"
         - $ref: "#/components/parameters/HumanTaskStepId"
-        - name: expectedIteration
-          in: query
-          description: "Push-back iteration of the task the caller reviewed. When it differs from the task's current push-back iteration, the request fails with 409 and changes nothing."
-          required: false
-          schema:
-            type: integer
-            minimum: 0
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: true
         description: "Typed feedback input. The JSON request body is limited to 16 MiB."
@@ -5342,6 +5337,8 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Stream"
+        - $ref: "#/components/parameters/ReadStepProgress"
+        - $ref: "#/components/parameters/ProgressAttempt"
       responses:
         "200":
           description: "A successful response"
@@ -6092,6 +6089,7 @@ paths:
         - $ref: "#/components/parameters/DAGName"
         - $ref: "#/components/parameters/DAGRunId"
         - $ref: "#/components/parameters/StepName"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: false
         content:
@@ -6106,7 +6104,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApproveStepResponse"
         "409":
-          description: "Run state changed before resume admission"
+          description: "The reviewed step iteration changed before approval, or run state changed before resume admission"
           content:
             application/json:
               schema:
@@ -6149,6 +6147,7 @@ paths:
         - $ref: "#/components/parameters/DAGName"
         - $ref: "#/components/parameters/DAGRunId"
         - $ref: "#/components/parameters/StepName"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: false
         content:
@@ -6174,6 +6173,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "409":
+          description: "The reviewed step iteration has changed. No decision was recorded."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           description: "Generic error response"
           content:
@@ -6194,6 +6199,7 @@ paths:
         - $ref: "#/components/parameters/DAGName"
         - $ref: "#/components/parameters/DAGRunId"
         - $ref: "#/components/parameters/StepName"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: false
         content:
@@ -6215,6 +6221,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "DAG-run or step not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "The reviewed step iteration has changed. No decision was recorded."
           content:
             application/json:
               schema:
@@ -6645,6 +6657,8 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Stream"
+        - $ref: "#/components/parameters/ReadStepProgress"
+        - $ref: "#/components/parameters/ProgressAttempt"
         - name: "subDAGRunId"
           in: "path"
           required: true
@@ -7315,6 +7329,7 @@ paths:
             type: "string"
           description: "ID of the sub DAG-run containing the step to approve"
         - $ref: "#/components/parameters/StepName"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: false
         content:
@@ -7336,6 +7351,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "Sub DAG-run or step not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "The reviewed step iteration has changed. No decision was recorded."
           content:
             application/json:
               schema:
@@ -7366,6 +7387,7 @@ paths:
             type: "string"
           description: "ID of the sub DAG-run containing the step to reject"
         - $ref: "#/components/parameters/StepName"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: false
         content:
@@ -7387,6 +7409,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "Sub DAG-run or step not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "The reviewed step iteration has changed. No decision was recorded."
           content:
             application/json:
               schema:
@@ -7417,6 +7445,7 @@ paths:
             type: "string"
           description: "ID of the sub DAG-run containing the step to push back"
         - $ref: "#/components/parameters/StepName"
+        - $ref: "#/components/parameters/ExpectedIteration"
       requestBody:
         required: false
         content:
@@ -7438,6 +7467,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "Sub DAG-run or step not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "The reviewed step iteration has changed. No decision was recorded."
           content:
             application/json:
               schema:
@@ -7744,8 +7779,8 @@ paths:
 
   /system/upgrade:
     get:
-      summary: "Get the web upgrade state"
-      description: "Returns whether an administrator can upgrade Dagu from the web UI, and the state of an upgrade started there. Admin only."
+      summary: "Get the self-upgrade policy"
+      description: "Admin only. This fork reports the installed version with available set to false. It does not query upstream releases."
       operationId: "getSelfUpgrade"
       tags:
         - "system"
@@ -7765,11 +7800,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
     post:
-      summary: "Upgrade Dagu to the latest release"
+      summary: "Request a self-upgrade (disabled in this fork)"
       description: |
-        Starts upgrading this Dagu to the latest stable release. Admin only.
-
-        Dagu downloads the release, verifies its checksum, replaces its binary, and then exits so that the service the installer set up restarts it. Poll the GET endpoint for progress and /health for the new version. Offered only for a binary install run by that service, with allow_web_upgrade on.
+        Admin only. This compatibility endpoint returns HTTP 409 on this fork.
+        Deploy a reviewed build of the fork manually.
       operationId: "startSelfUpgrade"
       tags:
         - "system"
@@ -7777,11 +7811,17 @@ paths:
         - $ref: "#/components/parameters/RemoteNode"
       responses:
         "202":
-          description: "The upgrade started"
+          description: "Reserved for compatibility with clients that support self-upgrade"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SelfUpgradeStatus"
+        "409":
+          description: "Self-upgrade is unavailable"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           description: "Generic error response"
           content:
@@ -10887,6 +10927,12 @@ paths:
                 $ref: "#/components/schemas/SuccessResponse"
         "404":
           description: "Sync item not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "The repository changed since the last sync. Pull before discarding changes."
           content:
             application/json:
               schema:
@@ -17847,6 +17893,15 @@ components:
         pattern: "^[A-Za-z][A-Za-z0-9_]*$"
         maxLength: 40
 
+    ExpectedIteration:
+      name: expectedIteration
+      in: query
+      description: "The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing."
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+
     ArtifactPath:
       name: path
       in: query
@@ -18157,6 +18212,22 @@ components:
       required: false
       schema:
         $ref: "#/components/schemas/Stream"
+
+    ReadStepProgress:
+      name: progress
+      in: query
+      description: "When true, return only the saved phases reported by this step. Log content is empty and no log lines are read."
+      schema:
+        type: boolean
+        default: false
+
+    ProgressAttempt:
+      name: progressAttempt
+      in: query
+      description: "One-based execution of the step within this run attempt. Requires progress=true. Defaults to the latest execution."
+      schema:
+        type: integer
+        minimum: 1
 
     RemoteNodeId:
       name: remoteNodeId
@@ -22357,11 +22428,11 @@ components:
 
     SelfUpgradeStatus:
       type: object
-      description: "Whether Dagu can upgrade itself from the web UI or MCP, and the state of an upgrade started there"
+      description: "Self-upgrade status for web and MCP clients. This fork reports unavailable and idle."
       properties:
         available:
           type: boolean
-          description: "An administrator can upgrade Dagu from the web UI or MCP"
+          description: "Always false on this fork"
         unavailableReason:
           type: string
           description: "Why Dagu cannot upgrade itself, and how to update it instead. Set when available is false."
@@ -23960,6 +24031,9 @@ components:
             $ref: "#/components/schemas/SubDAGRun"
         nodeRuns:
           $ref: "#/components/schemas/NodeRunCounts"
+        progressRevision:
+          type: string
+          description: "Opaque revision of the step's saved phase history. When it changes, read the step log with progress=true to refresh the open step panel."
         error:
           type: string
           description: "Error message if the step failed"
@@ -25601,6 +25675,66 @@ components:
         - streak
         - totalCount
 
+    StepPhaseStatus:
+      type: string
+      description: "Status of a phase reported by the program. It does not determine the step result."
+      enum: [running, success, failed, skipped, interrupted, canceled]
+
+    StepPhase:
+      type: object
+      description: "One phase within a step execution. Timestamps are recorded by the runner."
+      required: [sequence, name, status, startedAt]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          maxLength: 128
+        status:
+          $ref: "#/components/schemas/StepPhaseStatus"
+        message:
+          type: string
+          maxLength: 512
+        current:
+          type: integer
+          format: int64
+          minimum: 0
+        total:
+          type: integer
+          format: int64
+          minimum: 1
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+
+    StepPhaseHistory:
+      type: object
+      description: "The most recent phases of one step execution, in sequence order."
+      required: [attempt, latestAttempt, truncated, phases]
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+        earliestAttempt:
+          type: integer
+          minimum: 1
+          description: "First execution still available for review when earlier executions have expired. Defaults to 1."
+        latestAttempt:
+          type: integer
+          minimum: 1
+        truncated:
+          type: boolean
+          description: "Earlier phases of this execution were discarded."
+        phases:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/StepPhase"
+
     Log:
       type: object
       description: "Log information for the execution"
@@ -25608,6 +25742,8 @@ components:
         content:
           type: string
           description: "Log content"
+        progress:
+          $ref: "#/components/schemas/StepPhaseHistory"
         lineCount:
           type: integer
           description: "Number of lines returned"

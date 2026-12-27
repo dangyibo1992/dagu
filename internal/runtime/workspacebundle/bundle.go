@@ -39,8 +39,9 @@ const (
 
 var (
 	errPathEscapesBundle = errors.New("path escapes workspace bundle")
-	errInvalidBundle     = errors.New("invalid workspace bundle")
-	zeroTime             = time.Unix(0, 0).UTC()
+	// ErrInvalidBundle indicates that a stored bundle failed verification.
+	ErrInvalidBundle = errors.New("invalid workspace bundle")
+	zeroTime         = time.Unix(0, 0).UTC()
 )
 
 type Descriptor struct {
@@ -810,11 +811,11 @@ func openVerified(ctx context.Context, path, digest string, maxSize int64) (*os.
 		return nil, 0, fmt.Errorf("read workspace bundle: %w", err)
 	}
 	if size > maxSize {
-		return nil, 0, fmt.Errorf("workspace bundle exceeds compressed size limit %d: %w", maxSize, errInvalidBundle)
+		return nil, 0, fmt.Errorf("workspace bundle exceeds compressed size limit %d: %w", maxSize, ErrInvalidBundle)
 	}
 	actual := hex.EncodeToString(hasher.Sum(nil))
 	if actual != digest {
-		return nil, 0, fmt.Errorf("workspace bundle digest mismatch: got %s, want %s: %w", actual, digest, errInvalidBundle)
+		return nil, 0, fmt.Errorf("workspace bundle digest mismatch: got %s, want %s: %w", actual, digest, ErrInvalidBundle)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, 0, fmt.Errorf("rewind workspace bundle: %w", err)
@@ -848,7 +849,7 @@ func (s *Store) Touch(ctx context.Context, digest string) (bool, error) {
 			if cause := context.Cause(lockCtx); cause != nil {
 				return cause
 			}
-			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errInvalidBundle) {
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrInvalidBundle) {
 				return nil
 			}
 			return err

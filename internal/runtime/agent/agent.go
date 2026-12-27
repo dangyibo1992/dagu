@@ -38,6 +38,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/mailer"
 	"github.com/dagucloud/dagu/v2/internal/cmn/masking"
 	"github.com/dagucloud/dagu/v2/internal/cmn/procutil"
+	"github.com/dagucloud/dagu/v2/internal/cmn/runenv"
 	"github.com/dagucloud/dagu/v2/internal/cmn/sock"
 	"github.com/dagucloud/dagu/v2/internal/cmn/stringutil"
 	cmnvalue "github.com/dagucloud/dagu/v2/internal/cmn/value"
@@ -692,9 +693,15 @@ func New(
 		a.socketServerFactory = defaultSocketServerFactory
 	}
 
+	// A startup abort can write status before local secrets are resolved.
+	for label, value := range parentSecretMasks(a.parentSecrets) {
+		a.statusSecrets = append(a.statusSecrets, label+"="+value)
+	}
+	a.secretMasker = newStatusSecretMasker(a.statusSecrets)
+
 	// Initialize progress display if enabled
 	if opts.ProgressDisplay {
-		a.progressDisplay = createProgressReporter(dag, dagRunID, dag.Params)
+		a.progressDisplay = createProgressReporter(dag, dagRunID, a.displayParams(dag.Params))
 	}
 
 	if opts.AttemptID != "" {
@@ -858,7 +865,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 		logger.Warn(ctx, warning)
 	}
 
-	configVars := runtimeConfigVars(a.dag.Env, profileValues, secretEnvs)
+	configScope := runtimeConfigScope(cmnvalue.GetEnvScope(ctx), a.dag.Env, profileValues, secretEnvs)
 
 	// Extract trace context from environment variables if present
 	// This must be done BEFORE initializing the tracer so sub DAGs
@@ -869,7 +876,8 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 
 	// Initialize OpenTelemetry tracer. A test run exports no trace.
 	if a.testSideEffects == nil {
-		tracer, err := telemetry.NewTracer(ctx, a.dag, configVars)
+		// Keep the secret metadata when resolving trace headers and endpoints.
+		tracer, err := telemetry.NewTracer(cmnvalue.WithEnvScope(ctx, configScope), a.dag, nil)
 		if err != nil {
 			logger.Warn(ctx, "Failed to initialize OpenTelemetry tracer", tag.Error(err))
 			// Continue without tracing
@@ -1109,6 +1117,9 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 		contextOpts = append(contextOpts, runtime.WithLogWriterFactory(a.logWriterFactory))
 	}
 	ctx = runtime.NewContext(ctx, a.dag, a.dagRunID, a.logFile, contextOpts...)
+	ctx = withDeclaredValues(ctx, payload.params, slices.Concat(
+		profileValues.defaultEnvs, profileValues.selectedEnvs, profileValues.allSecrets(), a.extraEnvs,
+	), secretEnvs)
 	// Set even when empty, so an in-process child never reads its parent's.
 	ctx = sshconn.WithSecretValues(ctx, credentials)
 	ctx = runtimeexec.WithSubWorkflowRunner(ctx, subWorkflowRunner)
@@ -1530,7 +1541,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	} else {
 		logger.Info(attemptBoundaryCtx, "DAG run started",
 			tag.AttemptID(a.dagRunAttemptID),
-			slog.Any("params", a.dag.Params),
+			slog.Any("params", a.displayParams(a.dag.Params)),
 		)
 	}
 
@@ -1807,15 +1818,16 @@ func envSliceToMap(envSlices ...[]string) map[string]string {
 	return result
 }
 
-func runtimeConfigVars(dagEnv []string, profileValues resolvedProfileValues, secretEnvs []string) map[string]string {
-	return envSliceToMap(
-		profileValues.defaultEnvs,
-		profileValues.defaultSecrets,
-		dagEnv,
-		profileValues.selectedEnvs,
-		profileValues.selectedSecrets,
-		secretEnvs,
-	)
+// runtimeConfigScope adds to base the values that a run has before its context,
+// in run environment precedence. Each entry keeps whether it is a secret.
+func runtimeConfigScope(base *cmnvalue.EnvScope, dagEnv []string, profileValues resolvedProfileValues, secretEnvs []string) *cmnvalue.EnvScope {
+	return base.
+		WithEntries(envSliceToMap(profileValues.defaultEnvs), cmnvalue.EnvSourceDAGEnv).
+		WithEntries(envSliceToMap(profileValues.defaultSecrets), cmnvalue.EnvSourceSecret).
+		WithEntries(envSliceToMap(dagEnv), cmnvalue.EnvSourceDAGEnv).
+		WithEntries(envSliceToMap(profileValues.selectedEnvs), cmnvalue.EnvSourceDAGEnv).
+		WithEntries(envSliceToMap(profileValues.selectedSecrets), cmnvalue.EnvSourceSecret).
+		WithEntries(envSliceToMap(secretEnvs), cmnvalue.EnvSourceSecret)
 }
 
 // errorString returns the error message or empty string if err is nil.
@@ -1888,7 +1900,7 @@ func (a *Agent) buildOutputs(ctx context.Context, finalStatus ir.Status) *ir.DAG
 	// Serialize params to JSON
 	var paramsJSON string
 	if len(a.dag.Params) > 0 {
-		if data, err := json.Marshal(a.dag.Params); err == nil {
+		if data, err := json.Marshal(a.displayParams(a.dag.Params)); err == nil {
 			paramsJSON = string(data)
 		}
 	}
@@ -2224,7 +2236,7 @@ func (a *Agent) evaluateDeferredParams(ctx context.Context) error {
 	a.dag = evaluated
 	a.lock.Unlock()
 	if a.progressDisplay != nil {
-		a.progressDisplay.SetDAGRunInfo(a.dagRunID, strings.Join(evaluated.Params, " "))
+		a.progressDisplay.SetDAGRunInfo(a.dagRunID, strings.Join(a.displayParams(evaluated.Params), " "))
 	}
 	return nil
 }
@@ -2936,11 +2948,7 @@ func credentialMasks(values map[string]string) map[string]string {
 // buildEnvScopeForSecrets creates the EnvScope secrets resolve against: DAG
 // env vars and runtime profile entries, in run environment precedence.
 func (a *Agent) buildEnvScopeForSecrets(profileValues resolvedProfileValues) *cmnvalue.EnvScope {
-	envScope := cmnvalue.NewEnvScope(nil, true)
-	if envs := runtimeConfigVars(a.dag.Env, profileValues, nil); len(envs) > 0 {
-		envScope = envScope.WithEntries(envs, cmnvalue.EnvSourceDAGEnv)
-	}
-	return envScope
+	return runtimeConfigScope(cmnvalue.NewEnvScope(nil, true), a.dag.Env, profileValues, nil)
 }
 
 // buildSecretBaseDirs returns base directories for file-based secret resolution.
@@ -2958,6 +2966,98 @@ func (a *Agent) buildSecretBaseDirs(ctx context.Context, envScope *cmnvalue.EnvS
 		baseDirs = append(baseDirs, filepath.Dir(a.dag.Location))
 	}
 	return baseDirs
+}
+
+// withDeclaredValues returns ctx with the environment in which the DAG's own
+// fields resolve. A child run in this process starts with the environment of
+// the step that calls it. Here a name that the child or its run declares gets
+// the value that the child's steps read, so only the other names come from the
+// caller. A value such as https://${HOST} may still refer to one of those, and
+// the field that reads the value resolves it.
+//
+// Besides the env of the DAG, the run declares its params, the values given by
+// its profile and caller, and the secrets that have a value.
+func withDeclaredValues(ctx context.Context, params, given, secrets []string) context.Context {
+	rCtx := runtime.GetDAGContext(ctx)
+	env, ok := runtime.LookupEnv(ctx)
+	if !ok || env.DAGRunID == rCtx.DAGRunID {
+		return ctx
+	}
+	child, dag := rCtx.DAG, *env.DAG
+	// declared holds the names, each with whether it has a value.
+	declared := make(map[string]bool)
+	for name := range stringutil.KeyValuesToMap(slices.Concat(params, child.Env, given)) {
+		declared[name] = true
+	}
+	if len(child.Params) > 0 {
+		dag.ParamsJSON = child.ParamsJSON
+		declared[runenv.EnvKeyDAGParamsJSON], declared[runenv.EnvKeyDAGParamsJSONCompat] = true, true
+	}
+	resolved := stringutil.KeyValuesToMap(secrets)
+	for _, secret := range child.Secrets {
+		_, declared[secret.Name] = resolved[secret.Name]
+	}
+
+	caller := settledValues(env.Scope, slices.Collect(maps.Keys(declared)))
+	var entries []cmnvalue.EnvEntry
+	for name, hasValue := range declared {
+		entry, ok := rCtx.EnvScope.GetEntry(name)
+		if !ok || !hasValue {
+			continue
+		}
+		// REGION: ${REGION} without a value on the host asks for the caller's.
+		if own, ok := caller.GetEntry(name); ok && refersTo(entry, name) {
+			entry = resolvedEntry(entry, cmnvalue.NewEnvScope(nil, false).WithEnvEntries([]cmnvalue.EnvEntry{own}))
+		}
+		entries = append(entries, entry)
+	}
+	env.Scope = caller.Without(func(entry cmnvalue.EnvEntry) bool {
+		_, ok := declared[entry.Key]
+		return ok
+	}).WithEnvEntries(entries)
+	env.Dates = overlaid(env.Dates, rCtx.Dates)
+	dag.Consts = overlaid(dag.Consts, child.Consts)
+	dag.Params = slices.Concat(dag.Params, child.Params, params)
+	env.DAG = &dag
+	return runtime.WithEnv(ctx, env)
+}
+
+// settledValues returns the scope of the caller with each value that refers to
+// one of names resolved, so that it doesn't take the child's value.
+func settledValues(caller *cmnvalue.EnvScope, names []string) *cmnvalue.EnvScope {
+	var settled []cmnvalue.EnvEntry
+	for name := range caller.ToMap() {
+		if entry, ok := caller.GetEntry(name); ok && refersTo(entry, names...) {
+			settled = append(settled, resolvedEntry(entry, caller))
+		}
+	}
+	return caller.WithEnvEntries(settled)
+}
+
+// refersTo reports whether the value of entry refers to one of names. The value
+// of a secret is data.
+func refersTo(entry cmnvalue.EnvEntry, names ...string) bool {
+	return entry.Source != cmnvalue.EnvSourceSecret && cmnvalue.HasReferenceToName(entry.Value, names...)
+}
+
+// resolvedEntry returns entry with its value resolved on scope, or as it is if
+// that fails.
+func resolvedEntry(entry cmnvalue.EnvEntry, scope *cmnvalue.EnvScope) cmnvalue.EnvEntry {
+	ctx := cmnvalue.TrackMaskedReads(context.Background())
+	value, err := cmnvalue.NewResolver(cmnvalue.StaticScope{}, cmnvalue.RuntimeScope{Env: scope}).
+		String(ctx, entry.Value, cmnvalue.DAGEnvCompletionField(entry.Key))
+	if err == nil {
+		entry.Value, entry.Masked = value, entry.Masked || cmnvalue.MaskedRead(ctx) != nil
+	}
+	return entry
+}
+
+// overlaid returns the values of base with those of top over them.
+func overlaid[M ~map[string]any](base, top M) M {
+	merged := make(M, len(base)+len(top))
+	maps.Copy(merged, base)
+	maps.Copy(merged, top)
+	return merged
 }
 
 // evaluateMailConfigs evaluates SMTP and mail notification configs with
@@ -3217,7 +3317,7 @@ func (a *Agent) dryRun(ctx context.Context) error {
 	a.lastErr = lastErr
 
 	logger.Info(ctx, "Dry-run completed",
-		slog.Any("params", a.dag.Params),
+		slog.Any("params", a.displayParams(a.dag.Params)),
 	)
 
 	return lastErr

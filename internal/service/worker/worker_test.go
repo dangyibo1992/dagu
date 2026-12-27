@@ -751,7 +751,38 @@ func TestWorkerStopWithoutStart(t *testing.T) {
 		// Stop should work without error even if not started
 		err := w.Stop(context.Background())
 		require.NoError(t, err)
+
+		// A startup racing a stop can reach setup only after Stop returns.
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		require.NoError(t, w.Start(ctx))
+		require.NoError(t, ctx.Err(), "the worker started after shutdown")
 	})
+}
+
+func TestWorkerStopWhileStarting(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	w := worker.NewWorker("worker-startup", 1, newMockCoordinatorCli(), nil, &config.Config{}, nil)
+	w.SetHandler(&mockHandler{})
+	started := make(chan error, 1)
+	go func() { started <- w.Start(ctx) }()
+	require.NoError(t, w.Stop(ctx))
+	require.NoError(t, <-started)
+	require.NoError(t, ctx.Err(), "startup left a poller running after Stop")
+}
+
+func TestWorkerStopAfterStartError(t *testing.T) {
+	t.Parallel()
+	w := worker.NewWorker("worker-failed-start", 1, newMockCoordinatorCli(), nil, &config.Config{}, nil)
+	w.SetHandler(&mockHandler{})
+	w.SetHealthServer(healthcheck.NewServerWithAddr("worker", "invalid-address"))
+	require.ErrorContains(t, w.Start(t.Context()), "failed to start worker health check server")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	require.NoError(t, w.Stop(ctx))
+	require.NoError(t, ctx.Err(), "Stop waited for pollers that never started")
 }
 
 func TestWorkerStopDeadline(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
@@ -20,15 +19,10 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
 	"github.com/dagucloud/dagu/v2/internal/connection/connect"
 	secretpkg "github.com/dagucloud/dagu/v2/internal/secret"
+	frontendauth "github.com/dagucloud/dagu/v2/internal/service/frontend/auth"
 )
 
 const localhostHost = "localhost"
-
-// forwardingHeaders, and any header that starts with forwardingPrefix, mark
-// a request that a proxy passed on. Keys are in canonical form.
-var forwardingHeaders = []string{http.CanonicalHeaderKey("Forwarded"), http.CanonicalHeaderKey("X-Real-IP")}
-
-const forwardingPrefix = "X-Forwarded-"
 
 // errConnectionAppMissing reports a connection whose app was deleted while
 // a connection was being created on it.
@@ -304,11 +298,16 @@ func localhostOrigin(basePath string) api.StrictMiddlewareFunc {
 // request with a forwarding header, or from a browser page of another
 // origin, does not count.
 func localOrigin(r *http.Request) string {
+	// Tunnel clients choose their Host header and never share this
+	// server's loopback callback, even when the peer address is unknown.
+	if _, tunneled := frontendauth.TunnelClient(r.Context()); tunneled {
+		return ""
+	}
 	if !isLocalhost((&url.URL{Host: r.Host}).Hostname()) {
 		return ""
 	}
 	for key := range r.Header {
-		if strings.HasPrefix(key, forwardingPrefix) || slices.Contains(forwardingHeaders, key) {
+		if frontendauth.IsForwardingHeader(key) {
 			return ""
 		}
 	}

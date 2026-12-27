@@ -4,7 +4,7 @@
   "tray.shortcuts": "键盘快捷键…",
   "tray.retry": "重试",
   "tray.otherPort": "使用其他端口",
-  "tray.getRelease": "获取 Dagu {version}…",
+  "tray.previousRelease": "上一版本为 Dagu {version}",
   "tray.switch": "切换到此安装",
   "tray.allowLogin": "在登录项中允许 Dagu Desktop",
   "tray.open": "打开 Dagu",

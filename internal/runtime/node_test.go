@@ -1040,6 +1040,41 @@ func TestNodePrepareResolvesRetryRepeatStringsFromRuntimeEnv(t *testing.T) {
 	assert.Equal(t, 7*time.Second, got.RepeatPolicy.MaxInterval)
 }
 
+func TestNodePrepareRetryIntervalBounds(t *testing.T) {
+	for _, tt := range []struct {
+		name, seconds, wantErr string
+	}{
+		{"Maximum", "9223372036", ""},
+		{"Overflow", "10000000000", "exceeds the maximum of 9223372036 seconds"},
+		{"Underflow", "-9223372037", "is below the minimum of -9223372036 seconds"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			step := ir.Step{
+				Name:        "dynamic-retry",
+				RetryPolicy: ir.RetryPolicy{IntervalSecStr: "$RETRY_INTERVAL"},
+			}
+			ctx := runtime.NewContext(context.Background(), &ir.DAG{Name: "test-dag"}, "run-1", "dag.log")
+			env := runtime.NewEnv(ctx, step)
+			env.Scope = env.Scope.WithEntry("RETRY_INTERVAL", tt.seconds, cmnvalue.EnvSourceSecret)
+			ctx = runtime.WithEnv(ctx, env)
+
+			node := runtime.NewNode(step, runtime.NodeState{})
+			logDir := t.TempDir()
+			t.Cleanup(func() {
+				require.NoError(t, node.Teardown())
+			})
+			err := node.Prepare(ctx, logDir, "run-1")
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				require.NotContains(t, err.Error(), tt.seconds)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 9223372036*time.Second, node.Step().RetryPolicy.Interval)
+		})
+	}
+}
+
 func TestNodeItemToParam(t *testing.T) {
 	tests := []struct {
 		name     string

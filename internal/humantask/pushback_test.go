@@ -149,6 +149,18 @@ func TestPushBackRejectsStaleExpectedIteration(t *testing.T) {
 	assert.Empty(t, fixture.queue.enqueued)
 }
 
+func TestPushBackRechecksReviewForOlderClient(t *testing.T) {
+	f := newPushBackFixture(t)
+	node := f.node(t, "Review")
+	f.backend.beforeCompareAndSwap = func() { node.ApprovalIteration++ }
+	_, err := f.pushBackReview(t, map[string]any{"feedback": "add tests"}, nil)
+	require.Error(t, err)
+	assert.Equal(t, ErrorConflict, KindOf(err))
+	assert.Equal(t, ir.NodeWaiting, node.Status)
+	assert.Empty(t, node.PushBackHistory)
+	assert.Empty(t, f.queue.enqueued)
+}
+
 // A push-back from another task can reset this task. Its iteration must still
 // move forward, so a page kept open from its earlier review stays stale.
 func TestPushBackKeepsStalePagesStaleAcrossTasks(t *testing.T) {

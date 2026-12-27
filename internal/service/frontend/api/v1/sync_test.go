@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"math"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 )
 
 type mockSyncService struct {
+	discardFn        func(context.Context, string) error
 	publishFn        func(ctx context.Context, itemID string) (*gitsync.SyncResult, error)
 	publishAllFn     func(ctx context.Context, message string, itemIDs []string) (*gitsync.SyncResult, error)
 	getStatusFn      func(context.Context) (*gitsync.OverallStatus, error)
@@ -55,7 +57,12 @@ func (m *mockSyncService) PublishAll(ctx context.Context, message string, itemID
 	return m.publishAllFn(ctx, message, itemIDs)
 }
 
-func (m *mockSyncService) Discard(_ context.Context, _ string) error { return nil }
+func (m *mockSyncService) Discard(ctx context.Context, item string) error {
+	if m.discardFn != nil {
+		return m.discardFn(ctx, item)
+	}
+	return nil
+}
 
 func (m *mockSyncService) Forget(ctx context.Context, itemIDs []string) ([]string, error) {
 	if m.forgetFn != nil {
@@ -386,6 +393,52 @@ func TestSyncPublishAll_Validation(t *testing.T) {
 		_, ok := resp.(apigen.SyncPublishAll200JSONResponse)
 		require.True(t, ok)
 		assert.Equal(t, []string{"alpha", "zeta"}, gotIDs)
+	})
+
+	t.Run("missing item IDs with no publishable items", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name    string
+			status  *gitsync.OverallStatus
+			code    int
+			message string
+		}{
+			{
+				name: "status not read",
+				status: &gitsync.OverallStatus{
+					Summary:   gitsync.SummaryError,
+					LastError: ptrOf("cannot read wiki directory"),
+				},
+				code:    http.StatusInternalServerError,
+				message: "cannot read wiki directory",
+			},
+			{
+				name: "status read with a saved error",
+				status: &gitsync.OverallStatus{
+					Summary:   gitsync.SummaryError,
+					LastError: ptrOf("last pull failed"),
+					Items:     map[string]*gitsync.SyncItemState{},
+				},
+				code:    http.StatusBadRequest,
+				message: "No modified or untracked",
+			},
+		} {
+			a := newSyncAPIForTest(&mockSyncService{
+				getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) {
+					return tc.status, nil
+				},
+			})
+
+			_, err := a.SyncPublishAll(context.Background(), apigen.SyncPublishAllRequestObject{
+				Body: &apigen.SyncPublishAllRequest{},
+			})
+
+			var apiErr *Error
+			require.ErrorAs(t, err, &apiErr, tc.name)
+			assert.Equal(t, tc.code, apiErr.HTTPStatus, tc.name)
+			assert.Contains(t, apiErr.Message, tc.message, tc.name)
+		}
 	})
 
 	t.Run("maps validation error from service to 400", func(t *testing.T) {
@@ -1241,7 +1294,18 @@ func TestSyncWritesWaitForPathPull(t *testing.T) {
 	t.Parallel()
 	pending := fmt.Errorf("the sync path changed to %q and a pull of it is running; retry once it finishes: %w",
 		"ops", gitsync.ErrPathPullPending)
+	checkSyncWriteConflict(t, pending)
+}
+
+func TestSyncWritesRequireCurrentBaseline(t *testing.T) {
+	t.Parallel()
+	checkSyncWriteConflict(t, fmt.Errorf("pull again: %w", gitsync.ErrConflict))
+}
+
+func checkSyncWriteConflict(t *testing.T, pending error) {
+	t.Helper()
 	a := newSyncAPIForTest(&mockSyncService{
+		discardFn: func(context.Context, string) error { return pending },
 		publishFn: func(context.Context, string) (*gitsync.SyncResult, error) { return nil, pending },
 		publishAllFn: func(context.Context, string, []string) (*gitsync.SyncResult, error) {
 			return nil, pending
@@ -1279,6 +1343,75 @@ func TestSyncWritesWaitForPathPull(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, apigen.MoveSyncItem409JSONResponse{ItemId: "etl", Message: pending.Error()}, moved)
+	discarded, err := a.DiscardSyncItemChanges(ctx, apigen.DiscardSyncItemChangesRequestObject{ItemId: "etl"})
+	require.NoError(t, err)
+	assert.Equal(t, apigen.DiscardSyncItemChanges409JSONResponse{Code: apigen.ErrorCodeConflict, Message: pending.Error()}, discarded)
+}
+
+// A stale remote must only be disclosed to a caller allowed to publish
+// in that project, even when the same caller writes in another project.
+func TestSyncPublishChecksProjectBeforeConflict(t *testing.T) {
+	t.Parallel()
+	registry := projectregistry.New(t.TempDir())
+	_, err := registry.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	alpha, err := registry.Create(t.Context(), project.CreateInput{Name: "alpha"})
+	require.NoError(t, err)
+	beta, err := registry.Create(t.Context(), project.CreateInput{Name: "beta"})
+	require.NoError(t, err)
+	ctx := auth.WithUser(t.Context(), &auth.User{
+		WorkspaceAccess: &auth.WorkspaceAccess{},
+		ProjectGrants: []auth.ProjectGrant{
+			{ProjectID: alpha.ID, Role: auth.RoleDeveloper},
+			{ProjectID: beta.ID, Role: auth.RoleViewer},
+		},
+	})
+	var called []string
+	a := newSyncAPIForTest(&mockSyncService{
+		publishFn: func(ctx context.Context, itemID string) (*gitsync.SyncResult, error) {
+			access, _ := projectScopeFrom(ctx)
+			called = append(called, access.Project.Name)
+			return nil, &gitsync.ConflictError{DAGID: itemID, RemoteCommit: "abcd1234"}
+		},
+	})
+	a.authService = syncAuthService{}
+	a.projectRequests = projectaccess.New(registry)
+	req := apigen.PublishSyncItemRequestObject{ItemId: "etl"}
+	reader, err := a.projectAccessFor(ctx, beta.Name)
+	require.NoError(t, err)
+	_, err = a.PublishSyncItem(withProjectScope(ctx, reader), req)
+	require.ErrorIs(t, err, errInsufficientPermissions)
+	assert.Empty(t, called)
+
+	writer, err := a.projectAccessFor(ctx, alpha.Name)
+	require.NoError(t, err)
+	resp, err := a.PublishSyncItem(withProjectScope(ctx, writer), req)
+	require.NoError(t, err)
+	assert.Equal(t, []string{alpha.Name}, called)
+	conflict, ok := resp.(apigen.PublishSyncItem409JSONResponse)
+	require.True(t, ok)
+	assert.Equal(t, ptrOf("abcd1234"), conflict.RemoteCommit)
+}
+
+func TestSyncErrorRedactsEmptyPassword(t *testing.T) {
+	t.Parallel()
+	const token = "url-key"
+	basic := base64.StdEncoding.EncodeToString([]byte(token + ":"))
+	cfg := &gitsync.Config{Repository: "https://" + token + ":@example.com/repo"}
+	message := "failed to use " + token + " or " + basic
+	want := "failed to use REDACTED or REDACTED"
+	assert.Equal(t, want, RedactSyncText(message, cfg))
+	a := newSyncAPIForTest(&mockSyncService{
+		getConfigFn: func(context.Context) (*gitsync.Config, error) { return cfg, nil },
+		getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) {
+			return &gitsync.OverallStatus{Enabled: true, LastError: &message}, nil
+		},
+	})
+	_, err := a.SyncPublishAll(t.Context(), apigen.SyncPublishAllRequestObject{Body: &apigen.SyncPublishAllRequest{}})
+	var apiErr *Error
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.HTTPStatus)
+	assert.Equal(t, want, apiErr.Message)
 }
 
 // syncRepositoriesAPI builds the root API that serves SyncRepositories while

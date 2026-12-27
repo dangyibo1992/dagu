@@ -1,8 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Updates of the app (RFC 033 §Updates). The DMG, Windows and AppImage
-//! installs update themselves; apt and dnf installs update with the system.
+//! This fork is deployed manually. The signed updater (RFC 033 §Updates)
+//! stays inactive unless the fork supplies a release feed and its own key.
 //!
 //! ```text
 //! at start, daily, and on Check for Updates
@@ -32,15 +32,15 @@ use crate::i18n::{t, tf};
 use crate::notify::{self, Action, Notice, Target};
 use crate::{service, tray, window};
 
-/// The updater key, which release builds pin. Without it the app does not
-/// update itself.
-const PUBLIC_KEY: Option<&str> = option_env!("DAGU_DESKTOP_UPDATER_KEY");
-/// The channel the app follows, which release builds set.
-const CHANNEL: Option<&str> = option_env!("DAGU_DESKTOP_CHANNEL");
-const DEFAULT_CHANNEL: &str = "stable";
-/// Where each channel's manifest is, by channel.
-const FEED: &str = "https://github.com/dagucloud/dagu/releases/download/desktop-";
-const MANIFEST: &str = "latest.json";
+/// Pin the endpoint, channel and verification key together. Inherited build
+/// environment variables must never opt this fork into upstream releases.
+struct Feed {
+    manifest: &'static str,
+    channel: &'static str,
+    public_key: &'static str,
+}
+
+const FEED: Option<&Feed> = None;
 /// How often the app checks for an update.
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long a request of the feed may take.
@@ -60,10 +60,9 @@ const INSTALL_OWNER: &str = "install-owner";
 /// What the menu offers for updates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Offer {
-    /// The app does not update itself, as in a build without the updater
-    /// key: the menu opens the releases page.
+    /// Manually deployed builds have no update menu or fallback URL.
     #[default]
-    Releases,
+    Manual,
     /// The package manager, apt or dnf, updates the app.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     PackageManager(String),
@@ -93,7 +92,10 @@ struct Ready {
 }
 
 /// Makes the update state available to app.
-pub(crate) fn setup(app: &AppHandle) {
+pub(crate) fn setup<R: Runtime>(app: &AppHandle<R>) {
+    if !enabled() {
+        return;
+    }
     // A payload that an earlier start kept is downloaded again if it is
     // still the newest.
     if let Ok(desktop) = service::desktop_folder() {
@@ -111,21 +113,25 @@ pub(crate) fn setup(app: &AppHandle) {
 /// Starts checking for updates when the app updates itself. The checker
 /// refreshes the tray, so the tray is set up first.
 pub(crate) fn start(app: &AppHandle) {
-    let requests = app
-        .state::<Updates>()
+    let (Some(feed), Some(updates)) = (FEED, app.try_state::<Updates>()) else {
+        return;
+    };
+    let requests = updates
         .requests
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take();
-    if let (Some(public_key), Offer::Check, Some(requests)) = (PUBLIC_KEY, own_offer(), requests) {
+    if let Some(requests) = requests {
         let checker = app.clone();
-        thread::spawn(move || run_checker(&checker, public_key, &requests));
+        thread::spawn(move || run_checker(&checker, feed, &requests));
     }
 }
 
 /// Returns what the menu offers for updates.
-pub(crate) fn offer(app: &AppHandle) -> Offer {
-    let updates = app.state::<Updates>();
+pub(crate) fn offer<R: Runtime>(app: &AppHandle<R>) -> Offer {
+    let Some(updates) = app.try_state::<Updates>() else {
+        return own_offer();
+    };
     match updates
         .ready
         .lock()
@@ -137,15 +143,14 @@ pub(crate) fn offer(app: &AppHandle) -> Offer {
     }
 }
 
-/// Reports whether the app tells of its updates, which only an app that
-/// checks for them does.
-pub(crate) fn notifies() -> bool {
+/// Only self-updating installations register the plugin and show notices.
+pub(crate) fn enabled() -> bool {
     own_offer() == Offer::Check
 }
 
 /// Returns why the last check failed, which the tray shows.
-pub(crate) fn failure(app: &AppHandle) -> Option<String> {
-    app.state::<Updates>()
+pub(crate) fn failure<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.try_state::<Updates>()?
         .failure
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -153,8 +158,10 @@ pub(crate) fn failure(app: &AppHandle) -> Option<String> {
 }
 
 /// Checks for an update at once, and tells the user what it found.
-pub(crate) fn check_now(app: &AppHandle) {
-    let _ = app.state::<Updates>().checks.send(true);
+pub(crate) fn check_now<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(updates) = app.try_state::<Updates>() {
+        let _ = updates.checks.send(true);
+    }
 }
 
 /// Asks whether to restart with the downloaded update, as a click on its
@@ -165,13 +172,17 @@ pub(crate) fn ask_to_restart(app: &AppHandle) {
     match offer(app) {
         Offer::Restart(version) => confirm_restart(app, &version),
         Offer::Check => check_now(app),
-        Offer::Releases | Offer::PackageManager(_) => update_now(app),
+        Offer::PackageManager(_) => update_now(app),
+        Offer::Manual => {}
     }
 }
 
 /// Does what the update item of the menu does, on a thread of its own as
 /// from the menu, since an install reads and checks the payload first.
 pub(crate) fn update_now(app: &AppHandle) {
+    if offer(app) == Offer::Manual {
+        return;
+    }
     let app = app.clone();
     thread::spawn(move || tray::update_app(app));
 }
@@ -200,8 +211,10 @@ pub(crate) fn restart(app: &AppHandle) -> Result<(), String> {
     let Ok(_installing) = INSTALLING.try_lock() else {
         return Ok(());
     };
-    let taken = app
-        .state::<Updates>()
+    let Some(updates) = app.try_state::<Updates>() else {
+        return Ok(());
+    };
+    let taken = updates
         .ready
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -251,15 +264,14 @@ fn restart_from(app: &AppHandle, image: PathBuf) -> Result<(), String> {
 
 /// What the app offers by how it was installed, before any download.
 fn own_offer() -> Offer {
+    if FEED.is_none() {
+        return Offer::Manual;
+    }
     #[cfg(target_os = "linux")]
     if let Some(manager) = package_manager() {
         return Offer::PackageManager(manager);
     }
-    if PUBLIC_KEY.is_some() {
-        Offer::Check
-    } else {
-        Offer::Releases
-    }
+    Offer::Check
 }
 
 /// Returns the package manager that installed the app, apt or dnf.
@@ -274,10 +286,10 @@ fn package_manager() -> Option<String> {
 /// Checks at once, then every CHECK_EVERY and when asked, until the app
 /// exits. A check the user asked for, also while it ran, tells what it
 /// found in a dialog; another tells of a new download in a notice.
-fn run_checker(app: &AppHandle, public_key: &str, requests: &Receiver<bool>) {
+fn run_checker(app: &AppHandle, feed: &Feed, requests: &Receiver<bool>) {
     let mut asked = false;
     loop {
-        let checked = check(app, public_key);
+        let checked = check(app, feed);
         // A request made during the check takes its result.
         for request in requests.try_iter() {
             asked |= request;
@@ -312,10 +324,11 @@ fn run_checker(app: &AppHandle, public_key: &str, requests: &Receiver<bool>) {
 
 /// Downloads the update that the feed offers when it is newer than the app
 /// and than the update that is ready, and returns its version.
-fn check(app: &AppHandle, public_key: &str) -> Result<Option<String>, String> {
+fn check(app: &AppHandle, feed: &Feed) -> Result<Option<String>, String> {
     let updates = app.state::<Updates>();
     let target = tauri_plugin_updater::target().ok_or(t("update.notOffered"))?;
-    let channel = CHANNEL.unwrap_or(DEFAULT_CHANNEL);
+    let channel = feed.channel;
+    let public_key = feed.public_key;
     let mut current = Version::parse(&app.package_info().version.to_string())
         .map_err(|err| tf("update.invalidVersion", &[("err", &err)]))?;
     let ready_version = updates
@@ -325,9 +338,9 @@ fn check(app: &AppHandle, public_key: &str) -> Result<Option<String>, String> {
         .as_ref()
         .and_then(|ready| Version::parse(&ready.update.version).ok());
     current = current.max(ready_version.unwrap_or(Version::new(0, 0, 0)));
-    let feed = format!("{FEED}{channel}/{MANIFEST}");
+    let feed = feed.manifest;
     let (data, signature) = tauri::async_runtime::block_on(async {
-        let data = fetch(&feed).await?;
+        let data = fetch(feed).await?;
         let signature = fetch(&format!("{feed}.sig")).await?;
         Ok::<_, String>((data, signature))
     })?;
@@ -338,7 +351,7 @@ fn check(app: &AppHandle, public_key: &str) -> Result<Option<String>, String> {
     else {
         return Ok(None);
     };
-    let mut update = prepare(app, public_key, &target, &feed, &release)?;
+    let mut update = prepare(app, public_key, &target, feed, &release)?;
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let payload = tauri::async_runtime::block_on(update.download(|_, _| {}, || {}))
         .map_err(|err| tf("update.cannotDownload", &[("err", &err)]))?;
@@ -435,6 +448,19 @@ mod tests {
     const TARGET: &str = "darwin-aarch64";
     const FEED_URL: &str = "https://example.com/desktop-stable/latest.json";
     const PAYLOAD_URL: &str = "https://example.com/app.tar.gz";
+
+    #[test]
+    fn manual_build_has_no_update_state_menu_or_notifications() {
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        setup(app.handle());
+        check_now(app.handle());
+        assert!(app.try_state::<Updates>().is_none());
+        assert_eq!(offer(app.handle()), Offer::Manual);
+        assert_eq!(failure(app.handle()), None);
+        assert!(!enabled());
+    }
 
     // The app fetches and verifies the manifest itself, so the updater
     // must accept the verified release without fetching anything.

@@ -325,6 +325,10 @@ type DAGRunLease struct {
 	Owner                 CoordinatorEndpoint `json:"owner"`
 	ClaimToken            string              `json:"claimToken,omitempty"`
 	WorkspaceBundleDigest string              `json:"workspaceBundleDigest,omitempty"`
+	// These fields allow a waiting attempt and its step retries to retain
+	// the same workspace after the lease and dispatch record expire.
+	WorkspaceBundleDAGPath  string `json:"workspaceBundleDAGPath,omitempty"`
+	WorkspaceBundleReviewed bool   `json:"workspaceBundleReviewed,omitempty"`
 	// CertificateID is the worker certificate the claim was accepted with,
 	// or empty for a worker on the peer token or a lease that a
 	// coordinator predating it wrote.

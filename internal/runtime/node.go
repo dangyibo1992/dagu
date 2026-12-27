@@ -2003,7 +2003,11 @@ func (n *Node) setupRetryPolicy(ctx context.Context) error {
 			return fmt.Errorf("failed to substitute retry interval %q: %w", step.RetryPolicy.IntervalSecStr, err)
 		}
 
-		interval = time.Duration(v) * time.Second
+		interval, err = ir.DurationFromSeconds(int64(v))
+		if err != nil {
+			// The resolved number can come from a secret. Name only the expression.
+			return fmt.Errorf("invalid retry interval %q: %w", step.RetryPolicy.IntervalSecStr, err)
+		}
 	}
 
 	n.retryPolicy = RetryPolicy{

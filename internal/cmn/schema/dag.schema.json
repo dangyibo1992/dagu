@@ -1868,6 +1868,7 @@
     "foreachBodyStep": {
       "allOf": [
         { "$ref": "#/definitions/step" },
+        { "properties": { "progress": { "const": false } } },
         {
           "not": {
             "properties": { "action": { "const": "human.task" } },
@@ -2038,6 +2039,11 @@
           "type": "string",
           "enum": ["separate", "merged"],
           "description": "Override DAG-level log output mode. 'separate' writes stdout to .out and stderr to .err files. 'merged' writes both to a single .log file."
+        },
+        "progress": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show phases reported by ::dagu:: JSON lines from a local command or Kubernetes Job in the step panel. These lines remain in the logs and do not affect the step result."
         },
         "output": {
           "examples": ["RESULT"],

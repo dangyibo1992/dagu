@@ -124,34 +124,35 @@ pub(crate) fn run(hidden: bool) {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(shortcuts::menu);
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut app = build(
+    // A second start of the app opens Dagu as the first shows it.
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        if !args.iter().any(|arg| arg == tray::HIDDEN) {
+            let app = app.clone();
+            thread::spawn(move || startup::open(&app));
+        }
+    }));
+    let builder = if crate::update::enabled() {
+        builder.plugin(crate::update::plugin())
+    } else {
         builder
-            // A second start of the app opens Dagu as the first shows it.
-            .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-                if !args.iter().any(|arg| arg == tray::HIDDEN) {
-                    let app = app.clone();
-                    thread::spawn(move || startup::open(&app));
-                }
-            }))
-            .plugin(crate::update::plugin())
-            .setup(move |app| {
-                crate::update::setup(app.handle());
-                STARTED.get_or_init(Instant::now);
-                // Without a tray, nothing but the window shows the app.
-                if !tray::setup(app.handle()) || !hidden {
-                    show(app.handle());
-                }
-                crate::notify::setup(app.handle());
-                crate::runs::watch(app.handle());
-                crate::update::start(app.handle());
-                let handle = app.handle().clone();
-                thread::spawn(move || startup::begin(&handle));
-                #[cfg(unix)]
-                thread::spawn(crate::tools::refresh);
-                Ok(())
-            }),
-    );
+    };
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = build(builder.setup(move |app| {
+        crate::update::setup(app.handle());
+        STARTED.get_or_init(Instant::now);
+        // Without a tray, nothing but the window shows the app.
+        if !tray::setup(app.handle()) || !hidden {
+            show(app.handle());
+        }
+        crate::notify::setup(app.handle());
+        crate::runs::watch(app.handle());
+        crate::update::start(app.handle());
+        let handle = app.handle().clone();
+        thread::spawn(move || startup::begin(&handle));
+        #[cfg(unix)]
+        thread::spawn(crate::tools::refresh);
+        Ok(())
+    }));
     // Keep login launches in the menu bar until a window opens.
     #[cfg(target_os = "macos")]
     if hidden {

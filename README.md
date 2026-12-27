@@ -15,6 +15,11 @@
 
 <h1>Dagu</h1>
 
+> This independently maintained fork uses [manual releases](docs/automation/fork-releases.md).
+> Build this checkout to use its [operations features](docs/automation/README.md),
+> including [step progress](docs/automation/step-progress.md). Upstream packages
+> can replace those features and restore upstream update checks.
+
 Dagu is a local-first workflow engine for operations and internal automation. It is open source and self-hostable: a single binary with a built-in Web UI, no external database or message broker, running on Linux, macOS, and Windows. Define [DAGs](https://en.wikipedia.org/wiki/Directed_acyclic_graph) in a declarative YAML format. It natively supports shell commands, Docker containers, Kubernetes Jobs, remote commands via SSH, and more through Dagu Actions.
 
 Dagu turns existing scripts and runbooks into production workflows with scheduling, retries, human tasks, and run history. It runs where your data and credentials live: on-prem, air-gapped, edge, or cloud, and scales from a single node to a fleet of workers.
@@ -99,6 +104,13 @@ Dagu stores state in local files and reaches production throughput without exter
 
 ### Install
 
+Use `make build` from a reviewed checkout for this fork. See the
+[deployment and rollback guide](docs/automation/fork-releases.md) before
+replacing a running instance.
+
+<details>
+<summary>Original project installers and images (upstream builds only)</summary>
+
 **macOS/Linux:**
 
 ```sh
@@ -157,7 +169,7 @@ helm install dagu dagu/dagu
 
 **Dagu Desktop (beta):**
 
-Runs Dagu in the background on your computer, with its own window, a menu bar or tray icon, and automatic updates.
+Runs Dagu in the background on your computer, with its own window and a menu bar or tray icon. This fork disables the desktop updater.
 
 - macOS 13 or later, Apple silicon and Intel: [DMG](https://dagu.sh/api/desktop-download/macos)
 - Windows: [x64 installer](https://dagu.sh/api/desktop-download/windows-x64), [arm64 installer](https://dagu.sh/api/desktop-download/windows-arm64)
@@ -166,6 +178,8 @@ Runs Dagu in the background on your computer, with its own window, a menu bar or
 The app can add the `dagu` command to your PATH. See the [Dagu Desktop guide](https://docs.dagu.sh/getting-started/installation/desktop) for setup and the `.deb` and `.rpm` packages.
 
 The script installers run a guided wizard that can add Dagu to your PATH, set it up as a background service, and create the initial admin account. The Windows installer can add Dagu to your PATH and run it as a Windows service. Homebrew, npm, Scoop, Docker, and Helm install without a wizard. See the [Installation documentation](https://docs.dagu.sh/getting-started/installation/) for all options.
+
+</details>
 
 ### Create and run a workflow
 
@@ -916,7 +930,7 @@ The table lists the most common commands. The binary ships 36 in total, includin
 | `DAGU_CERT_FILE` | - | TLS certificate |
 | `DAGU_KEY_FILE` | - | TLS private key |
 | `DAGU_CORS_ALLOWED_ORIGINS` | - | Comma-separated list of allowed CORS origins (e.g. `https://app.example.com`). When unset, cross-origin browser access is disabled. Exact origins enable credentials. An explicit `*` allows every origin without credentials and emits a security warning. |
-| `DAGU_IP_ACCESS_ALLOWED_IPS` | - | Comma-separated IPv4/IPv6 addresses and CIDR ranges allowed to access the HTTP server. Empty disables filtering. |
+| `DAGU_IP_ACCESS_ALLOWED_IPS` | - | Comma-separated IPv4/IPv6 addresses and CIDR ranges allowed to reach the HTTP server. Empty disables filtering. |
 | `DAGU_IP_ACCESS_TRUSTED_PROXIES` | - | Comma-separated proxy addresses and CIDR ranges permitted to supply forwarded client IP headers. |
 | `DAGU_PUBLIC_URL` | - | External Web UI URL, base path included, used in generated links, including notification and incident DAG-run links and A2A agent URLs |
 | `DAGU_SERVER_METRICS` | `private` | Metrics endpoint access: `private` or `public` |
@@ -943,6 +957,31 @@ Forwarded addresses are used only when the direct peer matches
 set or append the verified client address. Keep trusted proxy ranges narrow.
 Proxy authentication (`auth.proxy`) accepts identity headers only from
 `trusted_proxies`, or only from loopback peers when the list is empty.
+
+The Tailscale tunnel (`dagu server --tunnel`) uses the peer's tailnet IP
+or the visitor's address under Funnel. Forwarding headers are ignored.
+
+```yaml
+tunnel:
+  enabled: true
+  allowed_ips:
+    - 100.64.0.0/10
+  rate_limiting:
+    enabled: true
+    login_attempts: 5
+    window_seconds: 300
+    block_duration_seconds: 900
+  allow_terminal: false
+```
+
+A nonempty `tunnel.allowed_ips` replaces `ip_access.allowed_ips` for tunnel
+requests. An empty list inherits the server's list. An unknown client address
+is refused whenever a list applies. The custom limit requires built-in
+authentication. When it is off, the built-in login still limits each tunnel
+client to five failed sign-ins in 15 minutes. This limit does not cover HTTP
+Basic authentication. Opening a host shell through the tunnel requires an
+administrator, built-in authentication, `terminal.enabled` and
+`tunnel.allow_terminal`.
 
 ### Paths
 

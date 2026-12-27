@@ -31,6 +31,12 @@ func (a *API) queueNameForDAGRun(ctx context.Context, dagRun ir.DAGRunRef) (stri
 
 func mapAbortQueuedDAGRunAPIError(dagName, dagRunID string, err error) error {
 	switch {
+	case errors.Is(err, queue.ErrRetryStaleLatest):
+		return &Error{
+			HTTPStatus: http.StatusConflict,
+			Code:       openapiv1.ErrorCodeConflict,
+			Message:    "The queued run changed before it could be removed. Refresh the queue and try again.",
+		}
 	case errors.Is(err, dagrun.ErrDAGRunIDNotFound):
 		return &Error{
 			HTTPStatus: http.StatusNotFound,

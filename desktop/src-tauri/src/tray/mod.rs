@@ -61,8 +61,6 @@ const POLL: Duration = Duration::from_secs(10);
 /// How long a restart waits for the new service, and how often it asks.
 const RESTART_WAIT: Duration = Duration::from_secs(60);
 const RESTART_POLL: Duration = Duration::from_millis(500);
-/// Where Dagu releases are, until the app updates itself.
-const RELEASES: &str = "https://github.com/dagucloud/dagu/releases";
 /// The most runs that a submenu of runs lists.
 const MAX_LISTED_RUNS: usize = 10;
 
@@ -76,7 +74,6 @@ const OTHER_PORT: &str = "other-port";
 const DATA_FOLDER: &str = "data-folder";
 const LOGS: &str = "logs";
 const UPDATES: &str = "updates";
-const PREVIOUS_RELEASE: &str = "previous-release";
 /// The folder of the data folder where Dagu journals a state migration.
 const MIGRATION_JOURNAL: &str = "migration";
 const RESTART_TO_UPDATE: &str = "restart-to-update";
@@ -309,11 +306,7 @@ fn menu(app: &AppHandle, view: &View, in_window: bool) -> tauri::Result<Menu<Wry
         item(OTHER_PORT, t("tray.otherPort"), true)?;
     }
     if let Some(previous) = &view.previous_release {
-        item(
-            PREVIOUS_RELEASE,
-            &tf("tray.getRelease", &[("version", previous)]),
-            true,
-        )?;
+        line(&tf("tray.previousRelease", &[("version", previous)]))?;
     }
     if let Registration::Other(_) = view.registration {
         item(SWITCH, t("tray.switch"), true)?;
@@ -382,7 +375,8 @@ fn menu(app: &AppHandle, view: &View, in_window: bool) -> tauri::Result<Menu<Wry
             )?;
         }
         Offer::PackageManager(manager) => line(&tf("tray.updateWith", &[("manager", manager)]))?,
-        Offer::Releases | Offer::Check => item(UPDATES, t("tray.checkForUpdates"), true)?,
+        Offer::Check => item(UPDATES, t("tray.checkForUpdates"), true)?,
+        Offer::Manual => {}
     }
     match view.paused {
         Some(true) => action(RESUME, t("tray.resumeSchedules"), true, Icon::Play)?,
@@ -744,19 +738,6 @@ fn act(app: &AppHandle, id: &str) -> Result<(), String> {
             window::open(service::log_file(&desktop))
                 .map_err(|err| tf("error.openLogs", &[("err", &err)]))?;
         }
-        PREVIOUS_RELEASE => {
-            let previous = app
-                .state::<Tray>()
-                .view
-                .lock()
-                .unwrap()
-                .previous_release
-                .clone();
-            if let Some(previous) = previous {
-                window::open(format!("{RELEASES}/tag/v{previous}"))
-                    .map_err(|err| tf("error.openBrowser", &[("err", &err)]))?;
-            }
-        }
         UPDATES | RESTART_TO_UPDATE => update(app)?,
         #[cfg(target_os = "linux")]
         SWITCH => show_registration(app, service::systemd::switch()?),
@@ -777,9 +758,7 @@ fn act(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Updates the app as the update item of the menu does: it restarts with a
-/// downloaded update, checks for one and tells what it found, or opens the
-/// releases page where the app does not update itself.
+/// Ignore requests from older web UIs and notices on manual deployments.
 fn update(app: &AppHandle) -> Result<(), String> {
     match update::offer(app) {
         Offer::Restart(_) => update::restart(app),
@@ -788,9 +767,7 @@ fn update(app: &AppHandle) -> Result<(), String> {
             Ok(())
         }
         Offer::PackageManager(manager) => Err(tf("tray.updateWith", &[("manager", &manager)])),
-        Offer::Releases => {
-            window::open(RELEASES).map_err(|err| tf("error.openBrowser", &[("err", &err)]))
-        }
+        Offer::Manual => Ok(()),
     }
 }
 

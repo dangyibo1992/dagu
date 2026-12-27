@@ -411,11 +411,10 @@ func (dr DAGRun) removeLogFiles(ctx context.Context) error {
 		}
 		parentDirs[filepath.Dir(file)] = struct{}{}
 	}
-	// Foreach body logs, the records of node runs, and the output of failed
-	// repeat checks are not recorded in the status; they live in fixed
-	// directories beside the step's own log files.
+	// Auxiliary step records are outside the status, in fixed directories
+	// beside the step's own log files.
 	for dir := range parentDirs {
-		for _, name := range []string{logpath.ForeachLogDirName, logpath.NodeRunsDirName, logpath.RepeatCheckDirName} {
+		for _, name := range []string{logpath.ForeachLogDirName, logpath.NodeRunsDirName, logpath.RepeatCheckDirName, logpath.StepProgressDirName} {
 			stepDir := filepath.Join(dir, name)
 			if err := fileutil.RemoveAll(stepDir); err != nil {
 				logger.Error(ctx, "Failed to remove step log directory",

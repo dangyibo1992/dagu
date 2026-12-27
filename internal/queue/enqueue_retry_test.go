@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
+	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/queue"
@@ -87,6 +88,41 @@ func TestRetryResumeFlag(t *testing.T) {
 	assert.False(t, admission.Status.Resume)
 	require.NoError(t, admission.Rollback(t.Context()))
 	assert.True(t, backend.status.Resume)
+}
+
+func TestLegacyWorkerResume(t *testing.T) {
+	for _, tc := range []struct {
+		worker                         string
+		resume, files, pinned, refused bool
+	}{
+		{"worker", true, true, false, true},
+		{"worker", true, false, false, false},
+		{"worker", true, true, true, false},
+		{"worker", false, true, false, false},
+		{"local", true, true, false, false},
+	} {
+		status := &ir.DAGRunStatus{Name: "review", DAGRunID: "run", AttemptID: "a", Status: ir.Waiting}
+		backend := &stubDAGRunStore{status: cloneDAGRunStatus(status)}
+		backend.status.WorkerID = tc.worker
+		if tc.pinned {
+			backend.status.WaitingBundle = &ir.WaitingBundle{Digest: "verified"}
+		}
+		repo := persis.NewDAGRunRepository(backend, nil, persis.DAGRunRepositoryOptions{})
+		dag := &ir.DAG{Name: status.Name}
+		if tc.files {
+			dag.Steps = []ir.Step{{Dependencies: []string{"deploy.sh"}}}
+		}
+		admission, err := queue.PrepareRetry(t.Context(), repo, dag, status, queue.EnqueueRetryOptions{Resume: tc.resume})
+		if tc.refused {
+			require.ErrorIs(t, err, dispatch.ErrMissingWaitingBundle)
+			require.Nil(t, admission)
+			require.Equal(t, ir.Waiting, backend.status.Status)
+			require.Equal(t, tc.worker, backend.status.WorkerID)
+		} else {
+			require.NoError(t, err)
+			require.NotNil(t, admission)
+		}
+	}
 }
 
 func TestRetryDisabled(t *testing.T) {

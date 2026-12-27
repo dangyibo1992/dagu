@@ -104,6 +104,39 @@ func TestCompletePersistsTypedInputAndQueuesResume(t *testing.T) {
 	assert.Equal(t, "user-1", fixture.status.Nodes[0].HumanTaskCompletedByID)
 }
 
+func TestCompleteChecksReviewAtWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		expected           *int
+		changedDuringWrite bool
+		kind               ErrorKind
+	}{
+		{"negative", new(-1), false, ErrorInvalid},
+		{"stale page", new(0), false, ErrorConflict},
+		{"pushed back during completion", new(0), true, ErrorConflict},
+		{"older client during push back", nil, true, ErrorConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServiceFixture(t, nil)
+			node := f.status.Nodes[0]
+			if tc.changedDuringWrite {
+				f.backend.beforeCompareAndSwap = func() { node.ApprovalIteration++ }
+			} else {
+				node.ApprovalIteration = 1
+			}
+			_, err := f.service.Complete(t.Context(), CompleteRequest{
+				DAGName: f.dag.Name, DAGRunID: f.status.DAGRunID, StepID: "review",
+				Input: Input{Values: map[string]any{}}, ExpectedIteration: tc.expected,
+			})
+			require.Error(t, err)
+			assert.Equal(t, tc.kind, KindOf(err))
+			assert.Equal(t, ir.NodeWaiting, node.Status)
+			assert.Nil(t, node.HumanTaskInput)
+			assert.Empty(t, f.queue.enqueued)
+		})
+	}
+}
+
 func TestCompleteKeepsCheckpointRecoverableWhenEnqueueFails(t *testing.T) {
 	fixture := newServiceFixture(t, nil)
 	queueErr := errors.New("queue unavailable")

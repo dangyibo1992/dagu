@@ -4,7 +4,7 @@
   "tray.shortcuts": "Raccourcis clavier…",
   "tray.retry": "Réessayer",
   "tray.otherPort": "Utiliser un autre port",
-  "tray.getRelease": "Obtenir Dagu {version}…",
+  "tray.previousRelease": "Version précédente : Dagu {version}",
   "tray.switch": "Passer à cette installation",
   "tray.allowLogin": "Autoriser Dagu Desktop en arrière-plan",
   "tray.open": "Ouvrir Dagu",

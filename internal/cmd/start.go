@@ -637,7 +637,7 @@ func determineRootDAGRun(isSubDAGRun bool, rootDAGRun string, dag *ir.DAG, dagRu
 // handleSubDAGRun processes a sub dag-run, checking for previous runs.
 func handleSubDAGRun(ctx *Context, dag *ir.DAG, dagRunID string, params string, opts runOptions) error {
 	logger.Info(ctx, "Executing sub dag-run",
-		slog.String("params", params),
+		slog.Int("paramCount", len(dag.Params)),
 		slog.Any("root", opts.root),
 		slog.Any("parent", opts.parent),
 		slog.String("workerID", opts.workerID),
@@ -701,12 +701,17 @@ func handleSubDAGRun(ctx *Context, dag *ir.DAG, dagRunID string, params string, 
 	if err != nil {
 		return fmt.Errorf("failed to read previous run status for dag-run ID %s: %w", dagRunID, err)
 	}
+	if err := status.ValidateRetryInputs(params, opts.parallelItem); err != nil {
+		return err
+	}
 
 	retry := opts
 	retry.parent = status.Parent
 	retry.triggerType = queue.PreservedQueueTriggerType(status)
 	retry.triggerActor = status.TriggerActor
-	retry.parallelItem = status.ParallelItem
+	if !status.MaskedParallelItem {
+		retry.parallelItem = status.ParallelItem
+	}
 	retry.scheduleTime = status.ScheduleTime
 
 	return withPreparedLocalExecution(

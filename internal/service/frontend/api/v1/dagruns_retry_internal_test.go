@@ -41,6 +41,37 @@ func (c *retryCoordinatorRecorder) Dispatch(_ context.Context, req dispatch.Disp
 	return c.dispatchErr
 }
 
+func TestRetryRejectsMaskedInputs(t *testing.T) {
+	t.Parallel()
+	a, dag := setupEditRetryAPI(t, t.TempDir(), boundDAGSpec)
+	recorder := &retryCoordinatorRecorder{}
+	a.coordinatorCli = recorder
+	a.defaultExecMode = config.ExecutionModeDistributed
+	ctx := t.Context()
+	attempt, err := a.dagRunRepository.CreateAttempt(ctx, dag, time.Now(), "masked", persis.DAGRunCreateAttemptOptions{})
+	require.NoError(t, err)
+	status := ir.NewStatusBuilder(dag).Create("masked", ir.Failed, 0, time.Now(), ir.WithAttemptID(attempt.ID()))
+	status.MaskedParams = true
+	status.ParamsList = []string{"token=*******"}
+	require.NoError(t, attempt.Open(ctx))
+	require.NoError(t, attempt.Write(ctx, status))
+	require.NoError(t, attempt.Close(ctx))
+
+	checkConflict := func(err error) {
+		t.Helper()
+		apiErr, ok := errors.AsType[*Error](err)
+		require.True(t, ok, "%v", err)
+		require.Equal(t, http.StatusConflict, apiErr.HTTPStatus)
+		require.Equal(t, ir.ErrMaskedParams.Error(), apiErr.Message)
+	}
+	_, err = a.retryDAGRun(ctx, dag.Name, "masked", retryDAGRunOptions{})
+	checkConflict(err)
+	_, _, err = a.restoreDAGRunSnapshot(ctx, dag, &status)
+	checkConflict(err)
+	checkConflict(a.resumeManagedAttempt(ctx, dag, &status, status.DAGRunID, nil, dagrun.RetryPath{}, ""))
+	require.Empty(t, recorder.dispatched)
+}
+
 func TestResumeManagedAttemptTargetsOwningWorker(t *testing.T) {
 	t.Parallel()
 	dag := &ir.DAG{
@@ -689,6 +720,12 @@ steps:
 
 func TestRetryDAGRun_TargetsPersistedChildStepFromRoot(t *testing.T) {
 	t.Parallel()
+	t.Run("Plain", func(t *testing.T) { retryPersistedChildStep(t, false) })
+	t.Run("Masked", func(t *testing.T) { retryPersistedChildStep(t, true) })
+}
+
+func retryPersistedChildStep(t *testing.T, masked bool) {
+	t.Helper()
 	ctx := context.Background()
 	rootRef := ir.NewDAGRunRef("root_retry_dag", "root-run")
 	rootStep := ir.Step{
@@ -739,6 +776,11 @@ func TestRetryDAGRun_TargetsPersistedChildStepFromRoot(t *testing.T) {
 		ParallelItem: "item-two",
 		Nodes:        []*ir.Node{{Step: childStep, Status: ir.NodeSucceeded}},
 	}
+	if masked {
+		childStatus.MaskedParams = true
+		childStatus.MaskedParallelItem = true
+		childStatus.ParallelItem = "item-*******"
+	}
 	require.NoError(t, childAttempt.Open(ctx))
 	require.NoError(t, childAttempt.Write(ctx, childStatus))
 	require.NoError(t, childAttempt.Close(ctx))
@@ -774,7 +816,11 @@ func TestRetryDAGRun_TargetsPersistedChildStepFromRoot(t *testing.T) {
 	require.NotNil(t, task.PreviousStatus)
 	require.Equal(t, ir.Failed, task.PreviousStatus.Status)
 	require.Empty(t, task.PreviousStatus.ParallelItem)
-	require.Equal(t, childStatus.ParallelItem, task.ParallelItem)
+	if masked {
+		require.Empty(t, task.ParallelItem)
+	} else {
+		require.Equal(t, childStatus.ParallelItem, task.ParallelItem)
+	}
 	path, err := dagrun.ParseRetryPath(task.RetryPath)
 	require.NoError(t, err)
 	require.Equal(t, childStep.Name, path.Step)

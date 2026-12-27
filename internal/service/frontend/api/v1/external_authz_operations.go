@@ -90,9 +90,8 @@ var externalOperations = map[string][]externalCheck{
 	"ListDAGSlots":        {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 	"PreviewDAGSlot":      {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 
-	"ValidateDAGSpec": {{extauthz.ActionWorkflowsRead, scopeValidatedWorkflow}},
-
-	"CreateNewDAG": {{extauthz.ActionWorkflowsWrite, scopeNewWorkflow}},
+	"CreateNewDAG":    {{extauthz.ActionWorkflowsWrite, scopeNewWorkflow}},
+	"ValidateDAGSpec": {{extauthz.ActionWorkflowsWrite, scopeValidatedWorkflow}},
 
 	"RenameDAG": {
 		{extauthz.ActionWorkflowsWrite, scopeWorkflow},
