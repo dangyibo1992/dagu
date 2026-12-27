@@ -39,9 +39,6 @@ export const baseFrench = {
   'Single sign-on': 'Authentification unique (SSO)',
   'Sign in through your organization’s identity provider.':
     'Se connecter via le fournisseur d’identité de votre organisation.',
-  'Incident routing': 'Routage des incidents',
-  'Open and resolve incidents when workflows fail.':
-    'Ouvrir et résoudre des incidents quand des workflows échouent.',
   'License status updated.': 'Statut de la licence mis à jour.',
   Included: 'Inclus',
   'Setup guide': 'Guide de configuration',
@@ -278,8 +275,6 @@ export const baseFrench = {
   Actor: 'Auteur',
   Add: 'Ajouter',
   'Add "': 'Ajouter «\u00a0',
-  'Add an incident connection before configuring routing.':
-    'Ajoutez une connexion d’incidents avant de configurer le routage.',
   'Add another route': 'Ajouter une autre route',
   'Add channel': 'Ajouter un canal',
   'Add connection': 'Ajouter une connexion',
@@ -494,10 +489,6 @@ export const baseFrench = {
   Connection: 'Connexion',
   'Connection disabled': 'Connexion désactivée',
   Connections: 'Connexions',
-  'Connections are configured once, then selected by project or workflow incident routing.':
-    'Les connexions sont configurées une seule fois, puis sélectionnées par le routage des incidents du projet ou du workflow.',
-  'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
-    'Les connexions sont configurées une seule fois, puis sélectionnées par le routage des incidents global, d’espace de travail ou de workflow.',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Poursuivre l’analyse',
   'Coordinator Service': 'Service coordinateur',
@@ -552,7 +543,6 @@ export const baseFrench = {
   D: 'D',
   DAG: 'DAG',
   'DAG default': 'Par défaut du DAG',
-  'Workflow incidents': 'Incidents du workflow',
   'Workflow name': 'Nom du workflow',
   'DAG name filter': 'Filtre sur le nom du DAG',
   'DAG Name Override (optional)': 'Surcharge du nom du DAG (facultative)',
@@ -618,8 +608,6 @@ export const baseFrench = {
   'Delete all missing items': 'Supprimer tous les éléments manquants',
   'Delete destination': 'Supprimer la destination',
   'Delete entry': 'Supprimer l’entrée',
-  'Delete incident connection': 'Supprimer la connexion d’incident',
-  'Delete incident connection?': 'Supprimer la connexion d’incident\u00a0?',
   'Add your secrets to the new profile after copying.':
     'Ajoutez vos secrets au nouveau profil après la copie.',
   'Copy profile': 'Copier le profil',
@@ -759,7 +747,6 @@ export const baseFrench = {
   Event: 'Événement',
   'Event Feed': 'Flux d’événements',
   Events: 'Événements',
-  'Events API v2 routing key': 'Clé de routage Events API v2',
   'Events:': 'Événements\u00a0:',
   Example: 'Exemple',
   'Example Request': 'Exemple de requête',
@@ -773,8 +760,6 @@ export const baseFrench = {
   'Execution history was not found.': 'Historique d’exécution introuvable.',
   'Execution:': 'Exécution\u00a0:',
   Executions: 'Exécutions',
-  'Existing open incidents still resolve when the workflow recovers.':
-    'Les incidents déjà ouverts sont tout de même résolus quand le workflow se rétablit.',
   'exit codes:': 'codes de sortie\u00a0:',
   'Expand All': 'Tout développer',
   'Expand graph': 'Agrandir le graphe',
@@ -824,8 +809,6 @@ export const baseFrench = {
   'Filter by workflow name...': 'Filtrer par nom de workflow…',
   'Filter outputs by key or value...': 'Filtrer les sorties par clé ou valeur…',
   Filters: 'Filtres',
-  'Final failures open incidents. Later successful runs resolve them.':
-    'Les échecs définitifs ouvrent des incidents. Les exécutions réussies suivantes les résolvent.',
   Finished: 'Terminé',
   'Finished submitting requests': 'Envoi des demandes terminé',
   'Finished:': 'Terminé\u00a0:',
@@ -933,12 +916,6 @@ export const baseFrench = {
   'in use': 'en cours d’utilisation',
   'in:': 'entrée\u00a0:',
   Inactive: 'Inactif',
-  'Incident Connections': 'Connexions d’incidents',
-  'Incident Routing': 'Routage des incidents',
-  'Incident routing mode': 'Mode de routage des incidents',
-  Incidents: 'Incidents',
-  'Incidents open only after automatic retries are exhausted. Recovery resolves the same incident.':
-    'Un incident ne s’ouvre qu’une fois les nouvelles tentatives automatiques épuisées. Le retour à la normale résout ce même incident.',
   'Incoming webhook URL': 'URL du webhook entrant',
   'Individual secrets that DAGs reference with':
     'Secrets individuels que les DAG référencent avec',
@@ -996,8 +973,6 @@ export const baseFrench = {
   'Loading diff...': 'Chargement des différences…',
   'Loading event feed...': 'Chargement du flux d’événements…',
   'Loading image preview...': 'Chargement de l’aperçu de l’image…',
-  'Loading incident connections': 'Chargement des connexions d’incidents',
-  'Loading incident routing': 'Chargement du routage des incidents',
   'Loading labels...': 'Chargement des étiquettes…',
   'Loading log output...': 'Chargement de la sortie du journal…',
   'Loading logs...': 'Chargement des journaux…',
@@ -1145,10 +1120,6 @@ export const baseFrench = {
   'Requesting changes…': 'Demande de modifications…',
   '{step} and the steps that depend on it run again with your feedback. This task reopens afterward.':
     'L’étape {step} et celles qui en dépendent s’exécutent de nouveau avec vos commentaires. Cette tâche se rouvre ensuite.',
-  'No incident connections configured.':
-    'Aucune connexion d’incident configurée.',
-  'No incident connections selected.':
-    'Aucune connexion d’incidents sélectionnée.',
   'No inherited route is configured for this workflow.':
     'Aucune route héritée n’est configurée pour ce workflow.',
   'No instances': 'Aucune instance',
@@ -1160,8 +1131,6 @@ export const baseFrench = {
   'No messages recorded': 'Aucun message enregistré',
   'No named workspace grants':
     'Aucun accès accordé à un espace de travail nommé',
-  'No new incidents from this scope.':
-    'Aucun nouvel incident pour cette portée.',
   'No outputs available': 'Aucune sortie disponible',
   'No outputs collected': 'Aucune sortie collectée',
   'No outputs match your filter': 'Aucune sortie ne correspond à votre filtre',
@@ -1890,7 +1859,6 @@ export const baseFrench = {
   Remove: 'Supprimer',
   'Remove this run from the queue':
     'Retirer cette exécution de la file d’attente',
-  'Remove incident connection': 'Retirer la connexion d’incidents',
   'Remove the license from this machine and return to community mode.':
     'Retirer la licence de cette machine et repasser en mode community.',
   'Remove this workflow override and inherit the project notification rules?':
@@ -2106,7 +2074,6 @@ export const baseFrench = {
   selected: 'sélectionnés',
   'selected DAG run': 'exécution sélectionnée',
   'Selected workspaces': 'Espaces de travail sélectionnés',
-  'Send Incidents To': 'Destinations des incidents',
   'Send notifications when this workflow is':
     'Envoyer des notifications quand ce workflow est\u00a0:',
   'Send test': 'Envoyer un test',
@@ -2236,8 +2203,6 @@ export const baseFrench = {
   'System Status': 'État du système',
   target: 'cette destination',
   'Target DAG': 'DAG cible',
-  "Remove this workflow's incident routing and use the inherited routing instead?":
-    'Supprimer le routage des incidents de ce workflow et utiliser plutôt le routage hérité\u00a0?',
   'Callers using the current token lose access as soon as a new one is generated.':
     'Les appelants qui utilisent le jeton actuel perdent l’accès dès qu’un nouveau jeton est généré.',
   'Requests signed with the current secret are rejected as soon as a new one is generated.':
@@ -2575,7 +2540,6 @@ export const baseFrench = {
     '«\u00a0Enregistrer et exécuter\u00a0» enregistre vos modifications et les exécute. «\u00a0Exécuter quand même\u00a0» exécute la dernière version enregistrée, sans vos modifications.',
   'Run one of the example workflows from the {link} to see activity here.':
     'Exécutez l’un des workflows d’exemple depuis la {link} pour voir l’activité ici.',
-  'Send incidents': 'Envoi des incidents',
   'Showing {visible} of {total} lines':
     'Lignes affichées\u00a0: {visible} sur {total}',
   'Start a workflow from the {link} to see activity here.':
@@ -2943,13 +2907,8 @@ export const baseFrench = {
   'Delete {count} sync items': 'Suppression d’éléments synchronisés ({count})',
   'Update {item}': 'Mise à jour de {item}',
   'Publish {item}': 'Publier {item}',
-  'Leave blank to keep existing routing key':
-    'Laissez vide pour conserver la clé de routage actuelle',
-  'Paste routing key': 'Collez la clé de routage',
   'Leave blank to keep existing webhook URL':
     'Laissez vide pour conserver l’URL actuelle du webhook',
-  'Paste SolarWinds incoming webhook URL':
-    'Collez l’URL du webhook entrant SolarWinds',
   'Click to update status': 'Cliquez pour modifier le statut',
   '(unchanged)': '(inchangé)',
   'Next run': 'Prochaine exécution',

@@ -1,6 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Package incident keeps legacy records readable for storage migration.
+// The server and scheduler do not deliver incidents.
 package incident
 
 import (
@@ -24,7 +26,6 @@ type ProviderType string
 const (
 	ProviderPagerDuty                  ProviderType = "pagerduty"
 	ProviderSolarWindsIncidentResponse ProviderType = "solarwinds_incident_response"
-	PagerDutyEventsAPIEndpoint                      = "https://events.pagerduty.com/v2/enqueue"
 	DefaultDedupKeyTemplate                         = "dagu:workspace:{{workspace}}:dag:{{dag.name}}:failure"
 	DefaultMessageTemplate                          = "Dagu DAG {{dag.name}} failed"
 	DefaultDescriptionTemplate                      = "Run {{run.id}} finished with status {{run.status}}.\n{{run.link}}\n{{run.error}}"
@@ -57,10 +58,8 @@ const (
 var (
 	ErrInvalidProvider     = errors.New("invalid incident provider")
 	ErrProviderNotFound    = errors.New("incident provider not found")
-	ErrProviderInUse       = errors.New("incident provider is in use")
 	ErrInvalidPolicySet    = errors.New("invalid incident policy set")
 	ErrPolicySetNotFound   = errors.New("incident policy set not found")
-	ErrPolicyNotFound      = errors.New("incident policy not found")
 	ErrUnsupportedProvider = errors.New("unsupported incident provider")
 	ErrSecretStoreMissing  = errors.New("incident secret store is not configured")
 )
@@ -80,15 +79,13 @@ type Provider struct {
 }
 
 type PagerDutyProvider struct {
-	RoutingKey      string `json:"routingKey,omitempty"`
-	ClearRoutingKey bool   `json:"-"`
+	RoutingKey string `json:"routingKey,omitempty"`
 }
 
 type SolarWindsProvider struct {
 	WebhookURL          string `json:"webhookUrl,omitempty"`
 	AllowInsecureHTTP   bool   `json:"allowInsecureHttp,omitempty"`
 	AllowPrivateNetwork bool   `json:"allowPrivateNetwork,omitempty"`
-	ClearWebhookURL     bool   `json:"-"`
 }
 
 type PolicySet struct {
@@ -129,32 +126,6 @@ type IncidentState struct {
 	OpenedAt      time.Time      `json:"openedAt"`
 	ResolvedAt    time.Time      `json:"resolvedAt"`
 	UpdatedAt     time.Time      `json:"updatedAt"`
-}
-
-type PublicProvider struct {
-	ID      string       `json:"id"`
-	Name    string       `json:"name"`
-	Type    ProviderType `json:"type"`
-	Enabled bool         `json:"enabled"`
-
-	PagerDuty  *PublicPagerDutyProvider  `json:"pagerDuty,omitempty"`
-	SolarWinds *PublicSolarWindsProvider `json:"solarWinds,omitempty"`
-
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	UpdatedBy string    `json:"updatedBy,omitempty"`
-}
-
-type PublicPagerDutyProvider struct {
-	RoutingKeyConfigured bool   `json:"routingKeyConfigured"`
-	RoutingKeyPreview    string `json:"routingKeyPreview,omitempty"`
-}
-
-type PublicSolarWindsProvider struct {
-	WebhookURLConfigured bool   `json:"webhookUrlConfigured"`
-	WebhookURLPreview    string `json:"webhookUrlPreview,omitempty"`
-	AllowInsecureHTTP    bool   `json:"allowInsecureHttp"`
-	AllowPrivateNetwork  bool   `json:"allowPrivateNetwork"`
 }
 
 // Store keeps a project's incident policies and incident states, and reaches
@@ -323,84 +294,6 @@ func NormalizeState(state *IncidentState) (*IncidentState, error) {
 	}
 	state.UpdatedAt = now
 	return state, nil
-}
-
-func PreserveProviderSecrets(next, existing *Provider) {
-	if next == nil || existing == nil || next.Type != existing.Type {
-		return
-	}
-	switch next.Type {
-	case ProviderPagerDuty:
-		if next.PagerDuty == nil {
-			return
-		}
-		if next.PagerDuty.ClearRoutingKey {
-			next.PagerDuty.RoutingKey = ""
-			return
-		}
-		if next.PagerDuty.RoutingKey == "" && existing.PagerDuty != nil {
-			next.PagerDuty.RoutingKey = existing.PagerDuty.RoutingKey
-		}
-	case ProviderSolarWindsIncidentResponse:
-		if next.SolarWinds == nil {
-			return
-		}
-		if next.SolarWinds.ClearWebhookURL {
-			next.SolarWinds.WebhookURL = ""
-			return
-		}
-		if next.SolarWinds.WebhookURL == "" && existing.SolarWinds != nil {
-			next.SolarWinds.WebhookURL = existing.SolarWinds.WebhookURL
-		}
-	default:
-	}
-}
-
-func IsPolicySetConfigured(policySet *PolicySet) bool {
-	return policySet != nil && !policySet.CreatedAt.IsZero()
-}
-
-func (p Provider) ToPublic() PublicProvider {
-	pub := PublicProvider{
-		ID:        p.ID,
-		Name:      p.Name,
-		Type:      p.Type,
-		Enabled:   p.Enabled,
-		CreatedAt: p.CreatedAt,
-		UpdatedAt: p.UpdatedAt,
-		UpdatedBy: p.UpdatedBy,
-	}
-	switch p.Type {
-	case ProviderPagerDuty:
-		if p.PagerDuty != nil {
-			pub.PagerDuty = &PublicPagerDutyProvider{
-				RoutingKeyConfigured: p.PagerDuty.RoutingKey != "",
-				RoutingKeyPreview:    PreviewSecret(p.PagerDuty.RoutingKey),
-			}
-		}
-	case ProviderSolarWindsIncidentResponse:
-		if p.SolarWinds != nil {
-			pub.SolarWinds = &PublicSolarWindsProvider{
-				WebhookURLConfigured: p.SolarWinds.WebhookURL != "",
-				WebhookURLPreview:    PreviewSecret(p.SolarWinds.WebhookURL),
-				AllowInsecureHTTP:    p.SolarWinds.AllowInsecureHTTP,
-				AllowPrivateNetwork:  p.SolarWinds.AllowPrivateNetwork,
-			}
-		}
-	default:
-	}
-	return pub
-}
-
-func PreviewSecret(value string) string {
-	if value == "" {
-		return ""
-	}
-	runes := []rune(value)
-	if len(runes) <= 8 {
-		return "********"
-	}
-	return string(runes[:4]) + "..." + string(runes[len(runes)-4:])
 }
 
 func defaultIfBlank(value, fallback string) string {

@@ -44,7 +44,6 @@ func workspaceDeprecationSources(cfg *config.Config, dr *persis.DAGRepository, s
 		Secrets:            stores.Secret,
 		Profiles:           stores.Profile,
 		NotificationRoutes: stores.Notification,
-		IncidentPolicies:   stores.Incident,
 	}
 	if dr != nil {
 		src.DAGs = dr

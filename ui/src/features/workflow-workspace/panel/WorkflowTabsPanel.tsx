@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
-  AlertTriangle,
   Bell,
   BookOpen,
   History,
@@ -11,8 +10,6 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
-import { useLicense } from '@/hooks/useLicense';
-import { hasActiveLicense } from '@/lib/license';
 import LoadingIndicator from '@/components/ui/loading-indicator';
 import { TabStrip, tabStripTabId } from '@/components/ui/tab-strip';
 import { PANEL_BODY_CLASS } from '@/features/dags/components/step-details/PanelShell';
@@ -27,9 +24,6 @@ import { useWorkspaceUrl, type WorkflowPanelTab } from '../state/workspaceUrl';
 // out of that request and show the tab strip while the selected body loads.
 const DAGWikiTab = lazy(
   () => import('@/features/dags/components/dag-details/DAGWikiTab')
-);
-const IncidentsTab = lazy(
-  () => import('@/features/dags/components/dag-details/IncidentsTab')
 );
 const NotificationsTab = lazy(
   () => import('@/features/dags/components/dag-details/NotificationsTab')
@@ -51,7 +45,6 @@ export interface WorkflowTabInfo {
 export const WORKFLOW_TABS: readonly WorkflowTabInfo[] = [
   { id: 'overview', label: 'Overview', icon: LayoutList },
   { id: 'wiki', label: 'Wiki', icon: BookOpen },
-  { id: 'incidents', label: 'Incidents', icon: AlertTriangle },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'backfills', label: 'Backfills', icon: History },
 ];
@@ -84,7 +77,7 @@ export interface WorkflowTabsPanelProps {
  * the body of the active tab. The active tab is the `wtab` of the URL, and a
  * change replaces the URL. The tabs are the one TabStrip row: the arrow keys,
  * Home and End open a tab. A change goes through the leave guard, as the
- * notification, incident and runtime profile drafts are at risk. The body is
+ * notification and runtime profile drafts are at risk. The body is
  * a query container: the layout of a tab follows the width of the panel and
  * not the width of the window.
  */
@@ -99,14 +92,7 @@ export function WorkflowTabsPanel({
   const { guard, setDirty } = useSettingsLeaveGuard();
   // A tab the workflow lacks, such as Backfills once its schedule is gone,
   // opens the overview.
-  const incidentsEnabled = hasActiveLicense(useLicense());
-  const tabs = useMemo(
-    () =>
-      workflowTabsOf(dag).filter(
-        ({ id }) => id !== 'incidents' || incidentsEnabled
-      ),
-    [dag, incidentsEnabled]
-  );
+  const tabs = useMemo(() => workflowTabsOf(dag), [dag]);
   const requested: WorkflowPanelTab = url.wtab ?? 'overview';
   const tab: WorkflowPanelTab = tabs.some(({ id }) => id === requested)
     ? requested
@@ -126,7 +112,6 @@ export function WorkflowTabsPanel({
   useEffect(
     () => () => {
       setDirty('notifications', false);
-      setDirty('incidents', false);
     },
     [tab, setDirty]
   );
@@ -179,13 +164,6 @@ export function WorkflowTabsPanel({
         <Suspense key={tab} fallback={<LoadingIndicator delayed />}>
           {tab === 'wiki' && (
             <DAGWikiTab dagName={dag.name} workspaceName={workspace} />
-          )}
-          {tab === 'incidents' && (
-            <IncidentsTab
-              fileName={fileName}
-              workspaceName={workspace}
-              onDirtyChange={(dirty) => setDirty('incidents', dirty)}
-            />
           )}
           {tab === 'notifications' && (
             <NotificationsTab

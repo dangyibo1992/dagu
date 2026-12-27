@@ -45,7 +45,6 @@ export const SAME_IN_FRENCH: ReadonlySet<string> = new Set([
   'Harness',
   'Header-Name: value',
   'ID',
-  'Incidents',
   'Infrastructure',
   'LOG_LEVEL',
   'MCP',

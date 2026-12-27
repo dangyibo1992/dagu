@@ -2,6 +2,12 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md) · [团队使用与升级指南](docs/automation/team-guide.zh-CN.md)
 
+## Unreleased
+
+- The scheduler now detects missed file-change events for global and workspace base configuration on the existing poll. Adapted from [#5376](https://github.com/dagucloud/dagu/pull/5376) by Afnan B.R. and Yota Hamada.
+- The workflow list shows [missed schedule slots](specs/086-backfill.md) for workflows that use their slot. Open the count to review the period before backfilling or dismissing it. Each batch shares one DAG lookup scope. Adapted from [#5313](https://github.com/dagucloud/dagu/pull/5313) by Daksh Pathak and [#5361](https://github.com/dagucloud/dagu/pull/5361) by Bernardo Araújo Iannini, both with Yota Hamada.
+- Removed Incident Management pages, API endpoints and background delivery to PagerDuty and SolarWinds. Existing records remain available to storage migration. If you previously enabled incident routing, arrange replacement delivery and handle outstanding incidents before upgrading. Ordinary notification channels and routes remain available.
+
 ## [2.32.0-fork.1](https://github.com/dangyibo1992/dagu/releases/tag/v2.32.0-fork.1) · 2026-12-27
 
 This is the first independent minor version after the inherited `v2.31.1` tag. The summary covers the fork's changes since that baseline, including work already on this branch. It makes no compatibility claim for similarly numbered upstream builds. The [source version](cmd/VERSION) identifies the release. Record the commit and binary digest for each tested build.

@@ -22,7 +22,6 @@ export type WorkspaceMode = 'workspace' | 'popout';
 export type WorkflowPanelTab =
   | 'overview'
   | 'wiki'
-  | 'incidents'
   | 'notifications'
   | 'backfills';
 /** A right panel that a link opens once: the Workflow panel or a launcher. */
@@ -108,7 +107,6 @@ export const DOCK_TABS: readonly DockTab[] = [
 export const WORKFLOW_PANEL_TABS: readonly WorkflowPanelTab[] = [
   'overview',
   'wiki',
-  'incidents',
   'notifications',
   'backfills',
 ];

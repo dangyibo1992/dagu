@@ -41,9 +41,6 @@ export const baseGerman = {
   'Single sign-on': 'Single Sign-on',
   'Sign in through your organization’s identity provider.':
     'Über den Identitätsanbieter deiner Organisation anmelden.',
-  'Incident routing': 'Störungs-Weiterleitung',
-  'Open and resolve incidents when workflows fail.':
-    'Störungen öffnen und schließen, wenn Abläufe scheitern.',
   'License status updated.': 'Lizenzstatus aktualisiert.',
   Included: 'Enthalten',
   'Setup guide': 'Einrichtungsanleitung',
@@ -278,8 +275,6 @@ export const baseGerman = {
   Actor: 'Ausführender',
   Add: 'Hinzufügen',
   'Add "': '" hinzufügen: "',
-  'Add an incident connection before configuring routing.':
-    'Vor dem Einrichten der Weiterleitung eine Störungs-Verbindung hinzufügen.',
   'Add another route': 'Weiteren Weg hinzufügen',
   'Add channel': 'Kanal hinzufügen',
   'Add connection': 'Verbindung hinzufügen',
@@ -492,10 +487,6 @@ export const baseGerman = {
   Connection: 'Verbindung',
   'Connection disabled': 'Verbindung aus',
   Connections: 'Verbindungen',
-  'Connections are configured once, then selected by project or workflow incident routing.':
-    'Verbindungen werden einmal eingerichtet und dann von der Störungsweiterleitung des Projekts oder Ablaufs gewählt.',
-  'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
-    'Verbindungen werden einmal eingerichtet und dann von der globalen, Arbeitsbereichs- oder Ablauf-Störungsweiterleitung gewählt.',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Weiter durchsuchen',
   'Coordinator Service': 'Coordinator-Dienst',
@@ -549,7 +540,6 @@ export const baseGerman = {
   D: 'D',
   DAG: 'DAG',
   'DAG default': 'DAG-Standard',
-  'Workflow incidents': 'Ablauf-Störungen',
   'Workflow name': 'Ablaufname',
   'DAG name filter': 'Filter DAG-Name',
   'DAG Name Override (optional)': 'Abweichender DAG-Name (optional)',
@@ -615,8 +605,6 @@ export const baseGerman = {
   'Delete all missing items': 'Alle fehlenden Einträge löschen',
   'Delete destination': 'Ziel löschen',
   'Delete entry': 'Eintrag löschen',
-  'Delete incident connection': 'Störungs-Verbindung löschen',
-  'Delete incident connection?': 'Störungs-Verbindung löschen?',
   'Add your secrets to the new profile after copying.':
     'Fügen Sie Ihre Geheimnisse nach dem Kopieren zum neuen Profil hinzu.',
   'Copy profile': 'Profil kopieren',
@@ -752,7 +740,6 @@ export const baseGerman = {
   Event: 'Ereignis',
   'Event Feed': 'Ereignisliste',
   Events: 'Ereignisse',
-  'Events API v2 routing key': 'Events-API-v2-Routing-Schlüssel',
   'Events:': 'Ereignisse:',
   Example: 'Beispiel',
   'Example Request': 'Beispielanfrage',
@@ -766,8 +753,6 @@ export const baseGerman = {
   'Execution history was not found.': 'Ausführungsverlauf nicht gefunden.',
   'Execution:': 'Ausführung:',
   Executions: 'Ausführungen',
-  'Existing open incidents still resolve when the workflow recovers.':
-    'Offene Störungen werden trotzdem geschlossen, wenn der Ablauf wieder läuft.',
   'exit codes:': 'Exit-Codes:',
   'Expand All': 'Alle ausklappen',
   'Expand graph': 'Graph vergrößern',
@@ -816,8 +801,6 @@ export const baseGerman = {
   'Filter outputs by key or value...':
     'Ausgaben nach Schlüssel oder Wert filtern …',
   Filters: 'Filter',
-  'Final failures open incidents. Later successful runs resolve them.':
-    'Endgültige Fehler öffnen Störungen. Spätere erfolgreiche Läufe schließen sie.',
   Finished: 'Beendet',
   'Finished submitting requests': 'Alle Anfragen gesendet',
   'Finished:': 'Beendet:',
@@ -924,12 +907,6 @@ export const baseGerman = {
   'in use': 'in Gebrauch',
   'in:': 'in:',
   Inactive: 'Inaktiv',
-  'Incident Connections': 'Störungs-Verbindungen',
-  'Incident Routing': 'Störungs-Weiterleitung',
-  'Incident routing mode': 'Modus der Störungs-Weiterleitung',
-  Incidents: 'Störungen',
-  'Incidents open only after automatic retries are exhausted. Recovery resolves the same incident.':
-    'Störungen öffnen erst, wenn alle automatischen Wiederholungen erfolglos waren. Erholung schließt dieselbe Störung.',
   'Incoming webhook URL': 'URL des eingehenden Webhooks',
   'Individual secrets that DAGs reference with':
     'Einzelne Geheimnisse, auf die DAGs verweisen mit',
@@ -987,8 +964,6 @@ export const baseGerman = {
   'Loading diff...': 'Unterschiede werden geladen …',
   'Loading event feed...': 'Ereignisliste wird geladen …',
   'Loading image preview...': 'Bildvorschau wird geladen …',
-  'Loading incident connections': 'Störungs-Verbindungen werden geladen',
-  'Loading incident routing': 'Störungs-Weiterleitung wird geladen',
   'Loading labels...': 'Labels werden geladen …',
   'Loading log output...': 'Protokollausgabe wird geladen …',
   'Loading logs...': 'Protokolle werden geladen …',
@@ -1134,9 +1109,6 @@ export const baseGerman = {
   'Requesting changes…': 'Änderungen werden angefordert…',
   '{step} and the steps that depend on it run again with your feedback. This task reopens afterward.':
     '{step} und die davon abhängigen Schritte laufen mit deiner Rückmeldung erneut. Danach öffnet sich diese Aufgabe wieder.',
-  'No incident connections configured.':
-    'Keine Störungs-Verbindungen eingerichtet.',
-  'No incident connections selected.': 'Keine Störungs-Verbindungen gewählt.',
   'No inherited route is configured for this workflow.':
     'Für diesen Ablauf ist kein geerbter Weg eingerichtet.',
   'No instances': 'Keine Instanzen',
@@ -1147,8 +1119,6 @@ export const baseGerman = {
   'No matching Wiki pages': 'Keine passenden Wiki-Seiten',
   'No messages recorded': 'Keine Nachrichten aufgezeichnet',
   'No named workspace grants': 'Keine Freigaben für benannte Arbeitsbereiche',
-  'No new incidents from this scope.':
-    'Keine neuen Störungen aus diesem Bereich.',
   'No outputs available': 'Keine Ausgaben vorhanden',
   'No outputs collected': 'Keine Ausgaben gesammelt',
   'No outputs match your filter': 'Keine Ausgaben passen zum Filter',
@@ -1867,7 +1837,6 @@ export const baseGerman = {
   'Remote Nodes': 'Entfernte Knoten',
   Remove: 'Entfernen',
   'Remove this run from the queue': 'Diesen Lauf aus der Warteschlange nehmen',
-  'Remove incident connection': 'Störungs-Verbindung entfernen',
   'Remove the license from this machine and return to community mode.':
     'Lizenz von diesem Rechner entfernen und zum Community-Modus zurückkehren.',
   'Remove this workflow override and inherit the project notification rules?':
@@ -2076,7 +2045,6 @@ export const baseGerman = {
   selected: 'gewählt',
   'selected DAG run': 'gewählter Lauf',
   'Selected workspaces': 'Gewählte Arbeitsbereiche',
-  'Send Incidents To': 'Störungen senden an',
   'Send notifications when this workflow is':
     'Benachrichtigen, wenn dieser Ablauf',
   'Send test': 'Test senden',
@@ -2206,8 +2174,6 @@ export const baseGerman = {
   'System Status': 'Systemstatus',
   target: 'Ziel',
   'Target DAG': 'Ziel-DAG',
-  "Remove this workflow's incident routing and use the inherited routing instead?":
-    'Störungs-Weiterleitung dieses Ablaufs entfernen und stattdessen die geerbte verwenden?',
   'Callers using the current token lose access as soon as a new one is generated.':
     'Aufrufer mit dem aktuellen Token verlieren den Zugriff, sobald ein neues erzeugt ist.',
   'Requests signed with the current secret are rejected as soon as a new one is generated.':
@@ -2539,7 +2505,6 @@ export const baseGerman = {
     'Speichern & ausführen speichert deine Änderungen und führt sie aus. Trotzdem ausführen startet die zuletzt gespeicherte Fassung ohne deine Änderungen.',
   'Run one of the example workflows from the {link} to see activity here.':
     'Einen der Beispielabläufe aus {link} ausführen, um hier Aktivität zu sehen.',
-  'Send incidents': 'Störungen senden',
   'Showing {visible} of {total} lines':
     '{visible} von {total} Zeilen angezeigt',
   'Start a workflow from the {link} to see activity here.':
@@ -2900,13 +2865,8 @@ export const baseGerman = {
   'Delete {count} sync items': '{count} Abgleich-Einträge löschen',
   'Update {item}': '{item} aktualisieren',
   'Publish {item}': '{item} veröffentlichen',
-  'Leave blank to keep existing routing key':
-    'Leer lassen, um den vorhandenen Routing-Schlüssel zu behalten',
-  'Paste routing key': 'Routing-Schlüssel einfügen',
   'Leave blank to keep existing webhook URL':
     'Leer lassen, um die vorhandene Webhook-URL zu behalten',
-  'Paste SolarWinds incoming webhook URL':
-    'URL des eingehenden SolarWinds-Webhooks einfügen',
   'Click to update status': 'Klicken, um Status zu ändern',
   '(unchanged)': '(unverändert)',
   'Next run': 'Nächster Lauf',

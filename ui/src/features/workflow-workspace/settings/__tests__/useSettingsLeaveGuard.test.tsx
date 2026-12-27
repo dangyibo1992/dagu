@@ -87,7 +87,7 @@ describe('useSettingsLeaveGuard', () => {
     const guard = renderLocal();
     const next = vi.fn();
 
-    act(() => guard().setDirty('incidents', true));
+    act(() => guard().setDirty('notifications', true));
     act(() => guard().guard(next));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -104,7 +104,7 @@ describe('useSettingsLeaveGuard', () => {
     document.body.appendChild(opener);
     opener.focus();
 
-    act(() => guard().setDirty('incidents', true));
+    act(() => guard().setDirty('notifications', true));
     act(() => guard().guard(vi.fn()));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() =>

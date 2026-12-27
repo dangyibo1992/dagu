@@ -396,7 +396,7 @@ describe('WorkflowCommands', () => {
     );
   });
 
-  // Wiki, incidents and notifications are tabs of the Workflow panel.
+  // Wiki and notifications are tabs of the Workflow panel.
   it('opens the tabs of the Workflow panel', () => {
     renderAt('/dags/x?run=r1');
     expect(
@@ -406,7 +406,6 @@ describe('WorkflowCommands', () => {
     ).toEqual([
       'Workflow > Overview',
       'Workflow > Wiki',
-      'Workflow > Incidents',
       'Workflow > Notifications',
     ]);
 

@@ -243,7 +243,6 @@ steps:
         await expectRequest(profileFrom, 'workflow settings', (entry) =>
           /\/api\/v1\/dags\/[^/]+\/settings$/.test(entry.path)
         );
-        // Incidents makes no request without a license, so it is not here.
         const from = seen.length;
         const notifications = tabs.getByRole('tab', {
           name: 'Notifications',

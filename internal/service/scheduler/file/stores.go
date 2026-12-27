@@ -80,7 +80,6 @@ func initMonitorStores(
 	if _, err := server.Encryptor(); err != nil {
 		logger.Warn(ctx, "Failed to prepare encryption for encrypted stores", tag.Error(err))
 		logger.Warn(ctx, "Notification settings store is disabled because encrypted storage is not available")
-		logger.Warn(ctx, "Incident settings store is disabled because encrypted storage is not available")
 		return
 	}
 
@@ -92,16 +91,6 @@ func initMonitorStores(
 		stateFile := project.NotificationStateFile()
 		deps.NotificationState = filemonitor.NewStateStore(stateFile)
 		deps.NewNotificationLease = newMonitorLease(stateFile)
-	}
-
-	incidentStore, err := project.IncidentStore()
-	if err != nil {
-		logger.Warn(ctx, "Failed to create incident settings store", tag.Error(err))
-	} else {
-		deps.IncidentStore = incidentStore
-		stateFile := project.IncidentStateFile()
-		deps.IncidentState = filemonitor.NewStateStore(stateFile)
-		deps.NewIncidentLease = newMonitorLease(stateFile)
 	}
 }
 

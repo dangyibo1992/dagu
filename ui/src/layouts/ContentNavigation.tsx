@@ -34,9 +34,6 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/notifications': 'navigation.notifications',
   '/notification-rules': 'navigation.notificationRules',
   '/notification-channels': 'navigation.notificationChannels',
-  '/incidents': 'navigation.incidents',
-  '/incident-providers': 'navigation.incidentConnections',
-  '/incident-policies': 'navigation.incidentRouting',
   '/dags': 'navigation.workflows',
   '/library': 'navigation.library',
   '/skills': 'navigation.skills',
@@ -104,7 +101,6 @@ const DAG_SECTION_KEYS: Record<string, TranslationKey> = {
   executions: 'navigation.executions',
   wiki: 'navigation.wiki',
   notifications: 'navigation.notifications',
-  incidents: 'navigation.incidents',
   webhook: 'navigation.webhooks',
 };
 
@@ -365,24 +361,6 @@ export function getBreadcrumbItems(
         label: t('navigation.notifications'),
         to: '/notifications',
       });
-    }
-    items.push({
-      label:
-        (STATIC_ROUTE_LABELS[normalized]
-          ? t(STATIC_ROUTE_LABELS[normalized])
-          : undefined) ?? humanizePathSegment(segments[0] ?? ''),
-      to: normalized,
-    });
-    return items;
-  }
-
-  if (
-    ['incidents', 'incident-providers', 'incident-policies'].includes(
-      segments[0] ?? ''
-    )
-  ) {
-    if (normalized !== '/incidents') {
-      items.push({ label: t('navigation.incidents'), to: '/incidents' });
     }
     items.push({
       label:

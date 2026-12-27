@@ -16,7 +16,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/dagsettings"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
-	"github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/notification"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
@@ -49,8 +48,8 @@ func TestStoresShareDefaultProject(t *testing.T) {
 				state = filepath.Join(cfg.Paths.DataDir, "projects", project.DefaultName, "state")
 				events = filepath.Join(state, "events")
 			}
+			assert.NoDirExists(t, filepath.Join(state, "incidents"))
 			assertState(t, filemonitor.NewStateStore(filepath.Join(state, "notifications", "monitor-state.json")).Load, `"notified"`)
-			assertState(t, filemonitor.NewStateStore(filepath.Join(state, "incidents", "monitor-state.json")).Load, `"opened"`)
 			stored, err := fileeventstore.New(events)
 			require.NoError(t, err)
 			result, err := stored.Query(t.Context(), eventstore.QueryFilter{DAGName: sharedDAG})
@@ -97,17 +96,8 @@ func assertProcessesAgree(t *testing.T, cfg *config.Config) {
 	require.NoError(t, err)
 	assert.True(t, routes.Enabled)
 
-	require.NoError(t, server.Incident.SavePolicySet(ctx, &incident.PolicySet{
-		Scope: incident.PolicyScopeDAG, DAGName: sharedDAG, Enabled: true,
-	}))
-	policies, err := scheduler.IncidentStore.GetPolicySet(ctx, incident.PolicyScopeDAG, "", sharedDAG)
-	require.NoError(t, err)
-	assert.True(t, policies.Enabled)
-
 	require.NoError(t, server.NotificationState.Save(ctx, []byte(`"notified"`)))
-	require.NoError(t, server.IncidentState.Save(ctx, []byte(`"opened"`)))
 	assertState(t, scheduler.NotificationState.Load, `"notified"`)
-	assertState(t, scheduler.IncidentState.Load, `"opened"`)
 
 	// A command writes run events in the default project's event directory.
 	cliEvents, err := fileeventstore.New(runs.Paths.EventStoreDir)

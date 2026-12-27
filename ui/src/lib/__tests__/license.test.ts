@@ -53,7 +53,7 @@ describe('free license', () => {
     expect(hasLicense(community)).toBe(false);
   });
 
-  it.each(['audit', 'rbac', 'sso', 'incidents'] as const)(
+  it.each(['audit', 'rbac', 'sso'] as const)(
     'does not include %s',
     (feature) => {
       expect(hasLicensedFeature(free, feature)).toBe(false);

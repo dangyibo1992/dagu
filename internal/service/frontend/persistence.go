@@ -18,7 +18,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/dagpin"
 	"github.com/dagucloud/dagu/v2/internal/dagsettings"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
-	"github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/inventory"
 	"github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/persis"
@@ -54,9 +53,6 @@ type Stores struct {
 	Notification         notification.Store
 	NotificationState    chatbridge.StateStore
 	NewNotificationLease func() chatbridge.Lease
-	Incident             incident.Store
-	IncidentState        chatbridge.StateStore
-	NewIncidentLease     func() chatbridge.Lease
 	Workspace            workspace.Store
 	Upgrade              upgrade.CacheStore
 	Audit                audit.Store

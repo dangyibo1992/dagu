@@ -32,13 +32,6 @@ const PANEL_TABS: ReadonlyMap<string, readonly [string, string][]> = new Map([
     ],
   ],
   [
-    'incidents',
-    [
-      ['panel', 'workflow'],
-      ['wtab', 'incidents'],
-    ],
-  ],
-  [
     'notifications',
     [
       ['panel', 'workflow'],

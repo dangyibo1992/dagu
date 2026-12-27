@@ -216,7 +216,7 @@ func TestProjectStoresOnDAGChangeMarker(t *testing.T) {
 }
 
 // With projects on, each project, the default one included, keeps its run
-// events, the state of its notification and incident monitors, and its DAG
+// events, the state of its notification monitor, and its DAG
 // change marker in its own state directory, whatever
 // paths.event_store_dir says.
 func TestProjectSettingsOnKeepProjectState(t *testing.T) {
@@ -228,7 +228,7 @@ func TestProjectSettingsOnKeepProjectState(t *testing.T) {
 		require.NoError(t, err)
 		state := filepath.Join(cfg.Paths.DataDir, "projects", name, "state")
 		assert.Equal(t, filepath.Join(state, "events"), settings.Paths.EventStoreDir)
-		for _, file := range []string{settings.NotificationStateFile(), settings.IncidentStateFile(), settings.DAGChangeMarkerPath()} {
+		for _, file := range []string{settings.NotificationStateFile(), settings.DAGChangeMarkerPath()} {
 			assert.True(t, strings.HasPrefix(file, state+string(filepath.Separator)), file)
 		}
 	}

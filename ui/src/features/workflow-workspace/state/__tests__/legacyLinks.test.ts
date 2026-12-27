@@ -139,15 +139,6 @@ const ROWS: Row[] = [
   },
   {
     rule: 'R6',
-    url: '/incidents?step=s',
-    expected: {
-      kind: 'redirect',
-      path: '/dags/flow.yaml',
-      query: { step: 's', panel: 'workflow', wtab: 'incidents' },
-    },
-  },
-  {
-    rule: 'R6',
     url: '/notifications?dagRunId=X',
     expected: {
       kind: 'redirect',

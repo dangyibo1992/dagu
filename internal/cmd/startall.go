@@ -214,9 +214,6 @@ func runStartAll(ctx *Context, _ []string) (err error) {
 		// process keeps one cache of the notification connection's tokens.
 		NotificationConnections: stores.NotificationConnections,
 		NewNotificationLease:    stores.NewNotificationLease,
-		IncidentStore:           stores.Incident,
-		IncidentState:           stores.IncidentState,
-		NewIncidentLease:        stores.NewIncidentLease,
 	}
 
 	openCodeHost := opencodehost.New(signalCtx, ctx.Config.OpenCode)
@@ -276,7 +273,7 @@ func runStartAll(ctx *Context, _ []string) (err error) {
 	serverOpts := []frontend.ServerOption{
 		frontend.WithAPIOption(apiv1.WithOpenCodeHost(openCodeHost)),
 		frontend.WithAPIOption(apiv1.WithAdmission(admission)),
-		// The scheduler delivers DAG-run notifications and incidents.
+		// The scheduler delivers DAG-run notifications.
 		frontend.WithoutNotificationMonitors(),
 		ctx.instance.apiOption(),
 		frontend.WithAPIOption(apiv1.WithSchedulerState(scheduler.State)),

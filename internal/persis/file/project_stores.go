@@ -648,12 +648,6 @@ func (s *ProjectSettings) NotificationStateFile() string {
 	return filepath.Join(s.Paths.OtherStateDir, notificationsDirName, monitorStateFileName)
 }
 
-// IncidentStateFile returns the file where the project's incident monitor
-// records its progress through the project's run events.
-func (s *ProjectSettings) IncidentStateFile() string {
-	return filepath.Join(s.Paths.OtherStateDir, incidentsDirName, monitorStateFileName)
-}
-
 // DAGChangeMarkerPath returns this host's file that signals changes to the
 // project's DAG definitions to readers on other hosts, or "" when the
 // project has no state directory to keep it in.

@@ -5,15 +5,11 @@ package scheduler
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
-	"github.com/dagucloud/dagu/v2/internal/eventstore"
-	"github.com/dagucloud/dagu/v2/internal/license"
 	notificationmodel "github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/service/chatbridge"
-	incidentservice "github.com/dagucloud/dagu/v2/internal/service/incident"
 	notificationservice "github.com/dagucloud/dagu/v2/internal/service/notification"
 )
 
@@ -58,43 +54,4 @@ func newNotificationService(
 		base = append(base, notificationservice.WithCommandChannels(cfg.Core.BaseEnv.WithoutCredentials(), dagRunRepository))
 	}
 	return notificationservice.New(store, dagRepository, append(base, opts...)...)
-}
-
-func newIncidentMonitor(cfg *config.Config, deps Dependencies, projectID, projectName string) *chatbridge.NotificationMonitor {
-	if deps.IncidentStore == nil || deps.IncidentState == nil {
-		return nil
-	}
-	var lease chatbridge.Lease
-	if deps.NewIncidentLease != nil {
-		lease = deps.NewIncidentLease()
-	}
-	var checker license.Checker
-	if deps.LicenseManager != nil {
-		checker = deps.LicenseManager.Checker()
-	}
-	service := incidentservice.New(
-		deps.IncidentStore,
-		incidentservice.WithIncidentsEnabled(func() bool {
-			return license.HasActiveLicense(checker)
-		}),
-		incidentservice.WithPublicURL(cfg.Server.PublicURL),
-		incidentservice.WithProjectsEnabled(cfg.ProjectsEnabled),
-		incidentservice.WithProject(projectID, projectName),
-	)
-	monitorConfig := chatbridge.DefaultNotificationMonitorConfig()
-	monitorConfig.UrgentWindow = time.Second
-	monitorConfig.SuccessWindow = time.Second
-	monitorConfig.InterestedEventTypes = []eventstore.EventType{
-		eventstore.TypeDAGRunFailed,
-		eventstore.TypeDAGRunSucceeded,
-		eventstore.TypeDAGRunPartiallySucceeded,
-	}
-	return chatbridge.NewNotificationMonitor(
-		deps.EventService,
-		deps.IncidentState,
-		lease,
-		service,
-		slog.Default(),
-		monitorConfig,
-	)
 }

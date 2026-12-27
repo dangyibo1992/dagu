@@ -46,7 +46,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
 	feishudagu "github.com/dagucloud/dagu/v2/internal/feishu/dagu"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
-	"github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/launcher"
 	"github.com/dagucloud/dagu/v2/internal/license"
 	_ "github.com/dagucloud/dagu/v2/internal/llm/allproviders" // Register LLM providers
@@ -69,7 +68,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/metrics"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/sse"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/terminal"
-	incidentservice "github.com/dagucloud/dagu/v2/internal/service/incident"
 	dagumcp "github.com/dagucloud/dagu/v2/internal/service/mcp"
 	notificationservice "github.com/dagucloud/dagu/v2/internal/service/notification"
 	"github.com/dagucloud/dagu/v2/internal/service/oidcprovision"
@@ -189,10 +187,7 @@ type Server struct {
 	operations           *operations
 	feishuCancel         context.CancelFunc
 	feishuDone           <-chan struct{}
-	incidentService      *incidentservice.Service
 	notificationService  *notificationservice.Service
-	incidentState        chatbridge.StateStore
-	newIncidentLease     func() chatbridge.Lease
 	notificationState    chatbridge.StateStore
 	newNotificationLease func() chatbridge.Lease
 	syncService          gitsync.Service
@@ -215,7 +210,7 @@ type Server struct {
 	routeRegistrars      []RouteRegistrar
 	workspaceDeprecation deprecation.Sources
 
-	// notificationMonitorsDisabled leaves DAG-run notification and incident
+	// notificationMonitorsDisabled leaves DAG-run notification
 	// delivery to another service in the same process.
 	notificationMonitorsDisabled bool
 
@@ -282,7 +277,7 @@ func WithOnStopped(fn func()) ServerOption {
 }
 
 // WithoutNotificationMonitors keeps Serve from delivering DAG-run
-// notifications and incidents; their APIs stay available.
+// notifications. The notification API stays available.
 func WithoutNotificationMonitors() ServerOption {
 	return func(s *Server) {
 		s.notificationMonitorsDisabled = true
@@ -908,17 +903,6 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		}
 		return notificationservice.New(store, dags, notificationOpts...)
 	}
-	newIncidentService := func(store incident.Store, projectID, projectName string) *incidentservice.Service {
-		return incidentservice.New(
-			store,
-			incidentservice.WithIncidentsEnabled(func() bool {
-				return license.HasActiveLicense(licenseChecker)
-			}),
-			incidentservice.WithPublicURL(cfg.Server.PublicURL),
-			incidentservice.WithProjectsEnabled(cfg.ProjectsEnabled),
-			incidentservice.WithProject(projectID, projectName),
-		)
-	}
 
 	var notificationSvc *notificationservice.Service
 	if stores.Notification != nil && notificationsAvailable {
@@ -926,12 +910,6 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		apiOpts = append(apiOpts, apiv1.WithNotificationService(notificationSvc))
 	} else if stores.Notification != nil {
 		slog.Default().Warn("Notification delivery is unavailable because the event or state store is disabled")
-	}
-
-	var incidentSvc *incidentservice.Service
-	if stores.Incident != nil {
-		incidentSvc = newIncidentService(stores.Incident, "", project.DefaultName)
-		apiOpts = append(apiOpts, apiv1.WithIncidentService(incidentSvc))
 	}
 
 	apiOpts = append(apiOpts, apiv1.WithSelfUpgrader(manualUpgrader{}))
@@ -954,10 +932,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		auditService:         auditSvc,
 		auditStore:           auditStore,
 		eventService:         eventSvc,
-		incidentService:      incidentSvc,
 		notificationService:  notificationSvc,
-		incidentState:        stores.IncidentState,
-		newIncidentLease:     stores.NewIncidentLease,
 		notificationState:    stores.NotificationState,
 		newNotificationLease: stores.NewNotificationLease,
 		syncService:          syncSvc,
@@ -1009,9 +984,6 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	srv.publicURL = resolvePublicURL
 	if srv.notificationService != nil {
 		srv.notificationService.SetPublicURLResolver(resolvePublicURL)
-	}
-	if srv.incidentService != nil {
-		srv.incidentService.SetPublicURLResolver(resolvePublicURL)
 	}
 	apiOpts = append(apiOpts, apiv1.WithPublicURLResolver(resolvePublicURL))
 
@@ -1095,9 +1067,6 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		}
 		if srv.notificationService != nil {
 			settings.notifications = newNotificationService
-		}
-		if srv.incidentService != nil {
-			settings.incidents = newIncidentService
 		}
 		apis.build = func(p project.Project, stores *persisfile.ProjectStores, library bool) (*apiv1.API, error) {
 			pcfg := projectConfig(cfg, stores)
@@ -1609,26 +1578,12 @@ func trustedProxyRequestHeaders(cfg config.AuthTrustedProxy) []string {
 
 func (srv *Server) startMonitors(ctx context.Context) error {
 	notificationMonitor := srv.newNotificationMonitor()
-	incidentMonitor := srv.newIncidentMonitor()
 
 	if notificationMonitor != nil {
 		if err := notificationMonitor.Bootstrap(ctx); err != nil {
 			return fmt.Errorf("bootstrap notification monitor: %w", err)
 		}
-	}
-
-	if incidentMonitor != nil {
-		if err := incidentMonitor.Bootstrap(ctx); err != nil {
-			return fmt.Errorf("bootstrap incident monitor: %w", err)
-		}
-	}
-
-	if notificationMonitor != nil {
 		go notificationMonitor.Run(ctx)
-	}
-
-	if incidentMonitor != nil {
-		go incidentMonitor.Run(ctx)
 	}
 	return nil
 }
@@ -1652,39 +1607,6 @@ func (srv *Server) newNotificationMonitor() *chatbridge.NotificationMonitor {
 		slog.Default(),
 		chatbridge.DefaultNotificationMonitorConfig(),
 	)
-}
-
-func (srv *Server) newIncidentMonitor() *chatbridge.NotificationMonitor {
-	if srv.incidentService == nil || srv.eventService == nil {
-		return nil
-	}
-	if srv.incidentState == nil {
-		return nil
-	}
-	var lease chatbridge.Lease
-	if srv.newIncidentLease != nil {
-		lease = srv.newIncidentLease()
-	}
-	return chatbridge.NewNotificationMonitor(
-		srv.eventService,
-		srv.incidentState,
-		lease,
-		srv.incidentService,
-		slog.Default(),
-		incidentMonitorConfig(),
-	)
-}
-
-func incidentMonitorConfig() chatbridge.NotificationMonitorConfig {
-	cfg := chatbridge.DefaultNotificationMonitorConfig()
-	cfg.UrgentWindow = time.Second
-	cfg.SuccessWindow = time.Second
-	cfg.InterestedEventTypes = []eventstore.EventType{
-		eventstore.TypeDAGRunFailed,
-		eventstore.TypeDAGRunSucceeded,
-		eventstore.TypeDAGRunPartiallySucceeded,
-	}
-	return cfg
 }
 
 func (srv *Server) configureAPIPath(_ context.Context) string {

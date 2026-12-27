@@ -67,7 +67,6 @@ const SHARED_LEAVES = [
   'features/dag-runs/components/common/AutoRetryBadge.tsx',
   'features/dags/components/dag-details/DAGStepTable.tsx',
   'features/dags/components/dag-details/NotificationsTab.tsx',
-  'features/dags/components/dag-details/IncidentsTab.tsx',
   'features/dags/components/dag-details/WebhookTab.tsx',
   'features/dags/components/dag-details/DAGSettingsTab.tsx',
   'features/dags/components/dag-details/DAGWikiTab.tsx',

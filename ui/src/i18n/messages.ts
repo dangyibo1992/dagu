@@ -124,7 +124,6 @@ export const messages = {
     'navigation.channels': 'Channels',
     'navigation.notificationRules': 'Notification Rules',
     'navigation.notificationChannels': 'Notification Channels',
-    'navigation.incidents': 'Incidents',
     'navigation.connections': 'Connections',
     'navigation.connectionsNeedReconnect':
       'Connections needing reconnect: {count}',
@@ -134,8 +133,6 @@ export const messages = {
     'navigation.signInEndingSuffix':
       ', sign-in ending within two days or ended: {count}',
     'navigation.routing': 'Routing',
-    'navigation.incidentConnections': 'Incident Connections',
-    'navigation.incidentRouting': 'Incident Routing',
     'navigation.integrations': 'Integrations',
     'navigation.webhooks': 'Webhooks',
     'navigation.apiReference': 'API Reference',
@@ -362,7 +359,6 @@ export const messages = {
     'navigation.channels': '通知渠道',
     'navigation.notificationRules': '通知规则',
     'navigation.notificationChannels': '通知渠道',
-    'navigation.incidents': '事件响应',
     'navigation.connections': '连接',
     'navigation.connectionsNeedReconnect': '需要重新连接的连接：{count}',
     'navigation.needReconnectSuffix': '，需要重新连接：{count}',
@@ -370,8 +366,6 @@ export const messages = {
       '两天内登录到期或已到期的连接：{count}',
     'navigation.signInEndingSuffix': '，两天内登录到期或已到期：{count}',
     'navigation.routing': '路由',
-    'navigation.incidentConnections': '事件连接',
-    'navigation.incidentRouting': '事件路由',
     'navigation.integrations': '集成',
     'navigation.webhooks': 'Webhook',
     'navigation.apiReference': 'API 参考文档',
@@ -596,7 +590,6 @@ export const messages = {
     'navigation.channels': 'チャンネル',
     'navigation.notificationRules': '通知ルール',
     'navigation.notificationChannels': '通知チャンネル',
-    'navigation.incidents': 'インシデント',
     'navigation.connections': '接続',
     'navigation.connectionsNeedReconnect': '再接続が必要な接続: {count}',
     'navigation.needReconnectSuffix': '、再接続が必要: {count}',
@@ -605,8 +598,6 @@ export const messages = {
     'navigation.signInEndingSuffix':
       '、2 日以内にサインインの期限または期限切れ: {count}',
     'navigation.routing': 'ルーティング',
-    'navigation.incidentConnections': 'インシデント接続',
-    'navigation.incidentRouting': 'インシデントルーティング',
     'navigation.integrations': 'インテグレーション',
     'navigation.webhooks': 'Webhook',
     'navigation.apiReference': 'API リファレンス',
@@ -838,7 +829,6 @@ export const messages = {
     'navigation.channels': 'Kanäle',
     'navigation.notificationRules': 'Benachrichtigungsregeln',
     'navigation.notificationChannels': 'Benachrichtigungskanäle',
-    'navigation.incidents': 'Störungen',
     'navigation.connections': 'Verbindungen',
     'navigation.connectionsNeedReconnect':
       'Neu zu verbindende Verbindungen: {count}',
@@ -848,8 +838,6 @@ export const messages = {
     'navigation.signInEndingSuffix':
       ', Anmeldung endet binnen zwei Tagen oder hat geendet: {count}',
     'navigation.routing': 'Weiterleitung',
-    'navigation.incidentConnections': 'Störungs-Verbindungen',
-    'navigation.incidentRouting': 'Störungs-Weiterleitung',
     'navigation.integrations': 'Integrationen',
     'navigation.webhooks': 'Webhooks',
     'navigation.apiReference': 'API-Referenz',
@@ -1086,7 +1074,6 @@ export const messages = {
     'navigation.channels': 'Canaux',
     'navigation.notificationRules': 'Règles de notification',
     'navigation.notificationChannels': 'Canaux de notification',
-    'navigation.incidents': 'Incidents',
     'navigation.connections': 'Connexions',
     'navigation.connectionsNeedReconnect':
       'Connexions à reconnecter\u00a0: {count}',
@@ -1096,8 +1083,6 @@ export const messages = {
     'navigation.signInEndingSuffix':
       ', accès expirant sous deux jours ou expiré\u00a0: {count}',
     'navigation.routing': 'Routage',
-    'navigation.incidentConnections': 'Connexions d’incidents',
-    'navigation.incidentRouting': 'Routage des incidents',
     'navigation.integrations': 'Intégrations',
     'navigation.webhooks': 'Webhooks',
     'navigation.apiReference': 'Référence de l’API',

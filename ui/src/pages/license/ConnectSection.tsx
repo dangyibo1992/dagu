@@ -250,8 +250,8 @@ export function ConnectSection({
           label={ts('Start free trial')}
           note={ts(
             trialRequired
-              ? 'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.'
-              : '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.'
+              ? 'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, and CPU, memory, and disk monitoring.'
+              : '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, and CPU, memory, and disk monitoring.'
           )}
         />
         <div className="flex justify-end">
