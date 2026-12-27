@@ -41,7 +41,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/dagsettings"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
-	incidentmodel "github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/intake"
 	"github.com/dagucloud/dagu/v2/internal/inventory"
 	"github.com/dagucloud/dagu/v2/internal/ir"
@@ -65,7 +64,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/api/pathutil"
 	frontendauth "github.com/dagucloud/dagu/v2/internal/service/frontend/auth"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/extauthz"
-	incidentservice "github.com/dagucloud/dagu/v2/internal/service/incident"
 	notificationservice "github.com/dagucloud/dagu/v2/internal/service/notification"
 	"github.com/dagucloud/dagu/v2/internal/service/projectaccess"
 	"github.com/dagucloud/dagu/v2/internal/service/resource"
@@ -111,7 +109,6 @@ type API struct {
 	externalAuthz        *extauthz.Authorizer
 	auditService         *audit.Service
 	eventService         *eventstore.Service
-	incidentService      IncidentService
 	notificationService  NotificationService
 	syncService          SyncService
 	tunnelService        *tunnel.Service
@@ -233,21 +230,6 @@ type NotificationService interface {
 	CommandChannelsEnabled() bool
 }
 
-type IncidentService interface {
-	ListProviders(ctx context.Context) ([]*incidentmodel.Provider, error)
-	GetProvider(ctx context.Context, providerID string) (*incidentmodel.Provider, error)
-	SaveProvider(ctx context.Context, provider *incidentmodel.Provider, updatedBy string) (*incidentmodel.Provider, error)
-	DeleteProvider(ctx context.Context, providerID string) error
-	// CheckProviderUnused returns an error wrapping ErrProviderInUse when
-	// the service's policy sets name the provider.
-	CheckProviderUnused(ctx context.Context, providerID string) error
-	GetPolicySet(ctx context.Context, scope incidentmodel.PolicyScope, workspaceName, dagName string) (*incidentmodel.PolicySet, error)
-	ListPolicySets(ctx context.Context) ([]*incidentmodel.PolicySet, error)
-	SavePolicySet(ctx context.Context, policySet *incidentmodel.PolicySet, updatedBy string) (*incidentmodel.PolicySet, error)
-	DeletePolicySet(ctx context.Context, scope incidentmodel.PolicyScope, workspaceName, dagName string) error
-	SendProviderTest(ctx context.Context, providerID string, opts ...incidentservice.TestOption) (*incidentservice.TestResult, error)
-}
-
 // CloudReportService lets administrators see and choose what the server
 // reports to Dagu Console.
 type CloudReportService interface {
@@ -356,12 +338,6 @@ func WithEventService(es *eventstore.Service) APIOption {
 func WithNotificationService(ns NotificationService) APIOption {
 	return func(a *API) {
 		a.notificationService = ns
-	}
-}
-
-func WithIncidentService(is IncidentService) APIOption {
-	return func(a *API) {
-		a.incidentService = is
 	}
 }
 
@@ -1453,11 +1429,6 @@ var (
 		Code:       api.ErrorCodeForbidden,
 		Message:    "Audit logs are unavailable on this server",
 	}
-	errIncidentManagementNotLicensed = &Error{
-		HTTPStatus: http.StatusForbidden,
-		Code:       api.ErrorCodeForbidden,
-		Message:    "Incident providers and policies are unavailable on this server",
-	}
 )
 
 // requireDAGWrite checks all permissions for DAG write operations:
@@ -1507,16 +1478,6 @@ func (a *API) requireLicensedAudit() error {
 	}
 	if !a.licenseManager.Checker().IsFeatureEnabled(license.FeatureAudit) {
 		return errAuditNotLicensed
-	}
-	return nil
-}
-
-func (a *API) requireLicensedIncidentManagement() error {
-	if a.licenseManager == nil {
-		return errIncidentManagementNotLicensed
-	}
-	if !license.HasActiveLicense(a.licenseManager.Checker()) {
-		return errIncidentManagementNotLicensed
 	}
 	return nil
 }

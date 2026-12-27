@@ -21,7 +21,7 @@ import {
  * A section of the Workflow panel with a draft that is not saved, or 'page':
  * the draft of a page that has no Workflow panel, such as a skill.
  */
-export type DirtySection = 'notifications' | 'incidents' | 'profile' | 'page';
+export type DirtySection = 'notifications' | 'profile' | 'page';
 
 export interface SettingsLeaveGuard {
   setDirty(section: DirtySection, dirty: boolean): void;
@@ -46,7 +46,6 @@ export interface SettingsLeaveGuard {
 
 interface Risk {
   notifications: boolean;
-  incidents: boolean;
   profile: boolean;
   page: boolean;
   secret: boolean;
@@ -55,7 +54,6 @@ interface Risk {
 
 const NO_RISK: Risk = {
   notifications: false,
-  incidents: false,
   profile: false,
   page: false,
   secret: false,
@@ -63,13 +61,7 @@ const NO_RISK: Risk = {
 };
 
 function isAtRisk(risk: Risk): boolean {
-  return (
-    risk.notifications ||
-    risk.incidents ||
-    risk.profile ||
-    risk.page ||
-    risk.secret
-  );
+  return risk.notifications || risk.profile || risk.page || risk.secret;
 }
 
 function isAnyRisk(risk: Risk): boolean {
@@ -94,7 +86,6 @@ function useGuardController(): SettingsLeaveGuard {
     const next = { ...riskRef.current, ...patch };
     if (
       next.notifications === riskRef.current.notifications &&
-      next.incidents === riskRef.current.incidents &&
       next.profile === riskRef.current.profile &&
       next.page === riskRef.current.page &&
       next.secret === riskRef.current.secret &&

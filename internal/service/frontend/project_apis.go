@@ -27,7 +27,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
-	"github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
@@ -38,7 +37,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/schedulerstate"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	apiv1 "github.com/dagucloud/dagu/v2/internal/service/frontend/api/v1"
-	incidentservice "github.com/dagucloud/dagu/v2/internal/service/incident"
 	notificationservice "github.com/dagucloud/dagu/v2/internal/service/notification"
 	"github.com/dagucloud/dagu/v2/internal/wiki"
 )
@@ -430,15 +428,12 @@ func projectAPIOptions(
 }
 
 // projectSettingServices builds what serves a project's notification routes,
-// incident policies, base config, and wiki.
+// base config, and wiki.
 type projectSettingServices struct {
 	// notifications builds a notification service on a project's stores,
 	// or is nil when the server serves no notification routes.
 	notifications func(notification.Store, *persis.DAGRepository, *persis.DAGRunRepository, project.Project) *notificationservice.Service
-	// incidents builds an incident service on a project's store, or is nil
-	// when the server serves no incident policies.
-	incidents func(store incident.Store, projectID, projectName string) *incidentservice.Service
-	publicURL func() string
+	publicURL     func() string
 	// wiki returns a project's wiki, or is nil when the server serves no
 	// wiki.
 	wiki func(project.Project) wiki.PageStore
@@ -462,17 +457,6 @@ func (s projectSettingServices) options(ctx context.Context, p project.Project, 
 			notifications = svc
 		}
 		opts = append(opts, apiv1.WithNotificationService(notifications))
-	}
-	if s.incidents != nil {
-		var incidents apiv1.IncidentService
-		if store, err := stores.IncidentStore(); err != nil {
-			logger.Warn(ctx, "Failed to open a project's incident store", tag.Name(p.Name), tag.Error(err))
-		} else {
-			svc := s.incidents(store, p.ID, p.Name)
-			svc.SetPublicURLResolver(s.publicURL)
-			incidents = svc
-		}
-		opts = append(opts, apiv1.WithIncidentService(incidents))
 	}
 	opts = append(opts, apiv1.WithBaseConfigStore(projectBaseConfigStore(p, stores, s.missing)))
 	var pages wiki.PageStore

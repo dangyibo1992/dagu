@@ -38,7 +38,6 @@ describe('workflow page import boundary', () => {
           [
             ...MERMAID_FORBIDDEN,
             'features/dags/components/dag-details/NotificationsTab.tsx',
-            'features/dags/components/dag-details/IncidentsTab.tsx',
             'features/dags/components/dag-details/DAGWikiTab.tsx',
             'features/backfills/components/DAGBackfillsTab.tsx',
             'pages/connections/NewConnectionDialog.tsx',

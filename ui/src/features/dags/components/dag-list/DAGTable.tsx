@@ -114,6 +114,7 @@ import {
 import { useServiceDAGs } from '@/features/service-dags/hooks/useServiceDAGs';
 import { ViewSelector } from '@/features/views/ViewSelector';
 import { DAGBackfillChip } from '@/features/backfills/components/DAGBackfillChip';
+import { DAGMissedSlotsChip } from '@/features/backfills/components/DAGMissedSlotsChip';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nProps } from '@/i18n/I18nProps';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -183,6 +184,8 @@ interface DAGCardProps {
   service?: components['schemas']['ServiceDAG'];
   /** The activity of the workflow, once the list has read it. */
   activity?: components['schemas']['DAGListActivity'];
+  /** The slots that the workflow missed, if any. */
+  missedSlots?: components['schemas']['MissedSlots'];
   /**
    * The cards show activity: the card keeps the room of its strip until the
    * activity arrives.
@@ -275,6 +278,7 @@ function DAGCard({
   isShown = false,
   service,
   activity,
+  missedSlots,
   showActivity = false,
   showGroup = false,
   className = '',
@@ -434,6 +438,12 @@ function DAGCard({
         </div>
       )}
 
+      {missedSlots && (
+        <div className="mb-1.5">
+          <DAGMissedSlotsChip fileName={fileName} missed={missedSlots} />
+        </div>
+      )}
+
       {/* Actions row: LiveSwitch + DAGActions */}
       <div className="flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-border/50 min-w-0">
         <div
@@ -558,6 +568,8 @@ type Props = {
    * strip.
    */
   activity?: ReadonlyMap<string, components['schemas']['DAGListActivity']>;
+  /** The slots that the listed workflows missed, by file name. */
+  missedSlots?: ReadonlyMap<string, components['schemas']['MissedSlots']>;
   /** Current group filter */
   group: string;
   /** Function to refresh the data */
@@ -695,6 +707,8 @@ declare module '@tanstack/react-table' {
     services?: ReadonlyMap<string, components['schemas']['ServiceDAG']>;
     /** The activity of the listed workflows, by file name. */
     activity?: ReadonlyMap<string, components['schemas']['DAGListActivity']>;
+    /** The slots that the listed workflows missed, by file name. */
+    missedSlots?: ReadonlyMap<string, components['schemas']['MissedSlots']>;
     isActivityExpanded?: (fileName: string) => boolean;
     onToggleActivity?: (fileName: string) => void;
     onOpenRun?: (
@@ -879,6 +893,9 @@ const defaultColumns = [
           data.dag.dag.labels ?? data.dag.dag.tags ?? []
         );
         const description = data.dag.dag.description;
+        const missedSlots = table.options.meta?.missedSlots?.get(
+          data.dag.fileName
+        );
 
         return (
           <div
@@ -965,6 +982,13 @@ const defaultColumns = [
                 backfill={data.dag.backfill}
                 workspace={data.dag.dag.workspace}
                 refresh={table.options.meta?.refreshFn}
+              />
+            )}
+
+            {missedSlots && (
+              <DAGMissedSlotsChip
+                fileName={data.dag.fileName}
+                missed={missedSlots}
               />
             )}
           </div>
@@ -1313,6 +1337,7 @@ const RunSortDisabledTooltip = () => (
 function DAGTable({
   dags = [],
   activity,
+  missedSlots,
   group = '', // Keep group prop if needed for external filtering/logic
   refreshFn,
   searchText,
@@ -1839,6 +1864,7 @@ function DAGTable({
       onOpenRun: openRun,
       services,
       activity: rowActivity,
+      missedSlots,
     },
   });
   // The peek steps through the workflows that the table shows, in their
@@ -2354,6 +2380,9 @@ function DAGTable({
                               isShown={isShown({ dag: dagRow.dag.fileName })}
                               service={services.get(dagRow.dag.fileName)}
                               activity={cardActivity?.get(dagRow.dag.fileName)}
+                              missedSlots={missedSlots?.get(
+                                dagRow.dag.fileName
+                              )}
                               showActivity={cardActivity !== undefined}
                               className="ml-2"
                             />
@@ -2401,6 +2430,7 @@ function DAGTable({
                     isShown={isShown({ dag: dagRow.dag.fileName })}
                     service={services.get(dagRow.dag.fileName)}
                     activity={cardActivity?.get(dagRow.dag.fileName)}
+                    missedSlots={missedSlots?.get(dagRow.dag.fileName)}
                     showActivity={cardActivity !== undefined}
                     showGroup={!groupByGroup}
                   />

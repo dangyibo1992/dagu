@@ -28,7 +28,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/dagsettings"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
-	"github.com/dagucloud/dagu/v2/internal/incident"
 	"github.com/dagucloud/dagu/v2/internal/intake"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/launcher"
@@ -144,7 +143,6 @@ type Scheduler struct {
 	backfillNotifier backfillNotifier
 	// backfillSummaries queues the ended backfills whose summary is sent.
 	backfillSummaries chan *backfill.Record
-	incidentMonitor   *chatbridge.NotificationMonitor
 	publicWebhooks    *publicwebhook.Service
 	// webhooks are the webhooks of the scheduler's project, nil when it
 	// keeps none. A unit's are relayed by the scheduler it runs in, which
@@ -229,10 +227,6 @@ type Dependencies struct {
 	NotificationConnections broker.Connections
 	NotificationState       chatbridge.StateStore
 	NewNotificationLease    func() chatbridge.Lease
-	IncidentStore           incident.Store
-	IncidentState           chatbridge.StateStore
-	NewIncidentLease        func() chatbridge.Lease
-	LicenseManager          *license.Manager
 	// Webhooks, PublicWebhookStore, and CloudCredentials enable public
 	// webhook URLs; the feature is off unless all are set. A unit's
 	// Webhooks alone puts its project's public URLs in the relay of the
@@ -357,7 +351,6 @@ func newWithScope(cfg *config.Config, deps Dependencies, sc scope) (*Scheduler, 
 	scheduler.events = deps.EventService
 	if deps.EventService != nil {
 		scheduler.notificationMonitor = newNotificationMonitor(cfg, deps, sc.projectID, scheduler.projectName(), sc.displayName)
-		scheduler.incidentMonitor = newIncidentMonitor(cfg, deps, sc.projectID, scheduler.projectName())
 		scheduler.restartScanner.events = deps.EventService
 		if scheduler.backfills != nil {
 			scheduler.restartScanner.onRunEnd = scheduler.wakeBackfills
@@ -1128,10 +1121,6 @@ func (s *Scheduler) startUnit(ctx context.Context, wg *sync.WaitGroup, state *st
 	})
 
 	wg.Go(func() {
-		s.startIncidentMonitor(ctx)
-	})
-
-	wg.Go(func() {
 		s.startPublicWebhooks(ctx)
 	})
 
@@ -1198,12 +1187,6 @@ func (s *Scheduler) BootstrapMonitors(ctx context.Context) error {
 			return fmt.Errorf("bootstrap notification monitor: %w", err)
 		}
 	}
-
-	if s.incidentMonitor != nil {
-		if err := s.incidentMonitor.Bootstrap(ctx); err != nil {
-			return fmt.Errorf("bootstrap incident monitor: %w", err)
-		}
-	}
 	return nil
 }
 
@@ -1212,13 +1195,6 @@ func (s *Scheduler) startNotificationMonitor(ctx context.Context) {
 		return
 	}
 	s.notificationMonitor.Run(ctx)
-}
-
-func (s *Scheduler) startIncidentMonitor(ctx context.Context) {
-	if s.incidentMonitor == nil {
-		return
-	}
-	s.incidentMonitor.Run(ctx)
 }
 
 func (s *Scheduler) startPublicWebhooks(ctx context.Context) {

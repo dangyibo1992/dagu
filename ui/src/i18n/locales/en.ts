@@ -37,9 +37,6 @@ export const baseEnglish = {
   'Single sign-on': 'Single sign-on',
   'Sign in through your organization’s identity provider.':
     'Sign in through your organization’s identity provider.',
-  'Incident routing': 'Incident routing',
-  'Open and resolve incidents when workflows fail.':
-    'Open and resolve incidents when workflows fail.',
   'License status updated.': 'License status updated.',
   Included: 'Included',
   'Setup guide': 'Setup guide',
@@ -268,8 +265,6 @@ export const baseEnglish = {
   Actor: 'Actor',
   Add: 'Add',
   'Add "': 'Add "',
-  'Add an incident connection before configuring routing.':
-    'Add an incident connection before configuring routing.',
   'Add another route': 'Add another route',
   'Add channel': 'Add channel',
   'Add connection': 'Add connection',
@@ -478,10 +473,6 @@ export const baseEnglish = {
   Connection: 'Connection',
   'Connection disabled': 'Connection disabled',
   Connections: 'Connections',
-  'Connections are configured once, then selected by project or workflow incident routing.':
-    'Connections are configured once, then selected by project or workflow incident routing.',
-  'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
-    'Connections are configured once, then selected by Global, workspace, or workflow incident routing.',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Continue scanning',
   'Coordinator Service': 'Coordinator Service',
@@ -535,7 +526,6 @@ export const baseEnglish = {
   D: 'D',
   DAG: 'DAG',
   'DAG default': 'DAG default',
-  'Workflow incidents': 'Workflow incidents',
   'Workflow name': 'Workflow name',
   'DAG name filter': 'DAG name filter',
   'DAG Name Override (optional)': 'DAG Name Override (optional)',
@@ -600,8 +590,6 @@ export const baseEnglish = {
   'Delete all missing items': 'Delete all missing items',
   'Delete destination': 'Delete destination',
   'Delete entry': 'Delete entry',
-  'Delete incident connection': 'Delete incident connection',
-  'Delete incident connection?': 'Delete incident connection?',
   'Add your secrets to the new profile after copying.':
     'Add your secrets to the new profile after copying.',
   'Copy profile': 'Copy profile',
@@ -736,7 +724,6 @@ export const baseEnglish = {
   Event: 'Event',
   'Event Feed': 'Event Feed',
   Events: 'Events',
-  'Events API v2 routing key': 'Events API v2 routing key',
   'Events:': 'Events:',
   Example: 'Example',
   'Example Request': 'Example Request',
@@ -750,8 +737,6 @@ export const baseEnglish = {
   'Execution history was not found.': 'Execution history was not found.',
   'Execution:': 'Execution:',
   Executions: 'Executions',
-  'Existing open incidents still resolve when the workflow recovers.':
-    'Existing open incidents still resolve when the workflow recovers.',
   'exit codes:': 'exit codes:',
   'Expand All': 'Expand All',
   'Expand graph': 'Expand graph',
@@ -795,8 +780,6 @@ export const baseEnglish = {
   'Filter by workflow name...': 'Filter by workflow name...',
   'Filter outputs by key or value...': 'Filter outputs by key or value...',
   Filters: 'Filters',
-  'Final failures open incidents. Later successful runs resolve them.':
-    'Final failures open incidents. Later successful runs resolve them.',
   Finished: 'Finished',
   'Finished submitting requests': 'Finished submitting requests',
   'Finished:': 'Finished:',
@@ -901,12 +884,6 @@ export const baseEnglish = {
   'in use': 'in use',
   'in:': 'in:',
   Inactive: 'Inactive',
-  'Incident Connections': 'Incident Connections',
-  'Incident Routing': 'Incident Routing',
-  'Incident routing mode': 'Incident routing mode',
-  Incidents: 'Incidents',
-  'Incidents open only after automatic retries are exhausted. Recovery resolves the same incident.':
-    'Incidents open only after automatic retries are exhausted. Recovery resolves the same incident.',
   'Incoming webhook URL': 'Incoming webhook URL',
   'Individual secrets that DAGs reference with':
     'Individual secrets that DAGs reference with',
@@ -963,8 +940,6 @@ export const baseEnglish = {
   'Loading diff...': 'Loading diff...',
   'Loading event feed...': 'Loading event feed...',
   'Loading image preview...': 'Loading image preview...',
-  'Loading incident connections': 'Loading incident connections',
-  'Loading incident routing': 'Loading incident routing',
   'Loading labels...': 'Loading labels...',
   'Loading log output...': 'Loading log output...',
   'Loading logs...': 'Loading logs...',
@@ -1110,8 +1085,6 @@ export const baseEnglish = {
   'Requesting changes…': 'Requesting changes…',
   '{step} and the steps that depend on it run again with your feedback. This task reopens afterward.':
     '{step} and the steps that depend on it run again with your feedback. This task reopens afterward.',
-  'No incident connections configured.': 'No incident connections configured.',
-  'No incident connections selected.': 'No incident connections selected.',
   'No inherited route is configured for this workflow.':
     'No inherited route is configured for this workflow.',
   'No instances': 'No instances',
@@ -1122,7 +1095,6 @@ export const baseEnglish = {
   'No matching Wiki pages': 'No matching Wiki pages',
   'No messages recorded': 'No messages recorded',
   'No named workspace grants': 'No named workspace grants',
-  'No new incidents from this scope.': 'No new incidents from this scope.',
   'No outputs available': 'No outputs available',
   'No outputs collected': 'No outputs collected',
   'No outputs match your filter': 'No outputs match your filter',
@@ -1838,7 +1810,6 @@ export const baseEnglish = {
   'Remote Nodes': 'Remote Nodes',
   Remove: 'Remove',
   'Remove this run from the queue': 'Remove this run from the queue',
-  'Remove incident connection': 'Remove incident connection',
   'Remove the license from this machine and return to community mode.':
     'Remove the license from this machine and return to community mode.',
   'Remove this workflow override and inherit the project notification rules?':
@@ -2045,7 +2016,6 @@ export const baseEnglish = {
   selected: 'selected',
   'selected DAG run': 'selected DAG run',
   'Selected workspaces': 'Selected workspaces',
-  'Send Incidents To': 'Send Incidents To',
   'Send notifications when this workflow is':
     'Send notifications when this workflow is',
   'Send test': 'Send test',
@@ -2174,8 +2144,6 @@ export const baseEnglish = {
   'System Status': 'System Status',
   target: 'target',
   'Target DAG': 'Target DAG',
-  "Remove this workflow's incident routing and use the inherited routing instead?":
-    "Remove this workflow's incident routing and use the inherited routing instead?",
   'Callers using the current token lose access as soon as a new one is generated.':
     'Callers using the current token lose access as soon as a new one is generated.',
   'Requests signed with the current secret are rejected as soon as a new one is generated.':
@@ -2506,7 +2474,6 @@ export const baseEnglish = {
     'Save & Run saves your edits and runs them. Run anyway runs the last saved version, without your edits.',
   'Run one of the example workflows from the {link} to see activity here.':
     'Run one of the example workflows from the {link} to see activity here.',
-  'Send incidents': 'Send incidents',
   'Showing {visible} of {total} lines': 'Showing {visible} of {total} lines',
   'Start a workflow from the {link} to see activity here.':
     'Start a workflow from the {link} to see activity here.',
@@ -2863,13 +2830,8 @@ export const baseEnglish = {
   'Delete {count} sync items': 'Delete {count} sync items',
   'Update {item}': 'Update {item}',
   'Publish {item}': 'Publish {item}',
-  'Leave blank to keep existing routing key':
-    'Leave blank to keep existing routing key',
-  'Paste routing key': 'Paste routing key',
   'Leave blank to keep existing webhook URL':
     'Leave blank to keep existing webhook URL',
-  'Paste SolarWinds incoming webhook URL':
-    'Paste SolarWinds incoming webhook URL',
   'Click to update status': 'Click to update status',
   '(unchanged)': '(unchanged)',
   'Next run': 'Next run',

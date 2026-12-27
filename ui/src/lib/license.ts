@@ -44,12 +44,6 @@ export const licensedFeatures = [
     description: 'Sign in through your organization’s identity provider.',
     href: 'https://docs.dagu.sh/server-admin/authentication/oidc',
   },
-  {
-    id: 'incidents',
-    title: 'Incident routing',
-    description: 'Open and resolve incidents when workflows fail.',
-    href: '/incident-policies',
-  },
 ] as const;
 
 export type LicensedFeature = (typeof licensedFeatures)[number]['id'];
@@ -92,10 +86,7 @@ export function hasLicensedFeature(
   license: LicenseStatus,
   feature: LicensedFeature
 ): boolean {
-  return (
-    hasActiveLicense(license) &&
-    (feature === 'incidents' || license.features.includes(feature))
-  );
+  return hasActiveLicense(license) && license.features.includes(feature);
 }
 
 export function licensePlanName(license: LicenseStatus): string {

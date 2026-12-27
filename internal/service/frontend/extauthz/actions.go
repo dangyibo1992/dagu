@@ -23,11 +23,11 @@ const (
 	// matching lines of any of them.
 	ActionWorkflowsSearch Action = "workflows.search"
 	// ActionWorkflowsRead reads one workflow: its definition, settings,
-	// webhook, notifications, incident policy and schedule slots.
+	// webhook, notifications and schedule slots.
 	ActionWorkflowsRead Action = "workflows.read"
 	// ActionWorkflowsWrite creates, edits, renames, deletes or pins one
 	// workflow, validates its definition, or changes its settings, webhook,
-	// notifications or incident policy. Asked on a library workflow, it
+	// or notifications. Asked on a library workflow, it
 	// changes the definition that every project runs.
 	//
 	// It sets the commands the workflow runs, on its schedule too, and the
@@ -130,10 +130,6 @@ const (
 	// ActionNotificationsWrite changes, tests or connects notification
 	// channels, routes and settings.
 	ActionNotificationsWrite Action = "notifications.write"
-	// ActionIncidentsRead reads incident policies and providers.
-	ActionIncidentsRead Action = "incidents.read"
-	// ActionIncidentsWrite changes incident policies and providers.
-	ActionIncidentsWrite Action = "incidents.write"
 	// ActionBaseConfigRead reads the base configuration of workflows.
 	ActionBaseConfigRead Action = "base_config.read"
 	// ActionBaseConfigWrite changes the base configuration, which every

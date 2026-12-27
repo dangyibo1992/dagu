@@ -1570,7 +1570,7 @@ describe('WorkspaceCanvas', () => {
   });
 
   describe('panel link', () => {
-    // The old /wiki, /incidents, /notifications and /webhook routes redirect
+    // The old /wiki, /notifications and /webhook routes redirect
     // here: the Workflow panel on a tab, or a launcher panel.
     it('opens the Workflow panel once and keeps the tab', () => {
       const openWorkflowPanel = vi.fn();

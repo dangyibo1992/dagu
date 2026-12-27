@@ -123,15 +123,6 @@ vi.mock('../pages/event-logs', () => ({
 }));
 vi.mock('../pages/git-sync', () => ({ default: () => <h1>Git Sync</h1> }));
 vi.mock('../pages/home', () => ({ default: () => <h1>Home</h1> }));
-vi.mock('../pages/incident-policies', () => ({
-  default: () => <h1>Incident Routing</h1>,
-}));
-vi.mock('../pages/incident-providers', () => ({
-  default: () => <h1>Incident Connections</h1>,
-}));
-vi.mock('../pages/incidents', () => ({
-  default: () => <h1>Incidents</h1>,
-}));
 vi.mock('../pages/integrations', () => ({
   default: () => <h1>Integrations</h1>,
 }));
@@ -463,21 +454,21 @@ describe('App license routing', () => {
     renderAt(path);
 
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
-    expect(
-      screen.queryByRole('heading', { name: 'Incident routing' })
-    ).not.toBeInTheDocument();
   });
 
-  it('keeps incident management routes behind an active license', async () => {
-    renderAt('/incidents');
+  it.each(['/incidents', '/incident-policies', '/incident-providers'])(
+    'does not expose the removed route %s',
+    async (path) => {
+      renderAt(path);
 
-    await waitFor(() => {
-      expect(screen.getByText('Page not found')).toBeVisible();
-    });
-    expect(
-      screen.queryByRole('heading', { name: 'Incidents' })
-    ).not.toBeInTheDocument();
-  });
+      await waitFor(() => {
+        expect(screen.getByText('Page not found')).toBeVisible();
+      });
+      expect(
+        screen.queryByRole('heading', { name: 'Incidents' })
+      ).not.toBeInTheDocument();
+    }
+  );
 
   it('does not show the local license while a remote status is pending', async () => {
     const config = makeConfig({ remoteNodes: 'local,remote' });
@@ -515,10 +506,10 @@ describe('App license routing', () => {
       },
     });
 
-    renderAt('/incidents');
+    renderAt('/audit-logs');
 
     expect(
-      await screen.findByRole('heading', { name: 'Incidents' })
+      await screen.findByRole('heading', { name: 'Audit Logs' })
     ).toBeVisible();
     expect(useQueryMock).toHaveBeenCalledWith(
       '/license/status',

@@ -13,7 +13,7 @@ import {
 } from 'react-router-dom';
 import { SWRConfig, mutate as globalMutate } from 'swr';
 
-import { hasActiveLicense, type LicensedFeature } from '@/lib/license';
+import type { LicensedFeature } from '@/lib/license';
 import { preloadedLazy } from '@/lib/preloadedLazy';
 
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -43,7 +43,7 @@ import {
   useIsAdmin,
 } from './contexts/AuthContext';
 import { Config, ConfigContext, useConfig } from './contexts/ConfigContext';
-import { useHasFeature, useLicense } from './hooks/useLicense';
+import { useHasFeature } from './hooks/useLicense';
 import { SchemaProvider } from './contexts/SchemaContext';
 import { SearchStateProvider } from './contexts/SearchStateContext';
 import {
@@ -123,13 +123,6 @@ const WikiPage = React.lazy(() => import('./pages/wiki'));
 const EventLogsPage = React.lazy(() => import('./pages/event-logs'));
 const GitSyncPage = React.lazy(() => import('./pages/git-sync'));
 const HomePage = React.lazy(() => import('./pages/home'));
-const IncidentPoliciesPage = React.lazy(
-  () => import('./pages/incident-policies')
-);
-const IncidentProvidersPage = React.lazy(
-  () => import('./pages/incident-providers')
-);
-const IncidentsPage = React.lazy(() => import('./pages/incidents'));
 const IntegrationsPage = React.lazy(() => import('./pages/integrations'));
 const ConnectionsPage = React.lazy(() => import('./pages/connections'));
 const ConnectionPage = React.lazy(
@@ -183,9 +176,6 @@ const STATIC_PAGE_TITLES = new Set([
   'Events',
   'Executions',
   'Git Sync',
-  'Incident Connections',
-  'Incident Routing',
-  'Incidents',
   'Nodes',
   'Notification Channels',
   'Notification Rules',
@@ -455,19 +445,6 @@ function LicensedRoute({
   const hasFeature = useHasFeature(feature);
   if (hasFeature) return children;
   return <NotFoundPage />;
-}
-
-function ActiveLicenseDeveloperElement({
-  children,
-  projectScoped,
-}: RoleElementProps): React.ReactElement {
-  const license = useLicense();
-  const licensed = hasActiveLicense(license);
-  return (
-    <DeveloperElement projectScoped={projectScoped}>
-      {licensed ? children : <NotFoundPage />}
-    </DeveloperElement>
-  );
 }
 
 type LazyRouteErrorBoundaryProps = {
@@ -1215,32 +1192,6 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                               <NotificationChannelsElement>
                                                 <NotificationChannelsPage />
                                               </NotificationChannelsElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/incidents"
-                                            element={
-                                              <ActiveLicenseDeveloperElement>
-                                                <IncidentsPage />
-                                              </ActiveLicenseDeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/incident-providers"
-                                            element={
-                                              <ActiveLicenseDeveloperElement>
-                                                <IncidentProvidersPage />
-                                              </ActiveLicenseDeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/incident-policies"
-                                            element={
-                                              <ActiveLicenseDeveloperElement
-                                                projectScoped
-                                              >
-                                                <IncidentPoliciesPage />
-                                              </ActiveLicenseDeveloperElement>
                                             }
                                           />
                                           <Route

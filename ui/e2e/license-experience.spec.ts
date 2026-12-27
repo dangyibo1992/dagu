@@ -147,15 +147,7 @@ test('shows activation, benefits, and deactivation on desktop and mobile', async
     .click();
   await expect(mobileBadge).toHaveText('Community');
   await page.goto('/incidents');
-  await expect(
-    page.getByRole('heading', { name: 'Incident routing' })
-  ).toBeVisible();
-  await expect(
-    page.getByRole('link', { name: 'Start free trial' })
-  ).toHaveAttribute('href', '/settings#monitoring');
-  await expect(
-    page.getByRole('link', { name: 'Activate a key' })
-  ).toHaveAttribute('href', '/settings#activate');
+  await expect(page.getByText('Page not found')).toBeVisible();
 });
 
 test('connects a community server with the trial through Dagu Console', async ({
@@ -405,7 +397,7 @@ test('shows a license that needs attention in the sidebar and on the page', asyn
   );
 });
 
-test('gives non-admins status and administrator guidance', async ({ page }) => {
+test('shows non-admins status without incident management', async ({ page }) => {
   const stack = await loadStack();
   await page.route('**/api/v1/license/status*', (route) =>
     route.fulfill({ json: community })
@@ -419,9 +411,7 @@ test('gives non-admins status and administrator guidance', async ({ page }) => {
   });
   await loginViaUI(page, stack.auth.adminUsername, stack.auth.adminPassword);
   await page.goto('/incidents');
-  const guidance =
-    'Ask your administrator to manage the license and available features.';
-  await expect(page.getByText(guidance)).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'Start free trial' })
   ).toHaveCount(0);

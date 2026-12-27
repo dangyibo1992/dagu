@@ -236,7 +236,6 @@ describe('round trip', () => {
         null,
         'overview',
         'wiki',
-        'incidents',
         'notifications',
       ] as const),
       popout: null,

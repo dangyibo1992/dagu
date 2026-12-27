@@ -38,9 +38,6 @@ export const baseChinese = {
   'Single sign-on': '单点登录',
   'Sign in through your organization’s identity provider.':
     '通过组织的身份提供商登录。',
-  'Incident routing': '事件路由',
-  'Open and resolve incidents when workflows fail.':
-    '在工作流失败时创建并处理事件。',
   'License status updated.': '许可证状态已更新。',
   Included: '已包含',
   'Setup guide': '设置指南',
@@ -261,8 +258,6 @@ export const baseChinese = {
   Actor: '执行者',
   Add: '添加',
   'Add "': '添加 "',
-  'Add an incident connection before configuring routing.':
-    '在配置路由之前，请先添加事件连接。',
   'Add another route': '添加另一个路由',
   'Add channel': '添加频道',
   'Add connection': '添加连接',
@@ -470,10 +465,6 @@ export const baseChinese = {
   Connection: '连接',
   'Connection disabled': '连接已禁用',
   Connections: '连接',
-  'Connections are configured once, then selected by project or workflow incident routing.':
-    '连接只需配置一次，随后通过项目或工作流事件路由进行选择。',
-  'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
-    '连接只需配置一次，随后通过全局、工作区或工作流事件路由进行选择。',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': '继续扫描',
   'Coordinator Service': '协调服务',
@@ -528,7 +519,6 @@ export const baseChinese = {
   D: 'D',
   DAG: 'DAG',
   'DAG default': 'DAG 默认',
-  'Workflow incidents': '工作流事故',
   'Workflow name': '工作流名称',
   'DAG name filter': 'DAG 名称筛选',
   'DAG Name Override (optional)': 'DAG 名称覆盖（可选）',
@@ -592,8 +582,6 @@ export const baseChinese = {
   'Delete all missing items': '删除所有缺失项',
   'Delete destination': '删除目标',
   'Delete entry': '删除条目',
-  'Delete incident connection': '删除事件连接',
-  'Delete incident connection?': '删除事件连接？',
   'Add your secrets to the new profile after copying.':
     '复制后，请将密钥添加到新配置中。',
   'Copy profile': '复制配置文件',
@@ -722,7 +710,6 @@ export const baseChinese = {
   Event: '事件',
   'Event Feed': '事件流',
   Events: '事件',
-  'Events API v2 routing key': 'Events API v2 路由键',
   'Events:': '事件：',
   Example: '示例',
   'Example Request': '请求示例',
@@ -736,8 +723,6 @@ export const baseChinese = {
   'Execution history was not found.': '未找到执行历史。',
   'Execution:': '执行:',
   Executions: '执行',
-  'Existing open incidents still resolve when the workflow recovers.':
-    '当工作流恢复时，现有的未解决事件仍会解决。',
   'exit codes:': '退出代码:',
   'Expand All': '展开全部',
   'Expand graph': '展开图',
@@ -780,8 +765,6 @@ export const baseChinese = {
   'Filter by workflow name...': '按工作流名称筛选...',
   'Filter outputs by key or value...': '按键或值筛选输出...',
   Filters: '筛选器',
-  'Final failures open incidents. Later successful runs resolve them.':
-    '最终失败会开启事件。后续成功的运行会解决它们。',
   Finished: '已完成',
   'Finished submitting requests': '请求提交完成',
   'Finished:': '已完成:',
@@ -886,12 +869,6 @@ export const baseChinese = {
   'in use': '使用中',
   'in:': '输入:',
   Inactive: '未激活',
-  'Incident Connections': '事件连接',
-  'Incident Routing': '事件路由',
-  'Incident routing mode': '事件路由模式',
-  Incidents: '事件',
-  'Incidents open only after automatic retries are exhausted. Recovery resolves the same incident.':
-    '事件仅在自动重试耗尽后开启。恢复操作将解决同一事件。',
   'Incoming webhook URL': '入站 Webhook URL',
   'Individual secrets that DAGs reference with': 'DAG 引用的独立密钥',
   Inherit: '继承',
@@ -947,8 +924,6 @@ export const baseChinese = {
   'Loading diff...': '正在加载差异...',
   'Loading event feed...': '正在加载事件流...',
   'Loading image preview...': '正在加载图像预览...',
-  'Loading incident connections': '正在加载事件连接',
-  'Loading incident routing': '正在加载事件路由',
   'Loading labels...': '正在加载标签...',
   'Loading log output...': '正在加载日志输出...',
   'Loading logs...': '正在加载日志...',
@@ -1082,8 +1057,6 @@ export const baseChinese = {
   'Requesting changes…': '正在请求修改…',
   '{step} and the steps that depend on it run again with your feedback. This task reopens afterward.':
     '{step} 及依赖它的步骤将根据你的反馈重新运行，之后此任务会重新打开。',
-  'No incident connections configured.': '未配置事件连接。',
-  'No incident connections selected.': '未选择事件连接。',
   'No inherited route is configured for this workflow.':
     '此工作流未配置继承的路由。',
   'No instances': '无实例',
@@ -1093,7 +1066,6 @@ export const baseChinese = {
   'No matching Wiki pages': '未找到匹配的百科页面',
   'No messages recorded': '未记录消息',
   'No named workspace grants': '无命名工作区授权',
-  'No new incidents from this scope.': '此范围内没有新事件。',
   'No outputs available': '无可用输出',
   'No outputs collected': '未收集输出',
   'No outputs match your filter': '没有输出匹配您的筛选条件',
@@ -1792,7 +1764,6 @@ export const baseChinese = {
   'Remote Nodes': '远程节点',
   Remove: '移除',
   'Remove this run from the queue': '从队列中移除此运行',
-  'Remove incident connection': '移除事件连接',
   'Remove the license from this machine and return to community mode.':
     '从此机器移除许可证并返回社区模式。',
   'Remove this workflow override and inherit the project notification rules?':
@@ -1989,7 +1960,6 @@ export const baseChinese = {
   selected: '已选择',
   'selected DAG run': '所选 DAG 运行',
   'Selected workspaces': '已选工作区',
-  'Send Incidents To': '发送事件至',
   'Send notifications when this workflow is':
     '当此工作流处于以下状态时发送通知',
   'Send test': '发送测试',
@@ -2117,8 +2087,6 @@ export const baseChinese = {
   'System Status': '系统状态',
   target: '目标',
   'Target DAG': '目标 DAG',
-  "Remove this workflow's incident routing and use the inherited routing instead?":
-    '移除此工作流的事件路由并改用继承的路由？',
   'Callers using the current token lose access as soon as a new one is generated.':
     '生成新令牌后，使用当前令牌的调用方将立即失去访问权限。',
   'Requests signed with the current secret are rejected as soon as a new one is generated.':
@@ -2437,7 +2405,6 @@ export const baseChinese = {
     '“保存并运行”会保存您的编辑并运行。“仍然运行”会运行最后保存的版本，不包含您的编辑。',
   'Run one of the example workflows from the {link} to see activity here.':
     '在{link}运行一个示例工作流，即可在此查看活动。',
-  'Send incidents': '发送事件',
   'Showing {visible} of {total} lines': '显示 {total} 行中的 {visible} 行',
   'Start a workflow from the {link} to see activity here.':
     '在{link}启动工作流，即可在此查看活动。',
@@ -2787,10 +2754,7 @@ export const baseChinese = {
   'Delete {count} sync items': '删除 {count} 个同步项',
   'Update {item}': '更新 {item}',
   'Publish {item}': '发布 {item}',
-  'Leave blank to keep existing routing key': '留空以保留现有路由密钥',
-  'Paste routing key': '粘贴路由密钥',
   'Leave blank to keep existing webhook URL': '留空以保留现有 Webhook URL',
-  'Paste SolarWinds incoming webhook URL': '粘贴 SolarWinds 传入 Webhook URL',
   'Click to update status': '单击以更新状态',
   '(unchanged)': '（不变）',
   'Next run': '下次运行',

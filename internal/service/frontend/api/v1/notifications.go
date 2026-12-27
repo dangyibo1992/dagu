@@ -529,15 +529,15 @@ func (a *API) requireChannelManagement(ctx context.Context) error {
 }
 
 // deliveryDetailsVisible reports whether the caller sees how a notification
-// channel or an incident provider delivers. While projects are on, only
+// channel delivers. While projects are on, only
 // admins do; other users see its name and type.
 func (a *API) deliveryDetailsVisible(ctx context.Context) bool {
 	return a.config == nil || !a.config.ProjectsEnabled || a.requireAdmin(ctx) == nil
 }
 
 // deliveryErrorsVisible reports whether the caller sees the error of a failed
-// test send to a saved channel or an incident provider. Only admins do, since
-// the error can name the channel's or the provider's URL.
+// test send to a saved channel. Only admins do, since
+// the error can name the channel's URL.
 func (a *API) deliveryErrorsVisible(ctx context.Context) bool {
 	return a.requireAdmin(ctx) == nil
 }

@@ -8,7 +8,7 @@ storage key from a pure helper, so that clearing the key does not import the
 activity hook or the connection UI.
 
 The workflow preload still includes the canvas, the overview and the tab
-strip. Wiki, notifications, incidents and backfills load when their active
+strip. Wiki, notifications and backfills load when their active
 tab renders. Existing access and schedule checks run before the tab renders.
 The connection picker checks a small provider map and requests the wizard only
 when opened. The save diff stays behind its existing dynamic import. Removing

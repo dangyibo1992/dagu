@@ -103,7 +103,6 @@ type Zone =
   | 'overview'
   | 'webhook'
   | 'notifications'
-  | 'incidents'
   | 'wiki';
 
 /**
@@ -161,7 +160,6 @@ function runPagePath(dagName: string, runId: string): string {
 const ZONE_TABS = {
   overview: 'Overview',
   notifications: 'Notifications',
-  incidents: 'Incidents',
   wiki: 'Wiki',
 } as const;
 
@@ -251,13 +249,6 @@ test.describe('workspace deep links', () => {
         to: '',
         query: { wtab: 'notifications', panel: null },
         zone: 'notifications',
-      },
-      {
-        rule: 'R10',
-        from: '/incidents',
-        to: '',
-        query: { wtab: 'incidents', panel: null },
-        zone: 'incidents',
       },
       {
         rule: 'R10',

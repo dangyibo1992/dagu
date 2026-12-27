@@ -68,12 +68,13 @@ func deriveExternalCheck(method, path string) externalCheck {
 // before any check.
 var externalOperations = map[string][]externalCheck{
 	// Workflows.
-	"ListDAGs":           {{extauthz.ActionWorkflowsList, scopeProject}},
-	"GetAllDAGLabels":    {{extauthz.ActionWorkflowsList, scopeProject}},
-	"GetAllDAGTags":      {{extauthz.ActionWorkflowsList, scopeProject}},
-	"GetDAGListActivity": {{extauthz.ActionWorkflowsList, scopeProject}},
-	"ListServiceDAGs":    {{extauthz.ActionWorkflowsList, scopeProject}},
-	"ListWebhooks":       {{extauthz.ActionWorkflowsList, scopeProject}},
+	"ListDAGs":              {{extauthz.ActionWorkflowsList, scopeProject}},
+	"GetAllDAGLabels":       {{extauthz.ActionWorkflowsList, scopeProject}},
+	"GetAllDAGTags":         {{extauthz.ActionWorkflowsList, scopeProject}},
+	"GetDAGListActivity":    {{extauthz.ActionWorkflowsList, scopeProject}},
+	"GetDAGListMissedSlots": {{extauthz.ActionWorkflowsList, scopeProject}},
+	"ListServiceDAGs":       {{extauthz.ActionWorkflowsList, scopeProject}},
+	"ListWebhooks":          {{extauthz.ActionWorkflowsList, scopeProject}},
 
 	"SearchDAGs":    {{extauthz.ActionWorkflowsSearch, scopeProject}},
 	"SearchDAGFeed": {{extauthz.ActionWorkflowsSearch, scopeProject}},
@@ -83,7 +84,6 @@ var externalOperations = map[string][]externalCheck{
 	"SearchDagMatches":    {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 	"GetDAGSettings":      {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 	"GetDAGNotifications": {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
-	"GetDAGIncidents":     {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 	"GetDAGWebhook":       {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 	"GetDAGWebhookPublic": {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
 	"GetDAGMissedSlots":   {{extauthz.ActionWorkflowsRead, scopeWorkflow}},
@@ -107,8 +107,6 @@ var externalOperations = map[string][]externalCheck{
 	"UpdateDAGNotifications":              {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
 	"DeleteDAGNotifications":              {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
 	"TestDAGNotifications":                {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
-	"UpdateDAGIncidents":                  {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
-	"DeleteDAGIncidents":                  {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
 	"CreateDAGWebhook":                    {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
 	"DeleteDAGWebhook":                    {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
 	"RegenerateDAGWebhookToken":           {{extauthz.ActionWorkflowsWrite, scopeWorkflow}},
@@ -346,19 +344,6 @@ var externalOperations = map[string][]externalCheck{
 	"CompleteNotificationConnectionAuthorization": {{extauthz.ActionNotificationsWrite, scopeProject}},
 	"ConfirmNotificationConnectionAuthorization":  {{extauthz.ActionNotificationsWrite, scopeProject}},
 	"CancelNotificationConnectionAuthorization":   {{extauthz.ActionNotificationsWrite, scopeProject}},
-
-	"ListIncidentPolicies":         {{extauthz.ActionIncidentsRead, scopeProject}},
-	"GetGlobalIncidentPolicies":    {{extauthz.ActionIncidentsRead, scopeProject}},
-	"GetWorkspaceIncidentPolicies": {{extauthz.ActionIncidentsRead, scopeProject}},
-	"ListIncidentProviders":        {{extauthz.ActionIncidentsRead, scopeProject}},
-	"GetIncidentProvider":          {{extauthz.ActionIncidentsRead, scopeProject}},
-
-	"UpdateGlobalIncidentPolicies":    {{extauthz.ActionIncidentsWrite, scopeProject}},
-	"UpdateWorkspaceIncidentPolicies": {{extauthz.ActionIncidentsWrite, scopeProject}},
-	"CreateIncidentProvider":          {{extauthz.ActionIncidentsWrite, scopeProject}},
-	"UpdateIncidentProvider":          {{extauthz.ActionIncidentsWrite, scopeProject}},
-	"DeleteIncidentProvider":          {{extauthz.ActionIncidentsWrite, scopeProject}},
-	"TestIncidentProvider":            {{extauthz.ActionIncidentsWrite, scopeProject}},
 
 	"GetBaseConfig":          {{extauthz.ActionBaseConfigRead, scopeProject}},
 	"GetWorkspaceBaseConfig": {{extauthz.ActionBaseConfigRead, scopeProject}},

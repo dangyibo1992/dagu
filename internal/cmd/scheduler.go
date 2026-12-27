@@ -106,7 +106,6 @@ func newScheduler(ctx *Context, deps scheduler.Dependencies, projects *persisfil
 	deps.LeaseReleases = ctx.Persistence.LeaseReleases
 	deps.DispatchTaskStore = ctx.Persistence.DispatchTaskStore
 	deps.WorkerHeartbeatStore = ctx.Persistence.WorkerHeartbeatStore
-	deps.LicenseManager = ctx.LicenseManager
 	deps.LibraryDAGRunRepository, deps.LibraryProcRepository = ctx.projectStores.LibraryRuns()
 	if projects != nil {
 		deps.LibraryDAG = libraryDAG(ctx)
@@ -174,7 +173,6 @@ func unitDependencies(ctx *Context, p project.Project, stores *persisfile.Projec
 	deps.PeriodStore = stores.PeriodStore
 	deps.BackfillStore = stores.BackfillStore
 	deps.WatchStore = stores.WatchStateStore
-	deps.LicenseManager = ctx.LicenseManager
 	deps.LibraryDAGRunRepository, deps.LibraryProcRepository = stores.LibraryRuns()
 	deps.LibraryDAG = libraryDAG(ctx)
 	deps.DAGRunLeaseStore = ownLeases(server.DAGRunLeaseStore, scope)

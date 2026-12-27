@@ -39,9 +39,6 @@ export const baseJapanese = {
   'Single sign-on': 'シングルサインオン',
   'Sign in through your organization’s identity provider.':
     '組織の認証プロバイダーでログインできます。',
-  'Incident routing': 'インシデントルーティング',
-  'Open and resolve incidents when workflows fail.':
-    'ワークフローの失敗に応じてインシデントを作成・解決します。',
   'License status updated.': 'ライセンス状態を更新しました。',
   Included: '利用可能',
   'Setup guide': '設定ガイド',
@@ -272,8 +269,6 @@ export const baseJapanese = {
   Actor: 'アクター',
   Add: '追加',
   'Add "': '「',
-  'Add an incident connection before configuring routing.':
-    'ルーティングを設定する前に、インシデント接続を追加してください。',
   'Add another route': '別のルートの追加',
   'Add channel': 'チャネルを追加',
   'Add connection': '接続を追加',
@@ -486,10 +481,6 @@ export const baseJapanese = {
   Connection: '接続',
   'Connection disabled': '接続が無効',
   Connections: '接続',
-  'Connections are configured once, then selected by project or workflow incident routing.':
-    '接続は一度設定され、その後プロジェクトまたはワークフローのインシデントルーティングによって選択されます。',
-  'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
-    '接続は一度設定され、その後グローバル、ワークスペース、またはワークフローのインシデントルーティングによって選択されます。',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'スキャンを続行',
   'Coordinator Service': 'コーディネーターサービス',
@@ -543,7 +534,6 @@ export const baseJapanese = {
   D: 'D',
   DAG: 'DAG',
   'DAG default': 'DAG デフォルト',
-  'Workflow incidents': 'ワークフローのインシデント',
   'Workflow name': 'ワークフロー名',
   'DAG name filter': 'DAG 名フィルター',
   'DAG Name Override (optional)': 'DAG 名のオーバーライド（任意）',
@@ -610,8 +600,6 @@ export const baseJapanese = {
   'Delete all missing items': 'すべての欠落項目を削除',
   'Delete destination': '送信先を削除',
   'Delete entry': 'エントリを削除',
-  'Delete incident connection': 'インシデント接続を削除',
-  'Delete incident connection?': 'インシデント接続を削除しますか？',
   'Add your secrets to the new profile after copying.':
     'コピー後、新しいプロファイルにシークレットを追加してください。',
   'Copy profile': 'プロファイルをコピー',
@@ -745,7 +733,6 @@ export const baseJapanese = {
   Event: 'イベント',
   'Event Feed': 'イベントフィード',
   Events: 'イベント',
-  'Events API v2 routing key': 'Events API v2 ルーティングキー',
   'Events:': 'イベント：',
   Example: '例',
   'Example Request': 'リクエストの例',
@@ -759,8 +746,6 @@ export const baseJapanese = {
   'Execution history was not found.': '実行履歴が見つかりませんでした。',
   'Execution:': '実行:',
   Executions: '実行',
-  'Existing open incidents still resolve when the workflow recovers.':
-    'ワークフローが回復すると、既存の未解決インシデントも解決されます。',
   'exit codes:': '終了コード:',
   'Expand All': 'すべて展開',
   'Expand graph': 'グラフを展開',
@@ -804,8 +789,6 @@ export const baseJapanese = {
   'Filter by workflow name...': 'ワークフロー名で絞り込み...',
   'Filter outputs by key or value...': 'キーまたは値で出力を絞り込み...',
   Filters: 'フィルター',
-  'Final failures open incidents. Later successful runs resolve them.':
-    '最終的な失敗はインシデントを開きます。後の成功した実行がそれらを解決します。',
   Finished: '完了',
   'Finished submitting requests': 'リクエストの送信が完了しました',
   'Finished:': '完了:',
@@ -912,12 +895,6 @@ export const baseJapanese = {
   'in use': '使用中',
   'in:': '入力:',
   Inactive: '無効',
-  'Incident Connections': 'インシデント接続',
-  'Incident Routing': 'インシデントルーティング',
-  'Incident routing mode': 'インシデントルーティングモード',
-  Incidents: 'インシデント',
-  'Incidents open only after automatic retries are exhausted. Recovery resolves the same incident.':
-    'インシデントは自動リトライが尽きた後にのみ開かれます。リカバリーは同じインシデントを解決します。',
   'Incoming webhook URL': '受信 Webhook URL',
   'Individual secrets that DAGs reference with':
     'DAG が参照する個別のシークレット',
@@ -974,8 +951,6 @@ export const baseJapanese = {
   'Loading diff...': '差分を読み込み中...',
   'Loading event feed...': 'イベントフィードを読み込み中...',
   'Loading image preview...': '画像プレビューを読み込み中...',
-  'Loading incident connections': 'インシデント接続を読み込み中',
-  'Loading incident routing': 'インシデントルーティングを読み込み中',
   'Loading labels...': 'ラベルを読み込み中...',
   'Loading log output...': 'ログ出力を読み込み中...',
   'Loading logs...': 'ログを読み込み中...',
@@ -1124,9 +1099,6 @@ export const baseJapanese = {
   'Requesting changes…': '修正を依頼中…',
   '{step} and the steps that depend on it run again with your feedback. This task reopens afterward.':
     '{step} とそれに依存するステップがフィードバックを受けて再実行され、その後このタスクが再び開きます。',
-  'No incident connections configured.':
-    'インシデント接続が設定されていません。',
-  'No incident connections selected.': 'インシデント接続が選択されていません。',
   'No inherited route is configured for this workflow.':
     'このワークフローに継承されたルートが設定されていません。',
   'No instances': 'インスタンスなし',
@@ -1137,8 +1109,6 @@ export const baseJapanese = {
   'No matching Wiki pages': '一致する Wiki ページなし',
   'No messages recorded': 'メッセージが記録されていません',
   'No named workspace grants': '名前付きワークスペース権限なし',
-  'No new incidents from this scope.':
-    'このスコープから新しいインシデントはありません。',
   'No outputs available': '出力が利用できません',
   'No outputs collected': '出力が収集されていません',
   'No outputs match your filter': 'フィルターに一致する出力はありません',
@@ -1858,7 +1828,6 @@ export const baseJapanese = {
   'Remote Nodes': 'リモートノード',
   Remove: '削除',
   'Remove this run from the queue': 'この実行をキューから削除',
-  'Remove incident connection': 'インシデント接続を削除',
   'Remove the license from this machine and return to community mode.':
     'このマシンからライセンスを削除し、コミュニティモードに戻ります。',
   'Remove this workflow override and inherit the project notification rules?':
@@ -2070,7 +2039,6 @@ export const baseJapanese = {
   selected: '選択済み',
   'selected DAG run': '選択された DAG 実行',
   'Selected workspaces': '選択されたワークスペース',
-  'Send Incidents To': 'インシデントの送信先',
   'Send notifications when this workflow is':
     'このワークフローが～の場合に通知を送信',
   'Send test': 'テストを送信',
@@ -2200,8 +2168,6 @@ export const baseJapanese = {
   'System Status': 'システムステータス',
   target: 'ターゲット',
   'Target DAG': 'ターゲット DAG',
-  "Remove this workflow's incident routing and use the inherited routing instead?":
-    'このワークフローのインシデントルーティングを削除し、継承したルーティングを使用しますか？',
   'Callers using the current token lose access as soon as a new one is generated.':
     '新しいトークンを生成すると、現在のトークンを使う呼び出し元はすぐにアクセスできなくなります。',
   'Requests signed with the current secret are rejected as soon as a new one is generated.':
@@ -2531,7 +2497,6 @@ export const baseJapanese = {
     '「保存して実行」は編集内容を保存して実行します。「そのまま実行」は編集内容を含めず、最後に保存したバージョンを実行します。',
   'Run one of the example workflows from the {link} to see activity here.':
     '{link}からサンプルワークフローを実行すると、ここにアクティビティが表示されます。',
-  'Send incidents': 'インシデントを送信',
   'Showing {visible} of {total} lines': '{total} 行中 {visible} 行を表示',
   'Start a workflow from the {link} to see activity here.':
     '{link}からワークフローを開始すると、ここにアクティビティが表示されます。',
@@ -2893,13 +2858,8 @@ export const baseJapanese = {
   'Delete {count} sync items': '同期項目を {count} 件削除',
   'Update {item}': '{item} を更新',
   'Publish {item}': '{item} を公開',
-  'Leave blank to keep existing routing key':
-    '既存のルーティングキーを維持するには空欄のままにしてください',
-  'Paste routing key': 'ルーティングキーを貼り付け',
   'Leave blank to keep existing webhook URL':
     '既存の Webhook URL を維持するには空欄のままにしてください',
-  'Paste SolarWinds incoming webhook URL':
-    'SolarWinds の受信 Webhook URL を貼り付け',
   'Click to update status': 'クリックしてステータスを更新',
   '(unchanged)': '（変更なし）',
   'Next run': '次の実行',
