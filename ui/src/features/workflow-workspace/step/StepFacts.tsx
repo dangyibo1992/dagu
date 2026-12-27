@@ -37,6 +37,7 @@ import PushBackHistory from '@/features/dags/components/common/PushBackHistory';
 import HarnessStepSummary from '@/features/dags/components/dag-details/HarnessStepSummary';
 import { LogStepMessage } from '@/features/dags/components/dag-details/LogStepMessage';
 import { isSubDAGRun } from '@/features/dags/hooks/useStepLogQuery';
+import { StepProgressPanel } from '@/features/dags/components/step-details/StepProgressPanel';
 import { useStepOutputs } from '@/features/visual-editor/api/useStepOutputs';
 import { runInputProvenance } from '@/features/visual-editor/run/inputProvenance';
 import { stepParticipation } from '@/features/visual-editor/run/stepRunInfo';
@@ -764,6 +765,15 @@ export function StepFacts({
       )}
 
       <ErrorCards node={node} />
+      {full && node.progressRevision && (
+        <StepProgressPanel
+          run={holder}
+          node={node}
+          onViewLog={() =>
+            (onOpenLogs ?? actions.openLogs)({ ...target, stream: 'stdout' })
+          }
+        />
+      )}
       <ConnectionFacts node={node} holder={holder} onOpenNodes={openNodes} />
       <TimingFacts node={node} />
       {full && <RepeatPolicy node={node} />}

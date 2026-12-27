@@ -317,11 +317,21 @@ export function DockProvider({ children }: { children: ReactNode }) {
     [details, artifactEnabled]
   );
   const loading = run.hasRun && !details;
-  const tabs = useMemo(() => dockTabsFor(facts, { loading }), [facts, loading]);
   const badges = useMemo(() => dockTabBadges(facts), [facts]);
 
   const runId = run.ref?.runId ?? null;
   const autoStep = auto && auto.runId === runId ? auto.step : null;
+  const step = url.step ?? autoStep?.step;
+  const stepProgress = !!(
+    step &&
+    !url.sub &&
+    !url.item &&
+    run.nodeByStep.get(step)?.progressRevision
+  );
+  const tabs = useMemo(
+    () => dockTabsFor(facts, { loading, stepProgress }),
+    [facts, loading, stepProgress]
+  );
   const tab = fallbackDockTab(
     chosenTab ??
       defaultDockTab({

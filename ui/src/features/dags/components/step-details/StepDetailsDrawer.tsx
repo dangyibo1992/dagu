@@ -9,6 +9,7 @@ import { ScrollText, X } from 'lucide-react';
 import React from 'react';
 import NodeStatusChip from '../common/NodeStatusChip';
 import { StepDetails } from './StepDetails';
+import { StepProgressPanel } from './StepProgressPanel';
 import type { RightPanelId } from '@/contexts/RightPanelContext';
 import { StepSideDrawer } from './StepSideDrawer';
 import { ForeachItemsSection, type OpenBodyStepLog } from './foreach';
@@ -99,6 +100,13 @@ function StepRuntimeSection({
             {errorMessage}
           </div>
         </div>
+      )}
+      {dagRun && node.progressRevision && (
+        <StepProgressPanel
+          run={dagRun}
+          node={node}
+          onViewLog={onViewLog && (() => onViewLog('stdout'))}
+        />
       )}
       {infoRows.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

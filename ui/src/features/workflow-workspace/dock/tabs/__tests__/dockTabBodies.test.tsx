@@ -364,10 +364,58 @@ describe('dock tab bodies', () => {
         'log',
         'nodes',
         'outputs',
+        'progress',
         'tasks',
         'timeline',
       ].sort()
     );
+  });
+
+  it('reads phases only after selecting Progress, follows run changes and links back to the log', async () => {
+    const job = (progressRevision: string) =>
+      run(
+        'run-1',
+        [node('job', NodeStatus.Running, { progressRevision })],
+        Status.Running
+      );
+    setLatest(job('v1'));
+    const view = renderDock(`/dags/${FILE_NAME}?step=job&dock=log`);
+    const route = '/dag-runs/{name}/{dagRunId}/steps/{stepName}/log';
+    expect(h.GET.mock.calls.map(([path]) => path)).not.toContain(route);
+    const respond = (current: number) => ({
+      data: {
+        content: '',
+        progress: {
+          attempt: 1,
+          latestAttempt: 1,
+          truncated: false,
+          phases: [
+            {
+              sequence: 1,
+              name: 'Verify',
+              status: 'running',
+              startedAt: '2026-01-15T02:00:00Z',
+              current,
+              total: 40,
+            },
+          ],
+        },
+      },
+    });
+    const reply = serve(server);
+    let count = 26;
+    h.GET.mockImplementation(async (...args: Parameters<typeof reply>) =>
+      args[0] === route ? respond(count) : reply(...args)
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Progress' }));
+    expect(await screen.findByText('65%')).toBeVisible();
+    count = 40;
+    setLatest(job('v2'));
+    view.refresh();
+    expect(await screen.findByText('100%')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'View log' }));
+    expect(propsOf('stepRun').target).toMatchObject({ step: 'job' });
+    expect(new URLSearchParams(location.search).get('dock')).toBe('log');
   });
 
   // parity:timeline-tab parity:run-tab-timeline parity:test-timeline parity:dup-3

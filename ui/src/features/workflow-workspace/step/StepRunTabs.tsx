@@ -268,7 +268,7 @@ function StepRunTabsView({
           fileName={data.fileName}
           dag={dag}
           step={step}
-          selectTab={followsRun ? setChosen : undefined}
+          selectTab={followsRun || shown === 'progress' ? setChosen : undefined}
         />
       </WorkspaceDataContext.Provider>
     );

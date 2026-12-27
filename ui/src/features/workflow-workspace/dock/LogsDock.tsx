@@ -413,11 +413,11 @@ export function LogsDock({
                     run={run}
                     fileName={fileName}
                     dag={dag}
-                    // Only the output and the history are about the step: the
-                    // other tabs read the URL, and the run tabs have no step
-                    // scope in this panel.
+                    // The other tabs read the URL or show the whole run.
                     step={
-                      shown === 'outputs' || shown === 'history'
+                      shown === 'outputs' ||
+                      shown === 'history' ||
+                      shown === 'progress'
                         ? (step ?? undefined)
                         : undefined
                     }

@@ -38,6 +38,7 @@ import { HumanTasksTab } from '@/features/dags/components/human-task/HumanTasksT
 import TimelineChart from '@/features/dags/components/visualization/TimelineChart';
 import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
 import { isSubDAGRun } from '@/features/dags/hooks/useStepLogQuery';
+import { StepProgressPanel } from '@/features/dags/components/step-details/StepProgressPanel';
 import { useStepOutputs } from '@/features/visual-editor/api/useStepOutputs';
 import { isRunActive } from '@/features/visual-editor/run/stepRunInfo';
 import { useCaptureStepOutputs } from '@/features/visual-editor/run/useCaptureStepOutputs';
@@ -129,6 +130,27 @@ function runTab(
   RunTab.displayName = name;
   return RunTab;
 }
+
+/** Only the selected step can expose a progress tab. */
+export const ProgressTab = runTab(function ProgressBody({
+  run,
+  details,
+  step,
+  selectTab,
+}) {
+  const hidden = useDockHidden();
+  const node = step && run.nodeByStep.get(step);
+  if (!node || hidden) return null;
+  return (
+    <div className={SCROLL}>
+      <StepProgressPanel
+        run={details}
+        node={node}
+        onViewLog={() => selectTab?.('log')}
+      />
+    </div>
+  );
+}, 'ProgressTab');
 
 /**
  * The timeline of a run. Child rows open on the sub-run stack of the

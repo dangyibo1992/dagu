@@ -32,6 +32,7 @@ import React from 'react';
 import { components, NodeStatus, Status } from '../../../../api/v1/schema';
 import { useCanExecuteForWorkspace } from '../../../../contexts/AuthContext';
 import { useRemoteNode } from '../../../../contexts/RemoteNodeContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { useClient } from '../../../../hooks/api';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import LabeledItem from '@/components/ui/labeled-item';
@@ -135,6 +136,7 @@ function DAGRunActions({
 }: Props) {
   const { ts } = useI18n();
   const remoteNode = useRemoteNode();
+  const project = useRequestProject();
   // Stop, Retry, Reject, and Dequeue take the operator role where the run
   // belongs.
   const canExecute = useCanExecuteForWorkspace(dagRun?.workspace);
@@ -225,8 +227,12 @@ function DAGRunActions({
   }, [client, dagRun?.dagRunId, isRetryModal, name, remoteNode]);
 
   const { isWaiting, waitingApprovalNodes } = getManualActionState(dagRun);
-  const waitingApprovalStepName = waitingApprovalNodes[0]?.step.name;
-  const hasWaitingApprovals = Boolean(waitingApprovalStepName);
+  const waitingApproval = waitingApprovalNodes[0];
+  const hasWaitingApprovals = Boolean(waitingApproval);
+  // A dialog for a previous run must not reopen for a different target.
+  React.useEffect(() => {
+    setIsRejectModal(false);
+  }, [project, remoteNode, name, dagRun?.dagRunId, hasWaitingApprovals]);
   const terminateDetails = getDAGRunTerminateActionDetails(dagRun, {
     isRootLevel,
     copy: {
@@ -836,13 +842,14 @@ function DAGRunActions({
           </ConfirmModal>
         </I18nProps>
 
-        {waitingApprovalStepName && (
+        {waitingApproval && (
           <RejectDAGRunDialog
             open={isRejectModal}
             onOpenChange={setIsRejectModal}
             dagName={name}
             dagRunId={dagRun.dagRunId}
-            stepName={waitingApprovalStepName}
+            stepName={waitingApproval.step.name}
+            iteration={waitingApproval.approvalIteration ?? 0}
             onSettled={reloadData}
           />
         )}

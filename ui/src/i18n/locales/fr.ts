@@ -790,6 +790,10 @@ export const baseFrench = {
   failed: 'en échec',
   Failed: 'En échec',
   'Failed audit entries': 'Entrées d’audit en échec',
+  'Failed to complete the human task.':
+    'Impossible de terminer la tâche humaine.',
+  'Failed to push back the human task.':
+    'Impossible de renvoyer la tâche humaine.',
   'Failed to load DAG run details':
     'Impossible de charger les détails de l’exécution',
   'Failed to load DAG spec:':

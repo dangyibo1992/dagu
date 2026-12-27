@@ -752,6 +752,8 @@ export const baseChinese = {
   failed: '失败',
   Failed: '失败',
   'Failed audit entries': '失败的审计条目',
+  'Failed to complete the human task.': '无法完成人工任务。',
+  'Failed to push back the human task.': '无法退回人工任务。',
   'Failed to load DAG run details': '加载 DAG 运行详情失败',
   'Failed to load DAG spec:': '加载 DAG 规范失败：',
   'Failed to load data': '加载数据失败',

@@ -776,6 +776,8 @@ export const baseJapanese = {
   failed: '失敗',
   Failed: '失敗',
   'Failed audit entries': '失敗した監査エントリ',
+  'Failed to complete the human task.': '人間タスクを完了できませんでした。',
+  'Failed to push back the human task.': '人間タスクを差し戻せませんでした。',
   'Failed to load DAG run details': 'DAG 実行の詳細を読み込めませんでした',
   'Failed to load DAG spec:': 'DAG 仕様の読み込みに失敗しました：',
   'Failed to load data': 'データの読み込みに失敗しました',

@@ -80,6 +80,11 @@ export type Config = {
   proxyEnabled: boolean;
   proxyButtonLabel: string;
   terminalEnabled: boolean;
+  /**
+   * Whether that shell, on at the server, is closed to this page because the
+   * page came through the tunnel without tunnel.allow_terminal.
+   */
+  tunnelBlocksTerminal?: boolean;
   gitSyncEnabled: boolean;
   /** Whether the server's experimental_connections switch is on. */
   connectionsEnabled?: boolean;

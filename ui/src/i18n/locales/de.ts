@@ -783,6 +783,10 @@ export const baseGerman = {
   failed: 'fehlgeschlagen',
   Failed: 'Fehlgeschlagen',
   'Failed audit entries': 'Fehlgeschlagene Prüfeinträge',
+  'Failed to complete the human task.':
+    'Benutzeraufgabe konnte nicht abgeschlossen werden.',
+  'Failed to push back the human task.':
+    'Benutzeraufgabe konnte nicht zurückgegeben werden.',
   'Failed to load DAG run details': 'Laufdetails konnten nicht geladen werden',
   'Failed to load DAG spec:': 'DAG-Definition konnte nicht geladen werden:',
   'Failed to load data': 'Daten konnten nicht geladen werden',

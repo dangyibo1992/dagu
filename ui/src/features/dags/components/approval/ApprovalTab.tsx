@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Ban, Check, RotateCcw } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
 import { RejectDAGRunDialog } from '@/features/dag-runs/components/common/RejectDAGRunDialog';
 import { useClient } from '@/hooks/api';
@@ -28,7 +29,7 @@ interface ApprovalTabProps {
    * from the next one.
    */
   bare?: boolean;
-  /** Called after an approval or a push back reached the server. */
+  /** Refresh after a decision, or after closing a refused review. */
   onChanged?: () => void;
 }
 
@@ -126,7 +127,22 @@ function ApprovalCard({
   );
 }
 
-export function ApprovalTab({
+export function ApprovalTab(props: ApprovalTabProps) {
+  const { dagRun, dagName, stepName } = props;
+  const key = JSON.stringify([
+    useRequestProject(),
+    useRemoteNode(),
+    dagName,
+    dagRun.rootDAGRunName,
+    dagRun.rootDAGRunId,
+    dagRun.dagRunId,
+    stepName,
+  ]);
+  // Discard a review on navigation, but keep it through a live status refresh.
+  return <RunApprovalTab key={key} {...props} />;
+}
+
+function RunApprovalTab({
   dagRun,
   dagName,
   stepName,
@@ -140,7 +156,8 @@ export function ApprovalTab({
     node: NodeData;
     action: 'approve' | 'retry';
   } | null>(null);
-  const [rejectStep, setRejectStep] = useState<string | null>(null);
+  const [rejectNode, setRejectNode] = useState<NodeData | null>(null);
+  const refused = useRef(false);
 
   const { waitingApprovalNodes } = getManualActionState(dagRun);
   const waitingNodes =
@@ -161,18 +178,30 @@ export function ApprovalTab({
     ...(isSubRun ? { subDAGRunId: dagRun.dagRunId } : {}),
   });
 
+  // Use the result the person actually reviewed, even if the step ran again.
+  const reviewParams = (node: NodeData) => ({
+    path: getPathParams(node.step.name),
+    query: { remoteNode, expectedIteration: node.approvalIteration ?? 0 },
+  });
+
+  const closeReview = () => {
+    setReviewState(null);
+    if (refused.current) {
+      refused.current = false;
+      onChanged?.();
+    }
+  };
+
   const handleApprove = async (inputs: Record<string, string>) => {
     if (!reviewState) return;
     const endpoint = isSubRun
       ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/approve'
       : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/approve';
     const { error } = await client.POST(endpoint, {
-      params: {
-        path: getPathParams(reviewState.node.step.name),
-        query: { remoteNode },
-      },
+      params: reviewParams(reviewState.node),
       body: { inputs: Object.keys(inputs).length > 0 ? inputs : undefined },
     });
+    refused.current = !!error;
     if (error) throw new Error(error.message || 'Failed to approve step');
     onChanged?.();
   };
@@ -183,17 +212,15 @@ export function ApprovalTab({
       ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/push-back'
       : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/push-back';
     const { error } = await client.POST(endpoint, {
-      params: {
-        path: getPathParams(reviewState.node.step.name),
-        query: { remoteNode },
-      },
+      params: reviewParams(reviewState.node),
       body: { inputs: Object.keys(inputs).length > 0 ? inputs : undefined },
     });
+    refused.current = !!error;
     if (error) throw new Error(error.message || 'Failed to retry step');
     onChanged?.();
   };
 
-  if (waitingNodes.length === 0) {
+  if (waitingNodes.length === 0 && !reviewState && !rejectNode) {
     return (
       <div className="text-center text-muted-foreground py-8 text-sm">
         <I18nText text={'No steps awaiting approval.'} />
@@ -212,28 +239,29 @@ export function ApprovalTab({
           bare={bare}
           onAction={(n, action) =>
             action === 'reject'
-              ? setRejectStep(n.step.name)
+              ? setRejectNode(n)
               : setReviewState({ node: n, action })
           }
         />
       ))}
 
       <RejectDAGRunDialog
-        open={rejectStep !== null}
+        open={rejectNode !== null}
         onOpenChange={(open) => {
-          if (!open) setRejectStep(null);
+          if (!open) setRejectNode(null);
         }}
         dagName={getPathParams('').name}
         dagRunId={getPathParams('').dagRunId}
         subDAGRunId={isSubRun ? dagRun.dagRunId : undefined}
-        stepName={rejectStep ?? ''}
+        stepName={rejectNode?.step.name ?? ''}
+        iteration={rejectNode?.approvalIteration ?? 0}
         onSettled={() => onChanged?.()}
       />
 
       {reviewState && (
         <StepReviewModal
           visible={!!reviewState}
-          dismissModal={() => setReviewState(null)}
+          dismissModal={closeReview}
           step={reviewState.node.step}
           pushBackHistory={reviewState.node.pushBackHistory}
           onApprove={

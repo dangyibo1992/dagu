@@ -37,6 +37,7 @@ function renderDialog() {
       dagName="deploy"
       dagRunId="run-1"
       stepName="review"
+      iteration={1}
       onSettled={onSettled}
     />
   );
@@ -65,13 +66,43 @@ describe('RejectDAGRunDialog', () => {
       {
         params: {
           path: { name: 'deploy', dagRunId: 'run-1', stepName: 'review' },
-          query: { remoteNode: 'worker-a' },
+          query: { remoteNode: 'worker-a', expectedIteration: 1 },
         },
         body: { reason: 'Needs revision' },
       }
     );
     expect(mocks.showToast).toHaveBeenCalledWith('DAG run rejected');
     expect(mocks.showError).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original target when the next approval arrives', async () => {
+    mocks.post.mockResolvedValueOnce({ error: { message: 'Review changed' } });
+    const dialog = (stepName: string, iteration: number) => (
+      <RejectDAGRunDialog
+        open
+        onOpenChange={vi.fn()}
+        dagName="deploy"
+        dagRunId="run-1"
+        stepName={stepName}
+        iteration={iteration}
+        onSettled={vi.fn()}
+      />
+    );
+    const { rerender } = render(dialog('review', 1));
+    rerender(dialog('publish', 0));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+
+    await waitFor(() =>
+      expect(mocks.showError).toHaveBeenCalledWith(
+        'Failed to reject DAG run',
+        'Review changed'
+      )
+    );
+    expect(mocks.post.mock.calls[0]?.[1].params).toEqual({
+      path: { name: 'deploy', dagRunId: 'run-1', stepName: 'review' },
+      query: { remoteNode: 'worker-a', expectedIteration: 1 },
+    });
+    expect(mocks.showToast).not.toHaveBeenCalled();
   });
 
   it('reports transport failures and refreshes the run', async () => {

@@ -27,6 +27,7 @@ type Props = {
   /** The sub-run that holds the step, when the step is not in the root run. */
   subDAGRunId?: string;
   stepName: string;
+  iteration: number;
   onSettled: () => void;
 };
 
@@ -37,6 +38,7 @@ export function RejectDAGRunDialog({
   dagRunId,
   subDAGRunId,
   stepName,
+  iteration,
   onSettled,
 }: Props) {
   const client = useClient();
@@ -44,6 +46,12 @@ export function RejectDAGRunDialog({
   const { showError } = useErrorModal();
   const { showToast } = useSimpleToast();
   const [reason, setReason] = useState('');
+  // A live refresh can replace the first waiting step while the dialog is open.
+  const target = { open, stepName, iteration };
+  const [opened, setOpened] = useState(target);
+  if (opened.open !== open) {
+    setOpened(target);
+  }
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -56,6 +64,8 @@ export function RejectDAGRunDialog({
     const rejectionReason = reason || undefined;
     handleOpenChange(false);
     try {
+      const { stepName, iteration } = opened;
+      const query = { remoteNode, expectedIteration: iteration };
       const body = { reason: rejectionReason };
       const { error } = subDAGRunId
         ? await client.POST(
@@ -63,7 +73,7 @@ export function RejectDAGRunDialog({
             {
               params: {
                 path: { name: dagName, dagRunId, subDAGRunId, stepName },
-                query: { remoteNode },
+                query,
               },
               body,
             }
@@ -73,7 +83,7 @@ export function RejectDAGRunDialog({
             {
               params: {
                 path: { name: dagName, dagRunId, stepName },
-                query: { remoteNode },
+                query,
               },
               body,
             }

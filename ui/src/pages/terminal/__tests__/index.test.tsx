@@ -1,9 +1,14 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TerminalPage from '../index';
+
+const configMock = vi.hoisted(() => ({
+  terminalEnabled: true,
+  tunnelBlocksTerminal: false,
+}));
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
@@ -28,7 +33,7 @@ vi.mock('@/contexts/AuthContext', () => ({
   useIsAdmin: () => true,
 }));
 vi.mock('@/contexts/ConfigContext', () => ({
-  useConfig: () => ({ basePath: '', terminalEnabled: true }),
+  useConfig: () => ({ basePath: '', ...configMock }),
 }));
 vi.mock('@/contexts/UserPreference', () => ({
   useResolvedTheme: () => 'light',
@@ -50,11 +55,26 @@ function connectingSocket() {
 describe('TerminalPage', () => {
   beforeEach(() => {
     localStorage.clear();
+    configMock.terminalEnabled = true;
+    configMock.tunnelBlocksTerminal = false;
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();
+  });
+
+  it('names the server setting when the terminal is disabled', () => {
+    configMock.terminalEnabled = false;
+    render(<TerminalPage />);
+    expect(screen.getByText('DAGU_TERMINAL_ENABLED=true')).toBeTruthy();
+  });
+
+  it('names the tunnel setting when only the tunnel blocks the terminal', () => {
+    configMock.terminalEnabled = false;
+    configMock.tunnelBlocksTerminal = true;
+    render(<TerminalPage />);
+    expect(screen.getByText('DAGU_TUNNEL_ALLOW_TERMINAL=true')).toBeTruthy();
   });
 
   it('opens the terminal through the desktop bridge without a token', () => {

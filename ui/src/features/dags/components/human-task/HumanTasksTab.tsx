@@ -3,9 +3,11 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useErrorModal } from '@/components/ui/error-modal';
 import { Markdown } from '@/components/ui/markdown';
 import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
 import { useClient } from '@/hooks/api';
 import type { IChangeEvent } from '@rjsf/core';
@@ -189,6 +191,7 @@ function HumanTaskCard({
   const client = useClient();
   const remoteNode = useRemoteNode();
   const { ts } = useI18n();
+  const { showError } = useErrorModal();
   const [mode, setMode] = React.useState<CardMode>('complete');
   const [formData, setFormData] = React.useState<FormData>({});
   const [feedbackData, setFeedbackData] = React.useState<FormData>({});
@@ -230,7 +233,9 @@ function HumanTaskCard({
   const send = async (
     input: FormData,
     fallback: string,
-    request: (stepId: string) => Promise<{ error?: unknown }>
+    request: (
+      stepId: string
+    ) => Promise<{ error?: unknown; response?: Response }>
   ) => {
     if (!node.step.id || submitting) return;
     if (hasUnsafeInteger(input)) {
@@ -240,8 +245,11 @@ function HumanTaskCard({
     setSubmitting(true);
     setError(null);
     try {
-      const { error: requestError } = await request(node.step.id);
-      if (requestError) {
+      const { error: requestError, response } = await request(node.step.id);
+      if (requestError && response?.status === 409) {
+        // The refresh may immediately replace this card with the next review.
+        showError(ts(fallback), errorMessage(requestError, fallback));
+      } else if (requestError) {
         setError(errorMessage(requestError, fallback));
       }
     } catch (requestError) {
@@ -257,7 +265,7 @@ function HumanTaskCard({
       client.POST('/dag-runs/{name}/{dagRunId}/human-tasks/{stepId}/complete', {
         params: {
           path: { name: dagRun.name, dagRunId: dagRun.dagRunId, stepId },
-          query: { remoteNode },
+          query: { remoteNode, expectedIteration: iteration },
         },
         body: input,
       })
@@ -594,6 +602,8 @@ export function HumanTasksTab({
   bare,
 }: HumanTasksTabProps) {
   const canExecute = useCanExecuteForWorkspace(dagRun.workspace);
+  const project = useRequestProject();
+  const remoteNode = useRemoteNode();
   const { isWaiting, waitingHumanTaskNodes } = getManualActionState(dagRun);
   const waitingTasks =
     stepName === undefined
@@ -631,7 +641,14 @@ export function HumanTasksTab({
 
       {waitingTasks.map((node) => (
         <HumanTaskCard
-          key={`${node.step.id ?? node.step.name}-${node.approvalIteration ?? 0}`}
+          key={JSON.stringify([
+            project,
+            remoteNode,
+            dagRun.name,
+            dagRun.dagRunId,
+            node.step.id ?? node.step.name,
+            node.approvalIteration ?? 0,
+          ])}
           node={node}
           dagRun={dagRun}
           canExecute={canExecute}

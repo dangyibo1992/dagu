@@ -86,7 +86,7 @@ export function defaultDockTab(opts: {
  */
 export function dockTabsFor(
   facts: DockFacts | null,
-  opts: { loading?: boolean } = {}
+  opts: { loading?: boolean; stepProgress?: boolean } = {}
 ): DockTab[] {
   if (!facts) return opts.loading ? ['log', 'history'] : ['log'];
   const runTabs = visibleRunTabs(facts);
@@ -117,6 +117,7 @@ export function dockTabsFor(
     tabs.splice(tabs.indexOf('log') + 1, 0, 'continuous');
   // Nodes follows the Log tab too: the run's steps fan out over its nodes.
   if (facts.hasNodeRuns) tabs.splice(tabs.indexOf('log') + 1, 0, 'nodes');
+  if (opts.stepProgress) tabs.splice(tabs.indexOf('log') + 1, 0, 'progress');
   return tabs;
 }
 

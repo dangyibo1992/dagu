@@ -2905,16 +2905,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get the web upgrade state
-         * @description Returns whether an administrator can upgrade Dagu from the web UI, and the state of an upgrade started there. Admin only.
+         * Get the self-upgrade policy
+         * @description Admin only. This fork reports the installed version with available set to false. It does not query upstream releases.
          */
         get: operations["getSelfUpgrade"];
         put?: never;
         /**
-         * Upgrade Dagu to the latest release
-         * @description Starts upgrading this Dagu to the latest stable release. Admin only.
-         *
-         *     Dagu downloads the release, verifies its checksum, replaces its binary, and then exits so that the service the installer set up restarts it. Poll the GET endpoint for progress and /health for the new version. Offered only for a binary install run by that service, with allow_web_upgrade on.
+         * Request a self-upgrade (disabled in this fork)
+         * @description Admin only. This compatibility endpoint returns HTTP 409 on this fork.
+         *     Deploy a reviewed build of the fork manually.
          *
          */
         post: operations["startSelfUpgrade"];
@@ -8764,9 +8763,9 @@ export interface components {
             /** @description Whether the tunnel provides public internet access */
             isPublic?: boolean;
         };
-        /** @description Whether Dagu can upgrade itself from the web UI or MCP, and the state of an upgrade started there */
+        /** @description Self-upgrade status for web and MCP clients. This fork reports unavailable and idle. */
         SelfUpgradeStatus: {
-            /** @description An administrator can upgrade Dagu from the web UI or MCP */
+            /** @description Always false on this fork */
             available: boolean;
             /** @description Why Dagu cannot upgrade itself, and how to update it instead. Set when available is false. */
             unavailableReason?: string;
@@ -9625,6 +9624,8 @@ export interface components {
             /** @description List of repeated sub DAG-runs when using repeatPolicy */
             subRunsRepeated?: components["schemas"]["SubDAGRun"][];
             nodeRuns?: components["schemas"]["NodeRunCounts"];
+            /** @description Opaque revision of the step's saved phase history. When it changes, read the step log with progress=true to refresh the open step panel. */
+            progressRevision?: string;
             /** @description Error message if the step failed */
             error?: string;
             build?: components["schemas"]["BuildExecution"];
@@ -10481,10 +10482,41 @@ export interface components {
              */
             totalCount: number;
         };
+        /**
+         * @description Status of a phase reported by the program. It does not determine the step result.
+         * @enum {string}
+         */
+        StepPhaseStatus: StepPhaseStatus;
+        /** @description One phase within a step execution. Timestamps are recorded by the runner. */
+        StepPhase: {
+            sequence: number;
+            name: string;
+            status: components["schemas"]["StepPhaseStatus"];
+            message?: string;
+            /** Format: int64 */
+            current?: number;
+            /** Format: int64 */
+            total?: number;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string;
+        };
+        /** @description The most recent phases of one step execution, in sequence order. */
+        StepPhaseHistory: {
+            attempt: number;
+            /** @description First execution still available for review when earlier executions have expired. Defaults to 1. */
+            earliestAttempt?: number;
+            latestAttempt: number;
+            /** @description Earlier phases of this execution were discarded. */
+            truncated: boolean;
+            phases: components["schemas"]["StepPhase"][];
+        };
         /** @description Log information for the execution */
         Log: {
             /** @description Log content */
             content: string;
+            progress?: components["schemas"]["StepPhaseHistory"];
             /** @description Number of lines returned */
             lineCount?: number;
             /** @description Total number of lines in the log file */
@@ -13379,6 +13411,8 @@ export interface components {
         ForeachItemStatusFilter: components["schemas"]["ForeachItemStatusFilter"];
         /** @description explicit ID of the human-task step */
         HumanTaskStepId: string;
+        /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+        ExpectedIteration: number;
         /** @description Relative artifact file path within the DAG-run artifact directory. Must not start with '/' or '\' or contain '..'. */
         ArtifactPath: string & unknown & unknown & unknown;
         /** @description Whether to recursively expand nested artifact directories */
@@ -13443,6 +13477,10 @@ export interface components {
         Limit: number;
         /** @description Whether to return stdout or stderr logs */
         Stream: components["schemas"]["Stream"];
+        /** @description When true, return only the saved phases reported by this step. Log content is empty and no log lines are read. */
+        ReadStepProgress: boolean;
+        /** @description One-based execution of the step within this run attempt. Requires progress=true. Defaults to the latest execution. */
+        ProgressAttempt: number;
         /** @description The unique identifier of the remote node */
         RemoteNodeId: string;
         /** @description name of the skill, the name of its folder. A new skill MUST follow the name rule of the Agent Skills format (checked by the server). */
@@ -19371,6 +19409,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -19462,8 +19502,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
-                /** @description Push-back iteration of the task the caller reviewed. When it differs from the task's current push-back iteration, the request fails with 409 and changes nothing. */
-                expectedIteration?: number;
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -19672,6 +19712,10 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Whether to return stdout or stderr logs */
                 stream?: components["parameters"]["Stream"];
+                /** @description When true, return only the saved phases reported by this step. Log content is empty and no log lines are read. */
+                progress?: components["parameters"]["ReadStepProgress"];
+                /** @description One-based execution of the step within this run attempt. Requires progress=true. Defaults to the latest execution. */
+                progressAttempt?: components["parameters"]["ProgressAttempt"];
             };
             header?: never;
             path: {
@@ -20705,6 +20749,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -20750,7 +20796,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Run state changed before resume admission */
+            /** @description The reviewed step iteration changed before approval, or run state changed before resume admission */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -20786,6 +20832,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -20831,6 +20879,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The reviewed step iteration has changed. No decision was recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Generic error response */
             default: {
                 headers: {
@@ -20849,6 +20906,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -20887,6 +20946,15 @@ export interface operations {
             };
             /** @description DAG-run or step not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The reviewed step iteration has changed. No decision was recorded. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21452,6 +21520,10 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Whether to return stdout or stderr logs */
                 stream?: components["parameters"]["Stream"];
+                /** @description When true, return only the saved phases reported by this step. Log content is empty and no log lines are read. */
+                progress?: components["parameters"]["ReadStepProgress"];
+                /** @description One-based execution of the step within this run attempt. Requires progress=true. Defaults to the latest execution. */
+                progressAttempt?: components["parameters"]["ProgressAttempt"];
             };
             header?: never;
             path: {
@@ -22313,6 +22385,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -22360,6 +22434,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The reviewed step iteration has changed. No decision was recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Generic error response */
             default: {
                 headers: {
@@ -22378,6 +22461,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -22425,6 +22510,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The reviewed step iteration has changed. No decision was recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Generic error response */
             default: {
                 headers: {
@@ -22443,6 +22537,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
+                expectedIteration?: components["parameters"]["ExpectedIteration"];
             };
             header?: never;
             path: {
@@ -22483,6 +22579,15 @@ export interface operations {
             };
             /** @description Sub DAG-run or step not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The reviewed step iteration has changed. No decision was recorded. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22922,13 +23027,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The upgrade started */
+            /** @description Reserved for compatibility with clients that support self-upgrade */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SelfUpgradeStatus"];
+                };
+            };
+            /** @description Self-upgrade is unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Generic error response */
@@ -26916,6 +27030,15 @@ export interface operations {
             };
             /** @description Sync item not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The repository changed since the last sync. Pull before discarding changes. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -35995,6 +36118,14 @@ export enum AvailabilityWindowWindow {
     Value7d = "7d",
     Value30d = "30d",
     Value365d = "365d"
+}
+export enum StepPhaseStatus {
+    running = "running",
+    success = "success",
+    failed = "failed",
+    skipped = "skipped",
+    interrupted = "interrupted",
+    canceled = "canceled"
 }
 export enum RepeatMode {
     While = "while",

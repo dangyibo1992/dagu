@@ -14,6 +14,7 @@ import {
   LogTab,
   NodesTab,
   OutputsTab,
+  ProgressTab,
   TasksTab,
   TimelineTab,
 } from './runTabBodies';
@@ -32,6 +33,7 @@ export const dockTabBodies: Partial<
   Record<DockTab, ComponentType<DockTabBodyProps>>
 > = {
   log: memo(LogTab),
+  progress: memo(ProgressTab),
   agent: memo(AgentTab),
   actions: memo(ActionsTab),
   timeline: memo(TimelineTab),
