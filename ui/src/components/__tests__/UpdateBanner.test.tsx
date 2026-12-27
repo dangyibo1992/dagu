@@ -42,7 +42,7 @@ describe('UpdateBanner', () => {
     client.POST.mockReset();
   });
 
-  // Only an administrator can upgrade or restart the server.
+  // Only administrators see a local restart instruction.
   it('renders nothing for a user who is not an administrator', () => {
     isAdmin.mockReturnValue(false);
     const { container } = renderBanner({ restartRequired: true });
@@ -50,63 +50,44 @@ describe('UpdateBanner', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('links to the upgrade guide', () => {
-    renderBanner();
-
-    expect(screen.getByRole('link', { name: 'Upgrade guide' })).toHaveAttribute(
-      'href',
-      'https://docs.dagu.sh/server-admin/upgrades'
-    );
-  });
-
-  it('offers to copy the update command', () => {
-    renderBanner();
-
-    expect(
-      screen.getByRole('button', { name: 'Copy command' })
-    ).toBeInTheDocument();
-  });
-
-  it('tells a container install to update its image', () => {
-    renderBanner({ installMethod: 'container', upgradeCommand: '' });
-
-    expect(
-      screen.getByText(/Update the container image to v2\.1\.0/)
-    ).toBeInTheDocument();
-  });
-
-  // An install-owner marker leaves updates to its owner, whose instruction
-  // takes the place of a command.
+  // A stale server template can still contain the upstream release or a
+  // package-manager command. This fork must never offer either one.
   it.each([
-    ['desktop', 'Update from Dagu Desktop'],
-    ['managed-copy', 'Update from Dagu Desktop'],
-    ['apt', 'Update with apt'],
-    ['dnf', 'Update with dnf'],
-  ] as const)('tells a %s install how to update', (method, instruction) => {
-    renderBanner({ installMethod: method, upgradeCommand: '' });
-
-    expect(screen.getByText(new RegExp(instruction))).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Copy command' })
-    ).not.toBeInTheDocument();
+    'binary',
+    'desktop',
+    'managed-copy',
+    'container',
+    'apt',
+    'dnf',
+    'homebrew',
+    'snap',
+    'go install',
+    'unknown',
+  ] as const)('ignores cached release offers on %s', (installMethod) => {
+    const { container } = renderBanner({ installMethod });
+    expect(container).toBeEmptyDOMElement();
+    expect(client.GET).not.toHaveBeenCalled();
+    expect(client.POST).not.toHaveBeenCalled();
   });
 
-  // In the Dagu Desktop window, a button has the app update itself.
-  it('updates Dagu Desktop from its window', async () => {
-    const updateApp = vi.fn(() => Promise.resolve());
+  it('does not offer self-upgrade even if an old server enables it', () => {
+    const { container } = renderBanner({ webUpgradeAvailable: true });
+    expect(container).toBeEmptyDOMElement();
+    expect(client.GET).not.toHaveBeenCalled();
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
+  it('does not offer the desktop updater through the native bridge', () => {
+    const updateApp = vi.fn();
     window.daguDesktop = {
       openEventSource: vi.fn(),
       openWebSocket: vi.fn(),
       updateApp,
     } as unknown as NonNullable<typeof window.daguDesktop>;
     try {
-      renderBanner({ installMethod: 'desktop', upgradeCommand: '' });
-
-      await userEvent.click(screen.getByRole('button', { name: 'Update now' }));
-      expect(updateApp).toHaveBeenCalledOnce();
-      expect(
-        screen.queryByText(/Update from Dagu Desktop/)
-      ).not.toBeInTheDocument();
+      const { container } = renderBanner({ installMethod: 'desktop' });
+      expect(container).toBeEmptyDOMElement();
+      expect(updateApp).not.toHaveBeenCalled();
     } finally {
       delete window.daguDesktop;
     }
@@ -114,48 +95,7 @@ describe('UpdateBanner', () => {
 
   it('renders nothing when Dagu is up to date', () => {
     const { container } = renderBanner({ updateAvailable: false });
-
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it('shows the update command for this installation', () => {
-    renderBanner({ upgradeCommand: 'brew upgrade dagu' });
-
-    expect(screen.getByText(/v2\.0\.0 → v2\.1\.0/)).toBeInTheDocument();
-    expect(screen.getByText('brew upgrade dagu')).toBeInTheDocument();
-    expect(screen.queryByText('dagu upgrade')).not.toBeInTheDocument();
-  });
-
-  // A phone has one line for the banner: the command is for a terminal.
-  it('leaves the command out on a phone', () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    try {
-      renderBanner({ upgradeCommand: 'brew upgrade dagu' });
-      expect(screen.getByText(/v2\.0\.0 → v2\.1\.0/)).toBeInTheDocument();
-      expect(screen.queryByText('brew upgrade dagu')).not.toBeInTheDocument();
-    } finally {
-      window.innerWidth = width;
-    }
-  });
-
-  // The owner's instruction needs no terminal.
-  it("keeps the owner's instruction on a phone", () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    try {
-      renderBanner({ installMethod: 'apt', upgradeCommand: '' });
-      expect(screen.getByText(/Update with apt/)).toBeInTheDocument();
-    } finally {
-      window.innerWidth = width;
-    }
-  });
-
-  it('omits the run instruction when no single command updates Dagu', () => {
-    renderBanner({ upgradeCommand: '' });
-
-    expect(screen.getByText(/v2\.0\.0 → v2\.1\.0/)).toBeInTheDocument();
-    expect(screen.queryByText(/to update/)).not.toBeInTheDocument();
   });
 
   it('asks for a restart once a new binary is installed', () => {
@@ -172,7 +112,7 @@ describe('UpdateBanner', () => {
     expect(screen.queryByText(/ends runs in progress/)).not.toBeInTheDocument();
   });
 
-  it('warns that the restart ends runs and links how to keep them', () => {
+  it('warns when restarting ends runs without sending users to the upstream upgrade guide', () => {
     renderBanner({
       restartRequired: true,
       restartCommand: 'sudo systemctl restart dagu',
@@ -183,12 +123,7 @@ describe('UpdateBanner', () => {
     expect(
       screen.getByText(/The restart also ends runs in progress/)
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'Keep them running' })
-    ).toHaveAttribute(
-      'href',
-      'https://docs.dagu.sh/server-admin/upgrades#keep-runs-across-restarts'
-    );
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('warns without a link when the service cannot keep runs', () => {
@@ -216,170 +151,20 @@ describe('UpdateBanner', () => {
     ).toBeInTheDocument();
   });
 
-  // Patch releases come out several times a week; a minor release is news.
-  it('stays dismissed through patch releases until the next minor release', async () => {
+  it('dismisses the local restart notice only for the current version', async () => {
     const user = userEvent.setup();
-    const { unmount } = renderBanner();
-
+    const { unmount } = renderBanner({ restartRequired: true });
     await user.click(
       screen.getByRole('button', { name: 'Dismiss update notification' })
     );
-    expect(screen.queryByText(/v2\.1\.0/)).not.toBeInTheDocument();
-
+    expect(screen.queryByText(/A new Dagu binary/)).not.toBeInTheDocument();
     unmount();
-    const { unmount: unmountPatch } = renderBanner({ latestVersion: 'v2.1.3' });
-    expect(screen.queryByText(/v2\.1\.3/)).not.toBeInTheDocument();
 
-    unmountPatch();
-    renderBanner({ latestVersion: 'v2.2.0' });
-    expect(screen.getByText(/v2\.0\.0 → v2\.2\.0/)).toBeInTheDocument();
-  });
+    const next = renderBanner({ restartRequired: true });
+    expect(next.container).toBeEmptyDOMElement();
+    next.unmount();
 
-  it('shows the restart notice again after dismissing the update notice', async () => {
-    const user = userEvent.setup();
-    const { unmount } = renderBanner();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Dismiss update notification' })
-    );
-    unmount();
-    renderBanner({ restartRequired: true });
-
-    expect(
-      screen.getByText(/A new Dagu binary is installed/)
-    ).toBeInTheDocument();
-  });
-
-  describe('update from the web UI', () => {
-    // startUpdate confirms the update the banner offers.
-    async function startUpdate(user: ReturnType<typeof userEvent.setup>) {
-      await user.click(screen.getByRole('button', { name: 'Update now' }));
-      await user.click(screen.getByRole('button', { name: 'Update' }));
-    }
-
-    it('offers to update in place of the command', () => {
-      renderBanner({ webUpgradeAvailable: true });
-
-      expect(
-        screen.getByRole('button', { name: 'Update now' })
-      ).toBeInTheDocument();
-      expect(screen.queryByText('dagu upgrade')).not.toBeInTheDocument();
-    });
-
-    it('warns before an update whose restart ends runs', async () => {
-      const user = userEvent.setup();
-      renderBanner({
-        webUpgradeAvailable: true,
-        restartStopsRuns: true,
-        restartCanKeepRuns: true,
-      });
-
-      await user.click(screen.getByRole('button', { name: 'Update now' }));
-
-      expect(
-        screen.getByText(/The restart also ends runs in progress/)
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole('link', { name: 'Keep them running' })
-      ).toBeInTheDocument();
-    });
-
-    // Where the service cannot keep runs, the guide has nothing to offer.
-    it('links no guide when the service cannot keep runs', async () => {
-      const user = userEvent.setup();
-      renderBanner({ webUpgradeAvailable: true, restartStopsRuns: true });
-
-      await user.click(screen.getByRole('button', { name: 'Update now' }));
-
-      expect(
-        screen.getByText(/The restart also ends runs in progress/)
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole('link', { name: 'Keep them running' })
-      ).not.toBeInTheDocument();
-    });
-
-    it('shows the progress of the update it started', async () => {
-      const user = userEvent.setup();
-      client.POST.mockResolvedValue({
-        data: {
-          available: true,
-          state: 'downloading',
-          targetVersion: 'v2.1.0',
-          downloadedBytes: 25,
-          totalBytes: 100,
-        },
-      });
-      renderBanner({ webUpgradeAvailable: true });
-
-      await startUpdate(user);
-
-      expect(client.POST).toHaveBeenCalledWith('/system/upgrade', {
-        params: { query: { remoteNode: 'local' } },
-      });
-      expect(
-        await screen.findByText('Downloading v2.1.0… 25%')
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: 'Dismiss update notification' })
-      ).not.toBeInTheDocument();
-    });
-
-    it('shows the restart', async () => {
-      const user = userEvent.setup();
-      client.POST.mockResolvedValue({
-        data: { available: true, state: 'restarting' },
-      });
-      client.GET.mockReturnValue(new Promise(() => {}));
-      renderBanner({ webUpgradeAvailable: true });
-
-      await startUpdate(user);
-
-      expect(await screen.findByText('Restarting Dagu…')).toBeInTheDocument();
-    });
-
-    it('offers to try a failed update again', async () => {
-      const user = userEvent.setup();
-      client.POST.mockResolvedValue({
-        data: {
-          available: true,
-          state: 'failed',
-          error: 'checksum mismatch',
-        },
-      });
-      renderBanner({ webUpgradeAvailable: true });
-
-      await startUpdate(user);
-      expect(
-        await screen.findByText('Update failed: checksum mismatch')
-      ).toBeInTheDocument();
-
-      client.POST.mockRejectedValue(new TypeError('Failed to fetch'));
-      client.GET.mockRejectedValue(new TypeError('Failed to fetch'));
-      await user.click(screen.getByRole('button', { name: 'Try again' }));
-      expect(client.POST).toHaveBeenCalledTimes(2);
-      expect(
-        await screen.findByText('The update did not start: Failed to fetch')
-      ).toBeInTheDocument();
-    });
-
-    it('says why the update did not start', async () => {
-      const user = userEvent.setup();
-      client.POST.mockResolvedValue({
-        error: { message: 'this installation cannot upgrade from the web UI' },
-      });
-      client.GET.mockResolvedValue({
-        data: { available: false, state: 'idle' },
-      });
-      renderBanner({ webUpgradeAvailable: true });
-
-      await startUpdate(user);
-
-      expect(
-        await screen.findByText(
-          'The update did not start: this installation cannot upgrade from the web UI'
-        )
-      ).toBeInTheDocument();
-    });
+    renderBanner({ version: '2.1.0', restartRequired: true });
+    expect(screen.getByText(/A new Dagu binary/)).toBeInTheDocument();
   });
 });

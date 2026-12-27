@@ -87,15 +87,12 @@ func newQueueFixture(t *testing.T) *queueFixture {
 
 	return &queueFixture{
 		t: t, ctx: ctx, logBuffer: logBuffer,
-		distributedDir: distributedDir,
-		dagRunRepository: testutil.NewFileDAGRunRepository(filepath.Join(tmpDir, "dag-runs"), persis.DAGRunRepositoryOptions{
-			LatestStatusToday: true,
-			ResumeWatches:     store.NewResumeWatchStore(file.NewCollection(filepath.Join(tmpDir, "resume-watches"))),
-		}),
-		leaseStore:     store.NewDAGRunLeaseStore(leaseCollection),
-		dispatchStore:  store.NewDispatchTaskStore(file.NewCollection(distributedDir)),
-		queueStore:     store.NewQueueStore(file.NewCollection(filepath.Join(tmpDir, "queue"))),
-		procRepository: newSchedulerTestProcRepository(filepath.Join(tmpDir, "proc"), nil),
+		distributedDir:   distributedDir,
+		dagRunRepository: testutil.NewFileDAGRunRepository(filepath.Join(tmpDir, "dag-runs"), persis.DAGRunRepositoryOptions{LatestStatusToday: true}),
+		leaseStore:       store.NewDAGRunLeaseStore(leaseCollection),
+		dispatchStore:    store.NewDispatchTaskStore(file.NewCollection(distributedDir)),
+		queueStore:       store.NewQueueStore(file.NewCollection(filepath.Join(tmpDir, "queue"))),
+		procRepository:   newSchedulerTestProcRepository(filepath.Join(tmpDir, "proc"), nil),
 	}
 }
 
@@ -486,7 +483,7 @@ func testLeaseRelease(t *testing.T, pending bool) {
 	}, leaseReleaseMinInterval+time.Second, 10*time.Millisecond, "the next run waited for the periodic pass")
 }
 
-func TestLeaseReleaseWakesBusyNamespaces(t *testing.T) {
+func TestLeaseReleaseWakesBusyProjects(t *testing.T) {
 	t.Parallel()
 	processor := func(busy bool) *QueueProcessor {
 		p := &QueueProcessor{leaseReleaseCh: make(chan struct{}, 1)}
@@ -497,7 +494,7 @@ func TestLeaseReleaseWakesBusyNamespaces(t *testing.T) {
 	s := &Scheduler{
 		queueProcessor: processor(true),
 		serverQueues:   &serverQueues{processor: processor(true)},
-		units:          &namespaceUnits{},
+		units:          &projectUnits{},
 	}
 	s.units.view.Store(&map[string]*unit{
 		"busy": {scheduler: &Scheduler{queueProcessor: busy}},
@@ -1479,6 +1476,26 @@ func TestQueueProcessor_SuspendedSchedulerManagedQueuedRunsAreAbortedAndDequeued
 	}
 }
 
+func TestQueueProcessor_RejectsMaskedInputs(t *testing.T) {
+	const name = "masked-child"
+	f := newQueueFixture(t).withDAG(name, 1).withProcessor(config.Queues{}).simulateQueue(1, false)
+	f.enqueueRunWithTrigger("run-1", ir.TriggerTypeRetry, func(st *ir.DAGRunStatus) {
+		st.MaskedParams = true
+		st.ParamsList = []string{"token=*******"}
+	})
+	f.processor.ProcessQueueItems(f.ctx, name)
+
+	items, err := f.queueStore.List(f.ctx, name)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	attempt, err := f.dagRunRepository.FindAttempt(f.ctx, ir.NewDAGRunRef(name, "run-1"))
+	require.NoError(t, err)
+	status, err := attempt.ReadStatus(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, ir.Failed, status.Status)
+	require.Contains(t, status.Error, ir.ErrMaskedParams.Error())
+}
+
 // A queued run of a DAG disabled since it was queued is aborted and leaves its
 // queue, whatever queued it.
 func TestQueueProcessor_DisabledDAGQueuedRunsAreAborted(t *testing.T) {
@@ -1543,6 +1560,34 @@ func TestQueueProcessor_DisabledDAGResumeStarts(t *testing.T) {
 		t.Fatal("the resume of a waiting run of a disabled DAG did not start")
 	}
 	assert.FileExists(t, launched)
+}
+
+func TestQueueProcessor_SuspensionPreservesRetriedResult(t *testing.T) {
+	const name = "suspended-retry"
+	f := newQueueFixture(t).withDAG(name, 1).
+		withProcessor(config.Queues{}, WithIsSuspended(func(context.Context, string) (bool, error) {
+			return true, nil
+		})).simulateQueue(1, false)
+	f.enqueueRunWithTrigger("run-1", ir.TriggerTypeRetry, func(st *ir.DAGRunStatus) {
+		st.Retried = &ir.RetriedOutcome{Status: ir.Failed, TriggerType: ir.TriggerTypeManual}
+		st.Error = "original failure"
+		st.FinishedAt = "2025-01-01T01:00:00Z"
+	})
+
+	f.processor.ProcessQueueItems(f.ctx, name)
+
+	items, err := f.queueStore.List(f.ctx, name)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	attempt, err := f.dagRunRepository.FindAttempt(f.ctx, ir.NewDAGRunRef(name, "run-1"))
+	require.NoError(t, err)
+	status, err := attempt.ReadStatus(f.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, ir.Failed, status.Status)
+	assert.Equal(t, ir.TriggerTypeManual, status.TriggerType)
+	assert.Equal(t, "original failure", status.Error)
+	assert.Equal(t, "2025-01-01T01:00:00Z", status.FinishedAt)
+	assert.Nil(t, status.Retried)
 }
 
 func TestQueueProcessor_SuspendedCleanupPreservesNewRetry(t *testing.T) {
@@ -1773,7 +1818,7 @@ func (m *mockDispatchTaskStore) ListBundleDigests(context.Context) ([]string, er
 	return nil, nil
 }
 
-func (m *mockDispatchTaskStore) CountOutstandingByQueue(ctx context.Context, _ dispatch.NamespaceScope, queueName string, claimTimeout time.Duration) (int, error) {
+func (m *mockDispatchTaskStore) CountOutstandingByQueue(ctx context.Context, _ dispatch.ProjectScope, queueName string, claimTimeout time.Duration) (int, error) {
 	if m.countOutstandingByQueueFunc != nil {
 		return m.countOutstandingByQueueFunc(ctx, queueName, claimTimeout)
 	}
@@ -1791,7 +1836,7 @@ func (m *mockDispatchTaskStore) HasOutstandingAttemptUncached(ctx context.Contex
 	return m.HasOutstandingAttempt(ctx, attemptKey, 0)
 }
 
-func (*mockDispatchTaskStore) NamespaceTask(context.Context, string) (*dispatch.DispatchTask, error) {
+func (*mockDispatchTaskStore) ProjectTask(context.Context, string) (*dispatch.DispatchTask, error) {
 	return nil, nil
 }
 

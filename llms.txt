@@ -6,21 +6,21 @@ Use these files with an AI agent when authoring, validating, or troubleshooting 
 
 ## Skill
 
-- [DAG Authoring](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/SKILL.md): Authors, validates, and troubleshoots Dagu DAG definitions and assists with Dagu CLI operations. Use when creating or debugging DAG YAML, choosing Dagu commands, or inspecting and managing DAGs and runs from the CLI. Also covers operating a running Dagu server (MCP, REST, remote CLI context).
+- [DAG Authoring](./skills/dagu/SKILL.md): Authors, validates, and troubleshoots Dagu DAG definitions and assists with Dagu CLI operations. Use when creating or debugging DAG YAML, choosing Dagu commands, or inspecting and managing DAGs and runs from the CLI. Also covers operating a running Dagu server (MCP, REST, remote CLI context).
 
 ## References
 
-- [Actions](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/steptypes.md): Load when choosing an action or checking action-specific behavior such as `human.task`, `dag.run`, `parallel`, `git.worktree.*`, `jq.filter`, `js.run`, `router.route`, `file.*`, `xlsx.*`, `state.*`, `template.render`, `chat.completion`, `agent.run`, `browser.*`, or `computer.*`, the model connections, `mcp_servers`, and `skills` of AI steps, or chat steps (`chat`, `ask_user`, `conversation`) where a person talks with an agent
-- [Remote Action Packages](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/dagu-action.md): Load when creating a reusable `dagu-action.yaml` package or checking action input/output schema behavior
-- [Dagu CLI Reference](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/cli.md): Load when choosing or using Dagu CLI commands, including workflow inspection, execution, and cleanup operations, answering a waiting chat step with `dagu chat`, writing or running workflow tests (`*.test.yaml` files and `dagu test`), and browser sessions for building a browser step on a site you have not seen
-- [Context References, Scoped Values, And Step Outputs](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/context.md): Load when using `${context.*}` metadata references or declared step `outputs:`
-- [Build Workflows](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/build.md): Load when creating or troubleshooting a `type: build` file workflow, path references, reuse decisions, or `--no-reuse`
-- [File Dependencies](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/file-dependencies.md): Load when a DAG needs scripts, configuration, or other files from its working directory
-- [External Harnesses](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/harnesses.md): Load only when the DAG invokes external CLI harnesses through `harness.run`
-- [Operating a Running Dagu Server](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/server-operations.md): Load when the task targets a running Dagu server: reading or changing DAGs, starting, stopping or retrying runs, or checking run status and logs through MCP, REST, or a remote context
-- [Coming From Rundeck](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/coming-from-rundeck.md): Load when moving Rundeck nodes, node filters, or jobs that dispatch to nodes to Dagu inventories and steps with `nodes`
-- [Coming From Ansible](https://raw.githubusercontent.com/dagucloud/dagu/main/skills/dagu/references/coming-from-ansible.md): Load when moving Ansible inventories, plays, `serial`, `forks`, or `--limit` to Dagu inventories and steps with `nodes`
+- [Actions](./skills/dagu/references/steptypes.md): Load when choosing an action or checking action-specific behavior such as `human.task`, `dag.run`, `parallel`, `git.worktree.*`, `jq.filter`, `js.run`, `router.route`, `file.*`, `xlsx.*`, `state.*`, `template.render`, `chat.completion`, `agent.run`, `browser.*`, or `computer.*`, or the model connections, `mcp_servers`, and `skills` of AI steps
+- [Remote Action Packages](./skills/dagu/references/dagu-action.md): Load when creating a reusable `dagu-action.yaml` package or checking action input/output schema behavior
+- [Dagu CLI Reference](./skills/dagu/references/cli.md): Load when choosing or using Dagu CLI commands, including workflow inspection, execution, and cleanup operations, writing or running workflow tests (`*.test.yaml` files and `dagu test`), and browser sessions for building a browser step on a site you have not seen
+- [Context References, Scoped Values, And Step Outputs](./skills/dagu/references/context.md): Load when using `${context.*}` metadata references or declared step `outputs:`
+- [Build Workflows](./skills/dagu/references/build.md): Load when creating or troubleshooting a `type: build` file workflow, path references, reuse decisions, or `--no-reuse`
+- [File Dependencies](./skills/dagu/references/file-dependencies.md): Load when a DAG needs scripts, configuration, or other files from its working directory
+- [External Harnesses](./skills/dagu/references/harnesses.md): Load only when the DAG invokes external CLI harnesses through `harness.run`
+- [Operating a Running Dagu Server](./skills/dagu/references/server-operations.md): Load when the task targets a running Dagu server: reading or changing DAGs, starting, stopping or retrying runs, or checking run status and logs through MCP, REST, or a remote context
+- [Coming From Rundeck](./skills/dagu/references/coming-from-rundeck.md): Load when moving Rundeck nodes, node filters, or jobs that dispatch to nodes to Dagu inventories and steps with `nodes`
+- [Coming From Ansible](./skills/dagu/references/coming-from-ansible.md): Load when moving Ansible inventories, plays, `serial`, `forks`, or `--limit` to Dagu inventories and steps with `nodes`
 
 ## Optional
 
-- [All files in one document](https://raw.githubusercontent.com/dagucloud/dagu/main/llms-full.txt): Every file above, about 348 KB.
+- [All files in one document](./llms-full.txt): Every file above, about 334 KB.

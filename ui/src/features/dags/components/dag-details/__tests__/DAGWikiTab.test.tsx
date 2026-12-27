@@ -42,4 +42,24 @@ describe('DAGWikiTab', () => {
 
     expect(screen.getByText('[[dag:nightly-etl]]')).toBeInTheDocument();
   });
+
+  // parity:workflow-readme-wiki-tab
+  it('keeps the wiki card and fetches nothing while the README stays collapsed', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter>
+        <AppBarContext.Provider value={{ selectedRemoteNode: 'local' } as never}>
+          <DAGWikiTab dagName="nightly-etl" />
+        </AppBarContext.Provider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('[[dag:nightly-etl]]')).toBeInTheDocument();
+    expect(screen.getByText('Workflow README')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
 });

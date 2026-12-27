@@ -12,7 +12,7 @@ import {
 import React from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import userEvent from '@/test/userEvent';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type components,
   NodeStatus,
@@ -111,6 +111,60 @@ beforeEach(() => {
   client.POST.mockResolvedValue({ data: { dagRunId: 'created-run' } });
 });
 
+describe('DAGActions list menu', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [Status.Running, 'Stop the latest run', 'Stop this run?'],
+    [Status.Failed, 'Retry this run', 'Retry this run?'],
+  ] as const)(
+    'keeps the row menu confirmation for status %s',
+    async (status, label, title) => {
+      vi.stubGlobal('matchMedia', () => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      const user = userEvent.setup();
+      render(
+        <DAGActions
+          listRow
+          status={{ name: 'example', dagRunId: 'run-1', status } as never}
+          fileName="example.yaml"
+          dag={{ name: 'example' }}
+        />,
+        { wrapper: MemoryRouter }
+      );
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: /More actions/ }));
+      expect(
+        await screen.findByRole('menuitem', { name: 'Open workflow' })
+      ).toHaveAttribute('href', expect.stringContaining('/dags/example.yaml'));
+      if (status === Status.Running) {
+        expect(
+          screen.getByRole('menuitem', { name: 'Retry this run' })
+        ).toHaveAttribute('aria-disabled', 'true');
+      }
+      await user.click(screen.getByRole('menuitem', { name: label }));
+      expect(
+        await screen.findByRole('dialog', { name: title })
+      ).toBeInTheDocument();
+      expect(client.POST).not.toHaveBeenCalled();
+    }
+  );
+
+  it('hides the list controls without execute permission', () => {
+    execute.workspaces = [];
+    render(
+      <DAGActions listRow fileName="example.yaml" dag={{ name: 'example' }} />,
+      { wrapper: MemoryRouter }
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
 describe('DAGActions', () => {
   it.each(['start', 'enqueue'])(
     'shows progress without leaving the page after %s',
@@ -139,7 +193,7 @@ describe('DAGActions', () => {
           fileName: 'example-file',
           dagRunId: 'created-run',
           remoteNode: 'edge',
-          namespace: '',
+          project: '',
         })
       );
       expect(screen.getByLabelText('Location')).toHaveTextContent('/dags');
@@ -175,7 +229,7 @@ describe('DAGActions', () => {
         fileName: 'example-file',
         dagRunId: 'created-run',
         remoteNode: 'local',
-        namespace: '',
+        project: '',
       })
     );
     expect(screen.getByLabelText('Location')).toHaveTextContent('/dags');

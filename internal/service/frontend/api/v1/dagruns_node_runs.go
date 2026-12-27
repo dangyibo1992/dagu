@@ -15,6 +15,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/noderuns"
 	"github.com/dagucloud/dagu/v2/internal/pagination"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
 )
 
 // Node runs are read from the records a step with nodes keeps beside its log
@@ -135,10 +136,17 @@ func readNodeRuns(node *ir.Node) (*ir.NodeRuns, error) {
 	return &records, nil
 }
 
-// toNodeWithRuns converts a node with the counts of its node runs.
+// Run details and their SSE updates carry only the revision. The step log
+// endpoint checks log access before reading any program-reported content.
 func toNodeWithRuns(node *ir.Node) api.Node {
 	result := toNode(node)
 	result.NodeRuns = nodeRunCounts(node)
+	if node != nil && node.Step.Progress {
+		result.ProgressEnabled = ptrOf(true)
+	}
+	if node != nil && node.Step.Progress && node.Stdout != "" {
+		result.ProgressRevision = stringOrNil(stepprogress.Revision(node.Stdout))
+	}
 	return result
 }
 

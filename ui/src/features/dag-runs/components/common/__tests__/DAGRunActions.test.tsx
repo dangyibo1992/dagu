@@ -347,37 +347,6 @@ describe('DAGRunActions', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
   });
 
-  it('does not open the reject dialog again for the next approval', () => {
-    const actions = (waitingStep?: string) => (
-      <DAGRunActions
-        dagRun={
-          {
-            ...waitingRun,
-            nodes: waitingStep
-              ? [
-                  {
-                    step: { name: waitingStep, approval: {} },
-                    status: NodeStatus.Waiting,
-                  },
-                ]
-              : [],
-          } as unknown as ComponentProps<typeof DAGRunActions>['dagRun']
-        }
-        name="etl"
-        displayMode="full"
-      />
-    );
-    const { rerender } = render(actions('gate-a'));
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    expect(screen.getByRole('dialog', { name: 'Reject run' })).toBeVisible();
-
-    // Another person approves gate-a, then the run reaches gate-b.
-    rerender(actions());
-    rerender(actions('gate-b'));
-
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
   it('disables Retry on a terminal run that cannot be retried', () => {
     render(
       <DAGRunActions
@@ -863,7 +832,7 @@ describe('DAGRunActions', () => {
   });
 
   // The edited retry chooses the steps that run again, for a new run.
-  it('leads from the Retry dialog to the edited retry', () => {
+  it('leads from the Retry dialog to the edited retry', async () => {
     const onEditRetry = vi.fn();
     const finished = {
       ...runningRun,
@@ -880,6 +849,13 @@ describe('DAGRunActions', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: 'Edit the definition and choose the steps to run',
+        })
+      ).toBeEnabled()
+    );
     fireEvent.click(
       within(screen.getByRole('dialog')).getByRole('button', {
         name: 'Edit the definition and choose the steps to run',
@@ -888,6 +864,61 @@ describe('DAGRunActions', () => {
 
     expect(onEditRetry).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes an old retry confirmation when the run changes', () => {
+    const done = {
+      ...runningRun,
+      status: Status.Failed,
+      statusLabel: StatusLabel.failed,
+    };
+    const { rerender } = render(
+      <DAGRunActions name="etl" dagRun={done} displayMode="full" />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('run-7');
+    rerender(
+      <DAGRunActions
+        name="etl"
+        dagRun={{ ...done, dagRunId: 'run-8' }}
+        displayMode="full"
+      />
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(h.client.POST).not.toHaveBeenCalled();
+  });
+
+  it('reads back a lost retry response without issuing another write', async () => {
+    h.client.POST.mockRejectedValueOnce(new Error('timeout'));
+    const refresh = vi.fn();
+    const done = {
+      ...runningRun,
+      status: Status.Failed,
+      statusLabel: StatusLabel.failed,
+    };
+    render(
+      <DAGRunActions
+        name="etl"
+        dagRun={done}
+        displayMode="full"
+        refresh={refresh}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Retry' })
+      ).toBeEnabled()
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(h.client.GET).toHaveBeenCalledTimes(2);
+    expect(h.client.POST).toHaveBeenCalledTimes(1);
+    expect(h.showError).toHaveBeenCalledWith(
+      expect.stringContaining('uncertain')
+    );
+    expect(h.showToast).not.toHaveBeenCalled();
   });
 
   // parity:run-action-retry
@@ -902,6 +933,11 @@ describe('DAGRunActions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     let dialog = screen.getByRole('dialog');
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Retry' })
+      ).toBeEnabled()
+    );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() =>
       expect(h.client.POST).toHaveBeenCalledWith(
@@ -924,6 +960,11 @@ describe('DAGRunActions', () => {
     fireEvent.change(within(dialog).getByLabelText('New run ID (optional)'), {
       target: { value: 'run-8' },
     });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Reschedule' })
+      ).toBeEnabled()
+    );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
     await waitFor(() =>
       expect(h.client.POST).toHaveBeenCalledWith(

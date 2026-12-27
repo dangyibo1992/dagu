@@ -51,12 +51,8 @@ type executorImpl struct {
 	source  *dagrun.StateUpdateSource
 }
 
-// entryOutput is one entry of the output of state.list. As in the output of
-// every operation, Namespace repeats Store under its deprecated name for
-// steps that read it.
 type entryOutput struct {
 	Scope     dagrun.StateScope `json:"scope"`
-	Store     string            `json:"store"`
 	Namespace string            `json:"namespace"`
 	Key       string            `json:"key"`
 	Version   int64             `json:"version"`
@@ -105,9 +101,9 @@ func newExecutor(ctx context.Context, step ir.Step) (executor.Executor, error) {
 		store:   rCtx.StateStore,
 		dagName: dagName,
 		root: dagrun.StateRef{
-			Scope: dagrun.StateScopeRootDAG,
-			Store: rCtx.RootDAGRun.Name,
-			Key:   rCtx.RootDAGRun.ID,
+			Scope:     dagrun.StateScopeRootDAG,
+			Namespace: rCtx.RootDAGRun.Name,
+			Key:       rCtx.RootDAGRun.ID,
 		},
 		source: &dagrun.StateUpdateSource{
 			DAGName:  dagName,
@@ -204,7 +200,6 @@ func (e *executorImpl) runGet(ctx context.Context) error {
 		return e.writeJSON(struct {
 			Operation string            `json:"operation"`
 			Scope     dagrun.StateScope `json:"scope"`
-			Store     string            `json:"store"`
 			Namespace string            `json:"namespace"`
 			Key       string            `json:"key"`
 			Found     bool              `json:"found"`
@@ -212,8 +207,7 @@ func (e *executorImpl) runGet(ctx context.Context) error {
 		}{
 			Operation: opGet,
 			Scope:     ref.Scope,
-			Store:     ref.Store,
-			Namespace: ref.Store,
+			Namespace: ref.Namespace,
 			Key:       ref.Key,
 			Found:     false,
 			Value:     value,
@@ -223,7 +217,6 @@ func (e *executorImpl) runGet(ctx context.Context) error {
 	return e.writeJSON(struct {
 		Operation string            `json:"operation"`
 		Scope     dagrun.StateScope `json:"scope"`
-		Store     string            `json:"store"`
 		Namespace string            `json:"namespace"`
 		Key       string            `json:"key"`
 		Found     bool              `json:"found"`
@@ -233,8 +226,7 @@ func (e *executorImpl) runGet(ctx context.Context) error {
 	}{
 		Operation: opGet,
 		Scope:     entry.Scope,
-		Store:     entry.Store,
-		Namespace: entry.Store,
+		Namespace: entry.Namespace,
 		Key:       entry.Key,
 		Found:     true,
 		Version:   entry.Version,
@@ -263,7 +255,6 @@ func (e *executorImpl) runSet(ctx context.Context) error {
 	return e.writeJSON(struct {
 		Operation string            `json:"operation"`
 		Scope     dagrun.StateScope `json:"scope"`
-		Store     string            `json:"store"`
 		Namespace string            `json:"namespace"`
 		Key       string            `json:"key"`
 		Version   int64             `json:"version"`
@@ -272,8 +263,7 @@ func (e *executorImpl) runSet(ctx context.Context) error {
 	}{
 		Operation: opSet,
 		Scope:     entry.Scope,
-		Store:     entry.Store,
-		Namespace: entry.Store,
+		Namespace: entry.Namespace,
 		Key:       entry.Key,
 		Version:   entry.Version,
 		Hash:      entry.Hash,
@@ -293,28 +283,26 @@ func (e *executorImpl) runDelete(ctx context.Context) error {
 	return e.writeJSON(struct {
 		Operation string            `json:"operation"`
 		Scope     dagrun.StateScope `json:"scope"`
-		Store     string            `json:"store"`
 		Namespace string            `json:"namespace"`
 		Key       string            `json:"key"`
 		Deleted   bool              `json:"deleted"`
 	}{
 		Operation: opDelete,
 		Scope:     ref.Scope,
-		Store:     ref.Store,
-		Namespace: ref.Store,
+		Namespace: ref.Namespace,
 		Key:       ref.Key,
 		Deleted:   deleted,
 	})
 }
 
 func (e *executorImpl) runList(ctx context.Context) error {
-	scope, storeName, err := e.resolveScope()
+	scope, namespace, err := e.resolveScope()
 	if err != nil {
 		return err
 	}
 	entries, err := e.store.List(ctx, dagrun.StateListOptions{
 		Scope:     scope,
-		Store:     storeName,
+		Namespace: namespace,
 		KeyPrefix: strings.TrimSpace(e.cfg.Prefix),
 		Limit:     e.cfg.Limit,
 	})
@@ -326,8 +314,7 @@ func (e *executorImpl) runList(ctx context.Context) error {
 	for _, entry := range entries {
 		item := entryOutput{
 			Scope:     entry.Scope,
-			Store:     entry.Store,
-			Namespace: entry.Store,
+			Namespace: entry.Namespace,
 			Key:       entry.Key,
 			Version:   entry.Version,
 			Hash:      entry.Hash,
@@ -344,15 +331,13 @@ func (e *executorImpl) runList(ctx context.Context) error {
 	return e.writeJSON(struct {
 		Operation string            `json:"operation"`
 		Scope     dagrun.StateScope `json:"scope"`
-		Store     string            `json:"store"`
 		Namespace string            `json:"namespace"`
 		Prefix    string            `json:"prefix,omitempty"`
 		Entries   []entryOutput     `json:"entries"`
 	}{
 		Operation: opList,
 		Scope:     scope,
-		Store:     storeName,
-		Namespace: storeName,
+		Namespace: namespace,
 		Prefix:    strings.TrimSpace(e.cfg.Prefix),
 		Entries:   out,
 	})
@@ -431,7 +416,6 @@ func (e *executorImpl) writeDiffResult(ref dagrun.StateRef, previous, entry *dag
 	return e.writeJSON(struct {
 		Operation       string            `json:"operation"`
 		Scope           dagrun.StateScope `json:"scope"`
-		Store           string            `json:"store"`
 		Namespace       string            `json:"namespace"`
 		Key             string            `json:"key"`
 		Changed         bool              `json:"changed"`
@@ -444,8 +428,7 @@ func (e *executorImpl) writeDiffResult(ref dagrun.StateRef, previous, entry *dag
 	}{
 		Operation:       opDiff,
 		Scope:           ref.Scope,
-		Store:           ref.Store,
-		Namespace:       ref.Store,
+		Namespace:       ref.Namespace,
 		Key:             ref.Key,
 		Changed:         changed,
 		FoundPrevious:   foundPrevious,
@@ -462,14 +445,14 @@ func (e *executorImpl) shouldUpdateDiff() bool {
 }
 
 func (e *executorImpl) resolveRef(key string) (dagrun.StateRef, error) {
-	scope, storeName, err := e.resolveScope()
+	scope, namespace, err := e.resolveScope()
 	if err != nil {
 		return dagrun.StateRef{}, err
 	}
 	ref := dagrun.StateRef{
-		Scope: scope,
-		Store: storeName,
-		Key:   strings.TrimSpace(key),
+		Scope:     scope,
+		Namespace: namespace,
+		Key:       strings.TrimSpace(key),
 	}
 	if err := ref.Validate(); err != nil {
 		return dagrun.StateRef{}, err
@@ -482,36 +465,36 @@ func (e *executorImpl) resolveScope() (dagrun.StateScope, string, error) {
 	if scope == "" {
 		scope = dagrun.StateScopeDAG
 	}
-	storeName := strings.TrimSpace(e.cfg.Store)
+	namespace := strings.TrimSpace(e.cfg.Namespace)
 	// Reserve the A2A binding so a missing authenticated key cannot become
-	// a shared store. Other reference-shaped store data stays valid.
-	if cmnvalue.HasReferenceToPath(storeName, "context.a2a.context_key") {
-		return "", "", fmt.Errorf("%w: store contains an unresolved reference: context.a2a.context_key", errConfig)
+	// a shared namespace. Other reference-shaped namespace data stays valid.
+	if cmnvalue.HasReferenceToPath(namespace, "context.a2a.context_key") {
+		return "", "", fmt.Errorf("%w: namespace contains an unresolved reference: context.a2a.context_key", errConfig)
 	}
 	switch scope {
 	case dagrun.StateScopeDAG:
-		if storeName == "" {
-			storeName = e.dagName
+		if namespace == "" {
+			namespace = e.dagName
 		}
 	case dagrun.StateScopeRootDAG:
-		if storeName == "" {
-			storeName = strings.TrimSpace(e.root.Store)
+		if namespace == "" {
+			namespace = strings.TrimSpace(e.root.Namespace)
 		}
-		if storeName == "" {
-			storeName = e.dagName
+		if namespace == "" {
+			namespace = e.dagName
 		}
 	case dagrun.StateScopeGlobal:
-		if storeName == "" {
-			storeName = dagrun.DefaultGlobalStateStore
+		if namespace == "" {
+			namespace = dagrun.DefaultGlobalStateNamespace
 		}
 	case dagrun.StateScopeCustom:
-		if storeName == "" {
-			return "", "", fmt.Errorf("%w: store is required for custom scope", errConfig)
+		if namespace == "" {
+			return "", "", fmt.Errorf("%w: namespace is required for custom scope", errConfig)
 		}
 	default:
 		return "", "", fmt.Errorf("%w: unsupported scope %q", errConfig, scope)
 	}
-	return scope, storeName, nil
+	return scope, namespace, nil
 }
 
 func marshalStateValue(value any) (json.RawMessage, error) {

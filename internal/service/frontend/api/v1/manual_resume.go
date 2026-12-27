@@ -38,7 +38,7 @@ func (a *API) ResumeDAGRun(ctx context.Context, request api.ResumeDAGRunRequestO
 	if err != nil {
 		return nil, err
 	}
-	if err := a.requireDAGRunStatusExecute(ctx, status); err != nil {
+	if err := a.requireReviewAccess(ctx, status); err != nil {
 		return nil, err
 	}
 	status, err = a.waitForManualStepMutationReady(ctx, attempt, status)
@@ -67,6 +67,9 @@ func (a *API) ResumeDAGRun(ctx context.Context, request api.ResumeDAGRunRequestO
 	}
 	if !queuedUnpublished && !approvalResumePending(status) {
 		return &api.ResumeDAGRun409JSONResponse{Code: api.ErrorCodeConflict, Message: "DAG-run has no approved work ready to resume"}, nil
+	}
+	if err := a.checkReview(ctx, attempt, status, reviewParams{}, false); err != nil {
+		return nil, err
 	}
 	if err := a.resumeWaitingDAGRun(ctx, ref, status); err != nil {
 		logger.Error(ctx, "Failed to resume approved work", tag.Error(err), tag.RunID(ref.ID))
@@ -103,7 +106,11 @@ func approvalResumeFailure() api.Error {
 	}
 }
 
-func staleManualResumeError() *Error {
-	return &Error{HTTPStatus: http.StatusConflict, Code: api.ErrorCodeConflict,
-		Message: "DAG-run state changed before resume could be accepted"}
-}
+var errStaleManualResume = &Error{HTTPStatus: http.StatusConflict, Code: api.ErrorCodeConflict,
+	Message: "DAG-run state changed before resume could be accepted"}
+
+func staleManualResumeError() *Error { return errStaleManualResume }
+
+// IsStaleManualResume distinguishes a conflict after a saved decision from
+// a review conflict that did not record any decision.
+func IsStaleManualResume(err error) bool { return errors.Is(err, errStaleManualResume) }

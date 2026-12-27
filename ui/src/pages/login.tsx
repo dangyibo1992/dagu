@@ -8,13 +8,12 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { AuthError, AuthField } from './AuthField';
 import { AuthLayout } from '@/components/AuthLayout';
 import { setAuthSession } from '@/lib/authSession';
 import { requestedPath } from '@/lib/requestedPath';
 import {
-  AlertCircle,
+  Loader2,
   LogIn,
   KeyRound,
   CheckCircle,
@@ -23,7 +22,7 @@ import {
 import { useI18n } from '@/i18n/I18nProvider';
 
 export default function LoginPage() {
-  const { t } = useI18n();
+  const { t, ts } = useI18n();
   const config = useConfig();
   const {
     login,
@@ -39,18 +38,17 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null);
+  const welcome = searchParams.get('welcome') === 'true';
 
   const from = requestedPath(location.state);
 
   // Handle external authentication callbacks: token from the hash fragment,
-  // error/welcome from query parameters.
+  // error from query parameters.
   useEffect(() => {
     // Token is in the hash fragment so it never appears in server access logs
     const hashParams = new URLSearchParams(location.hash.slice(1));
     const tokenParam = hashParams.get('token');
     const errorParam = searchParams.get('error');
-    const welcomeParam = searchParams.get('welcome');
 
     // Store the token and navigate home. AuthProvider validates it on the next page load.
     if (tokenParam) {
@@ -60,13 +58,13 @@ export default function LoginPage() {
       return;
     }
 
-    if (errorParam) {
-      setError(errorParam);
-    }
-    if (welcomeParam === 'true') {
-      setWelcomeMessage(t('auth.welcomeAccountCreated'));
-    }
-  }, [searchParams, location.hash, navigate, from, t]);
+    // A provider can send arbitrary text, including private details.
+    setError(
+      errorParam
+        ? 'External sign-in failed. Try again or contact your administrator.'
+        : null
+    );
+  }, [searchParams, location.hash, navigate, from]);
 
   // Redirect to setup page if initial admin account hasn't been created.
   // Wait for auth state to settle (isLoading=false) to avoid acting on
@@ -86,6 +84,7 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setError(null);
     setIsLoading(true);
 
@@ -93,7 +92,13 @@ export default function LoginPage() {
       await login(username, password);
       navigate(from, { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      const reason = err instanceof Error ? err.message : '';
+      setError(
+        reason === 'Invalid username or password' ||
+          reason === 'Your account has been disabled'
+          ? reason
+          : 'Sign-in failed. Check your connection and try again.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -103,7 +108,8 @@ export default function LoginPage() {
     window.location.href = `${config.basePath}/oidc-login`;
   };
 
-  const externalLoginEnabled = config.oidcEnabled || config.proxyEnabled;
+  const externalLoginEnabled =
+    config.personalLoginEnabled || config.oidcEnabled || config.proxyEnabled;
 
   // Only built-in authentication has a sign-in page.
   if (config.authMode !== 'builtin') {
@@ -112,59 +118,47 @@ export default function LoginPage() {
 
   return (
     <AuthLayout subtitle={t('auth.signInToAccount')}>
-      {welcomeMessage && (
-        <div className="flex items-center gap-2 rounded-md bg-success-muted p-3 text-sm text-success">
-          <CheckCircle className="h-4 w-4 flex-shrink-0" />
-          <span>{welcomeMessage}</span>
+      {welcome && !error && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-md border bg-muted/50 p-2.5 text-sm"
+        >
+          <CheckCircle aria-hidden className="h-4 w-4 flex-shrink-0" />
+          <span>{t('auth.welcomeAccountCreated')}</span>
         </div>
       )}
 
-      {error && (
-        <div className="flex items-center gap-2 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          <AlertCircle className="h-4 w-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <AuthError message={ts(error)} />}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="username" className="text-sm">
-            {t('auth.username')}
-          </Label>
-          <Input
-            id="username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            autoComplete="username"
-            autoFocus
-            className="h-9"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="password" className="text-sm">
-            {t('auth.password')}
-          </Label>
-          <Input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-            className="h-9"
-          />
-        </div>
-
+      <form
+        onSubmit={handleSubmit}
+        onChange={() => setError(null)}
+        aria-busy={isLoading}
+        className="space-y-4"
+      >
+        <AuthField
+          id="username"
+          value={username}
+          onChange={setUsername}
+          busy={isLoading}
+        />
+        <AuthField
+          id="password"
+          value={password}
+          onChange={setPassword}
+          busy={isLoading}
+        />
         <Button
           type="submit"
           variant="primary"
-          className="w-full h-9"
+          className="w-full h-auto min-h-10 whitespace-normal py-2 sm:min-h-9"
           disabled={isLoading}
         >
-          <LogIn className="h-4 w-4" />
+          {isLoading ? (
+            <Loader2 aria-hidden className="animate-spin" />
+          ) : (
+            <LogIn aria-hidden />
+          )}
           {isLoading ? t('auth.signingIn') : t('auth.signIn')}
         </Button>
       </form>
@@ -182,11 +176,32 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {config.personalLoginEnabled && (
+            <Button
+              asChild
+              variant="outline"
+              className="h-auto min-h-9 w-full whitespace-normal py-2 text-center [overflow-wrap:anywhere]"
+            >
+              <a
+                aria-disabled={isLoading || undefined}
+                href={
+                  isLoading
+                    ? undefined
+                    : `${config.basePath}/personal-oidc/start`
+                }
+              >
+                <KeyRound className="h-4 w-4" />
+                OpenID Connect
+              </a>
+            </Button>
+          )}
+
           {config.oidcEnabled && (
             <Button
               type="button"
               variant="outline"
-              className="w-full h-9"
+              className="h-auto min-h-9 w-full whitespace-normal py-2 text-center [overflow-wrap:anywhere]"
+              disabled={isLoading}
               onClick={handleOIDCLogin}
             >
               <KeyRound className="h-4 w-4" />
@@ -195,8 +210,15 @@ export default function LoginPage() {
           )}
 
           {config.proxyEnabled && (
-            <Button asChild variant="outline" className="w-full h-9">
-              <a href={`${config.basePath}/proxy-login`}>
+            <Button
+              asChild
+              variant="outline"
+              className="h-auto min-h-9 w-full whitespace-normal py-2 text-center [overflow-wrap:anywhere]"
+            >
+              <a
+                aria-disabled={isLoading || undefined}
+                href={isLoading ? undefined : `${config.basePath}/proxy-login`}
+              >
                 <ShieldCheck className="h-4 w-4" />
                 {config.proxyButtonLabel || t('auth.continueWithSso')}
               </a>

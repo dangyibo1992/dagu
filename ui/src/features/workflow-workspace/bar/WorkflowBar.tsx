@@ -28,6 +28,7 @@ import { TriggerChip } from './TriggerChip';
 import { WorkflowDeleteButton } from './WorkflowEditButtons';
 
 export interface WorkflowBarProps {
+  layoutSlotRef?: (node: HTMLDivElement | null) => void;
   fileName: string;
   dagData: DAGPageData;
   workspaceName: string | null;
@@ -148,6 +149,7 @@ function CompactRunIdentity({
  * compact run identity in its place.
  */
 export function WorkflowBar({
+  layoutSlotRef,
   fileName,
   dagData,
   workspaceName,
@@ -205,6 +207,9 @@ export function WorkflowBar({
         </div>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        {layoutSlotRef && !standalone && (
+          <div ref={layoutSlotRef} className="hidden empty:hidden md:flex" />
+        )}
         {!standalone && <RunSplitButton {...slot} />}
         <div data-testid="ww-bar-refresh" className={SECONDARY}>
           <RefreshButton

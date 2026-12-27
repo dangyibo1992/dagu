@@ -86,12 +86,6 @@ func (srv *Service) Addr() string {
 	return srv.hostPort
 }
 
-// AdvertisedAddr returns the address the coordinator registers for clients.
-func (srv *Service) AdvertisedAddr() string {
-	_, port, _ := net.SplitHostPort(srv.hostPort)
-	return net.JoinHostPort(srv.configuredHost, port)
-}
-
 // ServeBuiltinTLS makes the registry entry report built-in TLS with ca.
 // Whenever the entry is refreshed, the certificate of ca is written to
 // publishedCAFile when the file is missing. After failed, a write at start
@@ -238,8 +232,8 @@ func (srv *Service) Stop(ctx context.Context) error {
 	srv.server.GracefulStop()
 	t.Stop()
 
-	// Listed until it accepts no call, so a namespace delete waits for a
-	// coordinator that may still take work for the namespace.
+	// Listed until it accepts no call, so a project delete waits for a
+	// coordinator that may still take work for the project.
 	if srv.registry != nil {
 		srv.registry.Unregister(ctx)
 		logger.Info(ctx, "Unregistered from service registry", tag.ServiceID(srv.instanceID))

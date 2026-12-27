@@ -100,8 +100,7 @@ var (
 // connection.ErrModelConnection. Its key is handed out only by the
 // Broker's ModelKey, which is not part of Source. Likewise a static mcp
 // connection fails with connection.ErrStaticConnection; only the connect
-// engine sends its values. An identity connection fails with
-// connection.ErrIdentityConnection.
+// engine sends its values.
 type Source interface {
 	// Token returns an access token of conn, valid at resource, that stays
 	// valid for at least minTTL, and how long it stays valid. An empty
@@ -121,7 +120,7 @@ type Source interface {
 // their tokens.
 type Connections interface {
 	Source
-	// Connection returns the connection named name in the run's namespace,
+	// Connection returns the connection named name in the run's project,
 	// with every host that may receive its token.
 	Connection(ctx context.Context, name string) (*connection.Connection, error)
 }
@@ -287,8 +286,8 @@ func (b *Broker) token(ctx context.Context, conn *connection.Connection, resourc
 	if !conn.Provider.Known() {
 		return "", 0, fmt.Errorf("connection %q: provider %q is not supported; remove the connection", conn.Name, conn.Provider)
 	}
-	if err := conn.Provider.NoToken(); err != nil {
-		return "", 0, fmt.Errorf("connection %q: %w", conn.Name, err)
+	if conn.Provider.HoldsModelKey() {
+		return "", 0, fmt.Errorf("connection %q: %w", conn.Name, connection.ErrModelConnection)
 	}
 	if conn.Grant == connection.GrantStatic {
 		return "", 0, fmt.Errorf("connection %q: %w", conn.Name, connection.ErrStaticConnection)
@@ -905,8 +904,8 @@ func fetchesTokens(grant connection.Grant) bool {
 	switch grant {
 	case connection.GrantAuthorizationCode, connection.GrantDeviceCode, connection.GrantClientCredentials:
 		return true
-	case connection.GrantAPIKey, connection.GrantNone, connection.GrantStatic, connection.GrantWorkloadIdentity:
-		// A model, static mcp, or identity connection has no token.
+	case connection.GrantAPIKey, connection.GrantNone, connection.GrantStatic:
+		// A model or static mcp connection has no token.
 		return false
 	}
 	return false

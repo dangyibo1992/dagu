@@ -6,6 +6,7 @@
  *
  * @module features/dags/components/dag-details
  */
+import { setStepStatus } from '@/features/dags/lib/runSafety';
 import { Button } from '@/components/ui/button';
 import { CommandDisplay } from '@/components/ui/command-display';
 import { useErrorModal } from '@/components/ui/error-modal';
@@ -522,42 +523,36 @@ function NodeStatusTableRow({
   // Handle status update
   const handleStatusUpdate = async (
     step: components['schemas']['Step'],
-    status: NodeStatus
+    status: NodeStatus,
+    stillCurrent?: () => boolean
   ) => {
-    // Check if this is a sub DAG-run
-    // Define path parameters
-    const pathParams = {
-      name: isSubDAGRun ? dagRun.rootDAGRunName : dagName,
-      dagRunId: isSubDAGRun ? dagRun.rootDAGRunId : dagRunId || '',
-      stepName: step.name,
-      ...(isSubDAGRun ? { subDAGRunId: dagRun.dagRunId } : {}),
-    };
-
-    // Use the appropriate endpoint
-    const endpoint = isSubDAGRun
-      ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/status'
-      : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/status';
-
-    const { error } = await client.PATCH(endpoint, {
-      params: {
-        path: pathParams,
-        query: {
-          remoteNode,
-        },
-      },
-      body: {
-        status,
-      },
-    });
-
-    if (error) {
+    if (!canUpdateStepStatus) return;
+    const result = await setStepStatus(
+      client,
+      dagRun,
+      remoteNode,
+      step.name,
+      status
+    );
+    if (stillCurrent && !stillCurrent()) return;
+    if (!result.ok) {
+      if (result.uncertain) {
+        setShowStatusModal(false);
+        dagContext.refresh();
+      }
       showError(
-        error.message || 'Failed to update status',
-        'Please try again or check the server connection.'
+        ts(result.error),
+        result.uncertain
+          ? undefined
+          : ts('Please try again or check the server connection.')
       );
       return;
     }
-
+    if (result.reconciled) {
+      setShowStatusModal(false);
+      dagContext.refresh();
+      return;
+    }
     onNodeStatusUpdated?.(step.name, status);
     dagContext.refresh();
     setShowStatusModal(false);
@@ -1074,6 +1069,9 @@ function NodeStatusTableRow({
         {/* Status Update Modal */}
         <StatusUpdateModal
           visible={showStatusModal}
+          run={dagRun}
+          current={node.status}
+          allowed={canUpdateStepStatus}
           dismissModal={() => setShowStatusModal(false)}
           step={node.step}
           onSubmit={handleStatusUpdate}
@@ -1344,6 +1342,9 @@ function NodeStatusTableRow({
       {retryDialog}
       <StatusUpdateModal
         visible={showStatusModal}
+        run={dagRun}
+        current={node.status}
+        allowed={canUpdateStepStatus}
         dismissModal={() => setShowStatusModal(false)}
         step={node.step}
         onSubmit={handleStatusUpdate}

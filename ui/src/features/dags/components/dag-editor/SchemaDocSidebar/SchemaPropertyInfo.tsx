@@ -2,6 +2,8 @@ import { cn } from '@/lib/utils';
 import type { SchemaPropertyInfo as SchemaPropertyInfoType } from '@/lib/schema-utils';
 import { PropertyTypeDisplay } from './PropertyTypeDisplay';
 import { NestedPropertiesTree } from './NestedPropertiesTree';
+import { httpHelp } from '@/features/workflow-workspace/messages/stepParamsUi';
+import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 
 interface SchemaPropertyInfoProps {
@@ -13,6 +15,12 @@ export function SchemaPropertyInfo({
   propertyInfo,
   className,
 }: SchemaPropertyInfoProps) {
+  const { ts } = useI18n();
+  const help = httpHelp[propertyInfo.name as keyof typeof httpHelp];
+  const description =
+    propertyInfo.path[2] === 'with' && help && propertyInfo.description === help
+      ? ts(help)
+      : propertyInfo.description;
   return (
     <div className={cn('space-y-2', className)}>
       {/* Property Name and Type */}
@@ -27,9 +35,9 @@ export function SchemaPropertyInfo({
       </div>
 
       {/* Description */}
-      {propertyInfo.description && (
+      {description && (
         <p className="text-xs text-muted-foreground leading-relaxed">
-          {propertyInfo.description}
+          {description}
         </p>
       )}
 
@@ -37,7 +45,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.default !== undefined && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-0.5">
-            <I18nText text={"Default"} />
+            <I18nText text={'Default'} />
           </h4>
           <code className="text-xs bg-muted text-foreground px-1.5 py-0.5 rounded font-mono">
             {JSON.stringify(propertyInfo.default)}
@@ -49,7 +57,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.enum && propertyInfo.enum.length > 0 && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-1">
-            <I18nText text={"Allowed Values"} />
+            <I18nText text={'Allowed Values'} />
           </h4>
           <div className="flex flex-wrap gap-1">
             {propertyInfo.enum.map((value, i) => (
@@ -68,7 +76,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.format && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-0.5">
-            <I18nText text={"Format"} />
+            <I18nText text={'Format'} />
           </h4>
           <code className="text-xs bg-muted text-foreground px-1.5 py-0.5 rounded font-mono">
             {propertyInfo.format}
@@ -80,7 +88,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.pattern && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-0.5">
-            <I18nText text={"Pattern"} />
+            <I18nText text={'Pattern'} />
           </h4>
           <code className="text-xs bg-muted text-foreground px-1.5 py-0.5 rounded font-mono break-all">
             {propertyInfo.pattern}
@@ -92,7 +100,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.examples && propertyInfo.examples.length > 0 && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-1">
-            <I18nText text={"Examples"} />
+            <I18nText text={'Examples'} />
           </h4>
           <div className="space-y-1">
             {propertyInfo.examples.map((example, i) => (
@@ -113,7 +121,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.oneOf && propertyInfo.oneOf.length > 0 && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-1">
-            <I18nText text={"One Of"} />
+            <I18nText text={'One Of'} />
           </h4>
           <div className="space-y-1">
             {propertyInfo.oneOf.map((option, i) => (
@@ -138,7 +146,7 @@ export function SchemaPropertyInfo({
         Object.keys(propertyInfo.properties).length > 0 && (
           <div>
             <h4 className="text-xs font-medium text-muted-foreground mb-1">
-              <I18nText text={"Properties"} />
+              <I18nText text={'Properties'} />
             </h4>
             <div className="border border-border rounded p-1">
               <NestedPropertiesTree properties={propertyInfo.properties} />
@@ -150,7 +158,7 @@ export function SchemaPropertyInfo({
       {propertyInfo.items && (
         <div>
           <h4 className="text-xs font-medium text-muted-foreground mb-1">
-            <I18nText text={"Array Items"} />
+            <I18nText text={'Array Items'} />
           </h4>
           <div className="text-xs p-1.5 bg-muted/50 rounded border border-border">
             <PropertyTypeDisplay type={propertyInfo.items.type} />

@@ -115,10 +115,9 @@ vi.mock('../tabs', async () => {
     };
   return {
     dockTabBodies: Object.fromEntries(
-      ['log', 'agent', 'actions', 'timeline', 'outputs'].map((tab) => [
-        tab,
-        make(tab),
-      ])
+      ['log', 'agent', 'actions', 'timeline', 'outputs', 'progress'].map(
+        (tab) => [tab, make(tab)]
+      )
     ),
   };
 });
@@ -261,6 +260,26 @@ afterEach(() => {
 // parity:log-side-panel
 // parity:embed-workflow-overview-summary
 describe('LogsDock frame', () => {
+  it('offers Progress for an enabled step before its first report', () => {
+    const details = run('r1', [
+      node('job', NodeStatus.Running, { progressEnabled: true }),
+    ]);
+    renderDock(details, '/dags/demo?run=r1&step=job&dock=progress');
+    expect(screen.getByTestId('body-progress')).toBeVisible();
+  });
+
+  it('restores Progress for a step with phase records from an older server', () => {
+    const details = run('r1', [
+      node('plain'),
+      node('job', NodeStatus.Running, { progressRevision: 'v1' }),
+    ]);
+    renderDock(details, '/dags/demo?run=r1&step=job&dock=progress');
+    expect(screen.getByTestId('body-progress')).toBeVisible();
+    act(() => location.navigate('/dags/demo?run=r1&step=plain&dock=progress'));
+    expect(screen.queryByRole('tab', { name: 'Progress' })).toBeNull();
+    expect(screen.getByTestId('body-log')).toBeVisible();
+  });
+
   // parity:chg-dock-collapsed-default
   // Collapsed, the panel has no bar: a small tab with its name and its
   // chevron sticks out of the bottom edge, like a binder tab laid flat.
@@ -972,6 +991,7 @@ describe('dockTabBodies', () => {
         'log',
         'nodes',
         'outputs',
+        'progress',
         'tasks',
         'timeline',
       ].sort()

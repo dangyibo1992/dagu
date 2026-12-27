@@ -32,12 +32,12 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/persis/file"
-	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
 	"github.com/dagucloud/dagu/v2/internal/persis/testutil"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	"github.com/dagucloud/dagu/v2/internal/serviceregistry"
 	runtestutil "github.com/dagucloud/dagu/v2/internal/testutil"
@@ -132,11 +132,6 @@ func newConnectionRun(t *testing.T) connectionRun {
 				Name:        "models",
 				Labels:      ir.NewLabels([]string{"workspace=ops"}),
 				Connections: []ir.ConnectionRef{{Name: "work", Consumers: []string{"claude"}}},
-			},
-			"identities": {
-				Name:        "identities",
-				Labels:      ir.NewLabels([]string{"workspace=ops"}),
-				Connections: []ir.ConnectionRef{{Name: "backup-s3", Consumers: []string{connection.ConsumerIdentity}}},
 			},
 			"inherits": {
 				Name:                 "inherits",
@@ -307,30 +302,6 @@ func TestResolveConnectionTokenModel(t *testing.T) {
 	_, err = run.resolve(&coordinatorv1.ResolveConnectionTokenRequest{Connection: "work", DagName: "models", CheckOnly: true})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	assert.ErrorContains(t, err, `connection "work": the base URL of anthropic-messages, http://localhost:11434, is local to the host that dials it, so a run on a worker cannot use it`)
-}
-
-// An identity connection has no token to answer: a check-only request passes
-// for the key identity, and a token request is refused.
-func TestResolveConnectionTokenIdentity(t *testing.T) {
-	t.Parallel()
-	run := newConnectionRun(t)
-	_, err := run.conns.Create(context.Background(), &connection.Connection{
-		Workspace: "ops", Name: "backup-s3", Provider: connection.ProviderAWS, Grant: connection.GrantWorkloadIdentity,
-		Identity: &ir.IdentityTarget{
-			Provider: ir.IdentityProviderAWS, AWS: &ir.AWSIdentity{RoleARN: "arn:aws:iam::111122223333:role/dagu-backup"},
-		},
-	})
-	require.NoError(t, err)
-
-	resp, err := run.resolve(&coordinatorv1.ResolveConnectionTokenRequest{Connection: "backup-s3", DagName: "identities"})
-	assert.Equal(t, codes.PermissionDenied, status.Code(err))
-	assert.ErrorContains(t, err, `connection "backup-s3": an identity connection serves only identity`)
-	assert.Nil(t, resp)
-
-	resp, err = run.resolve(&coordinatorv1.ResolveConnectionTokenRequest{Connection: "backup-s3", DagName: "identities", CheckOnly: true})
-	require.NoError(t, err)
-	assert.Equal(t, "aws", resp.GetBinding().GetProvider())
-	assert.Empty(t, resp.GetAccessToken())
 }
 
 // A connection that only CLI steps naming no connection declare, which take
@@ -636,32 +607,30 @@ func TestResolveConnectionTokenLeaseWithoutClaimToken(t *testing.T) {
 	assert.Equal(t, "at-1", resp.GetAccessToken())
 }
 
-// oneNamespace serves the stores of one registered namespace.
-type oneNamespace struct {
-	scope  dispatch.NamespaceScope
-	stores *coordinator.NamespaceStores
+// oneProject serves the stores of one registered project.
+type oneProject struct {
+	scope  dispatch.ProjectScope
+	stores *coordinator.ProjectStores
 }
 
-func (p oneNamespace) Stores(_ context.Context, scope dispatch.NamespaceScope) (*coordinator.NamespaceStores, error) {
+func (p oneProject) Stores(_ context.Context, scope dispatch.ProjectScope) (*coordinator.ProjectStores, error) {
 	if scope != p.scope {
-		return nil, errors.New("namespace is not registered")
+		return nil, errors.New("project is not registered")
 	}
 	return p.stores, nil
 }
 
-func (p oneNamespace) Namespaces() []dispatch.NamespaceScope {
-	return []dispatch.NamespaceScope{p.scope}
-}
+func (p oneProject) Projects() []dispatch.ProjectScope { return []dispatch.ProjectScope{p.scope} }
 
-// While namespaces are on, a run on a worker resolves the connections of the
-// namespace its lease names, whatever its DAG's workspace label, and a
-// missing connection's error names the namespace.
-func TestResolveConnectionTokenNamespaceRun(t *testing.T) {
+// While projects are on, a run on a worker resolves the connections of the
+// project its lease names, whatever its DAG's workspace label, and a
+// missing connection's error names the project.
+func TestResolveConnectionTokenProjectRun(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	data := t.TempDir()
-	cfg := &config.Config{NamespacesEnabled: true, Paths: config.PathsConfig{DataDir: data, DAGsDir: filepath.Join(data, "dags")}}
-	weather, err := namespaceregistry.New(data).Create(ctx, namespace.CreateInput{Name: "weather"})
+	cfg := &config.Config{ProjectsEnabled: true, Paths: config.PathsConfig{DataDir: data, DAGsDir: filepath.Join(data, "dags")}}
+	weather, err := projectregistry.New(data).Create(ctx, project.CreateInput{Name: "weather"})
 	require.NoError(t, err)
 	conns, err := file.NewServerStores(cfg).ConnectionStore()
 	require.NoError(t, err)
@@ -691,14 +660,14 @@ func TestResolveConnectionTokenNamespaceRun(t *testing.T) {
 	}))
 	tokens, err := broker.New(broker.Config{Store: conns, Locks: file.NewServerStores(cfg).ConnectionLocks()})
 	require.NoError(t, err)
-	scope := dispatch.NamespaceScope{ID: weather.ID}
+	scope := dispatch.ProjectScope{ID: weather.ID}
 	leases := store.NewDAGRunLeaseStore(testutil.NewMemoryBackend().Collection(persis.CollectionDAGRunLeases))
 	require.NoError(t, leases.Upsert(ctx, dispatch.DAGRunLease{
 		AttemptKey: attemptKey, AttemptID: attempt.ID(), WorkerID: "worker-1",
 		DAGRun:     ir.DAGRunRef{Name: dag.Name, ID: "run-1"},
 		Root:       ir.DAGRunRef{Name: dag.Name, ID: "run-1"},
 		ClaimToken: "claim-1", ClaimedAt: now.UnixMilli(), LastHeartbeatAt: now.UnixMilli(),
-		Namespace: scope,
+		Project: scope,
 	}))
 	handler := coordinator.NewHandler(coordinator.HandlerConfig{
 		ConnectionStore:     conns,
@@ -707,8 +676,8 @@ func TestResolveConnectionTokenNamespaceRun(t *testing.T) {
 		DAGRunRepository:    newRepo(),
 		DAGRunLeaseStore:    leases,
 		StaleLeaseThreshold: time.Minute,
-		NamespacesEnabled:   true,
-		Namespaces:          oneNamespace{scope: scope, stores: &coordinator.NamespaceStores{Name: "weather", DAGRunRepository: repo}},
+		ProjectsEnabled:     true,
+		Projects:            oneProject{scope: scope, stores: &coordinator.ProjectStores{Name: "weather", DAGRunRepository: repo}},
 	})
 	check := func(name string) error {
 		_, err := handler.ResolveConnectionToken(ctx, &coordinatorv1.ResolveConnectionTokenRequest{
@@ -721,7 +690,7 @@ func TestResolveConnectionTokenNamespaceRun(t *testing.T) {
 	require.NoError(t, check("work"))
 	err = check("missing")
 	assert.Equal(t, codes.NotFound, status.Code(err))
-	assert.ErrorContains(t, err, `"missing" in namespace "weather"`)
+	assert.ErrorContains(t, err, `"missing" in project "weather"`)
 }
 
 // The client keeps the coordinator's status, so a worker tells a missing

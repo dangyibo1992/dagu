@@ -37,6 +37,8 @@ import PushBackHistory from '@/features/dags/components/common/PushBackHistory';
 import HarnessStepSummary from '@/features/dags/components/dag-details/HarnessStepSummary';
 import { LogStepMessage } from '@/features/dags/components/dag-details/LogStepMessage';
 import { isSubDAGRun } from '@/features/dags/hooks/useStepLogQuery';
+import { hasStepProgress } from '@/features/dags/lib/hasStepProgress';
+import { StepProgressPanel } from '@/features/dags/components/step-details/StepProgressPanel';
 import { useStepOutputs } from '@/features/visual-editor/api/useStepOutputs';
 import { runInputProvenance } from '@/features/visual-editor/run/inputProvenance';
 import { stepParticipation } from '@/features/visual-editor/run/stepRunInfo';
@@ -64,6 +66,12 @@ import {
 import type { ApiDAGRunDetails, ApiNode } from '../contracts';
 import { useWorkspaceData } from '../data/context';
 import { useDockCommands } from '../dock/DockContext';
+import {
+  FailureDescription,
+  isStepFailure,
+  stepFailureReason,
+} from './FailureDescription';
+import { exitCodeOf } from './StepFactsLine';
 import { RepeatRule } from './RepeatRule';
 import { StepForeach, isForeachStep } from './StepForeach';
 import { stepLogPageURL } from './StepLogPane';
@@ -261,7 +269,7 @@ function ManualAudit({ node }: { node: ApiNode }) {
           )}
         </AuditLine>
       )}
-      {node.rejectionReason && (
+      {node.status !== NodeStatus.Rejected && node.rejectionReason && (
         <AuditLine label={ts('Reason:')}>
           <span className="whitespace-normal break-words text-foreground/80">
             {node.rejectionReason}
@@ -409,7 +417,11 @@ function ConnectionLine({
 function ErrorCards({ node }: { node: ApiNode }) {
   const { ts } = useI18n();
   const unmet = node.step.preconditions?.filter((c) => c.error) ?? [];
-  if (!node.error && unmet.length === 0) return null;
+  const failed = isStepFailure(node.status);
+  const reason = failed ? stepFailureReason(node) : node.error?.trim() || null;
+  const rejected =
+    node.status === NodeStatus.Rejected && !!node.rejectionReason?.trim();
+  if (!failed && !reason && unmet.length === 0) return null;
   return (
     <div className="space-y-2">
       {node.error && node.status === NodeStatus.Success && (
@@ -422,16 +434,25 @@ function ErrorCards({ node }: { node: ApiNode }) {
           {node.error}
         </div>
       )}
-      {node.error && node.status !== NodeStatus.Success && (
+      {(failed || reason) && node.status !== NodeStatus.Success && (
         <div
           role="alert"
           className={cn(
-            'max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md p-2 text-xs leading-relaxed',
-            error.bg,
-            error.text
+            'rounded-md p-2 text-xs',
+            failed ? statusClasses(node.status).bg : error.bg,
+            failed ? statusClasses(node.status).text : error.text
           )}
         >
-          {node.error}
+          <div className="mb-1 flex items-center gap-1.5 font-medium">
+            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
+            {rejected ? ts('Rejection reason') : ts('Reason')}
+          </div>
+          <FailureDescription reason={reason} />
+          {rejected && node.error?.trim() && node.error.trim() !== reason && (
+            <div className="mt-1 border-t border-border pt-1">
+              <FailureDescription reason={node.error.trim()} />
+            </div>
+          )}
         </div>
       )}
       {unmet.length > 0 && (
@@ -731,6 +752,7 @@ export function StepFacts({
     else actions.openLogs(t);
   };
   const full = variant === 'full';
+  const exitCode = exitCodeOf(node);
   const canSetStatus = gates.setStatus;
   // Run step is the 'Execute step' button of the node view header: one run
   // action there, none here.
@@ -757,18 +779,21 @@ export function StepFacts({
             <StatusChip node={node} />
           </span>
           <BuildDecisionBadge node={node} />
+          {exitCode !== null && (
+            <span className="rounded border border-border px-1.5 font-mono text-xs tabular-nums">
+              {ts('Exit code {code}', { code: exitCode })}
+            </span>
+          )}
           {node.retryCount > 0 && <RetryCount count={node.retryCount} />}
         </div>
       ) : (
         <BuildDecisionBadge node={node} />
       )}
 
-      <ErrorCards node={node} />
-      <ConnectionFacts node={node} holder={holder} onOpenNodes={openNodes} />
-      <TimingFacts node={node} />
-      {full && <RepeatPolicy node={node} />}
-      <ManualAudit node={node} />
-
+      <ErrorCards
+        key={JSON.stringify([holder.dagRunId, node.step.name])}
+        node={node}
+      />
       {full && (node.stdout || node.stderr) && (
         <div className="flex flex-wrap gap-2">
           {node.stdout && (
@@ -797,6 +822,20 @@ export function StepFacts({
           )}
         </div>
       )}
+
+      {full && hasStepProgress(node) && (
+        <StepProgressPanel
+          run={holder}
+          node={node}
+          onViewLog={() =>
+            (onOpenLogs ?? actions.openLogs)({ ...target, stream: 'stdout' })
+          }
+        />
+      )}
+      <ConnectionFacts node={node} holder={holder} onOpenNodes={openNodes} />
+      <TimingFacts node={node} />
+      {full && <RepeatPolicy node={node} />}
+      <ManualAudit node={node} />
 
       {hasActions && (
         <div className="flex flex-wrap gap-2">

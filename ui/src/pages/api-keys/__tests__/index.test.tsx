@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   APIKeyAllowedSurfaces,
   APIKeyAttributionClass,
-  NamespaceState,
+  ProjectState,
   ServiceAccountManager,
   UserRole,
   type components,
@@ -22,9 +22,9 @@ import {
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import APIKeysPage from '..';
 import { APIKeyFormModal } from '../APIKeyFormModal';
 import { accessDraftOf, accessError } from '../keyForm';
@@ -152,23 +152,23 @@ function makeAPIKey(id: string): APIKey {
   };
 }
 
-const NO_NAMESPACES: NamespaceContextValue = {
+const NO_PROJECTS: ProjectContextValue = {
   enabled: false,
-  namespaces: [],
+  projects: [],
   loaded: false,
   error: null,
-  namespace: '',
-  selectNamespace: () => undefined,
+  project: '',
+  selectProject: () => undefined,
   refresh: () => undefined,
 };
 
 function renderPage({
   apiKeys,
-  namespaces = NO_NAMESPACES,
+  projects = NO_PROJECTS,
   authMode,
 }: {
   apiKeys: APIKey[];
-  namespaces?: NamespaceContextValue;
+  projects?: ProjectContextValue;
   authMode?: Config['authMode'];
 }) {
   const fetchMock = vi.fn().mockResolvedValue({
@@ -180,11 +180,11 @@ function renderPage({
   render(
     <ConfigContext.Provider value={makeConfig(authMode)}>
       <AppBarContext.Provider value={appBarValue}>
-        <NamespaceContext.Provider value={namespaces}>
+        <ProjectContext.Provider value={projects}>
           <MemoryRouter>
             <APIKeysPage />
           </MemoryRouter>
-        </NamespaceContext.Provider>
+        </ProjectContext.Provider>
       </AppBarContext.Provider>
     </ConfigContext.Provider>
   );
@@ -210,11 +210,11 @@ describe('APIKeysPage', () => {
    */
   async function openCreateAsManager() {
     auth.admin = false;
-    const namespace = (name: string, displayName: string, role: UserRole) => ({
+    const project = (name: string, displayName: string, role: UserRole) => ({
       name,
       displayName,
       createdAt: '2026-01-01T00:00:00Z',
-      state: NamespaceState.active,
+      state: ProjectState.active,
       role,
     });
     const { fetchMock } = renderPage({
@@ -222,21 +222,21 @@ describe('APIKeysPage', () => {
         {
           ...makeAPIKey('1'),
           workspaceAccess: { all: false, grants: [] },
-          namespaceGrants: [{ namespace: 'weather', role: UserRole.operator }],
+          projectGrants: [{ project: 'weather', role: UserRole.operator }],
         },
       ],
-      namespaces: {
-        ...NO_NAMESPACES,
+      projects: {
+        ...NO_PROJECTS,
         enabled: true,
         loaded: true,
-        namespace: 'weather',
-        namespaces: [
-          namespace('weather', 'Weather', UserRole.manager),
-          namespace('infra', 'Infrastructure', UserRole.developer),
+        project: 'weather',
+        projects: [
+          project('weather', 'Weather', UserRole.manager),
+          project('infra', 'Infrastructure', UserRole.developer),
         ],
       },
     });
-    expect(await screen.findByText('Namespace roles only')).toBeVisible();
+    expect(await screen.findByText('Project roles only')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /create api key/i }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Name'), {
@@ -298,6 +298,31 @@ describe('APIKeysPage', () => {
       ).toHaveLength(offered ? 1 : 0);
     }
   );
+
+  it('can set an expiry without changing the default for other keys', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderPage({ apiKeys: [] });
+    await user.click(screen.getByRole('button', { name: 'Create API Key' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), {
+      target: { value: 'short-lived' },
+    });
+    const expiry = within(dialog).getByRole('combobox', { name: 'Expires' });
+    expect(expiry).toHaveTextContent('No expiry');
+    await user.click(expiry);
+    await user.click(
+      await screen.findByRole('option', { name: 'Expires in 7 days' })
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ key: 'dagu_example' }),
+    });
+    const before = Date.now();
+    const body = await createKey(dialog, fetchMock);
+    const start = Date.parse(body.expiresAt) - 7 * 86_400_000;
+    expect(start).toBeGreaterThanOrEqual(before);
+    expect(start).toBeLessThanOrEqual(Date.now());
+  });
 
   it('creates a key for a service account', async () => {
     const user = userEvent.setup();
@@ -566,9 +591,9 @@ describe('APIKeysPage', () => {
     expect(client.PATCH).toHaveBeenCalledTimes(1);
   });
 
-  // While namespaces are on, a manager of a namespace who is not an admin
-  // manages the keys limited to the namespaces they manage.
-  it('lets a namespace manager create a key for the namespaces they manage', async () => {
+  // While projects are on, a manager of a project who is not an admin
+  // manages the keys limited to the projects they manage.
+  it('lets a project manager create a key for the projects they manage', async () => {
     const { dialog, fetchMock } = await openCreateAsManager();
 
     expect(within(dialog).getByLabelText('Server-wide role')).toBeDisabled();
@@ -578,13 +603,13 @@ describe('APIKeysPage', () => {
     expect(await createKey(dialog, fetchMock)).toMatchObject({
       role: UserRole.viewer,
       workspaceAccess: { all: false, grants: [] },
-      namespaceGrants: [{ namespace: 'weather', role: UserRole.viewer }],
+      projectGrants: [{ project: 'weather', role: UserRole.viewer }],
     });
   });
 
   // The server lets a manager own only the user-owned keys they create, so
   // the dialog fills in the manager rather than ask for a user ID.
-  it('makes a namespace manager the owner of a user-owned key', async () => {
+  it('makes a project manager the owner of a user-owned key', async () => {
     const { dialog, fetchMock } = await openCreateAsManager();
 
     const owner = within(dialog).getByLabelText('Owner User ID');
@@ -598,6 +623,73 @@ describe('APIKeysPage', () => {
 
   // Rows of one node must not stay to act on while another node's list
   // loads: an action would reach the new node with the old row.
+  it('combines key expiry with scope and prefix search, then clears the selection', async () => {
+    const { fetchMock } = renderPage({
+      apiKeys: [
+        {
+          ...makeAPIKey('1'),
+          expired: true,
+          expiresAt: '2026-05-12T00:00:00Z',
+          projectGrants: [{ project: 'Ops-West', role: UserRole.viewer }],
+        },
+        makeAPIKey('2'),
+      ],
+    });
+    await screen.findByTestId('api-key-search');
+    await waitFor(() =>
+      expect(screen.getAllByTestId('api-key-row')).toHaveLength(2)
+    );
+    const search = screen.getByTestId('api-key-search');
+    fireEvent.click(screen.getByTestId('api-key-filter-expired'));
+    fireEvent.change(search, { target: { value: 'ops-west' } });
+    expect(screen.getAllByTestId('api-key-row')).toHaveLength(1);
+    fireEvent.change(search, { target: { value: 'dagu_2' } });
+    expect(screen.queryByTestId('api-key-row')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear key filters' }));
+    expect(screen.getAllByTestId('api-key-row')).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('shows the key prefix and defaults to cancel when revoking', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderPage({ apiKeys: [makeAPIKey('1')] });
+    const row = await screen.findByTestId('api-key-row');
+    await user.click(within(row).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('dagu_1');
+    expect(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    ).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('does not replay an uncertain revoke or show a server error containing a secret', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderPage({ apiKeys: [makeAPIKey('1')] });
+    const row = await screen.findByTestId('api-key-row');
+    await user.click(within(row).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Revoke' });
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ message: 'dagu_private' }),
+    });
+    await user.click(confirm);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Revocation could not be confirmed.'
+    );
+    expect(document.body.innerHTML).not.toContain('dagu_private');
+    expect(confirm).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('DELETE');
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBeUndefined();
+  });
+
   it('drops the rows of the previous node when another is selected', async () => {
     const fetchMock = vi
       .fn()
@@ -616,11 +708,11 @@ describe('APIKeysPage', () => {
             selectedRemoteNode: node,
           }}
         >
-          <NamespaceContext.Provider value={NO_NAMESPACES}>
+          <ProjectContext.Provider value={NO_PROJECTS}>
             <MemoryRouter>
               <APIKeysPage />
             </MemoryRouter>
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     );
@@ -634,11 +726,11 @@ describe('APIKeysPage', () => {
 
   // When a user's key's effective access differs from its own, the row
   // shows the whole effective access: the server-wide role and every
-  // workspace and namespace the key reaches, each with the key's own role
+  // workspace and project the key reaches, each with the key's own role
   // beside it where the owner lowers it. Equal access is not marked.
   const OWNER_LIMIT = "Limited by the owner's access";
   const userKey = (
-    access: Pick<APIKey, 'role' | 'workspaceAccess' | 'namespaceGrants'>,
+    access: Pick<APIKey, 'role' | 'workspaceAccess' | 'projectGrants'>,
     effectiveAccess: APIKey['effectiveAccess']
   ): APIKey => ({
     ...makeAPIKey('user'),
@@ -649,8 +741,8 @@ describe('APIKeysPage', () => {
   });
   const noWorkspace = { all: false, grants: [] };
   const allWorkspaces = { all: true, grants: [] };
-  const namespacesEnabled: NamespaceContextValue = {
-    ...NO_NAMESPACES,
+  const projectsEnabled: ProjectContextValue = {
+    ...NO_PROJECTS,
     enabled: true,
     loaded: true,
   };
@@ -665,35 +757,33 @@ describe('APIKeysPage', () => {
       shown: ['Server-wide role: developer → viewer'],
     },
     {
-      name: 'namespace grant',
+      name: 'project grant',
       key: userKey(
         {
           role: UserRole.viewer,
           workspaceAccess: noWorkspace,
-          namespaceGrants: [
-            { namespace: 'intraday', role: UserRole.developer },
-          ],
+          projectGrants: [{ project: 'intraday', role: UserRole.developer }],
         },
         {
           role: UserRole.viewer,
           workspaceAccess: noWorkspace,
-          namespaceGrants: [{ namespace: 'intraday', role: UserRole.viewer }],
+          projectGrants: [{ project: 'intraday', role: UserRole.viewer }],
         }
       ),
-      shown: ['Namespace intraday: developer → viewer'],
+      shown: ['Project intraday: developer → viewer'],
     },
     {
-      name: 'namespace grant the owner lacks',
+      name: 'project grant the owner lacks',
       key: userKey(
         {
           role: UserRole.viewer,
           workspaceAccess: noWorkspace,
-          namespaceGrants: [{ namespace: 'intraday', role: UserRole.operator }],
+          projectGrants: [{ project: 'intraday', role: UserRole.operator }],
         },
         { role: UserRole.viewer, workspaceAccess: noWorkspace }
       ),
-      namespaces: namespacesEnabled,
-      shown: ['No namespace roles'],
+      projects: projectsEnabled,
+      shown: ['No project roles'],
     },
     {
       name: 'workspace grant',
@@ -716,24 +806,24 @@ describe('APIKeysPage', () => {
       shown: ['Workspace ops: developer → viewer'],
     },
     {
-      // The server-wide role becomes a grant on one namespace with the same
+      // The server-wide role becomes a grant on one project with the same
       // role, which the row still names.
-      name: 'server-wide role kept in one namespace',
+      name: 'server-wide role kept in one project',
       key: userKey(
         { role: UserRole.viewer, workspaceAccess: allWorkspaces },
         {
           role: UserRole.viewer,
           workspaceAccess: noWorkspace,
-          namespaceGrants: [{ namespace: 'intraday', role: UserRole.viewer }],
+          projectGrants: [{ project: 'intraday', role: UserRole.viewer }],
         }
       ),
-      namespaces: namespacesEnabled,
-      shown: ['Namespace intraday: viewer'],
+      projects: projectsEnabled,
+      shown: ['Project intraday: viewer'],
     },
     {
-      // A workspace and a namespace of the same name, as migration can
+      // A workspace and a project of the same name, as migration can
       // leave them, are told apart by type.
-      name: 'workspace and namespace of the same name',
+      name: 'workspace and project of the same name',
       key: userKey(
         { role: UserRole.developer, workspaceAccess: allWorkspaces },
         {
@@ -742,14 +832,14 @@ describe('APIKeysPage', () => {
             all: false,
             grants: [{ workspace: 'ops', role: UserRole.developer }],
           },
-          namespaceGrants: [{ namespace: 'ops', role: UserRole.viewer }],
+          projectGrants: [{ project: 'ops', role: UserRole.viewer }],
         }
       ),
-      namespaces: namespacesEnabled,
-      shown: ['Workspace ops: developer', 'Namespace ops: developer → viewer'],
+      projects: projectsEnabled,
+      shown: ['Workspace ops: developer', 'Project ops: developer → viewer'],
     },
     {
-      // While namespaces are off, a key for every workspace whose owner
+      // While projects are off, a key for every workspace whose owner
       // has no named workspace reaches none.
       name: 'key left with no workspace',
       key: userKey(
@@ -758,8 +848,8 @@ describe('APIKeysPage', () => {
       ),
       shown: ['No workspace roles'],
     },
-  ])('shows an owner limit of a $name', async ({ key, namespaces, shown }) => {
-    renderPage({ apiKeys: [key], namespaces });
+  ])('shows an owner limit of a $name', async ({ key, projects, shown }) => {
+    renderPage({ apiKeys: [key], projects });
 
     const row = (await screen.findByText('api-key-user')).closest('tr');
     expect(within(row!).getByText(OWNER_LIMIT)).toBeVisible();
@@ -863,6 +953,7 @@ describe('APIKeysPage', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Rotate' }));
 
+    await user.click(await screen.findByTestId('key-reveal'));
     expect(await screen.findByText('dagu_rotated')).toBeVisible();
     expect(client.POST).toHaveBeenCalledWith(
       '/service-accounts/{serviceAccountId}/keys',
@@ -906,6 +997,7 @@ describe('APIKeysPage', () => {
     expect(url).toContain('/api-keys/1');
     const body = JSON.parse(init.body as string);
     expect(body).not.toHaveProperty('attributionClass');
+    expect(body).not.toHaveProperty('expiresAt');
     expect(body.ownerUserId).toBe('user-alice');
   });
 
@@ -913,7 +1005,7 @@ describe('APIKeysPage', () => {
     const access = {
       role: UserRole.viewer,
       workspaceAccess: noWorkspace,
-      namespaceGrants: [{ namespace: 'intraday', role: UserRole.operator }],
+      projectGrants: [{ project: 'intraday', role: UserRole.operator }],
     };
     renderPage({ apiKeys: [userKey(access, access)] });
 
@@ -922,7 +1014,7 @@ describe('APIKeysPage', () => {
   });
 });
 
-// While namespaces are on, the editor does not show workspace grants, and an
+// While projects are on, the editor does not show workspace grants, and an
 // edit that keeps them sends no workspace access, so they still give a role.
 describe('accessError', () => {
   const saved = {
@@ -931,7 +1023,7 @@ describe('accessError', () => {
       all: false,
       grants: [{ workspace: 'ops', role: UserRole.operator }],
     },
-    namespaceGrants: [{ namespace: 'weather', role: UserRole.operator }],
+    projectGrants: [{ project: 'weather', role: UserRole.operator }],
   };
 
   it.each([
@@ -941,9 +1033,9 @@ describe('accessError', () => {
       { ...saved, workspaceAccess: { all: false, grants: [] } },
       'need a role',
     ],
-  ])('lets an edit drop the last namespace grant when it %s', (_c, s, want) => {
+  ])('lets an edit drop the last project grant when it %s', (_c, s, want) => {
     const draft = accessDraftOf(s, true);
-    draft.namespaceAccess = { role: null, grants: [] };
+    draft.projectAccess = { role: null, grants: [] };
     expect(accessError(draft, true, 'need a role', s)).toBe(want);
   });
 });
@@ -1029,6 +1121,25 @@ describe('APIKeyFormModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('API Key Created');
   }
+
+  it('masks the single-use display and copies without revealing the key', async () => {
+    await createKey({ mcpSurface: false });
+    const secret = 'dagu_test_secret';
+    expect(document.body.innerHTML).not.toContain(secret);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(secret)
+    );
+    expect(document.body.innerHTML).not.toContain(secret);
+    fireEvent.click(screen.getByRole('button', { name: 'Show API key' }));
+    expect(screen.getByText(secret)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide API key' }));
+    expect(document.body.innerHTML).not.toContain(secret);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText('API Key Created')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText('API Key Created')).toBeNull();
+  });
 
   it('copies a setup prompt carrying the MCP URL and the new key', async () => {
     await createKey({ mcpSurface: true });

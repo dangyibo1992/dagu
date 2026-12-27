@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
-  Boxes,
+  Bot,
   Box,
+  Boxes,
   Braces,
+  Cable,
   Cloud,
   Container,
   Database,
   File,
+  FileCheck2,
   GitBranch,
   Globe,
   Hourglass,
@@ -44,6 +47,12 @@ export function actionNamespace(action?: string): string | null {
 }
 
 const NAMESPACE_ICONS: Record<string, LucideIcon> = {
+  agent: Bot,
+  harness: Bot,
+  mcp: Cable,
+  approval: FileCheck2,
+  exec: Terminal,
+  python: Braces,
   http: Globe,
   s3: Cloud,
   file: File,

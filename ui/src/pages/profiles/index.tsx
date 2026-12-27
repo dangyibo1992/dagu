@@ -51,16 +51,17 @@ import {
   useIsAdmin,
 } from '@/contexts/AuthContext';
 import {
-  useNamespaceLabel,
-  useNamespaceRole,
-  useRequestNamespace,
-} from '@/contexts/NamespaceContext';
+  useProjectLabel,
+  useProjectRole,
+  useRequestProject,
+} from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
-import dayjs from '@/lib/dayjs';
+import { useI18n } from '@/i18n/I18nProvider';
 import { workspaceNameForSelection } from '@/lib/workspace';
 import { roleAtLeast } from '@/lib/workspaceAccess';
 import { SecretRefsSection } from '@/pages/secrets';
+import { SecretValueInput } from '@/pages/secrets/SecretValueInput';
 import {
   Building2,
   Globe2,
@@ -292,9 +293,9 @@ function entryLabel(entry: RuntimeProfileEntryResponse): string {
 
 function entryDialogTitle(isSecret: boolean, isEditing: boolean): string {
   if (isSecret) {
-    return isEditing ? 'Rotate Secret' : 'Add Secret';
+    return isEditing ? 'Rotate Secret' : 'Add profile secret';
   }
-  return isEditing ? 'Edit Variable' : 'Add Variable';
+  return isEditing ? 'Edit profile variable' : 'Add profile variable';
 }
 
 function targetFromProfile(
@@ -354,8 +355,26 @@ function targetFromWorkspaceDefaults(
   };
 }
 
+// Keep actions and keys visible when a four- or five-column row cannot fit.
+const profileTableClass =
+  'table-fixed text-xs [overflow-wrap:anywhere] max-lg:block max-lg:[&_thead]:sr-only max-lg:[&_tbody]:block max-lg:[&_tbody_tr]:grid max-lg:[&_tbody_tr]:grid-cols-[minmax(0,1fr)_auto] max-lg:[&_tbody_tr]:items-center max-lg:[&_tbody_tr]:p-3 max-lg:[&_td]:min-w-0 max-lg:[&_td]:px-0 max-lg:[&_td]:py-1 max-lg:[&_td:nth-child(2)]:pl-2 max-lg:[&_td:nth-child(3)]:col-span-full max-lg:[&_td:only-child]:col-span-full max-lg:[&_td:nth-child(5)]:justify-self-end';
+
 export default function ProfilesPage(): React.ReactNode {
   const client = useClient();
+  const { locale, t, ts } = useI18n();
+  const title = t('navigation.profilesSecrets');
+  const dateTime = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    [locale]
+  );
+  const formatUpdated = (value: string) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : dateTime.format(date);
+  };
   const appBarContext = useContext(AppBarContext);
   const location = useLocation();
   const navigate = useNavigate();
@@ -364,14 +383,14 @@ export default function ProfilesPage(): React.ReactNode {
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
   const canManageProfiles = useCanManageProfiles();
   const canManageProtectedProfiles = useIsAdmin();
-  const namespaceRole = useNamespaceRole();
-  const namespaceLabel = useNamespaceLabel();
-  const namespace = useRequestNamespace();
-  // The defaults of a namespace other than the default one take its developer
+  const projectRole = useProjectRole();
+  const projectLabel = useProjectLabel();
+  const project = useRequestProject();
+  // The defaults of a project other than the default one take its developer
   // role; otherwise those of the server take an admin.
   const canManageDefaults =
-    namespaceRole !== undefined && namespace !== 'default'
-      ? roleAtLeast(namespaceRole, UserRole.developer)
+    projectRole !== undefined && project !== 'default'
+      ? roleAtLeast(projectRole, UserRole.developer)
       : canManageProtectedProfiles;
   const selectedWorkspaceName = workspaceNameForSelection(
     appBarContext.workspaceSelection
@@ -396,8 +415,8 @@ export default function ProfilesPage(): React.ReactNode {
   const [actionProfile, setActionProfile] = useState<string | null>(null);
 
   useEffect(() => {
-    appBarContext.setTitle('Profiles & Secrets');
-  }, [appBarContext]);
+    appBarContext.setTitle(title);
+  }, [appBarContext, title]);
 
   const queryInit = useMemo(
     () =>
@@ -453,10 +472,13 @@ export default function ProfilesPage(): React.ReactNode {
       : null
   );
   const globalDefaultsLoadError = globalDefaultsError
-    ? errorMessage(globalDefaultsError, 'Failed to load global defaults')
+    ? errorMessage(globalDefaultsError, ts('Failed to load global defaults'))
     : undefined;
   const workspaceDefaultsLoadError = workspaceDefaultsError
-    ? errorMessage(workspaceDefaultsError, 'Failed to load workspace defaults')
+    ? errorMessage(
+        workspaceDefaultsError,
+        ts('Failed to load workspace defaults')
+      )
     : undefined;
   const globalTarget = useMemo(
     () =>
@@ -543,12 +565,19 @@ export default function ProfilesPage(): React.ReactNode {
         }
       );
       if (apiError) {
-        throw new Error(apiError.message || 'Failed to update profile');
+        throw new Error(apiError.message || ts('Failed to update profile'));
       }
-      setSuccess(`${profile.name} ${nextStatus}`);
+      setSuccess(
+        ts(
+          nextStatus === RuntimeProfileStatus.active
+            ? 'Profile {name} enabled'
+            : 'Profile {name} disabled',
+          { name: profile.name }
+        )
+      );
       reload();
     } catch (err) {
-      setError(errorMessage(err, 'Failed to update profile'));
+      setError(errorMessage(err, ts('Failed to update profile')));
     } finally {
       setActionProfile(null);
     }
@@ -571,13 +600,13 @@ export default function ProfilesPage(): React.ReactNode {
         }
       );
       if (apiError) {
-        throw new Error(apiError.message || 'Failed to delete profile');
+        throw new Error(apiError.message || ts('Failed to delete profile'));
       }
-      setSuccess(`${deletingProfile.name} deleted`);
+      setSuccess(ts('Profile {name} deleted', { name: deletingProfile.name }));
       setDeletingProfile(null);
       reload();
     } catch (err) {
-      setError(errorMessage(err, 'Failed to delete profile'));
+      setError(errorMessage(err, ts('Failed to delete profile')));
     } finally {
       setActionProfile(null);
     }
@@ -597,13 +626,13 @@ export default function ProfilesPage(): React.ReactNode {
         remoteNode
       );
       if (apiError) {
-        throw new Error(apiError.message || 'Failed to delete entry');
+        throw new Error(apiError.message || ts('Failed to delete entry'));
       }
-      setSuccess(`${deletingEntry.entry.key} removed`);
+      setSuccess(ts('Entry {key} removed', { key: deletingEntry.entry.key }));
       setDeletingEntry(null);
       reload();
     } catch (err) {
-      setError(errorMessage(err, 'Failed to delete entry'));
+      setError(errorMessage(err, ts('Failed to delete entry')));
     } finally {
       setActionProfile(null);
     }
@@ -629,17 +658,21 @@ export default function ProfilesPage(): React.ReactNode {
       );
       if (apiError) {
         throw new Error(
-          apiError.message || 'Failed to update workspace default profile'
+          apiError.message || ts('Failed to update workspace default profile')
         );
       }
       setSuccess(
         defaultProfile
-          ? `Workspace default profile set to ${defaultProfile}`
-          : 'Workspace default profile cleared'
+          ? ts('Workspace default profile set to {name}', {
+              name: defaultProfile,
+            })
+          : ts('Workspace default profile cleared')
       );
       void mutateWorkspaceDefaults();
     } catch (err) {
-      setError(errorMessage(err, 'Failed to update workspace default profile'));
+      setError(
+        errorMessage(err, ts('Failed to update workspace default profile'))
+      );
     } finally {
       setActionProfile(null);
     }
@@ -682,16 +715,16 @@ export default function ProfilesPage(): React.ReactNode {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <div className="shrink-0">
-        <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-          <I18nText text={'Profiles & Secrets'} />
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden sm:gap-4">
+      <div className="shrink-0 space-y-1">
+        <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
+          {title}
         </h1>
-        <p className="text-sm text-muted-foreground">
-          {namespaceLabel ? (
+        <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere] sm:text-sm">
+          {projectLabel ? (
             <I18nText
-              text="Manage the environment profiles and secret references that runs in the {namespace} namespace use."
-              values={{ namespace: namespaceLabel }}
+              text="Manage the environment profiles and secret references that runs in the {project} project use."
+              values={{ project: projectLabel }}
             />
           ) : (
             <I18nText
@@ -707,7 +740,7 @@ export default function ProfilesPage(): React.ReactNode {
         <Tabs
           role="tablist"
           aria-label="Profiles and secrets"
-          className="shrink-0"
+          className="min-w-0 shrink-0"
         >
           <Tab
             id="profiles-tab"
@@ -718,9 +751,9 @@ export default function ProfilesPage(): React.ReactNode {
             tabIndex={activeTab === 'profiles' ? 0 : -1}
             onClick={() => selectTab('profiles')}
             onKeyDown={(event) => handleTabKeyDown(event, 'profiles')}
-            className="cursor-pointer gap-2"
+            className="h-auto min-h-10 min-w-0 cursor-pointer gap-1.5 whitespace-normal px-2 py-1.5 text-xs focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-3 sm:text-sm"
           >
-            <SlidersHorizontal className="h-4 w-4" />
+            <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />
             <I18nText text={'Profiles'} />
           </Tab>
           <Tab
@@ -732,9 +765,9 @@ export default function ProfilesPage(): React.ReactNode {
             tabIndex={activeTab === 'secret-refs' ? 0 : -1}
             onClick={() => selectTab('secret-refs')}
             onKeyDown={(event) => handleTabKeyDown(event, 'secret-refs')}
-            className="cursor-pointer gap-2"
+            className="h-auto min-h-10 min-w-0 cursor-pointer gap-1.5 whitespace-normal px-2 py-1.5 text-xs focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-3 sm:text-sm"
           >
-            <KeyRound className="h-4 w-4" />
+            <KeyRound aria-hidden="true" className="size-4 shrink-0" />
             <I18nText text={'Secret refs'} />
           </Tab>
         </Tabs>
@@ -749,12 +782,19 @@ export default function ProfilesPage(): React.ReactNode {
       >
         <section className="h-full min-h-0 overflow-auto pr-1">
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold">
-                  <I18nText text={'Profiles'} />
-                </h2>
-                <p className="text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 basis-48">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold">
+                    <I18nText text={'Profiles'} />
+                  </h2>
+                  {canManageProfiles && data && (
+                    <Badge variant="outline" className="tabular-nums">
+                      {profiles.length.toLocaleString(locale)}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
                   <I18nText
                     text={'Environment bundles selected when a run starts.'}
                   />
@@ -763,7 +803,7 @@ export default function ProfilesPage(): React.ReactNode {
               <Button
                 size="sm"
                 variant="primary"
-                className="h-8"
+                className="min-h-8 shrink-0"
                 disabled={!canManageProfiles}
                 onClick={() => {
                   setEditingProfile(null);
@@ -776,20 +816,26 @@ export default function ProfilesPage(): React.ReactNode {
             </div>
 
             {error && (
-              <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+              <div
+                role="alert"
+                className="rounded-md border bg-card p-3 text-sm text-destructive"
+              >
                 {error}
               </div>
             )}
             {success && (
-              <div className="rounded-md bg-success/10 p-3 text-sm text-success">
+              <div
+                role="status"
+                className="rounded-md border bg-card p-3 text-sm"
+              >
                 {success}
               </div>
             )}
 
             {(canManageDefaults ||
               (workspaceTarget && canManageWorkspaceDefaults)) && (
-              <div className="card-obsidian min-h-0 overflow-auto">
-                <Table className="text-xs">
+              <div className="min-w-0">
+                <Table className={profileTableClass}>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-[260px]">
@@ -811,12 +857,12 @@ export default function ProfilesPage(): React.ReactNode {
                       <TableRow>
                         <TableCell>
                           <div className="flex min-w-0 flex-col gap-1">
-                            <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <Globe2 className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                               <span className="font-medium">
-                                {globalTarget.title}
+                                {ts(globalTarget.title)}
                               </span>
-                              <code className="whitespace-normal break-words text-xs text-muted-foreground">
+                              <code className="min-w-0 whitespace-normal text-xs [overflow-wrap:anywhere] text-muted-foreground">
                                 {globalTarget.name}
                               </code>
                             </div>
@@ -844,9 +890,7 @@ export default function ProfilesPage(): React.ReactNode {
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {globalTarget.updatedAt ? (
-                            dayjs(globalTarget.updatedAt).format(
-                              'MMM D, YYYY HH:mm'
-                            )
+                            formatUpdated(globalTarget.updatedAt)
                           ) : (
                             <I18nText text={'Never'} />
                           )}
@@ -857,12 +901,12 @@ export default function ProfilesPage(): React.ReactNode {
                       <TableRow>
                         <TableCell>
                           <div className="flex min-w-0 flex-col gap-1">
-                            <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <Building2 className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                               <span className="font-medium">
-                                {workspaceTarget.title}
+                                {ts(workspaceTarget.title)}
                               </span>
-                              <code className="whitespace-normal break-words text-xs text-muted-foreground">
+                              <code className="min-w-0 whitespace-normal text-xs [overflow-wrap:anywhere] text-muted-foreground">
                                 {workspaceTarget.name}
                               </code>
                             </div>
@@ -890,9 +934,7 @@ export default function ProfilesPage(): React.ReactNode {
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {workspaceTarget.updatedAt ? (
-                            dayjs(workspaceTarget.updatedAt).format(
-                              'MMM D, YYYY HH:mm'
-                            )
+                            formatUpdated(workspaceTarget.updatedAt)
                           ) : (
                             <I18nText text={'Never'} />
                           )}
@@ -903,7 +945,7 @@ export default function ProfilesPage(): React.ReactNode {
                       <TableRow>
                         <TableCell>
                           <div className="flex min-w-0 flex-col gap-1">
-                            <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <SlidersHorizontal className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                               <span className="font-medium">
                                 <I18nText text={'Workspace default profile'} />
@@ -937,9 +979,7 @@ export default function ProfilesPage(): React.ReactNode {
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {workspaceTarget.updatedAt ? (
-                            dayjs(workspaceTarget.updatedAt).format(
-                              'MMM D, YYYY HH:mm'
-                            )
+                            formatUpdated(workspaceTarget.updatedAt)
                           ) : (
                             <I18nText text={'Never'} />
                           )}
@@ -951,12 +991,12 @@ export default function ProfilesPage(): React.ReactNode {
               </div>
             )}
 
-            <div className="card-obsidian min-h-0 overflow-auto">
-              <Table className="text-xs">
+            <div className="min-w-0">
+              <Table className={profileTableClass}>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-[260px]">
-                      <I18nText text={'Profile'} />
+                      <I18nText text={'Runtime profile'} />
                     </TableHead>
                     <TableHead className="w-[110px]">
                       <I18nText text={'Status'} />
@@ -1028,9 +1068,9 @@ export default function ProfilesPage(): React.ReactNode {
                         <TableRow key={profile.id}>
                           <TableCell>
                             <div className="flex min-w-0 flex-col gap-1">
-                              <div className="flex min-w-0 items-center gap-2">
+                              <div className="flex min-w-0 flex-wrap items-center gap-2">
                                 <SlidersHorizontal className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
-                                <code className="whitespace-normal break-words text-xs">
+                                <code className="min-w-0 whitespace-normal text-xs [overflow-wrap:anywhere]">
                                   {profile.name}
                                 </code>
                                 {profile.protected && (
@@ -1066,7 +1106,11 @@ export default function ProfilesPage(): React.ReactNode {
                                   : 'warning'
                               }
                             >
-                              {profile.status}
+                              {ts(
+                                profile.status === RuntimeProfileStatus.active
+                                  ? 'Enabled'
+                                  : 'Disabled'
+                              )}
                             </Badge>
                           </TableCell>
                           <TableCell>
@@ -1079,9 +1123,7 @@ export default function ProfilesPage(): React.ReactNode {
                             />
                           </TableCell>
                           <TableCell className="text-muted-foreground">
-                            {dayjs(profile.updatedAt).format(
-                              'MMM D, YYYY HH:mm'
-                            )}
+                            {formatUpdated(profile.updatedAt)}
                           </TableCell>
                           <TableCell>
                             <DropdownMenu>
@@ -1089,7 +1131,9 @@ export default function ProfilesPage(): React.ReactNode {
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  aria-label={`Actions for ${profile.name}`}
+                                  aria-label={ts('Actions for {name}', {
+                                    name: profile.name,
+                                  })}
                                   disabled={
                                     profileManageDisabled || profileBusy
                                   }
@@ -1268,7 +1312,7 @@ function WorkspaceDefaultProfileCell({
         <I18nProps>
           <SelectTrigger
             aria-label="Workspace default profile"
-            className="h-7 w-full min-w-[220px]"
+            className="h-8 w-full min-w-0"
           >
             <I18nProps>
               <SelectValue placeholder="None" />
@@ -1331,6 +1375,7 @@ function ProfileEntriesCell({
     entry: RuntimeProfileEntryResponse
   ) => void;
 }): React.ReactElement {
+  const { ts } = useI18n();
   const controlsDisabled = !target.canManage || !!target.loadError || busy;
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -1376,17 +1421,17 @@ function ProfileEntriesCell({
               className="flex max-w-full items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1"
             >
               <Badge variant="outline" className="h-5 px-1.5">
-                {entryLabel(entry)}
+                {ts(entryLabel(entry))}
               </Badge>
-              <code className="whitespace-normal break-words text-xs">
+              <code className="min-w-0 whitespace-normal text-xs [overflow-wrap:anywhere]">
                 {entry.key}
               </code>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-5 w-5"
-                aria-label={`Edit ${entry.key}`}
+                className="size-8 sm:size-6"
+                aria-label={ts('Edit {key}', { key: entry.key })}
                 disabled={controlsDisabled}
                 onClick={() => onEdit(target, entry)}
               >
@@ -1396,8 +1441,8 @@ function ProfileEntriesCell({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-5 w-5 text-destructive"
-                aria-label={`Delete ${entry.key}`}
+                className="size-8 text-destructive sm:size-6"
+                aria-label={ts('Delete {key}', { key: entry.key })}
                 disabled={controlsDisabled}
                 onClick={() => onDelete(target, entry)}
               >
@@ -1429,6 +1474,7 @@ function ProfileFormDialog({
   onSaved: (message: string) => void;
 }): React.ReactElement {
   const client = useClient();
+  const { ts } = useI18n();
   const isEditing = !!profile && !copying;
   const [form, setForm] = useState<ProfileFormState>(() =>
     initialProfileForm()
@@ -1451,7 +1497,7 @@ function ProfileFormDialog({
     event.preventDefault();
     setError(null);
     if (!isEditing && form.name.trim() === '') {
-      setError('Name is required');
+      setError(ts('Name is required'));
       return;
     }
 
@@ -1472,9 +1518,9 @@ function ProfileFormDialog({
           }
         );
         if (apiError) {
-          throw new Error(apiError.message || 'Failed to update profile');
+          throw new Error(apiError.message || ts('Failed to update profile'));
         }
-        onSaved(`${profile.name} updated`);
+        onSaved(ts('Profile {name} updated', { name: profile.name }));
       } else if (copying && profile) {
         const {
           data,
@@ -1496,13 +1542,15 @@ function ProfileFormDialog({
           [404, 405, 501].includes(response.status)
         ) {
           throw new Error(
-            'The selected node may not support profile copying, or the source profile no longer exists.'
+            ts(
+              'The selected node may not support profile copying, or the source profile no longer exists.'
+            )
           );
         }
         if (!data || response.status !== 201) {
-          throw new Error(apiError?.message || 'Failed to copy profile');
+          throw new Error(apiError?.message || ts('Failed to copy profile'));
         }
-        onSaved(`${data.name} created`);
+        onSaved(ts('Profile {name} created', { name: data.name }));
       } else {
         const { error: apiError } = await client.POST('/profiles', {
           params: { query: { remoteNode } },
@@ -1513,12 +1561,12 @@ function ProfileFormDialog({
           },
         });
         if (apiError) {
-          throw new Error(apiError.message || 'Failed to create profile');
+          throw new Error(apiError.message || ts('Failed to create profile'));
         }
-        onSaved(`${form.name.trim()} created`);
+        onSaved(ts('Profile {name} created', { name: form.name.trim() }));
       }
     } catch (err) {
-      setError(errorMessage(err, 'Failed to save profile'));
+      setError(errorMessage(err, ts('Failed to save profile')));
     } finally {
       setIsSaving(false);
     }
@@ -1533,7 +1581,7 @@ function ProfileFormDialog({
               {copying ? (
                 <I18nText text={'Copy profile'} />
               ) : isEditing ? (
-                <I18nText text={'Edit profile'} />
+                <I18nText text={'Edit runtime profile'} />
               ) : (
                 <I18nText text={'Add profile'} />
               )}
@@ -1643,6 +1691,7 @@ function ProfileEntryDialog({
   onSaved: (message: string) => void;
 }): React.ReactElement {
   const client = useClient();
+  const { ts } = useI18n();
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -1675,11 +1724,11 @@ function ProfileEntryDialog({
 
     const trimmedKey = key.trim();
     if (trimmedKey === '') {
-      setError('Key is required');
+      setError(ts('Key is required'));
       return;
     }
     if (isSecret && value === '') {
-      setError('Value is required');
+      setError(ts('Value is required'));
       return;
     }
 
@@ -1694,11 +1743,11 @@ function ProfileEntryDialog({
         remoteNode
       );
       if (apiError) {
-        throw new Error(apiError.message || 'Failed to save entry');
+        throw new Error(apiError.message || ts('Failed to save entry'));
       }
-      onSaved(`${trimmedKey} saved`);
+      onSaved(ts('Entry {key} saved', { key: trimmedKey }));
     } catch (err) {
-      setError(errorMessage(err, 'Failed to save entry'));
+      setError(errorMessage(err, ts('Failed to save entry')));
     } finally {
       setIsSaving(false);
     }
@@ -1709,7 +1758,9 @@ function ProfileEntryDialog({
       <DialogContent className="sm:max-w-[480px]">
         <form onSubmit={(event) => void handleSubmit(event)}>
           <DialogHeader>
-            <DialogTitle>{entryDialogTitle(isSecret, isEditing)}</DialogTitle>
+            <DialogTitle>
+              {ts(entryDialogTitle(isSecret, isEditing))}
+            </DialogTitle>
             <DialogDescription className="sr-only">
               <I18nText text={'Configure a runtime profile entry.'} />
             </DialogDescription>
@@ -1739,16 +1790,24 @@ function ProfileEntryDialog({
               <Label htmlFor="profile-entry-value">
                 <I18nText text={'Value'} />
               </Label>
-              <I18nProps>
-                <Textarea
-                  id="profile-entry-value"
-                  rows={3}
-                  value={value}
-                  disabled={isSaving}
-                  placeholder={isSecret && isEditing ? 'New value' : undefined}
-                  onChange={(event) => setValue(event.target.value)}
-                />
-              </I18nProps>
+              {state &&
+                (isSecret ? (
+                  <fieldset disabled={isSaving} className="min-w-0">
+                    <SecretValueInput
+                      id="profile-entry-value"
+                      value={value}
+                      onChange={setValue}
+                    />
+                  </fieldset>
+                ) : (
+                  <Textarea
+                    id="profile-entry-value"
+                    rows={3}
+                    value={value}
+                    disabled={isSaving}
+                    onChange={(event) => setValue(event.target.value)}
+                  />
+                ))}
             </div>
           </div>
           <DialogFooter>

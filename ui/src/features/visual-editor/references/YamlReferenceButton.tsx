@@ -65,6 +65,8 @@ export function YamlReferenceButton({
         aria-label={ts('Insert reference')}
         title={ts('Insert reference')}
         aria-expanded={items !== null}
+        aria-haspopup="listbox"
+        aria-controls={items ? listboxId : undefined}
         // The caret stays where the author left it.
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {

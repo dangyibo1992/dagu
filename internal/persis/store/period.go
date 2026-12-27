@@ -89,47 +89,29 @@ func (s *PeriodStore) Dismiss(ctx context.Context, dag string, dismissal schedul
 // in that order of reasons where bounds are equal, and the DAG's latest
 // dismissal. It reads each record once.
 func (s *PeriodStore) Ended(ctx context.Context, dag string) ([]schedulerstate.Period, schedulerstate.Dismissal, error) {
-	ended, err := s.EndedForDAGs(ctx)
-	if err != nil {
-		return nil, schedulerstate.Dismissal{}, err
-	}
-	return ended(ctx, dag)
-}
-
-// EndedForDAGs reads the scheduler's outages and the operator's pauses, and
-// returns Ended over them, which reads the DAG's own record only.
-func (s *PeriodStore) EndedForDAGs(ctx context.Context) (schedulerstate.EndedPeriods, error) {
+	var none schedulerstate.Dismissal
 	var down downRecord
 	if _, err := loadRecord(ctx, s.process, downRecordID, &down); err != nil {
-		return nil, err
+		return nil, none, err
+	}
+	var own dagRecord
+	if _, err := loadRecord(ctx, s.col, persis.SchedulerDAGRecordID(dag), &own); err != nil {
+		return nil, none, err
 	}
 	var pauses []schedulerstate.Period
 	if s.pauses != nil {
 		var err error
 		if pauses, err = s.pauses.endedPauses(ctx); err != nil {
-			return nil, err
+			return nil, none, err
 		}
 	}
-	return func(ctx context.Context, dag string) ([]schedulerstate.Period, schedulerstate.Dismissal, error) {
-		var own dagRecord
-		if _, err := loadRecord(ctx, s.col, persis.SchedulerDAGRecordID(dag), &own); err != nil {
-			return nil, schedulerstate.Dismissal{}, err
-		}
-		ended, dismissal := mergeEnded(down.Down, pauses, own)
-		return ended, dismissal, nil
-	}, nil
-}
-
-// mergeEnded returns the periods of the outages, the pauses, and the DAG's
-// own suspensions as Ended does, and the DAG's latest dismissal.
-func mergeEnded(down, pauses []schedulerstate.Period, own dagRecord) ([]schedulerstate.Period, schedulerstate.Dismissal) {
 	var ended []schedulerstate.Period
 	cutoff := time.Now().Add(-periodRetention)
 	for _, list := range []struct {
 		reason  schedulerstate.PeriodReason
 		periods []schedulerstate.Period
 	}{
-		{schedulerstate.PeriodDown, down},
+		{schedulerstate.PeriodDown, down.Down},
 		{schedulerstate.PeriodPaused, pauses},
 		{schedulerstate.PeriodSuspended, own.Suspended},
 	} {
@@ -146,9 +128,9 @@ func mergeEnded(down, pauses []schedulerstate.Period, own dagRecord) ([]schedule
 		return a.To.Compare(b.To)
 	})
 	if own.Dismissed != nil {
-		return ended, *own.Dismissed
+		return ended, *own.Dismissed, nil
 	}
-	return ended, schedulerstate.Dismissal{}
+	return ended, none, nil
 }
 
 // appendPeriod appends period to periods, or extends the one that began at

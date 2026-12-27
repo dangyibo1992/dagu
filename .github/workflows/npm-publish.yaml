@@ -24,6 +24,7 @@ jobs:
   # This prevents shell injection: a crafted version string could otherwise execute
   # arbitrary code when interpolated into shell via ${{ inputs.version }}.
   validate-inputs:
+    if: github.repository == 'dagucloud/dagu'
     runs-on: ubuntu-latest
     permissions: {}
     steps:

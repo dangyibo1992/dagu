@@ -1,8 +1,0 @@
-steps:
-  - id: each
-    foreach:
-      items: [a, b]
-      steps:
-        - id: load
-          identity: backup-s3
-          run: ./load.sh

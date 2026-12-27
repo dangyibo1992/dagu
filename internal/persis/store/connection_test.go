@@ -19,7 +19,6 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/crypto"
 	"github.com/dagucloud/dagu/v2/internal/connection"
-	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
 	"github.com/dagucloud/dagu/v2/internal/persis/testutil"
@@ -616,45 +615,6 @@ func TestStaticConnectionRoundTrip(t *testing.T) {
 	}
 }
 
-// An identity connection keeps its settings in its record and has no token
-// state: it reads as connected, takes no write, and drops any state left
-// under its key.
-func TestIdentityConnectionRoundTrip(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	f := newConnectionFixture(t)
-	old, err := f.store.Create(ctx, newTestConnection("ops", "backup-s3"))
-	require.NoError(t, err)
-	_, err = f.store.UpdateTokenState(ctx, old, setRefreshToken("old-refresh"))
-	require.NoError(t, err)
-	require.NoError(t, f.conns.Delete(ctx, "ops/backup-s3"))
-
-	conn, err := f.store.Create(ctx, &connection.Connection{
-		Workspace: "ops", Name: "backup-s3", Provider: connection.ProviderVault, Grant: connection.GrantWorkloadIdentity,
-		Identity: &ir.IdentityTarget{
-			Provider: ir.IdentityProviderVault,
-			Vault:    &ir.VaultIdentity{Address: "https://vault.example:8200", Role: "etl", Namespace: "admin"},
-			Scope:    ir.IdentityScopeNamespace, Audience: "vault",
-		},
-	})
-	require.NoError(t, err)
-	got, err := f.store.Get(ctx, conn.Key())
-	require.NoError(t, err)
-	assert.Equal(t, conn, got)
-
-	_, err = f.tokens.Get(ctx, "ops/backup-s3")
-	require.ErrorIs(t, err, persis.ErrNotFound)
-	state, err := f.store.TokenState(ctx, conn)
-	require.NoError(t, err)
-	assert.Equal(t, &connection.TokenState{ConnectionID: conn.ID, Status: connection.TokenStatusConnected}, state)
-	_, err = f.store.UpdateTokenState(ctx, conn, setRefreshToken("new-refresh"))
-	require.ErrorIs(t, err, connection.ErrNotFound)
-
-	require.NoError(t, f.store.Delete(ctx, conn.Key()))
-	_, err = f.store.Get(ctx, conn.Key())
-	assert.ErrorIs(t, err, connection.ErrNotFound)
-}
-
 func TestConnectionUpdateKeepsKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -805,11 +765,11 @@ func TestSaveCatalogHashesTools(t *testing.T) {
 	assert.NotEqual(t, original, hashOf("Search and delete mail", `{"type":"object","required":["q"]}`))
 }
 
-// A namespace's store names each record by the connection's name and owns
+// A project's store names each record by the connection's name and owns
 // every connection it holds, so the records that a workspace's store wrote
 // keep working, tokens and catalogs included, once a move names them by
 // the connection's name alone. A key of another owner is not found there.
-func TestNamespaceConnectionStore(t *testing.T) {
+func TestProjectConnectionStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	v2 := newConnectionFixture(t)
@@ -826,7 +786,7 @@ func TestNamespaceConnectionStore(t *testing.T) {
 	conns := backend.Collection(persis.CollectionConnections)
 	tokens := backend.Collection(persis.CollectionConnectionTokens)
 	catalogs := backend.Collection(persis.CollectionConnectionCatalogs)
-	namespace, err := store.NewNamespaceConnectionStore("Ops", backend.Collection(persis.CollectionOAuthApps),
+	project, err := store.NewProjectConnectionStore("Ops", backend.Collection(persis.CollectionOAuthApps),
 		conns, tokens, catalogs, backend.Lock(persis.CollectionConnections), enc)
 	require.NoError(t, err)
 	for _, m := range []struct {
@@ -838,29 +798,29 @@ func TestNamespaceConnectionStore(t *testing.T) {
 		require.NoError(t, m.to.Put(ctx, &persis.Record{ID: m.id, Data: rec.Data, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt}))
 	}
 
-	got, err := namespace.Get(ctx, connection.Key{Workspace: "Ops", Name: "mail"})
+	got, err := project.Get(ctx, connection.Key{Workspace: "Ops", Name: "mail"})
 	require.NoError(t, err)
 	assert.Equal(t, moved.ID, got.ID)
 	assert.Equal(t, "Ops", got.Workspace)
-	state, err := namespace.TokenState(ctx, got)
+	state, err := project.TokenState(ctx, got)
 	require.NoError(t, err)
 	assert.Equal(t, "rt-1", state.RefreshToken)
-	_, err = namespace.Catalog(ctx, got, "gmail")
+	_, err = project.Catalog(ctx, got, "gmail")
 	require.NoError(t, err)
-	list, err := namespace.List(ctx, "Ops")
+	list, err := project.List(ctx, "Ops")
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
 
-	_, err = namespace.Get(ctx, connection.Key{Workspace: "ops", Name: "mail"})
+	_, err = project.Get(ctx, connection.Key{Workspace: "ops", Name: "mail"})
 	require.ErrorIs(t, err, connection.ErrNotFound)
-	_, err = namespace.Create(ctx, newTestConnection("billing", "calendar"))
+	_, err = project.Create(ctx, newTestConnection("billing", "calendar"))
 	require.ErrorIs(t, err, connection.ErrInvalid)
 
-	created, err := namespace.Create(ctx, newTestConnection("Ops", "calendar"))
+	created, err := project.Create(ctx, newTestConnection("Ops", "calendar"))
 	require.NoError(t, err)
 	_, err = conns.Get(ctx, "calendar")
 	require.NoError(t, err, "the record is named by the connection's name")
-	require.NoError(t, namespace.Delete(ctx, created.Key()))
+	require.NoError(t, project.Delete(ctx, created.Key()))
 }
 
 func newSharedKey(key string, at time.Time) *connection.App {
@@ -991,8 +951,8 @@ func TestSharedKeyCatalog(t *testing.T) {
 	assert.Empty(t, left.Records)
 }
 
-// While namespaces are off, a share creates a connected connection on the
-// key in each workspace, and refuses all namespaces and a workspace with a
+// While projects are off, a share creates a connected connection on the
+// key in each workspace, and refuses all projects and a workspace with a
 // connection of the key's name. A key in use cannot be deleted, and the
 // delete of an unused one takes its catalog.
 func TestShareApp(t *testing.T) {
@@ -1034,7 +994,7 @@ func TestShareApp(t *testing.T) {
 	require.ErrorIs(t, err, connection.ErrAppNotFound)
 }
 
-// Each namespace gets one connection per key shared with all namespaces, named
+// Each project gets one connection per key shared with all projects, named
 // after the key, so two such keys never share a name.
 func TestSharedWithAllName(t *testing.T) {
 	t.Parallel()

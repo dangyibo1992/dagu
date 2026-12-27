@@ -50,7 +50,7 @@ type ViewKind = 'workflow' | 'run' | 'artifact';
 const VIEW_COPY: Record<
   ViewKind,
   {
-    triggerAria: (label: string) => string;
+    triggerAria: string;
     allItems: string;
     saveTitle: string;
     saveDescription: string;
@@ -62,7 +62,7 @@ const VIEW_COPY: Record<
   }
 > = {
   workflow: {
-    triggerAria: (label: string) => `Workflow view: ${label}`,
+    triggerAria: 'Workflow view: {name}',
     allItems: 'All workflows',
     saveTitle: 'Save workflow view',
     saveDescription:
@@ -76,7 +76,7 @@ const VIEW_COPY: Record<
     noViews: 'No saved workflow views yet.',
   },
   run: {
-    triggerAria: (label: string) => `Run view: ${label}`,
+    triggerAria: 'Run view: {name}',
     allItems: 'All runs',
     saveTitle: 'Save run view',
     saveDescription:
@@ -90,7 +90,7 @@ const VIEW_COPY: Record<
     noViews: 'No saved run views yet.',
   },
   artifact: {
-    triggerAria: (label: string) => `Artifact view: ${label}`,
+    triggerAria: 'Artifact view: {name}',
     allItems: 'All artifacts',
     saveTitle: 'Save artifact view',
     saveDescription:
@@ -107,6 +107,8 @@ const VIEW_COPY: Record<
 
 type Props = {
   kind: ViewKind;
+  /** Put all view actions inside the selector when toolbar space is limited. */
+  compact?: boolean;
   views: SavedViewItem[];
   activeViewId: string | null;
   defaultViewId?: string;
@@ -137,6 +139,7 @@ type Props = {
 
 export function ViewSelector({
   kind,
+  compact = false,
   views,
   activeViewId,
   defaultViewId,
@@ -174,7 +177,7 @@ export function ViewSelector({
   const activeView = views.find((view) => view.id === activeViewId);
   const isCustomView = !activeView && !isAllView;
   const selectedLabel =
-    activeView?.name ?? (isCustomView ? 'Custom view' : copy.allItems);
+    activeView?.name ?? ts(isCustomView ? 'Custom view' : copy.allItems);
   const normalizedName = viewName.trim();
   const duplicateName = views.some(
     (view) => view.name.toLowerCase() === normalizedName.toLowerCase()
@@ -237,6 +240,12 @@ export function ViewSelector({
     if (deleteFromManage) setManageDialogOpen(true);
   };
 
+  const openRenameDialog = () => {
+    if (!activeView) return;
+    setRenameName(activeView.name);
+    setRenameOpen(true);
+  };
+
   const normalizedRename = renameName.trim();
   const renameTaken = views.some(
     (view) =>
@@ -287,17 +296,24 @@ export function ViewSelector({
   return (
     <>
       <div className="flex min-w-0 items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
-          <I18nText text={'View'} />
-        </span>
+        {!compact && (
+          <span className="text-xs font-medium text-muted-foreground">
+            <I18nText text={'View'} />
+          </span>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               ref={triggerRef}
               type="button"
               variant="outline"
-              className="h-9 min-w-0 max-w-[280px] shrink justify-start px-3 sm:min-w-[190px]"
-              aria-label={copy.triggerAria(selectedLabel)}
+              className={
+                compact
+                  ? 'h-9 w-full min-w-0 justify-start px-3'
+                  : 'h-9 min-w-[190px] max-w-[280px] justify-start px-3'
+              }
+              title={selectedLabel}
+              aria-label={ts(copy.triggerAria, { name: selectedLabel })}
             >
               {activeView?.pinned ? (
                 <Star className="fill-current text-primary" />
@@ -307,11 +323,12 @@ export function ViewSelector({
               <span className="min-w-0 flex-1 truncate text-left">
                 {selectedLabel}
               </span>
-              {activeViewId === defaultViewId && (
-                <Badge variant="primary" className="hidden sm:inline-flex">
-                  <I18nText text={'Default'} />
-                </Badge>
-              )}
+              {activeViewId === defaultViewId &&
+                !(compact && isActiveViewEdited) && (
+                  <Badge variant="primary" className="hidden sm:inline-flex">
+                    <I18nText text={'Default'} />
+                  </Badge>
+                )}
               {isActiveViewEdited && (
                 <Badge variant="secondary">
                   <I18nText text={'Edited'} />
@@ -393,11 +410,31 @@ export function ViewSelector({
                   <Settings2 className="mr-2" />
                   <I18nText text={'Manage views…'} />
                 </DropdownMenuItem>
+                {compact && activeView && onRenameView && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={openRenameDialog}
+                      disabled={isMutating}
+                    >
+                      <PencilLine className="mr-2" />
+                      <I18nText text="Rename view" />
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => requestDelete(activeView, false)}
+                      disabled={isMutating}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="mr-2" />
+                      <I18nText text="Delete view" />
+                    </DropdownMenuItem>
+                  </>
+                )}
               </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {onRenameView && canManageViews && (
+        {!compact && onRenameView && canManageViews && (
           <div
             role="group"
             aria-label={ts('View actions')}
@@ -434,11 +471,7 @@ export function ViewSelector({
               title={ts('Rename view')}
               aria-label={ts('Rename view')}
               disabled={isMutating || !activeView}
-              onClick={() => {
-                if (!activeView) return;
-                setRenameName(activeView.name);
-                setRenameOpen(true);
-              }}
+              onClick={openRenameDialog}
             >
               <PencilLine aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             </Button>
@@ -540,7 +573,10 @@ export function ViewSelector({
       </Dialog>
 
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
-        <DialogContent className="sm:max-w-[440px]">
+        <DialogContent
+          className="sm:max-w-[440px]"
+          onCloseAutoFocus={compact ? toFocusTrigger : undefined}
+        >
           <form onSubmit={renameView}>
             <DialogHeader>
               <DialogTitle>

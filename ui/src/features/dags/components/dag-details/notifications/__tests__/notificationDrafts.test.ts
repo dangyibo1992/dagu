@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { NotificationProviderType } from '@/api/v1/schema';
+import {
+  NotificationProviderType,
+  NotificationEventType,
+} from '@/api/v1/schema';
 import {
   blankChannel,
   blankTarget,
@@ -10,6 +13,8 @@ import {
   DEFAULT_SUBJECT_TEMPLATE,
   draftChannelFromAPI,
   isDefaultDeliveryName,
+  feishuError,
+  subscriptionInput,
   replaceDeliveryProvider,
   targetInput,
 } from '../notificationDrafts';
@@ -45,9 +50,9 @@ describe('notificationDrafts', () => {
   });
 
   it('detects provider-generated names before replacing them on type change', () => {
-    expect(
-      isDefaultDeliveryName('Email', NotificationProviderType.email)
-    ).toBe(true);
+    expect(isDefaultDeliveryName('Email', NotificationProviderType.email)).toBe(
+      true
+    );
     expect(
       isDefaultDeliveryName('Generic Webhook', NotificationProviderType.webhook)
     ).toBe(true);
@@ -146,5 +151,39 @@ describe('notificationDrafts', () => {
 
     expect(next.name).toBe('Ops Alerts');
     expect(next.type).toBe(NotificationProviderType.slack);
+  });
+});
+
+describe('Feishu and Lark routes', () => {
+  it('keeps events and approval steps scoped to their own destinations', () => {
+    const waiting = NotificationEventType.dag_run_waiting;
+    const failed = NotificationEventType.dag_run_failed;
+    const routes = [
+      { channelId: 'alerts', enabled: true, events: [failed] },
+      {
+        channelId: 'reviews',
+        enabled: true,
+        events: [waiting],
+        approvalStep: 'review',
+      },
+    ];
+    expect(routes.map(subscriptionInput)).toEqual(routes);
+  });
+  it('rejects cross-platform bots, webhook approvals and unknown placeholders', () => {
+    const c = blankChannel(NotificationProviderType.lark);
+    Object.assign(c.feishu, {
+      mode: 'webhook',
+      format: 'text',
+      webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/token',
+    });
+    expect(feishuError(c)).toBeTruthy();
+    c.feishu.webhookUrl =
+      'https://open.larksuite.com/open-apis/bot/v2/hook/token';
+    expect(feishuError(c)).toBeUndefined();
+    c.feishu.template = '{env}';
+    expect(feishuError(c)).toBeTruthy();
+    c.feishu.template = '';
+    c.feishu.format = 'approval';
+    expect(feishuError(c)).toBeTruthy();
   });
 });

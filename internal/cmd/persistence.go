@@ -12,10 +12,10 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/persis/file"
-	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/queue"
 	"github.com/dagucloud/dagu/v2/internal/schedulerstate"
 	"github.com/dagucloud/dagu/v2/internal/serviceregistry"
@@ -44,17 +44,17 @@ type Persistence struct {
 	BackfillStore             backfill.Store
 }
 
-// openNamespace opens the stores of the namespace p.
-func openNamespace(
+// openProject opens the stores of the project p.
+func openProject(
 	ctx context.Context,
 	cfg *config.Config,
 	server *file.ServerStores,
-	p namespace.Namespace,
-	opts file.NamespaceStoreOptions,
-) (*file.NamespaceStores, error) {
-	stores, err := file.NewNamespaceStores(ctx, cfg, server, p, opts)
+	p project.Project,
+	opts file.ProjectStoreOptions,
+) (*file.ProjectStores, error) {
+	stores, err := file.NewProjectStores(ctx, cfg, server, p, opts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open the stores of the %s namespace: %w", p.Name, err)
+		return nil, fmt.Errorf("failed to open the stores of the %s project: %w", p.Name, err)
 	}
 	if err := stores.ProcRepository.Validate(ctx); err != nil {
 		return nil, fmt.Errorf("failed to validate proc directory %s: %w", stores.Paths.ProcDir, err)
@@ -62,33 +62,33 @@ func openNamespace(
 	return stores, nil
 }
 
-// newNamespaceStoreCache returns the cache of every registered namespace's
-// stores, which runNamespaceStores runs, or nil while namespaces are off.
-func (c *Context) newNamespaceStoreCache() *file.NamespaceStoreCache {
-	if !c.Config.NamespacesEnabled {
+// newProjectStoreCache returns the cache of every registered project's
+// stores, which runProjectStores runs, or nil while projects are off.
+func (c *Context) newProjectStoreCache() *file.ProjectStoreCache {
+	if !c.Config.ProjectsEnabled {
 		return nil
 	}
-	return file.NewNamespaceStoreCache(
-		namespaceregistry.New(c.Config.Paths.DataDir),
-		c.namespaceStores,
-		func(ctx context.Context, p namespace.Namespace) (*file.NamespaceStores, error) {
-			return file.NewNamespaceStores(ctx, c.Config, c.serverStores, p, c.storeOptions)
+	return file.NewProjectStoreCache(
+		projectregistry.New(c.Config.Paths.DataDir),
+		c.projectStores,
+		func(ctx context.Context, p project.Project) (*file.ProjectStores, error) {
+			return file.NewProjectStores(ctx, c.Config, c.serverStores, p, c.storeOptions)
 		},
-		c.serverStores.NamespaceReleases,
+		c.serverStores.ProjectReleases,
 	)
 }
 
-// runNamespaceStores runs cache until ctx ends. It does nothing on a nil
+// runProjectStores runs cache until ctx ends. It does nothing on a nil
 // cache.
-func runNamespaceStores(ctx context.Context, cache *file.NamespaceStoreCache) {
+func runProjectStores(ctx context.Context, cache *file.ProjectStoreCache) {
 	if cache != nil {
 		go cache.Run(ctx)
 	}
 }
 
 // newPersistence gathers the stores that commands and services use from
-// the server-wide stores and one namespace's stores.
-func newPersistence(server *file.ServerStores, stores *file.NamespaceStores) Persistence {
+// the server-wide stores and one project's stores.
+func newPersistence(server *file.ServerStores, stores *file.ProjectStores) Persistence {
 	return Persistence{
 		DAGRepository:             stores.DAGRepository,
 		DAGRunRepository:          stores.DAGRunRepository,

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
@@ -91,78 +90,6 @@ type EnqueueRetryOptions struct {
 	// the run. User retries wait briefly; automatic retries defer immediately.
 	// Nil skips the check.
 	Processes RunProcesses
-}
-
-// Settle waits until the attempt that recorded a waiting status has
-// finalized it, and returns the status it finalized. A local attempt is
-// finalized once its process has exited. It waits at most timeout, checking
-// every poll.
-func Settle(
-	ctx context.Context,
-	processes RunProcesses,
-	attempt dagrun.Attempt,
-	status *ir.DAGRunStatus,
-	timeout, poll time.Duration,
-) (*ir.DAGRunStatus, error) {
-	if status == nil {
-		return nil, errors.New("status to settle is nil")
-	}
-	if status.Status != ir.Waiting || status.AttemptID == "" {
-		return status, nil
-	}
-	if attempt == nil {
-		return nil, errors.New("attempt to settle is nil")
-	}
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	ticker := time.NewTicker(poll)
-	defer ticker.Stop()
-	pause := func() error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return fmt.Errorf("DAG-run attempt %s did not finish within %s", status.AttemptID, timeout)
-		case <-ticker.C:
-			return nil
-		}
-	}
-	if !dispatch.IsRemoteWorkerID(status.WorkerID) {
-		if processes == nil {
-			return nil, errors.New("process store is unavailable")
-		}
-		dag, err := attempt.ReadDAG(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("read DAG: %w", err)
-		}
-		for {
-			alive, err := processes.IsAttemptAlive(ctx, dag.ProcGroup(), status.DAGRun(), status.AttemptID)
-			if err != nil {
-				return nil, fmt.Errorf("check attempt liveness: %w", err)
-			}
-			if !alive {
-				break
-			}
-			if err := pause(); err != nil {
-				return nil, err
-			}
-		}
-	}
-	for {
-		latest, err := attempt.ReadStatus(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("reload status: %w", err)
-		}
-		if latest == nil {
-			return nil, errors.New("reloaded status is nil")
-		}
-		if latest.Status != ir.Waiting || latest.AttemptID != status.AttemptID || latest.FinishedAt != "" {
-			return latest, nil
-		}
-		if err := pause(); err != nil {
-			return nil, err
-		}
-	}
 }
 
 // awaitSourceRelease reports whether the execution that recorded status has
@@ -351,9 +278,21 @@ func prepareRetry(
 			if opts.AutoRetry && latest.HasUnsettledFailure() {
 				return ErrAutoRetryUnsettled
 			}
+			// A pre-upgrade worker wait cannot be reconstructed from live files.
+			// Check before clearing WorkerID or publishing the queue item.
+			if opts.Resume && latest.WorkerID != "" && latest.WorkerID != "local" &&
+				latest.WaitingBundle == nil && dag.HasFileDependencies() {
+				return dispatch.ErrMissingWaitingBundle
+			}
 			snapshot := *latest
 			originalStatus = &snapshot
 			now := time.Now()
+			latest.Retried = &ir.RetriedOutcome{
+				Status: latest.Status, Conditions: latest.Conditions,
+				TriggerType: latest.TriggerType, TriggerActor: latest.TriggerActor,
+				WorkerID: latest.WorkerID, QueuedAt: latest.QueuedAt,
+				AutoRetryCount: latest.AutoRetryCount,
+			}
 			latest.Status = ir.Queued
 			latest.QueuedAt = nextRetryQueuedAt(latest.QueuedAt, now)
 			latest.Conditions = nil
@@ -411,6 +350,18 @@ func nextRetryQueuedAt(previous string, now time.Time) string {
 	return queuedAt
 }
 
+// A retry may be cancelled and queued again on the same attempt. Only
+// change the admission that the caller observed.
+func sameRetryAdmission(latest, queued *ir.DAGRunStatus) bool {
+	if latest.QueuedAt != queued.QueuedAt {
+		return false
+	}
+	if latest.ResumeAdmission == nil || queued.ResumeAdmission == nil {
+		return latest.ResumeAdmission == queued.ResumeAdmission
+	}
+	return latest.ResumeAdmission.ID == queued.ResumeAdmission.ID
+}
+
 func rollbackQueuedRetry(
 	ctx context.Context,
 	dagRunRepository *persis.DAGRunRepository,
@@ -428,11 +379,7 @@ func rollbackQueuedRetry(
 		queued.AttemptID,
 		ir.Queued,
 		func(latest *ir.DAGRunStatus) error {
-			ownsAdmission := latest.ResumeAdmission == nil && queued.ResumeAdmission == nil
-			if latest.ResumeAdmission != nil && queued.ResumeAdmission != nil {
-				ownsAdmission = latest.ResumeAdmission.ID == queued.ResumeAdmission.ID && !latest.ResumeAdmission.Admitted
-			}
-			if latest.QueuedAt != queued.QueuedAt || !ownsAdmission {
+			if !sameRetryAdmission(latest, queued) || (latest.ResumeAdmission != nil && latest.ResumeAdmission.Admitted) {
 				return ErrRetryStaleLatest
 			}
 			if rollbackGuard != nil {
@@ -441,6 +388,7 @@ func rollbackQueuedRetry(
 				}
 			}
 			latest.Status = original.Status
+			latest.Retried = original.Retried
 			latest.QueuedAt = original.QueuedAt
 			latest.Conditions = original.Conditions
 			latest.WorkerID = original.WorkerID
@@ -454,7 +402,7 @@ func rollbackQueuedRetry(
 			latest.AutoRetryCount = original.AutoRetryCount
 			latest.Root = original.Root
 			return nil
-		}, persis.DAGRunCompareAndSwapOptions{RootDAGRun: root, ExpectedAttemptKey: queued.AttemptKey},
+		}, persis.DAGRunCompareAndSwapOptions{RootDAGRun: root, ExpectedAttemptKey: queued.AttemptKey, FromRetriedOutcome: true},
 	)
 	if err != nil {
 		return err

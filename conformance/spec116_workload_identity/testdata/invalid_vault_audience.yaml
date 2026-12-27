@@ -1,4 +1,0 @@
-steps:
-  - id: load
-    identity: {vault: {address: "https://vault.example.com", role: etl}}
-    run: ./load.sh

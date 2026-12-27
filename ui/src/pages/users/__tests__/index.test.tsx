@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  NamespaceState,
+  ProjectState,
   UserAuthProvider,
   UserRole,
   type components,
@@ -15,7 +15,7 @@ import {
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import { LicenseContext } from '@/contexts/LicenseContext';
-import { NamespaceContext } from '@/contexts/NamespaceContext';
+import { ProjectContext } from '@/contexts/ProjectContext';
 import UsersPage from '..';
 import { UserFormModal } from '../UserFormModal';
 
@@ -115,9 +115,9 @@ const appBarValue = {
 function renderPage(
   response: components['schemas']['UsersListResponse'],
   {
-    namespacesOn = false,
+    projectsOn = false,
     features,
-  }: { namespacesOn?: boolean; features?: string[] } = {}
+  }: { projectsOn?: boolean; features?: string[] } = {}
 ) {
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
@@ -129,19 +129,19 @@ function renderPage(
     <MemoryRouter>
       <ConfigContext.Provider value={makeConfig(features)}>
         <AppBarContext.Provider value={appBarValue}>
-          <NamespaceContext.Provider
+          <ProjectContext.Provider
             value={{
-              enabled: namespacesOn,
-              namespaces: [],
+              enabled: projectsOn,
+              projects: [],
               loaded: true,
               error: null,
-              namespace: namespacesOn ? 'default' : '',
-              selectNamespace: () => undefined,
+              project: projectsOn ? 'default' : '',
+              selectProject: () => undefined,
               refresh: () => undefined,
             }}
           >
             <UsersPage />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     </MemoryRouter>
@@ -255,18 +255,18 @@ describe('UsersPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  // While namespaces are on, a user limited to no workspace has roles in
-  // single namespaces only, though the API reports the role viewer.
-  it('shows the role of a user with namespace roles only', async () => {
-    const namespaceOnly = {
+  // While projects are on, a user limited to no workspace has roles in
+  // single projects only, though the API reports the role viewer.
+  it('shows the role of a user with project roles only', async () => {
+    const projectOnly = {
       authProvider: UserAuthProvider.builtin,
       workspaceAccess: { all: false, grants: [] },
-      namespaceGrants: [{ namespace: 'weather', role: UserRole.manager }],
+      projectGrants: [{ project: 'weather', role: UserRole.manager }],
     };
     renderPage(
       {
         users: [
-          makeUser({ id: 'mgr1', username: 'mgr1', ...namespaceOnly }),
+          makeUser({ id: 'mgr1', username: 'mgr1', ...projectOnly }),
           makeUser({
             id: 'ops',
             username: 'ops',
@@ -278,12 +278,124 @@ describe('UsersPage', () => {
         managedRoleProviders: [],
         managedWorkspaceAccessProviders: [],
       },
-      { namespacesOn: true }
+      { projectsOn: true }
     );
 
-    expect(await screen.findByText('Namespace roles only')).toBeVisible();
+    expect(await screen.findByText('Project roles only')).toBeVisible();
     expect(screen.getByText('operator')).toBeVisible();
     expect(screen.queryByText('viewer')).not.toBeInTheDocument();
+  });
+
+  function renderAccounts() {
+    return renderPage({
+      users: [
+        makeUser({
+          id: 'admin',
+          username: 'admin',
+          authProvider: UserAuthProvider.builtin,
+        }),
+        makeUser({ id: 'ops', username: 'ops', isDisabled: true }),
+      ],
+      managedRoleProviders: [],
+      managedWorkspaceAccessProviders: [],
+    });
+  }
+
+  it('combines status and username filters without reading the server again', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAccounts();
+    await screen.findByText('admin');
+    await user.click(screen.getByTestId('user-filter-disabled'));
+    expect(screen.queryByText('admin')).toBeNull();
+    await user.type(screen.getByRole('searchbox'), 'OPS');
+    expect(screen.getByText('ops')).toBeVisible();
+    await user.click(screen.getByTestId('user-filter-active'));
+    expect(screen.getByText('No users found')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('admin')).toBeVisible();
+    expect(screen.getByText('ops')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('explains why the signed-in account cannot be disabled or deleted', async () => {
+    const user = userEvent.setup();
+    renderAccounts();
+    await user.click(await screen.findByTestId('user-actions-admin'));
+    expect(
+      screen.getByText('You cannot disable or delete your own account.')
+    ).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Disable' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+  });
+
+  it('changes status only after confirming the target account', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAccounts();
+    const open = async () => {
+      await user.click(await screen.findByTestId('user-actions-ops'));
+      await user.click(screen.getByRole('menuitem', { name: 'Enable' }));
+      expect(
+        await screen.findByText('ops will be able to sign in again.')
+      ).toBeVisible();
+    };
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Enable' }));
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/users/ops?remoteNode=local',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ isDisabled: false }),
+      })
+    );
+  });
+
+  it('clears reset fields after failure and never displays a server echo', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAccounts();
+    await user.click(await screen.findByTestId('user-actions-admin'));
+    await user.click(screen.getByRole('menuitem', { name: 'Reset password' }));
+    const password = screen.getByLabelText('New Password');
+    const confirm = screen.getByLabelText('Confirm Password');
+    const submit = screen.getByRole('button', { name: 'Reset password' });
+    expect(password).toHaveAttribute('type', 'password');
+    expect(confirm).toHaveAttribute('type', 'password');
+    const secret = 'test-only-value';
+    await user.type(password, secret);
+    expect(submit).toBeDisabled();
+    await user.type(confirm, secret);
+    expect(submit).toBeEnabled();
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ message: secret }),
+    });
+    await user.click(submit);
+    expect(await screen.findByRole('alert')).not.toHaveTextContent(secret);
+    expect(password).toHaveValue('');
+    expect(confirm).toHaveValue('');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/users/admin/reset-password?remoteNode=local',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-token',
+        }),
+      })
+    );
+    await user.type(password, secret);
+    await user.type(confirm, secret);
+    await user.click(submit);
+    expect(
+      await screen.findByText('Password reset successfully!')
+    ).toBeVisible();
+    expect(screen.queryByLabelText('New Password')).toBeNull();
   });
 
   it('offers password reset for local users', async () => {
@@ -329,9 +441,7 @@ describe('UsersPage', () => {
     expect(
       await screen.findByRole('button', { name: 'Add user' })
     ).toBeVisible();
-    expect(
-      screen.getByText('Without a license, every user you add is an admin.')
-    ).toBeVisible();
+    expect(screen.queryByText(/Without a license/)).toBeNull();
     // The page shows Add user before the list loads.
     await user.click(
       await screen.findByRole('button', { name: 'Actions for local-user' })
@@ -390,7 +500,7 @@ describe('UsersPage', () => {
       </ConfigContext.Provider>
     );
 
-    expect(screen.getByRole('status')).toHaveTextContent('Checking license…');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
   });
 
@@ -563,33 +673,33 @@ describe('UsersPage', () => {
     expect(onSuccess).toHaveBeenCalledOnce();
   });
 
-  // While namespaces are on, a user may have roles in single namespaces only.
-  it('creates a user with a role in one namespace and no server-wide role', async () => {
+  // While projects are on, a user may have roles in single projects only.
+  it('creates a user with a role in one project and no server-wide role', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
-    const namespace = (name: string, displayName: string) => ({
+    const project = (name: string, displayName: string) => ({
       name,
       displayName,
       createdAt: '2026-01-01T00:00:00Z',
-      state: NamespaceState.active,
+      state: ProjectState.active,
       role: UserRole.admin,
     });
 
     render(
       <ConfigContext.Provider value={makeConfig()}>
         <AppBarContext.Provider value={appBarValue}>
-          <NamespaceContext.Provider
+          <ProjectContext.Provider
             value={{
               enabled: true,
-              namespaces: [
-                namespace('payments', 'Payments'),
-                namespace('infra', 'Infrastructure'),
+              projects: [
+                project('payments', 'Payments'),
+                project('infra', 'Infrastructure'),
               ],
               loaded: true,
               error: null,
-              namespace: 'payments',
-              selectNamespace: () => undefined,
+              project: 'payments',
+              selectProject: () => undefined,
               refresh: () => undefined,
             }}
           >
@@ -598,7 +708,7 @@ describe('UsersPage', () => {
               onClose={() => undefined}
               onSuccess={() => undefined}
             />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     );
@@ -608,14 +718,14 @@ describe('UsersPage', () => {
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(
       screen.getByText(
-        'Choose a server-wide role or a role in at least one namespace.'
+        'Choose a server-wide role or a role in at least one project.'
       )
     ).toBeVisible();
     expect(fetchMock).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('checkbox', { name: 'Payments' }));
     await user.click(
-      screen.getByRole('combobox', { name: 'Payments Namespace roles' })
+      screen.getByRole('combobox', { name: 'Payments Project roles' })
     );
     await user.click(screen.getByRole('option', { name: 'Developer' }));
     await user.click(screen.getByRole('button', { name: 'Create' }));
@@ -627,7 +737,7 @@ describe('UsersPage', () => {
       password: 'password123',
       role: UserRole.viewer,
       workspaceAccess: { all: false, grants: [] },
-      namespaceGrants: [{ namespace: 'payments', role: UserRole.developer }],
+      projectGrants: [{ project: 'payments', role: UserRole.developer }],
     });
   });
 
@@ -641,14 +751,14 @@ describe('UsersPage', () => {
     render(
       <ConfigContext.Provider value={makeConfig()}>
         <AppBarContext.Provider value={appBarValue}>
-          <NamespaceContext.Provider
+          <ProjectContext.Provider
             value={{
               enabled: true,
-              namespaces: [],
+              projects: [],
               loaded: true,
               error: null,
-              namespace: 'payments',
-              selectNamespace: () => undefined,
+              project: 'payments',
+              selectProject: () => undefined,
               refresh: () => undefined,
             }}
           >
@@ -656,14 +766,14 @@ describe('UsersPage', () => {
               open
               user={makeUser({
                 authProvider: UserAuthProvider.builtin,
-                namespaceGrants: [
-                  { namespace: 'payments', role: UserRole.operator },
+                projectGrants: [
+                  { project: 'payments', role: UserRole.operator },
                 ],
               })}
               onClose={() => undefined}
               onSuccess={() => undefined}
             />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     );
@@ -687,14 +797,14 @@ describe('UsersPage', () => {
     render(
       <ConfigContext.Provider value={makeConfig()}>
         <AppBarContext.Provider value={appBarValue}>
-          <NamespaceContext.Provider
+          <ProjectContext.Provider
             value={{
               enabled: true,
-              namespaces: [],
+              projects: [],
               loaded: true,
               error: null,
-              namespace: 'payments',
-              selectNamespace: () => undefined,
+              project: 'payments',
+              selectProject: () => undefined,
               refresh: () => undefined,
             }}
           >
@@ -704,7 +814,7 @@ describe('UsersPage', () => {
               onClose={() => undefined}
               onSuccess={() => undefined}
             />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     );
@@ -720,7 +830,7 @@ describe('UsersPage', () => {
   });
 
   // A role set by SSO stays, but local access may still drop it server-wide.
-  it('lets an SSO role apply to granted namespaces only', async () => {
+  it('lets an SSO role apply to granted projects only', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
@@ -728,14 +838,14 @@ describe('UsersPage', () => {
     render(
       <ConfigContext.Provider value={makeConfig()}>
         <AppBarContext.Provider value={appBarValue}>
-          <NamespaceContext.Provider
+          <ProjectContext.Provider
             value={{
               enabled: true,
-              namespaces: [],
+              projects: [],
               loaded: true,
               error: null,
-              namespace: 'payments',
-              selectNamespace: () => undefined,
+              project: 'payments',
+              selectProject: () => undefined,
               refresh: () => undefined,
             }}
           >
@@ -743,8 +853,8 @@ describe('UsersPage', () => {
               open
               user={makeUser({
                 workspaceAccess: { all: true, grants: [] },
-                namespaceGrants: [
-                  { namespace: 'payments', role: UserRole.operator },
+                projectGrants: [
+                  { project: 'payments', role: UserRole.operator },
                 ],
               })}
               managedRoleProviders={[UserAuthProvider.oidc]}
@@ -752,7 +862,7 @@ describe('UsersPage', () => {
               onClose={() => undefined}
               onSuccess={() => undefined}
             />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     );
@@ -762,9 +872,9 @@ describe('UsersPage', () => {
     );
     expect(
       screen.getAllByRole('option').map((option) => option.textContent)
-    ).toEqual(['None, namespace roles only', 'Viewer']);
+    ).toEqual(['None, project roles only', 'Viewer']);
     await user.click(
-      screen.getByRole('option', { name: 'None, namespace roles only' })
+      screen.getByRole('option', { name: 'None, project roles only' })
     );
     await user.click(screen.getByRole('button', { name: 'Update' }));
 

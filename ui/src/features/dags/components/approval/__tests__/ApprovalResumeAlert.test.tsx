@@ -79,6 +79,9 @@ describe('ApprovalResumeAlert', () => {
           permissions: { runDags: false },
         } as ReturnType<typeof useConfig>);
       render(<ApprovalResumeAlert dagRun={dagRun} />);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Run permission is required to resume.'
+      );
       expect(
         screen.getByRole('button', { name: 'Retry resume' })
       ).toBeDisabled();

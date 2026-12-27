@@ -6,6 +6,8 @@ import type { ReactElement } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NodeStatus, Status } from '@/api/v1/schema';
+import { loadLazy } from '@/test/loadLazy';
 import type { PaletteCommand } from '@/components/command-palette/CommandPaletteProvider';
 import type {
   ApiDAGDetails,
@@ -208,6 +210,23 @@ const EDITOR_IDS = [
 
 // parity:crit-command-palette-entry
 describe('WorkflowCommands', () => {
+  it('opens the assistant with an anonymous snapshot of the current run', async () => {
+    h.run.details = {
+      dagRunId: 'r1',
+      status: Status.Failed,
+      nodes: [{ status: NodeStatus.Failed, error: 'private' }],
+    };
+    renderAt();
+    act(() => must('agent-assist').run());
+    await loadLazy(() => import('@/features/mcp-clients/AgentAssistDialog'));
+    expect(screen.getByTestId('agent-assist-preview')).toHaveDisplayValue(
+      /"Failed":1/
+    );
+    expect(screen.getByTestId('agent-assist-preview')).not.toHaveDisplayValue(
+      /private/
+    );
+  });
+
   it("registers the 'This workflow' group", () => {
     renderAt();
     expect(h.registered?.group).toEqual({

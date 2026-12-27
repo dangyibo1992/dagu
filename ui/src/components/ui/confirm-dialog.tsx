@@ -25,7 +25,7 @@ type ConfirmDialogProps = {
   dismissModal: () => void;
   /**
    * Disables Cancel while a request that the dialog reports on is under
-   * way. The caller ignores other ways to dismiss meanwhile.
+   * way. Escape and outside clicks are ignored meanwhile.
    */
   cancelDisabled?: boolean;
   onSubmit: () => void;
@@ -86,67 +86,57 @@ function ConfirmDialog({
   const cancelButtonRef = React.useRef<HTMLButtonElement>(null);
   const submitButtonRef = React.useRef<HTMLButtonElement>(null);
   const returnTo = React.useRef<HTMLElement | null>(null);
-
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      // A handled key is not for the dialog: a menu item that opens it acts
-      // on the keydown of Enter, and the same event reaches this listener.
-      if (!visible || event.defaultPrevented || event.key !== 'Enter') {
-        return;
-      }
-      // The buttons still act on Enter as buttons do.
-      if (!submitOnEnter) return;
-
-      const activeElement = document.activeElement;
-      const isInputFocused =
-        activeElement instanceof HTMLInputElement ||
-        activeElement instanceof HTMLTextAreaElement ||
-        activeElement instanceof HTMLSelectElement;
-
-      if (isInputFocused) {
-        return;
-      }
-
-      if (activeElement === cancelButtonRef.current) {
-        event.preventDefault();
-        dismissModal();
-        return;
-      }
-
-      if (activeElement === submitButtonRef.current) {
-        event.preventDefault();
-        if (!submitDisabled) {
-          onSubmit();
-        }
-        return;
-      }
-
-      if (activeElement instanceof HTMLButtonElement) {
-        return;
-      }
-
-      event.preventDefault();
-      if (!submitDisabled) {
-        onSubmit();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [visible, onSubmit, dismissModal, submitDisabled, submitOnEnter]);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  const customBody = fullscreen || !!bodyClassName;
 
   return (
-    <Dialog open={visible} onOpenChange={(open) => !open && dismissModal()}>
+    <Dialog
+      open={visible}
+      onOpenChange={(open) => {
+        if (!open && !cancelDisabled) dismissModal();
+      }}
+    >
       <DialogContent
+        ref={contentRef}
+        aria-busy={cancelDisabled || undefined}
         fullscreen={fullscreen}
         layer={layer}
         hideCloseButton={cancelDisabled}
         className={cn(
-          !fullscreen && !contentClassName && 'sm:max-w-[500px]',
+          !fullscreen &&
+            !contentClassName &&
+            'w-[calc(100%-1rem)] rounded-xl sm:max-w-[500px] grid-rows-[auto_minmax(3rem,1fr)_auto] gap-3',
           contentClassName
         )}
+        onKeyDown={(event) => {
+          // Portal events bubble through React. A nested dialog, link or
+          // editable control must never confirm the surrounding dialog.
+          if (!visible || event.defaultPrevented || event.key !== 'Enter')
+            return;
+          if (
+            event.target !== event.currentTarget &&
+            event.target !== submitButtonRef.current
+          )
+            return;
+          if (
+            event.repeat ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229
+          ) {
+            event.preventDefault();
+            return;
+          }
+          // The buttons have their own native Enter behavior.
+          if (
+            event.target === event.currentTarget &&
+            submitOnEnter &&
+            initialFocus === 'confirm' &&
+            !submitDisabled
+          ) {
+            event.preventDefault();
+            submitButtonRef.current?.click();
+          }
+        }}
         onOpenAutoFocus={(event) => {
           const active = document.activeElement;
           returnTo.current = active instanceof HTMLElement ? active : null;
@@ -154,9 +144,9 @@ function ConfirmDialog({
           // A disabled button cannot take the focus.
           const target =
             initialFocus === 'cancel' || submitDisabled
-              ? cancelButtonRef
-              : submitButtonRef;
-          target.current?.focus();
+              ? cancelButtonRef.current
+              : submitButtonRef.current;
+          (target?.disabled ? contentRef.current : target)?.focus();
         }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
@@ -168,16 +158,35 @@ function ConfirmDialog({
       >
         <DialogHeader className={headerClassName}>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">
-            <I18nText text={'Confirm the requested action.'} />
-          </DialogDescription>
+          {customBody && (
+            <DialogDescription className="sr-only">
+              <I18nText text="Confirm the requested action." />
+            </DialogDescription>
+          )}
         </DialogHeader>
 
-        <div className={cn('py-4', bodyClassName)}>{children}</div>
+        {customBody ? (
+          <div className={cn('py-4', bodyClassName)}>{children}</div>
+        ) : (
+          <DialogDescription
+            asChild
+            className="min-h-0 overflow-y-auto overscroll-contain py-4 text-foreground"
+          >
+            <div>{children}</div>
+          </DialogDescription>
+        )}
 
-        <DialogFooter className={footerClassName}>
+        <DialogFooter
+          className={cn(
+            !fullscreen &&
+              !footerClassName &&
+              'gap-2 border-t sm:space-x-0 [&>button]:h-auto [&>button]:min-h-9 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:py-1.5 [&>button]:[overflow-wrap:anywhere]',
+            footerClassName
+          )}
+        >
           <Button
             ref={cancelButtonRef}
+            type="button"
             variant="ghost"
             disabled={cancelDisabled}
             onClick={dismissModal}
@@ -186,12 +195,13 @@ function ConfirmDialog({
             <I18nText text={'Cancel'} />
           </Button>
           {secondary && (
-            <Button variant="outline" onClick={secondary.onClick}>
+            <Button type="button" variant="outline" onClick={secondary.onClick}>
               {secondary.text}
             </Button>
           )}
           <Button
             ref={submitButtonRef}
+            type="button"
             variant="primary"
             disabled={submitDisabled}
             onClick={onSubmit}

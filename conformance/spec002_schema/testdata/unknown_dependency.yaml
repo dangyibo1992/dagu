@@ -1,7 +1,0 @@
-type: graph
-steps:
-  - id: build
-    run: echo build
-  - id: deploy
-    run: echo deploy
-    depends: [biuld]

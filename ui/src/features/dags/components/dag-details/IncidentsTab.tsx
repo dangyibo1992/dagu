@@ -1,7 +1,6 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { LicenseFeaturePrompt } from '@/components/LicenseFeaturePrompt';
 import { hasActiveLicense } from '@/lib/license';
 import {
   AlertTriangle,
@@ -31,7 +30,7 @@ import { I18nText } from '@/i18n/I18nText';
 import { I18nProps } from '@/i18n/I18nProps';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
-import { useNamespaceLabel } from '@/contexts/NamespaceContext';
+import { useProjectLabel } from '@/contexts/ProjectContext';
 
 type IncidentsTabProps = {
   fileName: string;
@@ -53,9 +52,9 @@ export default function IncidentsTab({
   fileName,
   workspaceName,
   onDirtyChange,
-}: IncidentsTabProps): ReactElement {
-  // While namespaces are on, the namespace's routing stands in for Global.
-  const namespaceLabel = useNamespaceLabel();
+}: IncidentsTabProps): ReactElement | null {
+  // While projects are on, the project's routing stands in for Global.
+  const projectLabel = useProjectLabel();
   const license = useLicense();
   const licensed = hasActiveLicense(license);
   const remoteNode = useRemoteNode();
@@ -137,7 +136,7 @@ export default function IncidentsTab({
   }, [data, fileName]);
 
   if (!licensed) {
-    return <LicenseFeaturePrompt feature="incidents" />;
+    return null;
   }
 
   const refresh = async () => {
@@ -225,10 +224,10 @@ export default function IncidentsTab({
                       text="workspace {name}"
                       values={{ name: workspaceName }}
                     />
-                  ) : namespaceLabel ? (
+                  ) : projectLabel ? (
                     <I18nText
-                      text="{namespace} namespace"
-                      values={{ namespace: namespaceLabel }}
+                      text="{project} project"
+                      values={{ project: projectLabel }}
                     />
                   ) : (
                     <I18nText text="Global" />

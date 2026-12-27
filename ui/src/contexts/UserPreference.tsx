@@ -21,6 +21,14 @@ export type WikiSortOrder = 'asc' | 'desc';
 /** The chosen color theme; `system` follows the operating system. */
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
+export type DisplayDensity = 'standard' | 'compact';
+export const workflowColumns = [
+  'LastRun',
+  'Activity',
+  'Schedule',
+  'Webhook',
+] as const;
+export type WorkflowColumn = (typeof workflowColumns)[number];
 
 export type UserPreferences = {
   pageLimit: number;
@@ -28,6 +36,8 @@ export type UserPreferences = {
   logWrap: boolean;
   logOrder: LogOrder;
   theme: ThemePreference;
+  density: DisplayDensity;
+  hiddenWorkflowColumns: WorkflowColumn[];
   locale: Locale;
   /** Set once the user picks a language, which then wins over the app's. */
   localeChosen: boolean;
@@ -53,6 +63,8 @@ const defaultPreferences: UserPreferences = {
   logWrap: true,
   logOrder: 'oldToNew',
   theme: 'system',
+  density: 'standard',
+  hiddenWorkflowColumns: [],
   locale: 'en',
   localeChosen: false,
   safeMode: false,
@@ -118,6 +130,12 @@ function loadPreferences(): UserPreferences {
     const migrated = {
       ...defaultPreferences,
       ...preferences,
+      density: preferences.density === 'compact' ? 'compact' : 'standard',
+      hiddenWorkflowColumns: workflowColumns.filter(
+        (column) =>
+          Array.isArray(preferences.hiddenWorkflowColumns) &&
+          preferences.hiddenWorkflowColumns.includes(column)
+      ),
       expandedNavSections: Array.isArray(preferences.expandedNavSections)
         ? preferences.expandedNavSections
         : [],
@@ -165,6 +183,14 @@ export function UserPreferencesProvider({
 }) {
   const [preferences, setPreferences] =
     useState<UserPreferences>(loadPreferences);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.density = preferences.density;
+    return () => {
+      delete root.dataset.density;
+    };
+  }, [preferences.density]);
 
   // Dagu Desktop tells its window when the user picks a language in its
   // panels, as a pick made here.

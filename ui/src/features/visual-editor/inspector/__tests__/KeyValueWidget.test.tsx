@@ -17,6 +17,25 @@ function Editor(props: Omit<KeyValueEditorProps, 'candidates'>) {
 }
 
 describe('KeyValueEditor', () => {
+  it('focuses an added key and explains why an unnamed value stays local', () => {
+    const onChange = vi.fn();
+    render(<Editor value={{}} readOnly={false} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+    const key = screen.getByLabelText('Key');
+    expect(key).toHaveFocus();
+    const value = screen.getByLabelText('Value');
+    fireEvent.change(value, { target: { value: 'staged' } });
+    fireEvent.blur(value);
+    expect(key).toHaveAccessibleDescription(
+      'Values without a key are not saved.'
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(key, { target: { value: 'region' } });
+    fireEvent.blur(key);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(onChange).toHaveBeenCalledWith({ region: 'staged' });
+  });
+
   it('offers references in a value, and sends the chosen one', () => {
     const onChange = vi.fn();
     render(
@@ -135,6 +154,9 @@ describe('KeyValueEditor', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(keys[0]).toHaveAttribute('aria-invalid', 'true');
     expect(keys[1]).toHaveAttribute('aria-invalid', 'true');
+    expect(keys[0]).toHaveAccessibleDescription(
+      'Use unique keys to apply these changes.'
+    );
 
     fireEvent.change(keys[0]!, { target: { value: 'C' } });
     fireEvent.blur(keys[0]!);

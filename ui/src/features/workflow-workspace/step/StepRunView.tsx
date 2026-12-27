@@ -81,38 +81,23 @@ function useTargetRun(target: StepRunTarget): {
   return { holder: run.details, node: run.nodeByStep.get(target.step) };
 }
 
-/**
- * The transcript of a chat or agent step that started, or of a chat step
- * whose message waits for its turn.
- */
+/** The transcript of a chat or agent step that started. */
 function StepChat({
   holder,
   node,
-  onChanged,
 }: {
   holder: ApiDAGRunDetails | null;
   node: ApiNode | undefined;
-  onChanged?(): void;
 }) {
   const { ts } = useI18n();
-  const { refresh } = useWorkspaceData('StepChat');
   if (!holder || !node || !hasChatHistory(node)) return null;
-  if (node.status === NodeStatus.NotStarted && !node.chat?.messagePending) {
-    return null;
-  }
+  if (node.status === NodeStatus.NotStarted) return null;
   return (
     <section className="space-y-1" aria-label={ts('Chat')}>
       <div className="text-xs font-medium text-muted-foreground">
         {ts('Chat')}
       </div>
-      <ChatHistoryTab
-        dagRun={holder}
-        stepName={node.step.name}
-        onChanged={() => {
-          onChanged?.();
-          void refresh();
-        }}
-      />
+      <ChatHistoryTab dagRun={holder} stepName={node.step.name} />
     </section>
   );
 }
@@ -157,7 +142,7 @@ export function StepRunView({ target, variant, onOpenLogs }: StepRunViewProps) {
             onOpenLogs={onOpenLogs}
             onRunChanged={reread}
           />
-          <StepChat holder={holder} node={node} onChanged={reread} />
+          <StepChat holder={holder} node={node} />
         </div>
       )}
     </div>

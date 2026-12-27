@@ -333,15 +333,15 @@ steps:
 	require.Error(t, err)
 	assert.Equal(t, codes.PermissionDenied, status.Code(err))
 
-	// While namespaces are on, the workspace the DAG names adds no layer: a
-	// worker gets the namespace's own secret of the ref, or none.
-	namespaceHandler := coordinator.NewHandler(coordinator.HandlerConfig{
+	// While projects are on, the workspace the DAG names adds no layer: a
+	// worker gets the project's own secret of the ref, or none.
+	projectHandler := coordinator.NewHandler(coordinator.HandlerConfig{
 		SecretStore:         secretStore,
 		DAGRepository:       dagRepository,
 		DAGRunRepository:    dagRunRepository,
 		DAGRunLeaseStore:    leaseStore,
 		StaleLeaseThreshold: time.Minute,
-		NamespacesEnabled:   true,
+		ProjectsEnabled:     true,
 	})
 	request := &coordinatorv1.ResolveSecretReferenceRequest{
 		Name:       "MY_SECRET",
@@ -351,22 +351,22 @@ steps:
 		AttemptKey: attemptKey,
 		AttemptId:  attempt.ID(),
 	}
-	_, err = namespaceHandler.ResolveSecretReference(ctx, request)
+	_, err = projectHandler.ResolveSecretReference(ctx, request)
 	assert.Equal(t, codes.NotFound, status.Code(err))
-	namespaceSec, err := secretpkg.New(secretpkg.CreateInput{
+	projectSec, err := secretpkg.New(secretpkg.CreateInput{
 		Ref:          "prod/my-secret",
 		ProviderType: secretpkg.ProviderDaguManaged,
 		CreatedBy:    "test",
 	}, now)
 	require.NoError(t, err)
-	require.NoError(t, secretStore.Create(ctx, namespaceSec, &secretpkg.WriteValueInput{
-		Value:     "namespace-value",
+	require.NoError(t, secretStore.Create(ctx, projectSec, &secretpkg.WriteValueInput{
+		Value:     "project-value",
 		CreatedBy: "test",
 		CreatedAt: now,
 	}))
-	resp, err = namespaceHandler.ResolveSecretReference(ctx, request)
+	resp, err = projectHandler.ResolveSecretReference(ctx, request)
 	require.NoError(t, err)
-	assert.Equal(t, "namespace-value", resp.GetValue())
+	assert.Equal(t, "project-value", resp.GetValue())
 	resp, err = handler.ResolveSecretReference(ctx, request)
 	require.NoError(t, err)
 	assert.Equal(t, "secret-value", resp.GetValue())

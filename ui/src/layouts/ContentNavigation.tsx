@@ -10,8 +10,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
-import { linkedNamespace, namespaceLink } from '@/lib/namespace';
+import { useProjects } from '@/contexts/ProjectContext';
+import { PROJECT_PARAM, projectLink } from '@/lib/project';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/i18n/I18nProvider';
 import { translate, type TranslationKey } from '@/i18n/messages';
@@ -44,14 +44,17 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/base-config': 'navigation.baseConfig',
   '/calendars': 'navigation.calendars',
   '/connections': 'navigation.connections',
+  '/profiles': 'navigation.profilesSecrets',
   '/nodes': 'navigation.nodes',
   '/wiki': 'navigation.wiki',
   '/queues': 'navigation.queues',
+  '/approvals': 'navigation.approvals',
   '/dag-runs': 'navigation.executions',
   '/artifacts': 'navigation.artifacts',
   '/system-status': 'navigation.systemStatus',
   '/users': 'navigation.users',
-  '/namespaces': 'navigation.namespaces',
+  '/sso-users': 'administration.ssoUsers',
+  '/projects': 'navigation.projects',
   '/administration': 'navigation.administration',
   '/remote-nodes': 'navigation.remoteNodes',
   '/api-keys': 'navigation.apiKeys',
@@ -60,7 +63,6 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/terminal': 'navigation.terminal',
   '/event-logs': 'navigation.events',
   '/audit-logs': 'navigation.auditLogs',
-  '/license': 'navigation.license',
   '/settings': 'navigation.settings',
   '/git-sync': 'navigation.gitSync',
 };
@@ -70,7 +72,6 @@ const UNLABELED_ROUTE_ROOTS = new Set([
   'backfills',
   'docs',
   'login',
-  'profiles',
   'secrets',
   'setup',
 ]);
@@ -112,7 +113,7 @@ export function getBreadcrumbItems(
   t: Translate = (key) => translate('en', key),
   search = '',
   connectionsEnabled = false,
-  namespacesEnabled = false,
+  projectsEnabled = false,
   isAdmin = true
 ): BreadcrumbItemData[] {
   const normalized = pathname.replace(/\/+$/, '') || '/';
@@ -169,19 +170,19 @@ export function getBreadcrumbItems(
     return items;
   }
 
-  // While namespaces are off, their pages do not exist.
+  // While projects are off, their pages do not exist.
   if (
-    (segments[0] === 'namespaces' || segments[0] === 'library') &&
-    !namespacesEnabled
+    (segments[0] === 'projects' || segments[0] === 'library') &&
+    !projectsEnabled
   ) {
     items.push({ label: t('navigation.pageNotFound'), to: normalized });
     return items;
   }
 
-  if (normalized === '/namespaces/migration-report') {
+  if (normalized === '/projects/migration-report') {
     items.push(
       { label: t('navigation.administration'), to: '/administration' },
-      { label: t('navigation.namespaces'), to: '/namespaces' },
+      { label: t('navigation.projects'), to: '/projects' },
       { label: t('navigation.migrationReport'), to: normalized }
     );
     return items;
@@ -199,16 +200,16 @@ export function getBreadcrumbItems(
   }
 
   if (segments[0] === 'skills') {
-    // A skill's name is unique only in its namespace.
-    const namespace = linkedNamespace(new URLSearchParams(search)) ?? '';
+    // A skill's name is unique only in its project.
+    const project = new URLSearchParams(search).get(PROJECT_PARAM) ?? '';
     items.push({
       label: t('navigation.skills'),
-      to: namespaceLink('/skills', namespace),
+      to: projectLink('/skills', project),
     });
     if (segments[1]) {
       items.push({
         label: decodePathSegment(segments[1]),
-        to: namespaceLink(`/skills/${segments[1]}`, namespace),
+        to: projectLink(`/skills/${segments[1]}`, project),
       });
     }
     return items;
@@ -280,13 +281,13 @@ export function getBreadcrumbItems(
   if (
     [
       'users',
-      'namespaces',
+      'sso-users',
+      'projects',
       'administration',
       'remote-nodes',
       'api-keys',
       'service-accounts',
       'terminal',
-      'license',
       'settings',
     ].includes(segments[0] ?? '')
   ) {
@@ -296,6 +297,20 @@ export function getBreadcrumbItems(
         label: t('navigation.administration'),
         to: '/administration',
       });
+    }
+    if (
+      normalized === '/administration/operations' ||
+      normalized === '/administration/roles'
+    ) {
+      items.push({
+        label: t(
+          normalized === '/administration/roles'
+            ? 'administration.roles'
+            : 'navigation.settings'
+        ),
+        to: normalized,
+      });
+      return items;
     }
     // A service account's page sits under the list, which names it.
     const root = `/${segments[0] ?? ''}`;
@@ -423,14 +438,14 @@ export function ContentNavigation({
   const { t } = useI18n();
   const { search } = useLocation();
   const connectionsEnabled = useConfig().connectionsEnabled === true;
-  const { enabled: namespacesEnabled } = useNamespaces();
+  const { enabled: projectsEnabled } = useProjects();
   const isAdmin = useIsAdmin();
   const items = getBreadcrumbItems(
     pathname,
     t,
     search,
     connectionsEnabled,
-    namespacesEnabled,
+    projectsEnabled,
     isAdmin
   );
 

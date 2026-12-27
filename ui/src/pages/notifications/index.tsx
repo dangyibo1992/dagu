@@ -31,8 +31,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import Title from '@/components/ui/title';
+import { projectLink } from '@/lib/project';
 import {
   Select,
   SelectContent,
@@ -55,22 +54,24 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
-import { CloudAlerts } from '@/components/CloudAlerts';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useCanChangeNotificationChannels } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useNamespaceLabel } from '@/contexts/NamespaceContext';
+import { useProjectLabel, useRequestProject } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
 import { useHoldUnsavedEdits } from '@/lib/unsavedEdits';
-import { useNamespaceSwitchGuard } from '@/components/namespace/useNamespaceSwitchGuard';
+import { useProjectSwitchGuard } from '@/components/project/useProjectSwitchGuard';
 import { cn } from '@/lib/utils';
 import { WorkspaceKind, workspaceNameForSelection } from '@/lib/workspace';
 import {
   NotificationChannelsSection,
+  TestDeliveryDialog,
   useCommandChannelLockReason,
 } from '@/features/dags/components/dag-details/notifications/NotificationSections';
 import {
+  isApprovalChannel,
+  isFeishu,
   channelInput,
   DraftChannel,
   draftChannelFromAPI,
@@ -83,10 +84,12 @@ import {
   NotificationRouteEventType,
   NotificationProviderType,
   NotificationSMTPOAuthProvider,
+  Status,
 } from '@/api/v1/schema';
 import { Link } from 'react-router-dom';
 import { I18nText } from '@/i18n/I18nText';
 import { NotificationConnectionPanel } from './NotificationConnection';
+import { RuleCoverage } from './RuleCoverage';
 import { I18nProps } from '@/i18n/I18nProps';
 import { useI18n } from '@/i18n/I18nProvider';
 
@@ -182,17 +185,6 @@ type DraftRouteSet = {
 };
 
 type RouteScopeKey = 'global' | 'workspace';
-
-type NotificationHomeLink = {
-  to: string;
-  label: string;
-  description: string;
-};
-
-type NotificationHomeSection = {
-  title: string;
-  links: NotificationHomeLink[];
-};
 
 const blankRouteSet: DraftRouteSet = {
   enabled: true,
@@ -376,80 +368,167 @@ function resetOAuthSecretState(draft: SMTPDraft): SMTPDraft {
   };
 }
 
-function NotificationHomeSectionLinks({
-  section,
-}: {
-  section: NotificationHomeSection;
-}): ReactElement {
-  return (
-    <section className="space-y-2">
-      <h2 className="text-sm font-medium text-muted-foreground">
-        {section.title}
-      </h2>
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-        {section.links.map((link) => (
-          <Link
-            key={link.to}
-            to={link.to}
-            className="rounded-md border border-border bg-card px-4 py-3 transition-colors hover:border-border-strong hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <span className="block text-sm font-medium text-foreground">
-              {link.label}
-            </span>
-            <span className="mt-1 block text-xs text-muted-foreground">
-              {link.description}
-            </span>
-          </Link>
-        ))}
+function NotificationDefaults() {
+  const projectLabel = useProjectLabel();
+  const { ts } = useI18n();
+  const { selectedRemoteNode } = useContext(AppBarContext);
+  const eventOptions = useRouteEventOptions();
+  const params = { query: { remoteNode: selectedRemoteNode || 'local' } };
+  const channels = useQuery(
+    '/notification-channels',
+    { params },
+    {
+      revalidateOnFocus: false,
+    }
+  );
+  const rules = useQuery(
+    '/notification-routes/global',
+    { params },
+    {
+      revalidateOnFocus: false,
+    }
+  );
+
+  if (channels.error || rules.error) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm"
+      >
+        <AlertTriangle aria-hidden className="size-4" />
+        {ts('Could not load the rule preview.')}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void channels.mutate();
+            void rules.mutate();
+          }}
+        >
+          {ts('Retry')}
+        </Button>
       </div>
-    </section>
+    );
+  }
+  if (!channels.data || !rules.data) {
+    return <LoadingCard label={ts('Loading…')} />;
+  }
+
+  return (
+    <RuleCoverage
+      title={
+        projectLabel
+          ? ts('{project} project rules', { project: projectLabel })
+          : ts('Global defaults')
+      }
+      draft={routeSetDraftFromAPI(rules.data)}
+      channels={channels.data.channels.map(draftChannelFromAPI)}
+      options={eventOptions}
+    />
   );
 }
 
 export default function NotificationsPage(): ReactElement {
   const { setTitle } = useContext(AppBarContext);
   const canChangeChannels = useCanChangeNotificationChannels();
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
+  const project = useRequestProject();
+  const { ts } = useI18n();
 
   useEffect(() => {
     setTitle('Notifications');
   }, [setTitle]);
 
-  const sections: NotificationHomeSection[] = [
+  const links = [
     {
-      title: 'Setup',
-      links: [
-        {
-          to: '/notification-rules',
-          label: 'Rules',
-          description: namespaceLabel
-            ? 'Set the rules of the selected namespace.'
-            : 'Set Global defaults and workspace overrides.',
-        },
-        ...(canChangeChannels
-          ? [
-              {
-                to: '/notification-channels',
-                label: 'Channels',
-                description:
-                  'Manage Slack, email, webhook, Telegram, and local command destinations.',
-              },
-            ]
-          : []),
-      ],
+      to: projectLink('/notification-rules', project),
+      icon: Bell,
+      label: ts('Rules'),
+      description: projectLabel
+        ? ts('Set the rules of the selected project.')
+        : ts('Set Global defaults and workspace overrides.'),
     },
+    ...(canChangeChannels
+      ? [
+          {
+            to: '/notification-channels',
+            icon: Mail,
+            label: ts('Channels'),
+            description: ts(
+              'Manage Feishu, Lark, Slack, email, webhook, Telegram, Teams and local command destinations.'
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5 overflow-auto">
-      <Title>
-        <I18nText text={'Notifications'} />
-      </Title>
-      <CloudAlerts />
-
-      {sections.map((section) => (
-        <NotificationHomeSectionLinks key={section.title} section={section} />
-      ))}
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">
+              {ts('Notifications')}
+            </h1>
+            {projectLabel && (
+              <Badge variant="secondary" className="max-w-full truncate">
+                {projectLabel}
+              </Badge>
+            )}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {ts(
+              'Preview saved rules. Workspaces and workflows can override them.'
+            )}
+          </p>
+        </div>
+        <nav className="flex flex-wrap gap-2" aria-label={ts('Notifications')}>
+          <Button asChild size="sm" variant="outline">
+            <Link
+              to={projectLink(
+                `/dag-runs?status=${Status.Failed}&dateMode=preset&preset=last7days`,
+                project
+              )}
+            >
+              <AlertTriangle aria-hidden className="size-3.5" />
+              {ts('Failures in the last 7 days')}
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link to={projectLink('/approvals', project)}>
+              {ts('Approvals')}
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Link>
+          </Button>
+        </nav>
+      </header>
+      <NotificationDefaults />
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">{ts('Setup')}</h2>
+        <div className={cn('grid gap-3', links.length > 1 && 'md:grid-cols-2')}>
+          {links.map(({ to, icon: Icon, label, description }) => (
+            <Link
+              key={to}
+              to={to}
+              className="group flex min-w-0 items-start gap-3 rounded-lg border bg-card p-3 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="rounded-md border bg-background p-2">
+                <Icon aria-hidden className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="block text-sm font-medium">{label}</span>
+                <span className="block text-xs leading-5 text-muted-foreground">
+                  {description}
+                </span>
+              </span>
+              <ChevronRight
+                aria-hidden
+                className="mt-1 size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+              />
+            </Link>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -485,22 +564,24 @@ function NotificationHeader({
 }: {
   activeTab?: 'rules' | 'channels';
 }) {
+  const { ts } = useI18n();
+  const project = useRequestProject();
   const canChangeChannels = useCanChangeNotificationChannels();
-  // Rules belong to the selected namespace while namespaces are on; channels
-  // serve every namespace.
-  const namespaceLabel = useNamespaceLabel();
+  // Rules belong to the selected project while projects are on; channels
+  // serve every project.
+  const projectLabel = useProjectLabel();
   return (
     <header className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
+          <h1 className="text-xl font-semibold tracking-tight">
             <I18nText text={'Notifications'} />
           </h1>
           <p className="text-sm text-muted-foreground">
-            {activeTab === 'rules' && namespaceLabel ? (
+            {activeTab === 'rules' && projectLabel ? (
               <I18nText
-                text="Choose where the {namespace} namespace sends workflow updates, and when."
-                values={{ namespace: namespaceLabel }}
+                text="Choose where the {project} project sends workflow updates, and when."
+                values={{ project: projectLabel }}
               />
             ) : (
               <I18nText
@@ -520,9 +601,8 @@ function NotificationHeader({
           </Button>
         )}
       </div>
-      <CloudAlerts />
       <nav
-        aria-label="Notifications"
+        aria-label={ts('Notifications')}
         className="inline-flex items-center border-b border-border"
       >
         {(canChangeChannels
@@ -535,14 +615,14 @@ function NotificationHeader({
               key={tab}
               to={
                 tab === 'rules'
-                  ? '/notification-rules'
+                  ? projectLink('/notification-rules', project)
                   : '/notification-channels'
               }
               aria-current={activeTab === tab ? 'page' : undefined}
               className={cn(
-                'inline-flex h-12 items-center gap-2 border-b-2 px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'inline-flex min-h-10 items-center gap-2 border-b-2 px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 activeTab === tab
-                  ? 'border-primary text-foreground [&_svg]:text-primary'
+                  ? 'border-foreground text-foreground'
                   : 'border-transparent text-text-secondary hover:bg-muted hover:text-foreground'
               )}
             >
@@ -559,40 +639,40 @@ function NotificationHeader({
 function ScopeSelector({
   activeScope,
   workspaceName,
-  namespaceLabel,
+  projectLabel,
   disabled,
   onChange,
 }: {
   activeScope: RouteScopeKey;
   workspaceName: string;
-  // Names the selected namespace while namespaces are on, whose rules stand in
+  // Names the selected project while projects are on, whose rules stand in
   // for Global ones.
-  namespaceLabel: string;
+  projectLabel: string;
   disabled: boolean;
   onChange: (scope: RouteScopeKey) => void;
 }) {
   const { ts } = useI18n();
   const scopeId = useId();
   return (
-    <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:gap-x-6">
-      <label htmlFor={scopeId} className="text-sm font-medium sm:pt-3">
+    <div className="grid items-center gap-2 sm:grid-cols-[auto_1fr] sm:gap-x-4">
+      <label htmlFor={scopeId} className="text-sm font-medium">
         <I18nText text={'Applies to'} />
       </label>
-      <div className="space-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-x-4">
         <Select
           value={activeScope}
           disabled={disabled}
           onValueChange={(value) => onChange(value as RouteScopeKey)}
         >
-          <SelectTrigger id={scopeId} className="w-full max-w-sm">
+          <SelectTrigger id={scopeId} className="w-full max-w-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="global">
-              {namespaceLabel ? (
+              {projectLabel ? (
                 <>
                   <Folders className="size-4" />
-                  {ts('{namespace} namespace', { namespace: namespaceLabel })}
+                  {ts('{project} project', { project: projectLabel })}
                 </>
               ) : (
                 <>
@@ -609,12 +689,12 @@ function ScopeSelector({
             )}
           </SelectContent>
         </Select>
-        <p className="text-sm text-muted-foreground">
+        <p className="flex-1 basis-52 text-xs text-muted-foreground">
           <I18nText
             text={
               activeScope === 'workspace'
                 ? 'Workspace rules apply unless a workflow has its own rules.'
-                : namespaceLabel
+                : projectLabel
                   ? 'Used unless a workflow has its own rules.'
                   : 'Used unless a workspace or workflow has its own rules.'
             }
@@ -639,9 +719,11 @@ function AddRuleDialog({
   onAdd: (channelId: string) => void;
 }) {
   const canChangeChannels = useCanChangeNotificationChannels();
-  const availableChannels = channels.filter(
-    (channel) =>
-      channel.id && !routes.some((route) => route.channelId === channel.id)
+  const destinations = channels.filter(
+    (channel) => channel.id && !isApprovalChannel(channel)
+  );
+  const availableChannels = destinations.filter(
+    (channel) => !routes.some((route) => route.channelId === channel.id)
   );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -662,7 +744,7 @@ function AddRuleDialog({
                 key={channel.id}
                 type="button"
                 onClick={() => onAdd(channel.id!)}
-                className="flex min-h-9 w-full items-center gap-3 rounded-md border border-border px-4 py-3 text-left hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-9 w-full items-center gap-3 rounded-md border border-border p-3 text-left hover:border-foreground/60 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Icon className="size-4 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -677,7 +759,7 @@ function AddRuleDialog({
                     }
                   />
                 </span>
-                <Plus className="size-4 text-primary" />
+                <Plus className="size-4 shrink-0 text-foreground" />
               </button>
             );
           })}
@@ -685,7 +767,7 @@ function AddRuleDialog({
             <p className="py-4 text-sm text-muted-foreground">
               <I18nText
                 text={
-                  channels.length
+                  destinations.length
                     ? 'Every channel already has a rule. Edit an existing rule or create another channel.'
                     : 'Create a channel before adding notification routes.'
                 }
@@ -708,21 +790,13 @@ function AddRuleDialog({
   );
 }
 
-function eventDotClass(event: NotificationRouteEventType): string {
-  switch (event) {
-    case NotificationRouteEventType.dag_run_failed:
-      return 'bg-error';
-    case NotificationRouteEventType.dag_run_aborted:
-    case NotificationRouteEventType.dag_run_rejected:
-      return 'bg-[var(--status-aborted)]';
-    case NotificationRouteEventType.dag_run_succeeded:
-    case NotificationRouteEventType.connection_restored:
-      return 'bg-success';
-    case NotificationRouteEventType.connection_needs_attention:
-      return 'bg-error';
-    default:
-      return 'bg-warning';
-  }
+function useRouteEventOptions() {
+  const { connectionsEnabled } = useConfig();
+  return connectionsEnabled
+    ? ROUTE_EVENT_OPTIONS
+    : ROUTE_EVENT_OPTIONS.filter(
+        (option) => !CONNECTION_ROUTE_EVENTS.includes(option.value)
+      );
 }
 
 function RouteRuleCard({
@@ -749,14 +823,10 @@ function RouteRuleCard({
   const { ts } = useI18n();
   const client = useClient();
   const fieldId = useId();
-  const { connectionsEnabled } = useConfig();
-  // While connections are off, a route offers only the run events.
-  const eventOptions = connectionsEnabled
-    ? ROUTE_EVENT_OPTIONS
-    : ROUTE_EVENT_OPTIONS.filter(
-        (option) => !CONNECTION_ROUTE_EVENTS.includes(option.value)
-      );
-  const channel = channels.find((item) => item.id === route.channelId);
+  const eventOptions = useRouteEventOptions();
+  const channel = channels.find(
+    (item) => item.id === route.channelId && !isApprovalChannel(item)
+  );
   const Icon = providerIcon(channel?.type);
   const label = channelLabel(channel, route.channelId);
   const commandLockReason = useCommandChannelLockReason();
@@ -765,7 +835,14 @@ function RouteRuleCard({
       ? commandLockReason
       : undefined;
   const canChangeChannels = useCanChangeNotificationChannels();
+  const [review, setReview] = useState<DraftChannel | null>(null);
   const [testing, setTesting] = useState(false);
+  const testBlocked =
+    disabled ||
+    testing ||
+    !channel ||
+    lockReason !== undefined ||
+    (isFeishu(channel) && !channel.enabled);
   const [testResult, setTestResult] = useState<{
     delivered: boolean;
     message: string;
@@ -777,6 +854,8 @@ function RouteRuleCard({
   }, [route.channelId, remoteNode]);
 
   const testChannel = async () => {
+    if (testBlocked || !canChangeChannels || review !== channel) return;
+    setReview(null);
     setTesting(true);
     setTestResult(null);
     try {
@@ -799,13 +878,13 @@ function RouteRuleCard({
         delivered: !!result?.delivered,
         message: result?.delivered
           ? ts('Test delivered')
-          : result?.error || ts('Delivery failed'),
+          : (!isFeishu(channel) && result?.error) || ts('Delivery failed'),
       });
     } catch (error) {
       setTestResult({
         delivered: false,
         message:
-          error instanceof Error
+          !isFeishu(channel) && error instanceof Error
             ? error.message
             : ts('Failed to send test notification'),
       });
@@ -817,10 +896,10 @@ function RouteRuleCard({
   return (
     <section
       aria-label={ts('Rule for {channel}', { channel: label })}
-      className="min-w-0 rounded-lg border border-border bg-card p-4"
+      className="min-w-0 rounded-lg border border-border bg-card p-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+        <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-2">
           <label
             htmlFor={`${fieldId}-channel`}
             className="shrink-0 text-sm text-muted-foreground"
@@ -839,7 +918,7 @@ function RouteRuleCard({
               className="w-full min-w-0 sm:w-64"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <Icon className="size-4 shrink-0 text-primary" />
+                <Icon className="size-4 shrink-0 text-foreground" />
                 <SelectValue placeholder={ts('Select channel')} />
               </span>
             </SelectTrigger>
@@ -850,7 +929,7 @@ function RouteRuleCard({
                 </SelectItem>
               )}
               {channels
-                .filter((item) => item.id)
+                .filter((item) => item.id && !isApprovalChannel(item))
                 .map((item) => (
                   <SelectItem
                     key={item.id}
@@ -866,7 +945,7 @@ function RouteRuleCard({
             </SelectContent>
           </Select>
           {channel && (
-            <span className="hidden border-l border-border pl-4 text-sm text-muted-foreground sm:block">
+            <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
               <I18nText text={providerLabel(channel.type)} />
             </span>
           )}
@@ -912,7 +991,7 @@ function RouteRuleCard({
         </div>
       </div>
       <fieldset
-        className="min-w-0 pt-5"
+        className="min-w-0 pt-2.5"
         disabled={readOnly}
         aria-describedby={`${fieldId}-events-help`}
       >
@@ -921,32 +1000,32 @@ function RouteRuleCard({
         </legend>
         <p
           id={`${fieldId}-events-help`}
-          className="clear-both mb-4 text-sm text-muted-foreground"
+          className="clear-both mb-2 text-xs text-muted-foreground"
         >
           <I18nText
             text={'Send a notification when any selected event occurs.'}
           />
         </p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-1.5">
           {eventOptions.map((event) => {
             const checked = route.events.includes(event.value);
             return (
               <label
                 key={event.value}
                 className={cn(
-                  'flex min-h-9 items-center gap-3 rounded-md border px-4 py-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring',
+                  'flex min-h-9 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors focus-within:ring-2 focus-within:ring-ring',
                   readOnly
                     ? 'cursor-default'
-                    : 'cursor-pointer hover:border-primary/60',
+                    : 'cursor-pointer hover:border-foreground/60',
                   checked
-                    ? 'border-primary/60 bg-primary/10 text-foreground'
-                    : 'border-border-strong text-foreground'
+                    ? 'border-foreground/30 bg-muted font-medium text-foreground'
+                    : 'border-border text-muted-foreground'
                 )}
               >
                 <Checkbox
                   checked={checked}
                   disabled={readOnly}
-                  className="size-4 border-muted-foreground/70 data-[state=checked]:bg-primary-fill data-[state=checked]:text-primary-foreground data-[state=checked]:border-primary"
+                  className="size-4 border-muted-foreground/70 data-[state=checked]:border-foreground"
                   onCheckedChange={(checked) =>
                     onUpdate(index, (current) => ({
                       ...current,
@@ -957,13 +1036,6 @@ function RouteRuleCard({
                           ),
                     }))
                   }
-                />
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'size-2.5 shrink-0 rounded-full',
-                    eventDotClass(event.value)
-                  )}
                 />
                 <I18nText text={event.label} />
               </label>
@@ -994,14 +1066,13 @@ function RouteRuleCard({
           <I18nText text={lockReason} />
         </p>
       )}
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-        {canChangeChannels && (
+      {canChangeChannels && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-border pt-2.5 text-xs">
           <Button
+            size="sm"
             variant="outline"
-            onClick={testChannel}
-            disabled={
-              disabled || testing || !channel || lockReason !== undefined
-            }
+            onClick={() => channel && setReview(channel)}
+            disabled={testBlocked}
           >
             {testing ? (
               <Loader2 className="size-4 animate-spin" />
@@ -1010,25 +1081,33 @@ function RouteRuleCard({
             )}
             <I18nText text={testing ? 'Sending...' : 'Test channel'} />
           </Button>
-        )}
-        {testResult ? (
-          <p
-            role={testResult.delivered ? 'status' : 'alert'}
-            className={cn(
-              'text-sm',
-              testResult.delivered ? 'text-success' : 'text-destructive'
-            )}
-          >
-            {testResult.message}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            <I18nText
-              text={'Sends a sample notification to this destination.'}
+          {channel && review === channel && (
+            <TestDeliveryDialog
+              destinations={[channel]}
+              disabled={testBlocked}
+              onClose={() => setReview(null)}
+              onConfirm={testChannel}
             />
-          </p>
-        )}
-      </div>
+          )}
+          {testResult ? (
+            <p
+              role={testResult.delivered ? 'status' : 'alert'}
+              className={cn(
+                '[overflow-wrap:anywhere]',
+                testResult.delivered ? 'text-success' : 'text-destructive'
+              )}
+            >
+              {testResult.message}
+            </p>
+          ) : (
+            <p className="text-muted-foreground">
+              <I18nText
+                text={'Sends a sample notification to this destination.'}
+              />
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -1100,11 +1179,12 @@ export function NotificationRulesPage() {
 
 function NotificationRulesContent() {
   const { ts } = useI18n();
+  const eventOptions = useRouteEventOptions();
   const client = useClient();
   const appBarContext = useContext(AppBarContext);
   const workspaceSelection = appBarContext.workspaceSelection;
   const selectedWorkspaceName = workspaceNameForSelection(workspaceSelection);
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
   const canConfigureWorkspaceRoutes =
     workspaceSelection?.kind === WorkspaceKind.workspace &&
     !!selectedWorkspaceName;
@@ -1230,7 +1310,7 @@ function NotificationRulesContent() {
         routeSetDraftFromAPI(workspaceRoutesData)
       ));
   useHoldUnsavedEdits(draftUnsaved);
-  const switchGuard = useNamespaceSwitchGuard(draftUnsaved);
+  const switchGuard = useProjectSwitchGuard(draftUnsaved);
 
   const isWorkspaceScope =
     activeScope === 'workspace' && canConfigureWorkspaceRoutes;
@@ -1277,9 +1357,7 @@ function NotificationRulesContent() {
         setGlobalRoutes(routeSetDraftFromAPI(routeSet));
         mutateGlobalRoutes(routeSet, { revalidate: false });
       }
-      setNotice(
-        namespaceLabel ? 'Namespace rules saved' : 'Global rules saved'
-      );
+      setNotice(projectLabel ? 'Project rules saved' : 'Global rules saved');
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to save Global rules'
@@ -1400,7 +1478,7 @@ function NotificationRulesContent() {
     : saveGlobalRoutes;
 
   return (
-    <div className="flex max-w-5xl flex-col gap-4">
+    <div className="flex min-w-0 max-w-5xl flex-col gap-3">
       <NotificationHeader />
       <StatusCard error={error ?? loadError} notice={notice} />
       {isLoading ? (
@@ -1412,7 +1490,7 @@ function NotificationRulesContent() {
           <ScopeSelector
             activeScope={activeScope}
             workspaceName={selectedWorkspaceName}
-            namespaceLabel={namespaceLabel}
+            projectLabel={projectLabel}
             disabled={activeSaving}
             onChange={(scope) => {
               setActiveScope(scope);
@@ -1463,7 +1541,7 @@ function NotificationRulesContent() {
             </div>
           )}
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <h2 className="text-base font-semibold">
@@ -1511,7 +1589,8 @@ function NotificationRulesContent() {
                     </DropdownMenuContent>
                   </DropdownMenu>
                   <Button
-                    variant="primary"
+                    size="sm"
+                    className="border-foreground bg-foreground text-background hover:bg-foreground/90"
                     onClick={() => setAddRuleOpen(true)}
                     disabled={activeSaving}
                   >
@@ -1531,6 +1610,11 @@ function NotificationRulesContent() {
                 />
               </p>
             )}
+            <RuleCoverage
+              draft={displayedDraft}
+              channels={channels}
+              options={eventOptions}
+            />
             {displayedDraft.routes.length ? (
               displayedDraft.routes.map((route, index) => (
                 <RouteRuleCard
@@ -1576,7 +1660,7 @@ function NotificationRulesContent() {
           </div>
 
           {(hasEdited || activeSaving) && (
-            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-strong bg-card px-5 py-4 shadow-sm">
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-card p-3 shadow-sm">
               <div className="flex items-start gap-3" role="status">
                 <div>
                   <p className="font-medium">
@@ -1605,8 +1689,7 @@ function NotificationRulesContent() {
                   <I18nText text={'Cancel'} />
                 </Button>
                 <Button
-                  variant="primary"
-                  className="px-5"
+                  className="border-foreground bg-foreground text-background hover:bg-foreground/90"
                   onClick={saveActiveRoutes}
                   disabled={!canSave}
                 >
@@ -1690,6 +1773,12 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
   const oauthDestination = smtpOAuthDestinations[smtpDraft.oauthProvider];
   const savedSMTP = settingsData?.smtp;
   const emailConfigured = !!(savedSMTP?.host || savedSMTP?.oauth);
+  const port = smtpDraft.port.trim();
+  const invalidPort =
+    smtpDraft.mode !== 'oauth' &&
+    port !== '' &&
+    (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535);
+  const portHintId = useId();
   const smtpDropsSavedPassword =
     smtpDraft.passwordConfigured &&
     !smtpDraft.password.trim() &&
@@ -1730,7 +1819,14 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
     setSettingsOpen(true);
   };
 
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    setSMTPDraft(blankSMTPDraft);
+    setSettingsError(null);
+  };
+
   const saveSettings = async () => {
+    if (isSavingSettings || invalidPort) return;
     setIsSavingSettings(true);
     setSettingsError(null);
     setNotice(null);
@@ -1748,15 +1844,13 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
         throw new Error(apiError.message || 'Failed to save email delivery');
       }
       if (settings) {
-        setSMTPDraft(smtpDraftFromAPI(settings));
         mutateSettings(settings, { revalidate: false });
       }
-      setNotice('Email delivery saved');
-      setSettingsOpen(false);
-    } catch (err) {
-      setSettingsError(
-        err instanceof Error ? err.message : 'Failed to save email delivery'
-      );
+      setNotice(ts('Email delivery saved'));
+      closeSettings();
+    } catch {
+      // SMTP and OAuth errors can include the submitted secret.
+      setSettingsError(ts('Failed to save email delivery'));
     } finally {
       setIsSavingSettings(false);
     }
@@ -1825,33 +1919,39 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
         <>
           <NotificationChannelsSection
             channels={channels}
+            emailConfigured={emailConfigured}
             onSave={saveChannel}
             onDelete={deleteChannel}
             onTest={testChannel}
           />
           <section
             aria-label={ts('Email delivery')}
-            className="flex flex-wrap items-center justify-between gap-5 rounded-lg border border-border bg-card p-4"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3"
           >
-            <div className="flex min-w-0 items-start gap-4">
-              <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <Mail className="size-6" />
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-muted/50">
+                <Mail className="size-4" />
               </span>
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-sm font-semibold">
                     <I18nText text={'Email delivery'} />
                   </h2>
-                  <Badge variant={emailConfigured ? 'success' : 'default'}>
+                  <Badge variant="outline" className="gap-1">
+                    {emailConfigured ? (
+                      <CheckCircle2 className="size-3" />
+                    ) : (
+                      <AlertTriangle className="size-3" />
+                    )}
                     <I18nText
                       text={emailConfigured ? 'Configured' : 'Not configured'}
                     />
                   </Badge>
                 </div>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   <I18nText text={'Shared sender for email channels.'} />
                 </p>
-                <p className="break-all text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                   {emailConfigured
                     ? `${savedSMTP?.oauth ? 'OAuth 2.0' : savedSMTP?.connection ? ts('Connection') : 'SMTP'} · ${savedSMTP?.host || ''} · ${ts('Port')} ${savedSMTP?.port || ''}`
                     : ts(
@@ -1860,7 +1960,7 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
                 </p>
               </div>
             </div>
-            <Button variant="outline" onClick={openSettings}>
+            <Button size="sm" variant="outline" onClick={openSettings}>
               <I18nText text={'Configure'} />
               <ChevronRight className="size-4" />
             </Button>
@@ -1871,7 +1971,7 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
               usesConnection={!!savedSMTP?.connection}
             />
           )}
-          <p className="flex flex-wrap items-start gap-2 text-sm text-muted-foreground">
+          <p className="flex flex-wrap items-start gap-2 text-xs text-muted-foreground">
             <Info className="size-4 shrink-0" />
             <I18nText
               text={
@@ -1880,7 +1980,7 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
             />
             <Link
               to="/notification-rules"
-              className="inline-flex items-center gap-2 text-primary hover:underline"
+              className="inline-flex items-center gap-2 text-foreground hover:underline"
             >
               <I18nText text={'Go to Rules'} />
               <ArrowRight className="size-4" />
@@ -1891,21 +1991,23 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
       <Dialog
         open={settingsOpen}
         onOpenChange={(open) => {
-          if (!isSavingSettings) {
-            setSettingsOpen(open);
-          }
+          if (!open && !isSavingSettings) closeSettings();
         }}
       >
         <DialogContent
           className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0"
           onInteractOutside={(event) => event.preventDefault()}
         >
-          <DialogHeader className="border-b border-border px-6 py-5 pr-12">
+          <DialogHeader className="border-b border-border px-4 py-4 pr-12">
             <DialogTitle>
               <I18nText text={'Email delivery'} />
             </DialogTitle>
             <DialogDescription>
-              <I18nText text={'Shared sender for email channels.'} />
+              {ts('Email channels using this sender · {count}', {
+                count: channels.filter(
+                  (item) => item.type === NotificationProviderType.email
+                ).length,
+              })}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1916,7 +2018,7 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
             }}
           >
             {/* Chromium never scrolls a fieldset shrunk by a flex parent. */}
-            <div className="min-h-0 overflow-y-auto p-6">
+            <div className="min-h-0 overflow-y-auto p-4">
               <fieldset disabled={isSavingSettings} className="space-y-4">
                 {settingsError && (
                   <p role="alert" className="text-sm text-destructive">
@@ -2060,6 +2162,8 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
                         }
                         placeholder="Port"
                         inputMode="numeric"
+                        aria-invalid={invalidPort}
+                        aria-describedby={invalidPort ? portHintId : undefined}
                         disabled={smtpDraft.mode === 'oauth'}
                         onChange={(event) =>
                           setSMTPDraft((current) => ({
@@ -2069,6 +2173,15 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
                         }
                       />
                     </I18nProps>
+                    {invalidPort && (
+                      <span
+                        id={portHintId}
+                        role="alert"
+                        className="block text-xs"
+                      >
+                        {ts('Enter a port from 1 to 65535.')}
+                      </span>
+                    )}
                   </label>
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -2112,6 +2225,7 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
                         <I18nProps>
                           <Input
                             type="password"
+                            autoComplete="new-password"
                             value={smtpDraft.password}
                             placeholder={
                               smtpDraft.passwordConfigured
@@ -2270,7 +2384,10 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
                   smtpDraft.oauthProvider ===
                     NotificationSMTPOAuthProvider.google_service_account && (
                     <I18nProps>
-                      <Textarea
+                      <Input
+                        type="password"
+                        aria-label={ts('Service-account JSON')}
+                        autoComplete="new-password"
                         value={smtpDraft.serviceAccountJson}
                         placeholder={
                           smtpDraft.serviceAccountJsonConfigured
@@ -2367,14 +2484,14 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
                 type="button"
                 variant="outline"
                 disabled={isSavingSettings}
-                onClick={() => setSettingsOpen(false)}
+                onClick={closeSettings}
               >
                 <I18nText text={'Cancel'} />
               </Button>
               <Button
                 type="submit"
-                variant="primary"
-                disabled={isSavingSettings}
+                className="bg-foreground text-background hover:bg-foreground/90"
+                disabled={isSavingSettings || invalidPort}
               >
                 {isSavingSettings && (
                   <Loader2 className="size-4 animate-spin" />

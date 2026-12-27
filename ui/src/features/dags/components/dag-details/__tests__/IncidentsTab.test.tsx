@@ -6,7 +6,7 @@ import userEvent from '@/test/userEvent';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { WithNamespacesOn } from '@/test/namespaces';
+import { WithProjectsOn } from '@/test/projects';
 import IncidentsTab from '../IncidentsTab';
 
 const state = vi.hoisted(() => ({
@@ -87,11 +87,11 @@ beforeEach(() => {
 // parity:test-incidents-tab-untested
 describe('IncidentsTab', () => {
   // parity:incidents-license
-  it('shows the license prompt without a license', () => {
+  it('renders no commercial prompt', () => {
     state.licensed = false;
     renderTab();
 
-    expect(screen.getByTestId('license-prompt')).toHaveTextContent('incidents');
+    expect(screen.queryByTestId('license-prompt')).toBeNull();
     expect(screen.queryByText('Workflow incidents')).toBeNull();
   });
 
@@ -113,18 +113,18 @@ describe('IncidentsTab', () => {
     expect(row.children[1]).toHaveClass('flex-wrap', 'min-w-0');
   });
 
-  // While namespaces are on, the namespace's routing stands in for Global.
-  it('names the namespace whose routing it inherits while namespaces are on', () => {
+  // While projects are on, the project's routing stands in for Global.
+  it('names the project whose routing it inherits while projects are on', () => {
     render(
       <MemoryRouter>
-        <WithNamespacesOn>
+        <WithProjectsOn>
           <IncidentsTab fileName="example" />
-        </WithNamespacesOn>
+        </WithProjectsOn>
       </MemoryRouter>
     );
 
     expect(
-      screen.getByText(/uses Payments namespace routing unless you set/)
+      screen.getByText(/uses Payments project routing unless you set/)
     ).toBeVisible();
   });
 

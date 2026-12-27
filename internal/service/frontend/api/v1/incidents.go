@@ -122,9 +122,9 @@ func (a *API) DeleteIncidentProvider(ctx context.Context, request api.DeleteInci
 	if err := a.requireProviderManagement(ctx); err != nil {
 		return nil, err
 	}
-	err := a.checkNamespaces(ctx, incidentmodel.ErrProviderInUse, func(ctx context.Context, target *API) error {
+	err := a.checkProjects(ctx, incidentmodel.ErrProviderInUse, func(ctx context.Context, target *API) error {
 		if target.incidentService == nil {
-			return errNamespaceSettingsUnreadable
+			return errProjectSettingsUnreadable
 		}
 		return target.incidentService.CheckProviderUnused(ctx, request.ProviderId)
 	})
@@ -348,12 +348,12 @@ func (a *API) requireIncidentManagement(ctx context.Context) error {
 }
 
 // requireProviderManagement guards changing an incident provider. While
-// namespaces are on, providers are server-wide, and only admins change them.
+// projects are on, providers are server-wide, and only admins change them.
 func (a *API) requireProviderManagement(ctx context.Context) error {
 	if err := a.requireIncidentManagement(ctx); err != nil {
 		return err
 	}
-	if a.config != nil && a.config.NamespacesEnabled {
+	if a.config != nil && a.config.ProjectsEnabled {
 		return a.requireAdmin(ctx)
 	}
 	return nil

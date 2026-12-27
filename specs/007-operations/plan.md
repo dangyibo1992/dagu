@@ -1,0 +1,1 @@
+Only edit ui/src/pages/settings/operations/. Respect upstream license. No live services. Existing UI dependencies provided. Write tests in same directory. Do not run unrelated tests, builds or typecheck; orchestrator handles those.

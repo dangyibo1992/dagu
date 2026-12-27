@@ -16,12 +16,12 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/launcher"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/persis/file"
 	filebackfill "github.com/dagucloud/dagu/v2/internal/persis/file/backfill"
-	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend"
@@ -133,7 +133,7 @@ func (srv *Server) newFrontendServer(t *testing.T, listener net.Listener) (*fron
 	cc := coordinator.New(srv.ServiceRegistry, CoordinatorClientConfig(srv.Config.Paths.DataDir))
 
 	serverStores := file.NewServerStores(srv.Config)
-	namespaces, err := srv.followNamespaces(t, serverStores)
+	projects, err := srv.followProjects(t, serverStores)
 	if err != nil {
 		return nil, err
 	}
@@ -143,17 +143,17 @@ func (srv *Server) newFrontendServer(t *testing.T, listener net.Listener) (*fron
 		frontend.WithAPIOption(apiv1.WithDAGRunLeaseStore(srv.DAGRunLeaseStore)),
 		frontend.WithAPIOption(apiv1.WithWorkerHeartbeatStore(srv.WorkerHeartbeatStore)),
 	}
-	if namespaces != nil {
-		webhooks := frontendfile.NewWebhookNamespaces(srv.Config, serverStores, namespaceregistry.New(srv.Config.Paths.DataDir), namespaces)
-		serverOpts = append(serverOpts, frontend.WithAPIOption(apiv1.WithWebhookNamespaces(webhooks)))
+	if projects != nil {
+		webhooks := frontendfile.NewWebhookProjects(srv.Config, serverStores, projectregistry.New(srv.Config.Paths.DataDir), projects)
+		serverOpts = append(serverOpts, frontend.WithAPIOption(apiv1.WithWebhookProjects(webhooks)))
 		if serverStores.QueueStore != nil {
 			serverOpts = append(serverOpts, frontend.WithAPIOption(apiv1.WithSharedQueues(serverStores.QueueStore)))
 		}
 	}
 	serverOpts = append(serverOpts, srv.ServerOptions...)
-	settings, err := file.NewNamespaceSettings(srv.Config, serverStores, namespace.DefaultName)
+	settings, err := file.NewProjectSettings(srv.Config, serverStores, project.DefaultName)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open the default namespace's settings: %w", err)
+		return nil, fmt.Errorf("failed to open the default project's settings: %w", err)
 	}
 	stores, err := frontendfile.NewStores(srv.Context, srv.Config, serverStores, settings)
 	if err != nil {
@@ -165,11 +165,11 @@ func (srv *Server) newFrontendServer(t *testing.T, listener net.Listener) (*fron
 		srv.Backend.Collection(persis.CollectionSchedulerProcess),
 		pauses,
 	)
-	// While namespaces are on, the server's manager serves the default
-	// namespace, as the one of dagu server does.
+	// While projects are on, the server's manager serves the default
+	// project, as the one of dagu server does.
 	manager := srv.DAGRunMgr
-	if srv.Config.NamespacesEnabled {
-		manager = runtime.NewManager(srv.DAGRunRepository, srv.ProcRepository, srv.Config, runtime.WithManagerNamespace(namespace.DefaultName))
+	if srv.Config.ProjectsEnabled {
+		manager = runtime.NewManager(srv.DAGRunRepository, srv.ProcRepository, srv.Config, runtime.WithManagerProject(project.DefaultName))
 	}
 	server, err := frontend.NewServer(frontend.ServerConfig{
 		Context:              srv.Context,
@@ -189,7 +189,7 @@ func (srv *Server) newFrontendServer(t *testing.T, listener net.Listener) (*fron
 		BackfillStore:        filebackfill.New(filebackfill.Dir(srv.Config.Paths.DataDir)),
 		PeriodStore:          periods,
 		Stores:               stores,
-		NamespaceStores:      namespaces,
+		ProjectStores:        projects,
 	}, serverOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create server: %w", err)
@@ -198,21 +198,21 @@ func (srv *Server) newFrontendServer(t *testing.T, listener net.Listener) (*fron
 	return server, nil
 }
 
-// followNamespaces keeps the stores of every registered namespace open while
-// namespaces are on, and returns them. It returns nil while namespaces are off.
+// followProjects keeps the stores of every registered project open while
+// projects are on, and returns them. It returns nil while projects are off.
 // The cache stops before the test's directories are removed.
-func (srv *Server) followNamespaces(t *testing.T, server *file.ServerStores) (*file.NamespaceStoreCache, error) {
-	if !srv.Config.NamespacesEnabled {
+func (srv *Server) followProjects(t *testing.T, server *file.ServerStores) (*file.ProjectStoreCache, error) {
+	if !srv.Config.ProjectsEnabled {
 		return nil, nil
 	}
-	open := func(ctx context.Context, p namespace.Namespace) (*file.NamespaceStores, error) {
-		return file.NewNamespaceStores(ctx, srv.Config, server, p, file.NamespaceStoreOptions{})
+	open := func(ctx context.Context, p project.Project) (*file.ProjectStores, error) {
+		return file.NewProjectStores(ctx, srv.Config, server, p, file.ProjectStoreOptions{})
 	}
-	defaults, err := open(srv.Context, namespace.Namespace{Name: namespace.DefaultName})
+	defaults, err := open(srv.Context, project.Project{Name: project.DefaultName})
 	if err != nil {
-		return nil, fmt.Errorf("failed to open the default namespace's stores: %w", err)
+		return nil, fmt.Errorf("failed to open the default project's stores: %w", err)
 	}
-	cache := file.NewNamespaceStoreCache(namespaceregistry.New(srv.Config.Paths.DataDir), defaults, open, server.NamespaceReleases)
+	cache := file.NewProjectStoreCache(projectregistry.New(srv.Config.Paths.DataDir), defaults, open, server.ProjectReleases)
 	ctx, cancel := context.WithCancel(srv.Context)
 	done := make(chan struct{})
 	go func() {

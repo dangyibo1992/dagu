@@ -12,10 +12,12 @@ import {
 import { components, paths } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useClient, useQuery } from '@/hooks/api';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { isAbortLikeError } from '@/lib/requestTimeout';
 
 export type ArtifactListItem = components['schemas']['ArtifactListItem'];
-export type ArtifactListResponse = components['schemas']['ArtifactListResponse'];
+export type ArtifactListResponse =
+  components['schemas']['ArtifactListResponse'];
 export type ArtifactListQuery =
   paths['/artifacts']['get']['parameters']['query'];
 
@@ -83,11 +85,15 @@ export function usePaginatedArtifacts({
     }),
     [query, remoteNode]
   );
+  const project = useRequestProject();
   const stableQueryKey = useMemo(
-    () => getArtifactListQueryKey(resolvedQuery),
-    [resolvedQuery]
+    () => JSON.stringify([project, getArtifactListQueryKey(resolvedQuery)]),
+    [project, resolvedQuery]
   );
   const [olderItems, setOlderItems] = useState<ArtifactListItem[]>([]);
+  // Continuations belong to the previous list until its reset effect runs.
+  const continuationScope = useRef(stableQueryKey);
+  const currentScope = continuationScope.current === stableQueryKey;
   const [continuationCursorOverride, setContinuationCursorOverride] = useState<
     string | null | undefined
   >(undefined);
@@ -124,6 +130,7 @@ export function usePaginatedArtifacts({
   }, []);
 
   useEffect(() => {
+    continuationScope.current = stableQueryKey;
     resetOlderPages();
   }, [enabled, resetOlderPages, stableQueryKey]);
 
@@ -141,13 +148,21 @@ export function usePaginatedArtifacts({
   }, [headPage?.nextCursor, resetOlderPages]);
 
   const items = useMemo(
-    () => mergeUniqueArtifacts(headPage?.items ?? [], olderItems),
-    [headPage?.items, olderItems]
+    () =>
+      !enabled || error
+        ? []
+        : mergeUniqueArtifacts(
+            headPage?.items ?? [],
+            currentScope ? olderItems : []
+          ),
+    [enabled, error, headPage?.items, olderItems, currentScope]
   );
   const nextCursor =
-    continuationCursorOverride === undefined
-      ? (headPage?.nextCursor ?? null)
-      : continuationCursorOverride;
+    !enabled || error || !currentScope
+      ? null
+      : continuationCursorOverride === undefined
+        ? (headPage?.nextCursor ?? null)
+        : continuationCursorOverride;
 
   const refresh = useCallback(async (): Promise<void> => {
     resetOlderPages();

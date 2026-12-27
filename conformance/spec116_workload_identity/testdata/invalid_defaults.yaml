@@ -1,4 +1,0 @@
-defaults:
-  identity: backup-s3
-steps:
-  - run: ./load.sh

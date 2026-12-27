@@ -1,0 +1,6 @@
+- [x] T001 Define Feishu and Lark channel contracts, validation and encrypted storage
+- [x] T002 Implement signed custom bot webhooks and delivery error handling
+- [x] T003 Reuse enterprise app credentials and support Feishu and Lark destinations
+- [x] T004 Route waiting events through the existing approval service and deduplicate legacy delivery
+- [x] T005 Add channel configuration, preview, testing and workflow routing to the UI
+- [x] T006 Exercise offline delivery and approval scenarios and document rollout and rollback

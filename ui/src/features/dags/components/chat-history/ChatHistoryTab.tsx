@@ -5,8 +5,6 @@ import { components, NodeStatus } from '@/api/v1/schema';
 import { isActiveNodeStatus } from '@/lib/status-utils';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { talksWithPerson } from '@/features/dag-runs/lib/manualActionState';
-import { ChatStepConversation } from './ChatStepConversation';
 import { StepMessagesTable } from './StepMessagesTable';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -17,47 +15,26 @@ type DAGRunDetails = components['schemas']['DAGRunDetails'];
 /** Executor types whose steps persist an LLM transcript. */
 const LLM_STEP_TYPES = ['chat', 'agent'];
 
-/**
- * Whether the step persists an LLM transcript. Every chat step and ask_user
- * step does.
- */
+/** Whether the step persists an LLM transcript. */
 export function hasChatHistory(node: DAGRunDetails['nodes'][number]): boolean {
-  return (
-    talksWithPerson(node.step) ||
-    LLM_STEP_TYPES.includes(node.step.executorConfig?.type ?? '')
-  );
+  return LLM_STEP_TYPES.includes(node.step.executorConfig?.type ?? '');
 }
 
 interface ChatHistoryTabProps {
   dagRun: DAGRunDetails;
   /** Shows only the transcript of this step, without the step selector. */
   stepName?: string;
-  /** Called after a message to a chat step or its end reached the server. */
-  onChanged?: () => void;
 }
 
-export function ChatHistoryTab({
-  dagRun,
-  stepName,
-  onChanged,
-}: ChatHistoryTabProps) {
+export function ChatHistoryTab({ dagRun, stepName }: ChatHistoryTabProps) {
   const { ts } = useI18n();
   // Find all LLM-backed steps that persist message history.
   const historySteps = useMemo(() => {
     return dagRun.nodes?.filter(hasChatHistory) || [];
   }, [dagRun.nodes]);
 
-  // Determine default selected step: a chat step that waits for a message,
-  // else the last finished chat step
+  // Determine default selected step: last finished chat step
   const defaultStep = useMemo(() => {
-    const waitingChat = historySteps.find(
-      (n) =>
-        talksWithPerson(n.step) &&
-        n.status === NodeStatus.Waiting &&
-        !n.chat?.endedAt
-    );
-    if (waitingChat) return waitingChat.step.name;
-
     const finishedStatuses = [
       NodeStatus.Success,
       NodeStatus.Failed,
@@ -121,15 +98,6 @@ export function ChatHistoryTab({
   if (stepName !== undefined) {
     const node = historySteps.find((n) => n.step.name === stepName);
     if (!node) return null;
-    if (talksWithPerson(node.step)) {
-      return (
-        <ChatStepConversation
-          dagRun={dagRun}
-          node={node}
-          onChanged={onChanged}
-        />
-      );
-    }
     return (
       <StepMessagesTable
         dagName={dagRun.name}
@@ -179,25 +147,17 @@ export function ChatHistoryTab({
       </div>
 
       {/* Messages table - only for selected step */}
-      {selectedNode && talksWithPerson(selectedNode.step) && (
-        <ChatStepConversation
-          dagRun={dagRun}
-          node={selectedNode}
-          onChanged={onChanged}
+      {resolvedStep && (
+        <StepMessagesTable
+          dagName={dagRun.name}
+          dagRunId={dagRun.dagRunId}
+          stepName={resolvedStep}
+          isActive={isSelectedActive}
+          subDAGRunId={isSubDAGRun ? dagRun.dagRunId : undefined}
+          rootDagName={isSubDAGRun ? dagRun.rootDAGRunName : undefined}
+          rootDagRunId={isSubDAGRun ? dagRun.rootDAGRunId : undefined}
         />
       )}
-      {resolvedStep &&
-        !(selectedNode && talksWithPerson(selectedNode.step)) && (
-          <StepMessagesTable
-            dagName={dagRun.name}
-            dagRunId={dagRun.dagRunId}
-            stepName={resolvedStep}
-            isActive={isSelectedActive}
-            subDAGRunId={isSubDAGRun ? dagRun.dagRunId : undefined}
-            rootDagName={isSubDAGRun ? dagRun.rootDAGRunName : undefined}
-            rootDagRunId={isSubDAGRun ? dagRun.rootDAGRunId : undefined}
-          />
-        )}
     </div>
   );
 }

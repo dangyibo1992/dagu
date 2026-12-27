@@ -8,6 +8,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent,
 } from 'react';
 import { Link } from 'react-router-dom';
@@ -45,6 +46,11 @@ import type { RunHandler } from '../data';
 import { sameContent } from '../data/sameContent';
 import { useDockHidden } from './FreezeWhenHidden';
 import { propsEqual } from './propsEqual';
+import {
+  RunStepFilter,
+  filterRunSteps,
+  type StepStatusFilter,
+} from './RunStepFilter';
 import { stepReuse, type StepReuse } from './stepReuse';
 
 export interface RunStepListProps {
@@ -273,7 +279,8 @@ const StepRow = memo(function StepRow({
       onClick={() => onSelect(step.name)}
       className={cn(
         'flex min-h-6 cursor-pointer items-start gap-2 px-3 py-1 text-xs leading-4 [contain:layout_paint] hover:bg-muted/60',
-        selected && 'bg-primary/10 hover:bg-primary/15'
+        selected &&
+          'bg-muted shadow-[inset_2px_0_0_var(--foreground)] hover:bg-muted'
       )}
     >
       <StatusDot
@@ -385,6 +392,13 @@ export function RunStepList({
   );
   const reused = useMemo(() => runInputProvenance(details), [details]);
   const reuse = useMemo(() => stepReuse(details), [details]);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<StepStatusFilter>('all');
+  const filtered = useMemo(
+    () => filterRunSteps(nodes, handlers, query, status),
+    [nodes, handlers, query, status]
+  );
+  const filtering = !!query.trim() || status !== 'all';
   const rows = useRef(new Map<string, HTMLLIElement>());
   const listRef = useRef<HTMLUListElement>(null);
   const summaryRef = useRef<HTMLLIElement>(null);
@@ -417,19 +431,19 @@ export function RunStepList({
     if (list?.contains(document.activeElement)) {
       row?.querySelector<HTMLElement>('button')?.focus();
     }
-  }, [selected]);
+  }, [selected, filtering]);
 
   // The summary row, the steps in display order, then the handlers.
   const order = [
     null,
-    ...nodes.map((node) => node.step.name),
-    ...handlers.map(({ node }) => node.step.name),
+    ...filtered.nodes.map((node) => node.step.name),
+    ...filtered.handlers.map(({ node }) => node.step.name),
   ];
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
-    const at = order.indexOf(selected);
+    const at = Math.max(0, order.indexOf(selected));
     const to = {
       ArrowUp: at - 1,
       ArrowDown: at + 1,
@@ -446,64 +460,61 @@ export function RunStepList({
     known !== null && !known.has(node.step.name);
 
   return (
-    <ul
-      ref={listRef}
-      aria-label={ts('Run steps')}
-      onKeyDown={onKeyDown}
-      className="py-1"
-    >
-      <li
-        ref={summaryRef}
-        data-summary=""
-        aria-current={selected === null ? 'true' : undefined}
-        data-selected={selected === null ? 'true' : undefined}
-        title={ts('Run summary')}
-        onClick={() => onSelect(null)}
-        className={cn(
-          'flex min-h-6 cursor-pointer items-center gap-2 px-3 py-1 hover:bg-muted/60',
-          selected === null && 'bg-primary/10 hover:bg-primary/15'
-        )}
-      >
-        <StatusDot
-          kind="run"
-          status={details.status}
-          healthy={runDisplayStatus(details, { service }).healthy}
-          // The header chip of the run pulses: one pulse for the run.
-          className="motion-safe:animate-none"
-        />
-        <button
-          type="button"
-          className="min-w-0 flex-1 truncate text-left text-xs font-medium leading-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    <div className="flex h-full min-h-24 flex-col">
+      <RunStepFilter
+        query={query}
+        status={status}
+        onQuery={setQuery}
+        onStatus={setStatus}
+        counts={filtered.counts}
+        matches={order.length - 1}
+        onOpenFirst={() => {
+          const first = order[1];
+          if (first == null) return;
+          rows.current.get(first)?.querySelector('button')?.focus();
+          onSelect(first);
+        }}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <ul
+          ref={listRef}
+          aria-label={ts('Run steps')}
+          onKeyDown={onKeyDown}
+          className="py-1"
         >
-          {ts('Run summary')}
-        </button>
-      </li>
-      {nodes.map((node, i) => (
-        <StepRow
-          key={`step:${i}:${node.step.name}`}
-          node={node}
-          reused={reused.get(node.step.name)}
-          reuse={reuse.get(node.step.name)}
-          selected={selected === node.step.name}
-          outside={outside(node)}
-          rowRef={rowRef}
-          onSelect={selectRow}
-          onOpenSubRun={openSubRunOfRow}
-        />
-      ))}
-      {handlers.length > 0 && (
-        <>
           <li
-            role="presentation"
-            className="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+            ref={summaryRef}
+            data-summary=""
+            aria-current={selected === null ? 'true' : undefined}
+            data-selected={selected === null ? 'true' : undefined}
+            title={ts('Run summary')}
+            onClick={() => onSelect(null)}
+            className={cn(
+              'flex min-h-6 cursor-pointer items-center gap-2 px-3 py-1 hover:bg-muted/60',
+              selected === null &&
+                'bg-muted shadow-[inset_2px_0_0_var(--foreground)] hover:bg-muted'
+            )}
           >
-            {ts('Lifecycle handlers')}
+            <StatusDot
+              kind="run"
+              status={details.status}
+              healthy={runDisplayStatus(details, { service }).healthy}
+              // The header chip of the run pulses: one pulse for the run.
+              className="motion-safe:animate-none"
+            />
+            <button
+              type="button"
+              className="min-w-0 flex-1 truncate text-left text-xs font-medium leading-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {ts('Run summary')}
+            </button>
           </li>
-          {handlers.map(({ event, node }) => (
+          {filtered.nodes.map((node) => (
             <StepRow
-              key={`handler:${event}`}
+              key={`step:${node.step.name}`}
               node={node}
-              event={event}
+              reused={reused.get(node.step.name)}
+              reuse={reuse.get(node.step.name)}
               selected={selected === node.step.name}
               outside={outside(node)}
               rowRef={rowRef}
@@ -511,8 +522,35 @@ export function RunStepList({
               onOpenSubRun={openSubRunOfRow}
             />
           ))}
-        </>
-      )}
-    </ul>
+          {filtered.handlers.length > 0 && (
+            <>
+              <li
+                role="presentation"
+                className="px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+              >
+                {ts('Lifecycle handlers')}
+              </li>
+              {filtered.handlers.map(({ event, node }) => (
+                <StepRow
+                  key={`handler:${event}`}
+                  node={node}
+                  event={event}
+                  selected={selected === node.step.name}
+                  outside={outside(node)}
+                  rowRef={rowRef}
+                  onSelect={selectRow}
+                  onOpenSubRun={openSubRunOfRow}
+                />
+              ))}
+            </>
+          )}
+        </ul>
+        {filtering && order.length === 1 && (
+          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            {ts('No steps match these filters')}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeStatus, ReusedInputVia, Status } from '@/api/v1/schema';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
@@ -13,11 +13,7 @@ type Call = { path: string; params: Record<string, unknown> };
 const h = vi.hoisted(() => ({
   calls: [] as Call[],
   // The step log of a source run, by "<runId>/<step>/<stream>".
-  logs: {} as Record<
-    string,
-    { content: string; totalLines: number } | 'gone' | 'failed'
-  >,
-  mutate: vi.fn(),
+  logs: {} as Record<string, { content: string; totalLines: number } | 'gone'>,
 }));
 
 vi.mock('@/contexts/RemoteNodeContext', () => ({
@@ -34,15 +30,11 @@ vi.mock('@/hooks/api', () => ({
     h.calls.push({ path, params: init.params as never });
     const { dagRunId, stepName } = init.params.path;
     const entry = h.logs[`${dagRunId}/${stepName}/${init.params.query.stream}`];
-    if (entry === 'gone' || entry === 'failed') {
+    if (entry === 'gone') {
       return {
         data: undefined,
-        error:
-          entry === 'gone'
-            ? { code: 'not_found', message: 'not found' }
-            : { code: 'internal_error', message: 'permission denied' },
+        error: new Error('not found'),
         isLoading: false,
-        mutate: h.mutate,
       };
     }
     return { data: entry, error: undefined, isLoading: false };
@@ -93,7 +85,6 @@ const lines = () => screen.queryAllByTestId('cached-log-line');
 beforeEach(() => {
   h.calls = [];
   h.logs = {};
-  h.mutate.mockReset();
   localStorage.clear();
 });
 
@@ -188,18 +179,6 @@ describe('CachedLogs', () => {
     expect(screen.getByTestId('cached-log-gone')).toHaveTextContent(
       'Log of run 034mroF1 is no longer available'
     );
-  });
-
-  // Neither a gone source run nor a stream without lines.
-  it('shows the error of a failed read next to the lines of the other stream', () => {
-    h.logs[`${SOURCE}/early/stdout`] = 'failed';
-    h.logs[`${SOURCE}/early/stderr`] = { content: 'warn\n', totalLines: 1 };
-    renderCached();
-    expect(screen.getByRole('alert')).toHaveTextContent('permission denied');
-    expect(screen.queryByTestId('cached-log-gone')).toBeNull();
-    expect(lines()).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(h.mutate).toHaveBeenCalledTimes(1);
   });
 
   it('tags the stderr lines', () => {

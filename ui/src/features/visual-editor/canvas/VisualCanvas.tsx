@@ -18,6 +18,8 @@ import { createPortal } from 'react-dom';
 import { NoticeLine } from '@/features/dags/components/dag-editor/NoticeLine';
 import { useResolvedTheme } from '@/contexts/UserPreference';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { WIDE_QUERY } from '@/lib/breakpoints';
 import { readClipboardText } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { frozenMessage } from '../editMessages';
@@ -35,6 +37,7 @@ import {
   type CanvasAffordances,
 } from './affordances';
 import { CanvasToolbar } from './CanvasToolbar';
+import { CanvasStepFinder } from './CanvasStepFinder';
 import { useCanvasOverlayInset } from './overlayInset';
 import {
   TOOLBAR_GROUP_CLASS,
@@ -345,6 +348,9 @@ function CanvasView({
   // has the width of the zone, so no panel changes their form.
   const toolbarHost = useCanvasToolbarHost();
   const hosted = toolbarHost !== undefined;
+  const phoneToolbar = !useMediaQuery(WIDE_QUERY, true) && hosted;
+  const [finding, setFinding] = useState(false);
+  const canFind = !canvasCovered && graph.nodes.length > 0;
   const hostWidth = useToolbarHostWidth(toolbarHost);
   const compactBar = hosted
     ? hostWidth !== null && hostWidth < HOSTED_COMPACT_WIDTH
@@ -353,18 +359,31 @@ function CanvasView({
   // A large graph keeps its overview on: the fit leaves its place free.
   const large = graph.nodes.length > OVERVIEW_MIN_NODES;
   const minimapShown = freeWidth >= MINIMAP_MIN_WIDTH;
+  // Keep a three-way branch in view beside the YAML column on a laptop
+  // without shrinking the node labels below the readable zoom.
+  const tightSides = hosted && freeWidth > 0 && freeWidth < 640;
   const fitInset = useMemo(
     () => ({
       ...FIT_INSET,
-      left: FIT_INSET.left + (large && minimapShown ? MINIMAP_RESERVE : 0),
-      right: FIT_INSET.right + overlayRight,
+      left:
+        (tightSides ? 4 : FIT_INSET.left) +
+        (large && minimapShown ? MINIMAP_RESERVE : 0),
+      right: (tightSides ? 4 : FIT_INSET.right) + overlayRight,
       // A notice under the toolbars covers the top too.
       top: Math.max(
         hosted ? HOSTED_TOP : stackedBar ? STACKED_TOP : FIT_INSET.top,
         overlayTop > 0 ? overlayTop + OVERLAY_GAP : 0
       ),
     }),
-    [overlayRight, overlayTop, stackedBar, hosted, large, minimapShown]
+    [
+      overlayRight,
+      overlayTop,
+      stackedBar,
+      hosted,
+      large,
+      minimapShown,
+      tightSides,
+    ]
   );
   // The automatic fit opens a large graph at a readable zoom. The Fit button
   // shows all of a small graph, and stops at a readable zoom for a large one.
@@ -1233,6 +1252,7 @@ function CanvasView({
   };
 
   useCanvasKeymap(wrapperRef, {
+    find: canFind ? () => setFinding(true) : undefined,
     delete: () => {
       const ops = selectionDeleteOps(graph, {
         nodes: selected && selected !== AGENT_NODE_KEY ? [selected] : [],
@@ -1470,8 +1490,25 @@ function CanvasView({
       });
   });
 
+  const finder = canFind && (
+    <CanvasStepFinder
+      nodes={graph.nodes}
+      selected={selected}
+      quick={
+        !phoneToolbar &&
+        (hosted ? (hostWidth ?? 0) >= 920 : freeWidth >= COMPACT_WIDTH)
+      }
+      open={finding}
+      onOpenChange={setFinding}
+      onJump={(key) => {
+        selectStep(key);
+        showNode(key, 1);
+      }}
+    />
+  );
   const leftToolbar = (
     <CanvasToolbar
+      finder={!phoneToolbar && finder}
       direction={direction}
       onDirectionChange={onDirectionChange ? changeDirection : undefined}
       readOnly={readOnly && !hideReadOnlyChip}
@@ -1510,7 +1547,7 @@ function CanvasView({
         // The same padding as the left toolbar: both are 34 px high,
         // and the buttons sit on one line. A separator that starts
         // the bar has nothing to divide.
-        // In the row of a host the bar has no background: each button floats.
+        // In a hosted row the parent group supplies the background.
         'flex items-center justify-end gap-1 empty:hidden [&>[aria-hidden=true]:first-child]:hidden',
         !hosted && 'rounded-md border bg-card/90 p-0.5 shadow-sm',
         // One row: the labels shrink to icons, and the rest scrolls.
@@ -1641,7 +1678,12 @@ function CanvasView({
               fitOptions={fitOptions}
               wheel="pan"
             >
-              <Background gap={16} size={1} />
+              <Background gap={20} size={0.85} />
+              {phoneToolbar && finder && (
+                <Panel position="top-left" className={TOOLBAR_GROUP_CLASS}>
+                  {finder}
+                </Panel>
+              )}
               {hosted ? (
                 toolbarHost &&
                 createPortal(
@@ -1668,7 +1710,7 @@ function CanvasView({
                     <div
                       data-flow-overlay=""
                       className={cn(
-                        'flex min-w-0 justify-end',
+                        'flex min-w-0 justify-end [&:has(>div:empty)]:hidden',
                         compactBar && 'max-w-full shrink-0',
                         TOOLBAR_GROUP_CLASS
                       )}
@@ -1682,7 +1724,7 @@ function CanvasView({
                 <>
                   <Panel
                     position="top-left"
-                    className="flex items-center gap-2"
+                    className="flex max-w-[calc(100%-1rem)] items-center gap-2 overflow-x-auto [&>*]:shrink-0"
                   >
                     {toolbarStart}
                     {leftToolbar}
@@ -1696,7 +1738,7 @@ function CanvasView({
                       right: overlayRight + 8,
                       maxWidth: stackedBar
                         ? `calc(100% - ${overlayRight + 16}px)`
-                        : `calc(100% - ${overlayRight}px - 20rem)`,
+                        : `calc(100% - ${overlayRight}px - ${compactBar ? 22 : 28}rem)`,
                     }}
                   >
                     {rightToolbar}

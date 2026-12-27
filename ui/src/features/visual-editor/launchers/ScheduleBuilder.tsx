@@ -4,6 +4,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useI18n } from '@/i18n/I18nProvider';
+import { CRON_ZONE_PREFIX } from './nextRuns';
 import { cn } from '@/lib/utils';
 import {
   cronToForm,
@@ -29,6 +30,99 @@ const FREQUENCY_LABELS: Record<Frequency, string> = {
 
 const MINUTES_OF_HOUR = Array.from({ length: 60 }, (_, minute) => minute);
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
+
+const WEEK_SHORTCUTS = [
+  { label: 'Monday to Friday', days: [1, 2, 3, 4, 5] },
+  { label: 'Saturday and Sunday', days: [0, 6] },
+  { label: 'All seven days', days: [...WEEK_DAYS] },
+];
+
+const SHORTCUT_CLASS =
+  'min-h-7 min-w-0 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background';
+
+const CRON_FIELDS = [
+  { label: 'Minute', min: 0, max: 59 },
+  { label: 'Hour', min: 0, max: 23 },
+  { label: 'Day of month', min: 1, max: 31 },
+  { label: 'Month', min: 1, max: 12 },
+  { label: 'Weekday', min: 0, max: 6 },
+];
+
+/** Explain simple mistakes without treating the preview parser as a validator.
+ * Descriptors and custom ranges are left to the scheduler. */
+export function cronHint(expression: string, ts: Translate) {
+  const body = expression.trim().replace(CRON_ZONE_PREFIX, '');
+  if (!body || body.startsWith('@')) return null;
+  const fields = body.split(/\s+/);
+  const count = fields.length;
+  if (count !== CRON_FIELDS.length) {
+    return {
+      message: ts('Use five cron fields. Found {count}.', { count }),
+      index: -1,
+    };
+  }
+  for (const [index, { label, min, max }] of CRON_FIELDS.entries()) {
+    const value = fields[index]!;
+    if (/^\d+$/.test(value) && (Number(value) < min || Number(value) > max)) {
+      return {
+        message: ts('{field} must be between {min} and {max}.', {
+          field: ts(label),
+          min,
+          max,
+        }),
+        index,
+      };
+    }
+  }
+  return null;
+}
+
+export function CronFields({
+  expression,
+  hint,
+  hintId,
+}: {
+  expression: string;
+  hint: ReturnType<typeof cronHint>;
+  hintId: string;
+}) {
+  const { ts } = useI18n();
+  const body = expression.trim().replace(CRON_ZONE_PREFIX, '');
+  if (!body || body.startsWith('@')) return null;
+  const fields = body.split(/\s+/);
+  return (
+    <>
+      <dl
+        aria-label={ts('Cron fields')}
+        className="grid grid-cols-5 gap-px overflow-hidden rounded-md border bg-border text-center text-xs"
+      >
+        {CRON_FIELDS.map(({ label }, index) => (
+          <div
+            key={label}
+            className={cn(
+              'flex min-w-0 flex-col justify-between gap-0.5 bg-muted px-1 py-1 [overflow-wrap:anywhere]',
+              hint?.index === index && 'bg-foreground text-background'
+            )}
+          >
+            <dt className="text-[11px] leading-tight">{ts(label)}</dt>
+            <dd dir="ltr" className="font-mono font-medium">
+              {fields[index] ?? '–'}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {hint && (
+        <p
+          role="status"
+          id={hintId}
+          className="text-xs font-medium text-foreground"
+        >
+          {hint.message}
+        </p>
+      )}
+    </>
+  );
+}
 
 const CONTROL_CLASS =
   'h-7 min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
@@ -90,7 +184,10 @@ export function ScheduleSummary({
   const form = cronToForm(expression);
   if (form === null) return null;
   return (
-    <p className="text-xs text-foreground" data-testid="ve-schedule-summary">
+    <p
+      className="text-xs font-medium text-foreground [overflow-wrap:anywhere]"
+      data-testid="ve-schedule-summary"
+    >
       {describeForm(form, ts, locale)}
     </p>
   );
@@ -104,7 +201,7 @@ function Field({
   children: ReactNode;
 }): ReactElement {
   return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+    <label className="flex min-w-0 max-w-full flex-auto flex-col gap-1 text-xs font-medium text-muted-foreground">
       {label}
       {children}
     </label>
@@ -228,12 +325,51 @@ export function ScheduleBuilder({
           </Field>
         )}
       </div>
+      {form !== null && 'hour' in form && (
+        <div className="flex flex-wrap gap-1">
+          {[0, 9, 12, 18].map((hour) => {
+            const time = timeOfDay({ hour, minute: 0 });
+            return (
+              <button
+                key={hour}
+                type="button"
+                className={cn(SHORTCUT_CLASS, 'font-mono tabular-nums')}
+                aria-pressed={time === timeOfDay(form)}
+                onClick={() => write({ ...form, hour, minute: 0 })}
+              >
+                {time}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {form === null && expression.trim() && (
+        <p className="text-xs text-muted-foreground">
+          {ts('Choosing a frequency replaces the custom expression.')}
+        </p>
+      )}
       {form?.frequency === 'weekly' && (
         <div
           role="group"
           aria-label={ts('Days of the week')}
           className="flex flex-wrap gap-1"
         >
+          <div className="flex w-full flex-wrap gap-1">
+            {WEEK_SHORTCUTS.map(({ label, days }) => (
+              <button
+                key={label}
+                type="button"
+                className={SHORTCUT_CLASS}
+                aria-pressed={
+                  days.length === form.days.length &&
+                  days.every((day) => form.days.includes(day))
+                }
+                onClick={() => write({ ...form, days })}
+              >
+                {ts(label)}
+              </button>
+            ))}
+          </div>
           {WEEK_DAYS.map((day) => {
             const selected = form.days.includes(day);
             return (
@@ -253,10 +389,8 @@ export function ScheduleBuilder({
                   })
                 }
                 className={cn(
-                  'rounded-md border px-2 py-1 text-xs disabled:cursor-not-allowed',
-                  selected
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'text-foreground hover:bg-accent'
+                  SHORTCUT_CLASS,
+                  'min-w-7 flex-1 disabled:cursor-not-allowed'
                 )}
               >
                 {weekDayName(day, locale, 'short')}

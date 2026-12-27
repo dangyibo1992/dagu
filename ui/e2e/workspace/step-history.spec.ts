@@ -15,6 +15,7 @@ import { adminToken, expect, expectAt, signIn, test } from './fixtures';
 
 // The second step fails when FAIL is 1; its log says how it went.
 const SPEC = `
+shell: ["sh"]
 params:
   - FAIL=0
 steps:
@@ -84,6 +85,16 @@ test.describe('workspace step history', { tag: '@desktop' }, () => {
     await expect(passedCell).toHaveAttribute('data-state', 'ran');
     await expect(passedCell).toHaveAccessibleName(/^check, Run .*, Succeeded/);
     await expect(failedCell).toHaveAccessibleName(/^check, Run .*, Failed/);
+
+    const search = dock.getByTestId('ww-history-search');
+    await search.fill('prep');
+    await expect(grid.getByRole('rowheader')).toHaveText(['prepare']);
+    await search.press('Escape');
+    const failures = dock.getByTestId('ww-history-failures');
+    await failures.click();
+    await expect(grid.getByRole('rowheader')).toHaveText(['check']);
+    await failures.click();
+    await expect(grid.getByRole('rowheader')).toHaveText(['prepare', 'check']);
 
     // A hover lights the node of the step on the canvas and selects nothing.
     const checkNode = page.getByTestId('ww-canvas').locator(CHECK_NODE);

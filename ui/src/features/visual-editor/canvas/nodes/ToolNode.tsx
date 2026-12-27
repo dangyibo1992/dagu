@@ -46,7 +46,7 @@ function ToolNodeComponent({ data, selected }: NodeProps<StepFlowNode>) {
         'group relative flex h-full w-full items-center gap-2 rounded-md bg-card px-2 text-card-foreground transition-opacity',
         CARD_OUTLINE,
         cardStateClass(node, selected, data.highlighted),
-        data.filterMatch && !selected && 'ring-2 ring-primary/60',
+        data.filterMatch && !selected && 'ring-2 ring-ring/60',
         dimmed && 'opacity-40'
       )}
     >
@@ -80,7 +80,7 @@ function ToolNodeComponent({ data, selected }: NodeProps<StepFlowNode>) {
           data-testid="ve-canvas-tool-calls"
           title={ts('Calls: {count}', { count: calls })}
           aria-label={ts('Calls: {count}', { count: calls })}
-          className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground shadow-sm"
+          className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-foreground px-1 text-center text-[10px] font-semibold leading-4 text-background shadow-sm"
         >
           {calls}
         </span>

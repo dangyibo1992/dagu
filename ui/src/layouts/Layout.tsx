@@ -1,18 +1,15 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { LicenseBadge } from '@/components/LicenseBadge';
 import { CommandPaletteProvider } from '@/components/command-palette/CommandPaletteProvider';
 import { DesktopSessionNotice } from '@/components/DesktopSessionNotice';
-import { LicenseBanner } from '@/components/LicenseBanner';
-import { MonitoringNotice } from '@/components/MonitoringNotice';
-import { MissingNamespaceBanner } from '@/components/namespace/MissingNamespaceBanner';
-import { NamespaceSelector } from '@/components/namespace/NamespaceSelector';
+import { MissingProjectBanner } from '@/components/project/MissingProjectBanner';
+import { ProjectSelector } from '@/components/project/ProjectSelector';
 import { SchedulerPauseBanner } from '@/components/SchedulerPauseBanner';
 import { TranslationLoadBanner } from '@/components/TranslationLoadBanner';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjects } from '@/contexts/ProjectContext';
 import {
   LayoutChromeProvider,
   useLayoutChromeState,
@@ -124,7 +121,7 @@ function Content({ navbarColor, children }: LayoutProps) {
   const urlLocation = useLocation();
   const location = useWorkflowOverlay()?.background ?? urlLocation;
   const { t } = useI18n();
-  const { enabled: namespacesOn } = useNamespaces();
+  const { enabled: projectsOn } = useProjects();
   const {
     fullBleed,
     hideBreadcrumb,
@@ -250,7 +247,6 @@ function Content({ navbarColor, children }: LayoutProps) {
   const desktopSidebarStyle = {
     ...sidebarStyle,
     width: desktopSidebarWidth,
-    transition: 'width 280ms cubic-bezier(0.4, 0, 0.2, 1)',
   } as React.CSSProperties;
 
   return (
@@ -259,14 +255,14 @@ function Content({ navbarColor, children }: LayoutProps) {
       <aside
         data-testid="app-sidebar"
         className={cn(
-          'hidden md:block h-full shrink-0 border-r border-border z-20',
+          'hidden md:block h-full shrink-0 border-r border-border z-20 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out',
           !hasCustomColor && 'bg-sidebar text-sidebar-foreground',
           hasCustomColor && 'custom-sidebar-color'
         )}
         style={desktopSidebarStyle}
       >
         <div className="flex flex-col h-full">
-          <div className="flex-1 overflow-y-auto min-h-0 px-2 py-3">
+          <div className="flex-1 overflow-y-auto min-h-0 px-2">
             <MainListItems
               isOpen={sidebarExpanded}
               onToggle={toggleSidebar}
@@ -299,8 +295,8 @@ function Content({ navbarColor, children }: LayoutProps) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          {/* The menu, and the namespace selector in it, is closed here, so the
-              bar names the namespace of the page under the title. */}
+          {/* The menu, and the project selector in it, is closed here, so the
+              bar names the project of the page under the title. */}
           <div className="flex min-w-0 flex-col items-center">
             <span
               className={cn(
@@ -310,10 +306,7 @@ function Content({ navbarColor, children }: LayoutProps) {
             >
               {config.title || 'Dagu'}
             </span>
-            {namespacesOn && <NamespaceSelector variant="header" />}
-          </div>
-          <div className="max-w-[45%] shrink-0">
-            <LicenseBadge />
+            {projectsOn && <ProjectSelector variant="header" />}
           </div>
         </header>
 
@@ -323,15 +316,8 @@ function Content({ navbarColor, children }: LayoutProps) {
           <DesktopSessionNotice />
           <TranslationLoadBanner />
           <UpdateBanner />
-          {/* The Settings page states these itself, with their actions. */}
-          {location.pathname !== '/settings' && (
-            <>
-              <LicenseBanner />
-              <MonitoringNotice />
-            </>
-          )}
           <SchedulerPauseBanner />
-          <MissingNamespaceBanner />
+          <MissingProjectBanner />
           <div
             className={cn(
               'min-h-0 flex-1 w-full',

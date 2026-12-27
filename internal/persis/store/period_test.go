@@ -69,17 +69,17 @@ func TestPeriodStoreGivesThePeriodsOfADAG(t *testing.T) {
 	assert.Equal(t, schedulerstate.PeriodPaused, periods[2].Reason)
 }
 
-// Two namespaces' period stores share the scheduler's outages and the
+// Two projects' period stores share the scheduler's outages and the
 // operator's pauses, and each keeps its DAGs' suspensions to itself.
-func TestPeriodStoreSharesProcessPeriodsAcrossNamespaces(t *testing.T) {
+func TestPeriodStoreSharesProcessPeriodsAcrossProjects(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	process := testutil.NewMemoryBackend().Collection(persis.CollectionSchedulerProcess)
 	pauses := store.NewSchedulerPauseStore(process)
-	newNamespaceStore := func() *store.PeriodStore {
+	newProjectStore := func() *store.PeriodStore {
 		return store.NewPeriodStore(testutil.NewMemoryBackend().Collection(persis.CollectionSchedulerState), process, pauses)
 	}
-	weather, billing := newNamespaceStore(), newNamespaceStore()
+	weather, billing := newProjectStore(), newProjectStore()
 
 	down := schedulerstate.Period{From: periodAt(1, 0), To: periodAt(1, 1)}
 	require.NoError(t, weather.AddDown(ctx, down))

@@ -1,0 +1,33 @@
+# Run with Python 3 on PATH. The program owns concurrency and the exit code.
+steps:
+  - name: process
+    progress: true
+    run: |
+      #!python3
+      import json
+      import threading
+      import time
+      from concurrent.futures import ThreadPoolExecutor
+
+      output = threading.Lock()
+
+      def report(phase_id, event, **fields):
+          data = {"version": 2, "id": phase_id, "event": event, **fields}
+          with output:
+              print("::dagu::" + json.dumps(data), flush=True)
+
+      def work(phase_id, total):
+          report(phase_id, "phase_start", name="Batch")
+          try:
+              for i in range(total):
+                  time.sleep(1)
+                  report(phase_id, "progress", current=i + 1, total=total)
+          except Exception:
+              report(phase_id, "phase_end", status="failed")
+              raise
+          report(phase_id, "phase_end", status="success")
+
+      with ThreadPoolExecutor(max_workers=2) as pool:
+          tasks = [pool.submit(work, "a", 4), pool.submit(work, "b", 8)]
+          for task in tasks:
+              task.result()

@@ -123,7 +123,7 @@ func TestGitClient_CloneLocalRepository(t *testing.T) {
 }
 
 // A repository on this machine has one key however it is spelled, so the
-// checks that keep two namespaces off one path read it as one repository.
+// checks that keep two projects off one path read it as one repository.
 func TestRepositoryKeyLocalSpellings(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "teams.git")
 	fileURL := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")}).String()
@@ -331,7 +331,7 @@ func TestGitClientCommitAndPushPreservesDirtyClone(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(repoPath, "dag.yaml"), []byte("local edit\n"), 0644))
 
 	stageCalled := false
-	_, err = client.commitAndPush(context.Background(), "mutation", func() error {
+	_, err = client.commitAndPush(context.Background(), "", "mutation", func() error {
 		stageCalled = true
 		return errors.New("stage failed")
 	})
@@ -446,4 +446,45 @@ func commitGitTestFile(t *testing.T, repo *git.Repository, repoPath, filePath, c
 	})
 	require.NoError(t, err)
 	return hash
+}
+
+func TestGitClientFileChange(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	repo := initGitTestRepo(t, dir)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "workflows", "demo"), 0755))
+	const name = "workflows/demo/run.py"
+	commitGitTestFile(t, repo, dir, name, "first", "initial")
+	changed := commitGitTestFile(t, repo, dir, name, "next", "update script\n\nbody")
+	head := commitGitTestFile(t, repo, dir, "other.yaml", "other", "unrelated")
+	client := NewGitClient(&Config{Enabled: true, Repository: dir, Branch: "main"}, t.TempDir())
+	_, err := git.PlainClone(client.repoPath, false, &git.CloneOptions{URL: dir, Depth: 1, SingleBranch: true, ReferenceName: plumbing.NewBranchReferenceName("main")})
+	require.NoError(t, err)
+	require.NoError(t, client.Open())
+	require.Nil(t, client.lastChange(ctx, head.String(), name))
+	client.backfillHistory(ctx)
+	change := client.lastChange(ctx, head.String(), name)
+	require.NotNil(t, change)
+	require.Equal(t, changed.String(), change.Hash)
+	require.Equal(t, "Test User", change.Author)
+	require.Equal(t, "update script", change.Subject)
+	require.False(t, change.CommittedAt.IsZero())
+	require.Nil(t, client.lastChange(ctx, head.String(), "missing.py"))
+}
+
+func TestLineHistory(t *testing.T) {
+	dir := t.TempDir()
+	repo := initGitTestRepo(t, dir)
+	client := NewGitClient(&Config{}, dir)
+	first := commitGitTestFile(t, repo, dir, "task.py", "one\ntwo", "original")
+	const text = "one\nnew\ntwo"
+	second := commitGitTestFile(t, repo, dir, "task.py", text, "insert")
+	head := commitGitTestFile(t, repo, dir, "unrelated", "xyz", "other")
+	history := client.lineHistory(t.Context(), head.String(), "task.py", text)
+	require.NotNil(t, history)
+	require.Equal(t, []int{0, 1, 0}, history.Lines)
+	require.Equal(t, first.String(), history.Commits[0].Hash)
+	require.Equal(t, second.String(), history.Commits[1].Hash)
+	require.Equal(t, "insert", history.Commits[1].Subject)
+	require.Nil(t, client.lineHistory(t.Context(), head.String(), "task.py", "unsaved"))
 }

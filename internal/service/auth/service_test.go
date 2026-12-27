@@ -1319,40 +1319,40 @@ func TestService_CreateAPIKey(t *testing.T) {
 	assert.Equal(t, apiKeyDigest(result.FullKey), result.APIKey.KeyDigest)
 }
 
-// A key with namespace grants may have no server-wide role: viewer limited to
+// A key with project grants may have no server-wide role: viewer limited to
 // no workspace. Without grants, that access stays invalid.
-func TestService_CreateAPIKey_NamespaceGrants(t *testing.T) {
+func TestService_CreateAPIKey_ProjectGrants(t *testing.T) {
 	t.Parallel()
 
 	svc, cleanup := setupTestServiceWithAPIKeys(t)
 	defer cleanup()
 	ctx := context.Background()
 	noWorkspace := &auth.WorkspaceAccess{Grants: []auth.WorkspaceGrant{}}
-	grants := []auth.NamespaceGrant{{NamespaceID: "namespace-a", Role: auth.RoleOperator}}
+	grants := []auth.ProjectGrant{{ProjectID: "project-a", Role: auth.RoleOperator}}
 
 	result, err := svc.CreateAPIKey(ctx, CreateAPIKeyInput{
-		Name: "namespace-key", Role: auth.RoleViewer, WorkspaceAccess: noWorkspace, NamespaceGrants: grants,
+		Name: "project-key", Role: auth.RoleViewer, WorkspaceAccess: noWorkspace, ProjectGrants: grants,
 	}, "creator-id")
 	require.NoError(t, err)
-	assert.Equal(t, grants, result.APIKey.NamespaceGrants)
+	assert.Equal(t, grants, result.APIKey.ProjectGrants)
 	stored, err := svc.GetAPIKey(ctx, result.APIKey.ID)
 	require.NoError(t, err)
-	assert.Equal(t, grants, stored.NamespaceGrants)
+	assert.Equal(t, grants, stored.ProjectGrants)
 
-	updated, err := svc.UpdateAPIKey(ctx, result.APIKey.ID, UpdateAPIKeyInput{NamespaceGrants: &[]auth.NamespaceGrant{}})
+	updated, err := svc.UpdateAPIKey(ctx, result.APIKey.ID, UpdateAPIKeyInput{ProjectGrants: &[]auth.ProjectGrant{}})
 	assert.ErrorIs(t, err, auth.ErrInvalidWorkspaceAccess, "no grants and no workspace leave the key nothing")
 	assert.Nil(t, updated)
 
 	_, err = svc.CreateAPIKey(ctx, CreateAPIKeyInput{
-		Name: "operator-key", Role: auth.RoleOperator, WorkspaceAccess: noWorkspace, NamespaceGrants: grants,
+		Name: "operator-key", Role: auth.RoleOperator, WorkspaceAccess: noWorkspace, ProjectGrants: grants,
 	}, "creator-id")
 	assert.ErrorIs(t, err, auth.ErrInvalidWorkspaceAccess)
 
 	_, err = svc.CreateAPIKey(ctx, CreateAPIKeyInput{
 		Name: "admin-grant", Role: auth.RoleViewer, WorkspaceAccess: noWorkspace,
-		NamespaceGrants: []auth.NamespaceGrant{{NamespaceID: "namespace-a", Role: auth.RoleAdmin}},
+		ProjectGrants: []auth.ProjectGrant{{ProjectID: "project-a", Role: auth.RoleAdmin}},
 	}, "creator-id")
-	assert.ErrorIs(t, err, auth.ErrInvalidNamespaceGrant)
+	assert.ErrorIs(t, err, auth.ErrInvalidProjectGrant)
 }
 
 func TestService_CreateAPIKey_EmptyName(t *testing.T) {
@@ -2136,4 +2136,26 @@ func BenchmarkService_ValidateAPIKey_DigestPath(b *testing.B) {
 	if firstErr != nil {
 		b.Fatal(firstErr)
 	}
+}
+
+func TestPersonalMailboxMigration(t *testing.T) {
+	svc, cleanup := setupTestService(t)
+	defer cleanup()
+	ctx := t.Context()
+	login := func(subject, hint string) *auth.User {
+		u, err := svc.ProvisionPersonalOIDC(ctx, "https://example.org", subject, hint, auth.RoleViewer)
+		require.NoError(t, err)
+		return u
+	}
+	old := login("one", "alice")
+	email := "alice.with.a.very.long.name+operations@example.org"
+	next := login("one", email)
+	require.Equal(t, old.ID, next.ID)
+	require.Equal(t, email, next.Username)
+	require.Equal(t, old.Role, next.Role)
+	second := login("two", email)
+	require.NotEqual(t, next.ID, second.ID)
+	require.NotEqual(t, email, second.Username)
+	require.Equal(t, second.Username, login("two", email).Username)
+	require.Equal(t, email, login("one", "different@example.org").Username)
 }

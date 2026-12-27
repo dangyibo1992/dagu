@@ -113,8 +113,7 @@ func (svc *Service) changeUpsertSkill(ctx context.Context, input changeInput) (*
 	}
 	output["applied"] = true
 	output["skill"] = skillState(result)
-	text := withGitData(output, noun+" change applied.", svc.changeGitData(ctx, nil, skillSyncItem(input.Name, rel, false)))
-	return resultWithLinks(text), output, nil
+	return resultWithLinks(noun + " change applied."), output, nil
 }
 
 // putSkillFile writes data at rel of the skill name. hash is the version of
@@ -174,7 +173,6 @@ func (svc *Service) changeDeleteSkill(ctx context.Context, input changeInput) (*
 	if input.Mode == changeModePreview {
 		return resultWithLinks("Skill deletion is valid. Re-run with mode=apply to delete it."), output, nil
 	}
-	missing := svc.missingSyncItems(ctx, skillSyncItem(input.Name, "", true))
 	resp, err := svc.apiIn(ctx).DeleteSkill(ctx, daguapi.DeleteSkillRequestObject{
 		Name:   input.Name,
 		Params: daguapi.DeleteSkillParams{IfMatch: &current.Hash},
@@ -190,8 +188,7 @@ func (svc *Service) changeDeleteSkill(ctx context.Context, input changeInput) (*
 		return nil, nil, fmt.Errorf("unexpected skill delete response %T", resp)
 	}
 	output["applied"] = true
-	text := withGitData(output, "Skill deletion applied.", svc.changeGitData(ctx, missing, skillSyncItem(input.Name, "", true)))
-	return resultWithLinks(text), output, nil
+	return resultWithLinks("Skill deletion applied."), output, nil
 }
 
 func (svc *Service) changeDeleteSkillFile(ctx context.Context, input changeInput) (*mcpsdk.CallToolResult, map[string]any, error) {
@@ -229,8 +226,7 @@ func (svc *Service) changeDeleteSkillFile(ctx context.Context, input changeInput
 	}
 	output["applied"] = true
 	output["skill"] = skillState(result)
-	text := withGitData(output, "Skill file deletion applied.", svc.changeGitData(ctx, nil, skillSyncItem(input.Name, input.Path, false)))
-	return resultWithLinks(text), output, nil
+	return resultWithLinks("Skill file deletion applied."), output, nil
 }
 
 func skillChangeOutput(input changeInput) map[string]any {
@@ -245,8 +241,8 @@ func skillChangeOutput(input changeInput) map[string]any {
 	if input.Path != "" {
 		output["path"] = input.Path
 	}
-	if input.Namespace != "" {
-		output[fieldNamespace] = input.Namespace
+	if input.Project != "" {
+		output[fieldProject] = input.Project
 	}
 	return output
 }

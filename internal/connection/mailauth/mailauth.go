@@ -18,7 +18,6 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/mailbox"
 	"github.com/dagucloud/dagu/v2/internal/cmn/mailer"
-	"github.com/dagucloud/dagu/v2/internal/cmn/masking"
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
 )
@@ -31,6 +30,9 @@ const (
 
 // smtpsPort is the SMTP port that takes TLS from the first byte.
 const smtpsPort = "465"
+
+// redacted takes the place of a token in an error.
+const redacted = "***"
 
 // Token is the token of a connection for the sign-ins of one step or
 // notification. It goes only to servers on the connection's bound hosts,
@@ -52,7 +54,7 @@ type Token struct {
 // fails when conns is nil, when the connection does not resolve, for a
 // Microsoft connection, whose service presets select its token, for an
 // mcp connection, whose token is for its MCP server alone, and for a model
-// or identity connection, which has no token.
+// connection, which has no token.
 func Resolve(ctx context.Context, conns broker.Connections, name string) (*Token, error) {
 	if conns == nil {
 		return nil, fmt.Errorf("connection %q: connections are not available to this run", name)
@@ -76,8 +78,8 @@ func Accepts(provider connection.Provider) bool {
 // refuseProvider returns why mail takes no connection of provider, or nil
 // when it takes one.
 func refuseProvider(provider connection.Provider) error {
-	if err := provider.NoToken(); err != nil {
-		return err
+	if provider.HoldsModelKey() {
+		return connection.ErrModelConnection
 	}
 	if provider.ResourceBound() {
 		return fmt.Errorf("mail cannot use an %s connection; its token is only for its MCP server, which mcp.call calls", provider)
@@ -135,7 +137,7 @@ func (t *Token) Fetch(ctx context.Context) (*oauth2.Token, error) {
 	// A mail sign-in's token is for the connection's only resource.
 	token, _, err := t.source.Token(ctx, t.conn, "", broker.StepMinTTL)
 	if err != nil {
-		return nil, t.redact(connectionError(t.conn.Name, err))
+		return nil, connectionError(t.conn.Name, err)
 	}
 	t.keep(token)
 	return &oauth2.Token{AccessToken: token}, nil
@@ -170,7 +172,7 @@ func (t *Token) Do(ctx context.Context, signIn func() error) error {
 	t.mu.Unlock()
 	token, _, err := t.source.Rejected(ctx, t.conn, "", rejected, broker.StepMinTTL)
 	if err != nil {
-		return t.redact(connectionError(t.conn.Name, err))
+		return connectionError(t.conn.Name, err)
 	}
 	t.keep(token)
 	return t.redact(signIn())
@@ -183,9 +185,12 @@ func (t *Token) redact(err error) error {
 		return nil
 	}
 	t.mu.Lock()
-	masker := masking.NewValueMasker(t.seen)
+	tokens := slices.Clone(t.seen)
 	t.mu.Unlock()
-	message := masker.MaskString(err.Error())
+	message := err.Error()
+	for _, token := range tokens {
+		message = strings.ReplaceAll(message, token, redacted)
+	}
 	if message == err.Error() {
 		return err
 	}

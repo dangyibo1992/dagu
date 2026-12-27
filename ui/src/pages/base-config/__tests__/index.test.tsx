@@ -6,13 +6,10 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import type { LeaveGuard } from '@/contexts/LeaveGuardHostContext';
-import {
-  NamespaceProvider,
-  usePageLeaveGuard,
-} from '@/contexts/NamespaceContext';
+import { ProjectProvider, usePageLeaveGuard } from '@/contexts/ProjectContext';
 import { useQuery } from '@/hooks/api';
 import { hasUnsavedEdits } from '@/lib/unsavedEdits';
-import { namespacesOn, WithNamespacesOn } from '@/test/namespaces';
+import { projectsOn, WithProjectsOn } from '@/test/projects';
 import BaseConfigPage from '..';
 
 vi.mock('@/hooks/api', () => ({
@@ -99,19 +96,19 @@ describe('BaseConfigPage', () => {
     expect(screen.queryByTestId('base-config-editor')).toBeNull();
   });
 
-  // While namespaces are on, the page edits the selected namespace's base
+  // While projects are on, the page edits the selected project's base
   // config.
-  it('names the selected namespace while namespaces are on', () => {
+  it('names the selected project while projects are on', () => {
     useQueryMock.mockReturnValue({
       data: { spec: '' },
       error: undefined,
       mutate: vi.fn(),
     } as never);
 
-    renderPage(WithNamespacesOn);
+    renderPage(WithProjectsOn);
 
     expect(
-      screen.getByText('Payments namespace defaults inherited by its workflows')
+      screen.getByText('Payments project defaults inherited by its workflows')
     ).toBeVisible();
   });
 
@@ -161,9 +158,9 @@ describe('BaseConfigPage', () => {
     expect(hasUnsavedEdits()).toBe(false);
   });
 
-  // A namespace switch shows another namespace's base config, so it asks before
+  // A project switch shows another project's base config, so it asks before
   // it drops an unsaved edit.
-  it('asks before a namespace switch drops an unsaved edit', () => {
+  it('asks before a project switch drops an unsaved edit', () => {
     useQueryMock.mockReturnValue({
       data: { spec: 'env: []\n' },
       error: undefined,
@@ -175,10 +172,10 @@ describe('BaseConfigPage', () => {
       return null;
     }
     renderPage(({ children }) => (
-      <NamespaceProvider value={namespacesOn}>
+      <ProjectProvider value={projectsOn}>
         {children}
         <Switcher />
-      </NamespaceProvider>
+      </ProjectProvider>
     ));
     const leave = vi.fn();
 

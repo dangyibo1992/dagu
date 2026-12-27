@@ -28,6 +28,7 @@ import { RunDetailsButton } from '../RunDetailsPopover';
 const h = vi.hoisted(() => ({
   state: { run: null as unknown as WorkspaceRunValue },
   setTab: vi.fn(),
+  openStep: vi.fn(),
   select: vi.fn(),
   linkSelect: vi.fn(),
   outputs: {} as Record<string, { data?: StepOutputs }>,
@@ -45,7 +46,7 @@ vi.mock('../../data/useServiceDag', () => ({
 }));
 vi.mock('../../dock/DockContext', () => ({
   useDock: () => ({ setTab: h.setTab }),
-  useDockCommands: () => ({ setTab: h.setTab }),
+  useDockCommands: () => ({ setTab: h.setTab, openStep: h.openStep }),
 }));
 vi.mock('@/features/visual-editor/api/useStepOutputs', () => ({
   useStepOutputs: (_dag: string, _runId: string | null, step: string | null) =>
@@ -127,6 +128,7 @@ async function open() {
 beforeEach(() => {
   h.copyText.mockReset().mockResolvedValue(true);
   h.setTab.mockClear();
+  h.openStep.mockClear();
   h.select.mockClear();
   h.linkSelect.mockClear();
   h.outputs = {};
@@ -151,13 +153,117 @@ describe('RunDetailsPopover', () => {
     expect(
       within(dialog).getByTestId('ww-run-details-status')
     ).toHaveTextContent('Succeeded');
-    // A finished run with nothing to add shows only its status line.
+    // A finished run has individual step statuses, without a live progress bar.
     expect(within(dialog).queryByRole('progressbar')).toBeNull();
     expect(within(dialog).queryByTestId('ww-run-details-error')).toBeNull();
     expect(within(dialog).queryByTestId('ww-run-details-test')).toBeNull();
     expect(within(dialog).queryByTestId('ww-run-details-reused')).toBeNull();
     expect(within(dialog).queryByTestId('runtime-conditions')).toBeNull();
     expect(within(dialog).queryByTestId('ww-run-params')).toBeNull();
+  });
+
+  it('shows the recorded workflow and copies full version identifiers', async () => {
+    const definitionId = 'shared/etl';
+    const definitionHash = 'sha256:' + 'ab'.repeat(32);
+    const gitCommit = 'f7'.repeat(20);
+    renderButton(details({ definitionId, definitionHash, gitCommit }));
+    const panel = within(await open()).getByTestId('ww-run-provenance');
+    for (const [name, value] of [
+      ['Copy definition ID', definitionId],
+      ['Copy YAML digest', definitionHash],
+      ['Copy Git commit', gitCommit],
+    ] as const) {
+      expect(panel).toHaveTextContent(value);
+      await userEvent.click(within(panel).getByRole('button', { name }));
+      expect(h.copyText).toHaveBeenLastCalledWith(value);
+    }
+  });
+
+  it('never infers a Git match or a digest from partial data', async () => {
+    renderButton(
+      details({
+        definitionId: 'deploy',
+        definitionHash: 'incomplete',
+        gitCommit: 'd34db33f',
+      })
+    );
+    const panel = within(await open()).getByTestId('ww-run-provenance');
+    expect(panel).toHaveTextContent('Unconfirmed');
+    expect(panel).toHaveTextContent('Not recorded');
+    expect(panel).not.toHaveTextContent('incomplete');
+    expect(panel).not.toHaveTextContent('d34db33f');
+    expect(within(panel).getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('does not attribute an old execution to the active file', async () => {
+    renderButton(details());
+    const panel = within(await open()).getByTestId('ww-run-provenance');
+    expect(panel).toHaveTextContent(
+      'No definition version recorded for this run.'
+    );
+    expect(panel).not.toHaveTextContent('etl.yaml');
+    expect(within(panel).queryByRole('button')).toBeNull();
+  });
+
+  it('prioritizes problems, filters by recorded status and opens one step log', async () => {
+    renderButton(
+      details({
+        nodes: [
+          node('ready'),
+          node('hold', NodeStatus.Waiting, { finishedAt: '-' }),
+          node('check', NodeStatus.Failed),
+          node('retry', NodeStatus.Retrying, { finishedAt: '-' }),
+          node('finish', NodeStatus.Skipped),
+        ],
+      })
+    );
+    const dialog = await open();
+    const panel = within(dialog).getByTestId('ww-run-vitals');
+    const rows = () => within(panel).getAllByTestId('ww-run-vitals-step');
+    expect(rows()).toHaveLength(4);
+    expect(rows()[0]).toHaveTextContent('check');
+    expect(rows()[0]).toHaveTextContent('3s');
+    expect(rows()[1]).toHaveTextContent('Retrying');
+    await userEvent.click(
+      within(panel).getByRole('button', { name: /Show more steps/ })
+    );
+    expect(rows()).toHaveLength(5);
+    expect(rows()[4]).not.toHaveTextContent('3s');
+    const failed = within(panel).getByRole('button', { name: 'Failed 1' });
+    await userEvent.click(failed);
+    expect(failed).toHaveAttribute('aria-pressed', 'true');
+    expect(rows()).toHaveLength(1);
+    await userEvent.click(within(panel).getByTitle('Open step log for check'));
+    expect(h.openStep).toHaveBeenCalledWith('check');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not invent a step duration for an unfinished or invalid span', async () => {
+    renderButton(
+      details({
+        nodes: [
+          node('active', NodeStatus.Running, { finishedAt: '-' }),
+          node('invalid', NodeStatus.Success, {
+            startedAt: '0001-01-01T00:00:00Z',
+          }),
+        ],
+      })
+    );
+    const panel = within(await open()).getByTestId('ww-run-vitals');
+    const active = within(panel).getByRole('button', { name: 'Running 1' });
+    await userEvent.click(active);
+    expect(within(panel).getByTestId('ww-run-vitals-step')).toHaveTextContent(
+      /^activeRunning$/
+    );
+    await userEvent.click(active);
+    expect(
+      within(panel).getByTitle('Open step log for invalid')
+    ).toHaveTextContent(/^invalidSucceeded$/);
+  });
+
+  it('omits the status breakdown without steps', async () => {
+    renderButton(details({ nodes: [] }));
+    expect(within(await open()).queryByTestId('ww-run-vitals')).toBeNull();
   });
 
   it('keeps the slot of the button at 28px, whatever the run', () => {

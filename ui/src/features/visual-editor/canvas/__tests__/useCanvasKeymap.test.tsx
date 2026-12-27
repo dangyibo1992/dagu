@@ -339,6 +339,7 @@ describe('CANVAS_KEY_TABLE', () => {
       'rename',
       'delete',
       'palette',
+      'find',
       'fit',
       'clear',
       'menu',

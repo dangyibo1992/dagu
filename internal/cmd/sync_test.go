@@ -8,35 +8,37 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/crypto"
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis/file"
+	"github.com/dagucloud/dagu/v2/internal/project"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// The sync commands run the default namespace's git sync with the settings
-// set in the UI, unless config.yaml sets them, with namespaces on or off.
+// The sync commands run the default project's git sync with the settings
+// set in the UI, unless config.yaml sets them, with projects on or off.
 func TestGitSyncSettings(t *testing.T) {
 	t.Parallel()
-	for _, namespaces := range []bool{true, false} {
-		t.Run(fmt.Sprintf("namespaces=%t", namespaces), func(t *testing.T) {
+	for _, projects := range []bool{true, false} {
+		t.Run(fmt.Sprintf("projects=%t", projects), func(t *testing.T) {
 			t.Parallel()
-			checkGitSyncSettings(t, namespaces)
+			checkGitSyncSettings(t, projects)
 		})
 	}
 }
 
-func checkGitSyncSettings(t *testing.T, namespaces bool) {
+func checkGitSyncSettings(t *testing.T, projects bool) {
 	cfg := runtimeStoresConfig(t)
-	cfg.NamespacesEnabled = namespaces
+	cfg.ProjectsEnabled = projects
 	server := file.NewServerStores(cfg)
-	settings, err := file.NewNamespaceSettings(cfg, server, namespace.DefaultName)
+	settings, err := file.NewProjectSettings(cfg, server, project.DefaultName)
 	require.NoError(t, err)
 	store, err := settings.GitSyncStore()
 	require.NoError(t, err)
@@ -64,7 +66,7 @@ func checkGitSyncSettings(t *testing.T, namespaces bool) {
 func TestGitSyncSettingsUndecryptable(t *testing.T) {
 	t.Parallel()
 	cfg := runtimeStoresConfig(t)
-	settings, err := file.NewNamespaceSettings(cfg, file.NewServerStores(cfg), namespace.DefaultName)
+	settings, err := file.NewProjectSettings(cfg, file.NewServerStores(cfg), project.DefaultName)
 	require.NoError(t, err)
 	store, err := settings.GitSyncStore()
 	require.NoError(t, err)
@@ -87,7 +89,7 @@ func TestGitSyncSettingsUndecryptable(t *testing.T) {
 func TestSyncConnectionsOff(t *testing.T) {
 	t.Parallel()
 	cfg := runtimeStoresConfig(t)
-	settings, err := file.NewNamespaceSettings(cfg, file.NewServerStores(cfg), namespace.DefaultName)
+	settings, err := file.NewProjectSettings(cfg, file.NewServerStores(cfg), project.DefaultName)
 	require.NoError(t, err)
 	store, err := settings.GitSyncStore()
 	require.NoError(t, err)
@@ -96,22 +98,43 @@ func TestSyncConnectionsOff(t *testing.T) {
 		Auth: gitsync.AuthConfig{Type: gitsync.AuthTypeConnection, Connection: "github-acme"},
 	}))
 
-	ctx := &Context{Context: t.Context(), Config: cfg, serverStores: file.NewServerStores(cfg)}
+	ctx := &Context{Context: t.Context(), Config: cfg, serverStores: file.NewServerStores(cfg), project: defaultProject()}
 	_, err = newSyncService(ctx)
 	require.ErrorIs(t, err, connection.ErrDisabled)
 }
 
-// The dry runs of cleanup and delete --all-missing list what the server
-// takes, which leaves deletions in conflict.
-func TestSettledMissingItems(t *testing.T) {
+func TestSyncProjectSelection(t *testing.T) {
 	t.Parallel()
-
-	items := map[string]*gitsync.SyncItemState{
-		"b":        {Status: gitsync.StatusMissing, PreviousStatus: string(gitsync.StatusSynced)},
-		"a":        {Status: gitsync.StatusMissing, PreviousStatus: string(gitsync.StatusModified)},
-		"conflict": {Status: gitsync.StatusMissing, PreviousStatus: string(gitsync.StatusConflict)},
-		"synced":   {Status: gitsync.StatusSynced},
+	h := newProjectsHome(t, true)
+	for _, args := range [][]string{
+		{"status"}, {"pull"}, {"publish", "--all"}, {"discard", "daily", "--yes"},
+		{"forget", "daily", "--yes"}, {"cleanup", "--yes"}, {"delete", "daily", "--yes"},
+		{"mv", "daily", "nightly", "--yes"},
+	} {
+		command := append([]string{"sync"}, args...)
+		_, _, err := h.runDagu(t, []*cobra.Command{Sync()}, append(command, "--project=weather")...)
+		assert.ErrorContains(t, err, `project "weather"`, args[0])
 	}
+	// The default project still reaches its own settings.
+	_, _, err := h.runDagu(t, []*cobra.Command{Sync()}, "sync", "status", "--project=default")
+	assert.ErrorContains(t, err, "git sync is off for the default project")
+}
 
-	assert.Equal(t, []string{"a", "b"}, settledMissingItems(items))
+func TestSyncUnreadableStatus(t *testing.T) {
+	t.Parallel()
+	h := newProjectsHome(t, true)
+	settings, err := os.ReadFile(h.config)
+	require.NoError(t, err)
+	settings = append(settings, "git_sync:\n  enabled: true\n  repository: https://example.com/unused.git\n  branch: main\n  auth:\n    token: unused\n"...)
+	require.NoError(t, os.WriteFile(h.config, settings, 0o600))
+	dir := filepath.Join(h.home, "data", "gitsync")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte("{"), 0o600))
+	for _, args := range [][]string{
+		{"status"}, {"publish", "--all"}, {"cleanup", "--dry-run"},
+		{"delete", "--all-missing", "--dry-run"}, {"mv", "pending", "moved", "--dry-run"},
+	} {
+		_, _, err := h.runDagu(t, []*cobra.Command{Sync()}, append([]string{"sync", "--project=default"}, args...)...)
+		assert.ErrorContains(t, err, "failed to parse state file", args[0])
+	}
 }

@@ -63,9 +63,9 @@ func (f fakeWorkers) List(context.Context) ([]inventory.WorkerNode, error) {
 	return f.workers, nil
 }
 
-// Worker nodes join a namespace's nodes in name order and match alike, except
+// Worker nodes join a project's nodes in name order and match alike, except
 // a worker whose ID an inventory node holds.
-func TestNamespaceNodes(t *testing.T) {
+func TestProjectNodes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -78,7 +78,7 @@ func TestNamespaceNodes(t *testing.T) {
 		{Name: "Tokyo-Web01", Host: "other", Labels: ir.NewLabels([]string{"web"})},
 		{Name: "tokyo-gw", Host: "gw.tokyo"},
 	}}
-	nodes := inventory.NewNamespaceNodes(ssh, workers)
+	nodes := inventory.NewProjectNodes(ssh, workers)
 
 	all, err := nodes.Nodes(ctx)
 	require.NoError(t, err)
@@ -93,14 +93,14 @@ func TestNamespaceNodes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []inventory.ResolvedNode{all[0], all[3]}, matched)
 
-	inventoryOnly, err := inventory.NewNamespaceNodes(ssh, nil).Nodes(ctx)
+	inventoryOnly, err := inventory.NewProjectNodes(ssh, nil).Nodes(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, ssh.nodes, inventoryOnly)
 }
 
 // Named answers worker nodes by name too, and reads the worker nodes only
 // when a name is no inventory node's.
-func TestNamespaceNodesNamed(t *testing.T) {
+func TestProjectNodesNamed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -110,7 +110,7 @@ func TestNamespaceNodesNamed(t *testing.T) {
 	}}
 	var reads int
 	workers := fakeWorkers{workers: []inventory.WorkerNode{{Name: "tokyo-gw", Host: "gw.tokyo"}}, reads: &reads}
-	nodes := inventory.NewNamespaceNodes(ssh, workers)
+	nodes := inventory.NewProjectNodes(ssh, workers)
 
 	named, err := nodes.Named(ctx, []string{"WEB01"})
 	require.NoError(t, err)

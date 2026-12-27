@@ -188,7 +188,7 @@ func TestServerQueueRestoreIndexesWrittenItem(t *testing.T) {
 	require.NoError(t, err)
 
 	from := items[0].(*queueItem)
-	data, err := persis.Encode(queueItemPayload{FileName: from.id + ".json", DAGRun: from.dagRun, QueuedAt: from.queuedAt, Namespace: "p1"})
+	data, err := persis.Encode(queueItemPayload{FileName: from.id + ".json", DAGRun: from.dagRun, QueuedAt: from.queuedAt, Project: "p1"})
 	require.NoError(t, err)
 	require.NoError(t, server.col.Create(ctx, &persis.Record{ID: queueRecordID("shared", from.id), Data: data, CreatedAt: from.queuedAt, UpdatedAt: from.queuedAt}))
 
@@ -200,7 +200,7 @@ func TestServerQueueRestoreIndexesWrittenItem(t *testing.T) {
 	assert.Len(t, page.Items, 1)
 }
 
-// Two namespaces' stores can hold items of one ID: the same run ID queued
+// Two projects' stores can hold items of one ID: the same run ID queued
 // at the same instant. Each keeps its own item in the shared store, and
 // restoring either again writes nothing new.
 func TestServerQueueRestoreKeepsCollidingItems(t *testing.T) {
@@ -211,14 +211,14 @@ func TestServerQueueRestoreKeepsCollidingItems(t *testing.T) {
 	ref := ir.NewDAGRunRef("etl", "slot-1")
 	item := &queueItem{id: newQueueItemID(queue.QueuePriorityHigh, ref.ID, at), priority: queue.QueuePriorityHigh, queuedAt: at, dagRun: ref}
 
-	for _, namespace := range []string{"", "p1", "", "p1"} {
-		_, err := server.Restore(ctx, "shared", item, namespace, namespace)
+	for _, project := range []string{"", "p1", "", "p1"} {
+		_, err := server.Restore(ctx, "shared", item, project, project)
 		require.NoError(t, err)
 	}
 	items, err := server.List(ctx, "shared")
 	require.NoError(t, err)
 	require.Len(t, items, 2)
-	assert.ElementsMatch(t, []string{"", "p1"}, []string{items[0].(*queueItem).namespace, items[1].(*queueItem).namespace})
+	assert.ElementsMatch(t, []string{"", "p1"}, []string{items[0].(*queueItem).project, items[1].(*queueItem).project})
 }
 
 // An index refuses an item it already holds, in either priority's line.
@@ -237,52 +237,88 @@ func TestQueueIndexRefusesHeldItem(t *testing.T) {
 	assert.Equal(t, 2, idx.total())
 }
 
-// A store's first read of a queue finds, in its place in line, an item that a
-// writer stopped before indexing.
-func TestQueueCursorFindsUnindexedItem(t *testing.T) {
-	t.Parallel()
-	col := testutil.NewMemoryBackend().Collection("queue")
-	require.NoError(t, NewQueueStore(col).Enqueue(t.Context(), "main", queue.QueuePriorityLow, ir.NewDAGRunRef("etl", "first")))
-	enqueueUnindexed(t, col, "main", queue.QueuePriorityHigh, ir.NewDAGRunRef("etl", "second"))
-
-	assert.Equal(t, []string{"second", "first"}, queuedRunIDs(t, NewQueueStore(col), "main"))
+type queueScanCounter struct {
+	*testutil.MemoryCollection
+	scans int
 }
 
-// A store that read a queue before a writer stopped short of indexing an item
-// finds the item once the index check interval passes, without a restart.
-func TestQueueCursorFindsUnindexedItemLater(t *testing.T) {
+func (c *queueScanCounter) RecordIDs(ctx context.Context, prefix string) ([]string, error) {
+	c.scans++
+	return c.MemoryCollection.RecordIDs(ctx, prefix)
+}
+
+func TestQueueIndexRechecksMembership(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		col := testutil.NewMemoryBackend().Collection("queue")
+		ctx := t.Context()
+		col := &queueScanCounter{MemoryCollection: testutil.NewMemoryBackend().Collection("queue").(*testutil.MemoryCollection)}
+		writer := NewQueueStore(col)
+		require.NoError(t, writer.Enqueue(ctx, "shared", queue.QueuePriorityLow, ir.NewDAGRunRef("dag", "first")))
+		// The writer stopped after creating an item, leaving a valid older index.
+		second, err := writer.createQueueItem(ctx, "shared", queue.QueuePriorityHigh, ir.NewDAGRunRef("dag", "second"), "", time.Now().UTC())
+		require.NoError(t, err)
 		reader := NewQueueStore(col)
-		require.NoError(t, reader.Enqueue(t.Context(), "main", queue.QueuePriorityLow, ir.NewDAGRunRef("etl", "first")))
-		require.Equal(t, []string{"first"}, queuedRunIDs(t, reader, "main"))
-		enqueueUnindexed(t, col, "main", queue.QueuePriorityHigh, ir.NewDAGRunRef("etl", "second"))
+		read := func() []string {
+			t.Helper()
+			var ids []string
+			cursor := ""
+			for {
+				page, err := reader.ListCursor(ctx, "shared", cursor, 1)
+				require.NoError(t, err)
+				require.Len(t, page.Items, 1)
+				run, err := page.Items[0].Data()
+				require.NoError(t, err)
+				ids = append(ids, run.ID)
+				if !page.HasMore {
+					return ids
+				}
+				require.NotEqual(t, cursor, page.NextCursor)
+				cursor = page.NextCursor
+			}
+		}
+		require.Equal(t, []string{"second", "first"}, read())
+		before, err := reader.Revision(ctx, "shared")
+		require.NoError(t, err)
+		scans := col.scans
+		for range 5 {
+			require.Equal(t, []string{"second", "first"}, read())
+		}
+		assert.Equal(t, scans, col.scans, "paging must not rescan the queue")
 
+		// A replacement can leave the same count. Revision must discover the
+		// change even if no reader has tried to load the missing item.
+		require.NoError(t, col.Delete(ctx, queueRecordID("shared", second)))
+		_, err = writer.createQueueItem(ctx, "shared", queue.QueuePriorityHigh, ir.NewDAGRunRef("dag", "third"), "", time.Now().UTC())
+		require.NoError(t, err)
 		time.Sleep(queueIndexCheckInterval)
-		assert.Equal(t, []string{"second", "first"}, queuedRunIDs(t, reader, "main"))
+		after, err := reader.Revision(ctx, "shared")
+		require.NoError(t, err)
+		require.NotEqual(t, before, after)
+		require.Equal(t, []string{"third", "first"}, read())
+		scans = col.scans
+		time.Sleep(queueIndexCheckInterval)
+		require.Equal(t, []string{"third", "first"}, read())
+		assert.Equal(t, scans+1, col.scans, "a matching index requires just one scan")
 	})
 }
 
-// enqueueUnindexed writes the item of the run as a writer that stops before
-// indexing it leaves it: the queue's index stays as it was.
-func enqueueUnindexed(t *testing.T, col persis.Collection, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef) {
-	t.Helper()
-	_, err := NewQueueStore(col).createQueueItem(t.Context(), name, priority, dagRun, "", time.Now().UTC())
+func TestQueueIndexRecoveryPreservesProjectIsolation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	col := testutil.NewMemoryBackend().Collection("queue")
+	writer := NewServerQueueStore(col)
+	ref := ir.NewDAGRunRef("same", "run")
+	require.NoError(t, writer.enqueue(ctx, "shared", queue.QueuePriorityLow, ref, "other"))
+	itemID, err := writer.createQueueItem(ctx, "shared", queue.QueuePriorityHigh, ref, "mine", time.Now().UTC())
 	require.NoError(t, err)
-}
-
-// queuedRunIDs returns the IDs of the runs that the store lists in the named
-// queue, in line.
-func queuedRunIDs(t *testing.T, s *QueueStore, name string) []string {
-	t.Helper()
-	page, err := s.ListCursor(t.Context(), name, "", 10)
-	require.NoError(t, err)
-	ids := make([]string, 0, len(page.Items))
-	for _, item := range page.Items {
-		ref, err := item.Data()
+	reader := NewServerQueueStore(col)
+	for range 2 {
+		line, err := reader.ReadShared(ctx, "shared", func(project string) bool { return project == "mine" })
 		require.NoError(t, err)
-		ids = append(ids, ref.ID)
+		assert.Equal(t, 1, line.Hidden())
+		page, err := line.Page(ctx, "", 10)
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		assert.Equal(t, itemID, page.Items[0].ID())
 	}
-	return ids
 }

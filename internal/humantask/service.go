@@ -78,10 +78,13 @@ type Service struct {
 	DAGRunRepository *persis.DAGRunRepository
 	QueueStore       queue.QueueStore
 	ProcRepository   processRepository
-	Now              func() time.Time
-	SettleTimeout    time.Duration
-	PollInterval     time.Duration
-	EnqueueTimeout   time.Duration
+	// ReviewGuard binds a decision to the review presented by the caller.
+	// It runs under the status CAS, or before retrying a stored decision.
+	ReviewGuard    func(dagrun.Attempt, *ir.DAGRunStatus) error
+	Now            func() time.Time
+	SettleTimeout  time.Duration
+	PollInterval   time.Duration
+	EnqueueTimeout time.Duration
 }
 
 type processRepository interface {
@@ -90,12 +93,14 @@ type processRepository interface {
 
 // CompleteRequest identifies one human task and its typed input.
 type CompleteRequest struct {
-	DAGName       string
-	DAGRunID      string
-	StepID        string
-	Input         Input
-	CompletedBy   string
-	CompletedByID string
+	DAGName  string
+	DAGRunID string
+	StepID   string
+	Input    Input
+	// ExpectedIteration pins the request to the review the caller saw.
+	ExpectedIteration *int
+	CompletedBy       string
+	CompletedByID     string
 }
 
 // Result describes the observable outcome of a completion or resume request.
@@ -113,10 +118,11 @@ type Result struct {
 }
 
 type target struct {
-	dag    *ir.DAG
-	status *ir.DAGRunStatus
-	ref    ir.DAGRunRef
-	stepID string
+	attempt dagrun.Attempt
+	dag     *ir.DAG
+	status  *ir.DAGRunStatus
+	ref     ir.DAGRunRef
+	stepID  string
 }
 
 func (s *Service) defaults() {
@@ -171,7 +177,16 @@ func (s *Service) loadTarget(ctx context.Context, dagName, dagRunID, stepID stri
 	if storedRef != ref {
 		return nil, errorf(ErrorInternal, "stored DAG-run identity %s does not match requested DAG-run %s", storedRef, ref)
 	}
-	return &target{dag: dag, status: status, ref: ref, stepID: stepID}, nil
+	return &target{attempt: attempt, dag: dag, status: status, ref: ref, stepID: stepID}, nil
+}
+
+func (s *Service) checkReview(t *target, status *ir.DAGRunStatus) error {
+	if s.ReviewGuard != nil {
+		if err := s.ReviewGuard(t.attempt, status); err != nil {
+			return &Error{Kind: ErrorConflict, Err: err}
+		}
+	}
+	return nil
 }
 
 func (t *target) withStatus(status *ir.DAGRunStatus) *target {

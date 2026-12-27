@@ -5,6 +5,7 @@ package dag
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -159,7 +160,6 @@ func (e *parallelExecutor) Run(ctx context.Context) error {
 		attempt := scheduledAttempt{runParams: params, reuse: !targeted && e.reusesNode(params.RunID)}
 		if targeted {
 			if params.RunID == hop.RunID {
-				attempt.runParams.ContinuesRun = path.ContinuesRuns() && !params.Retried
 				switch path.NextLeaf() {
 				case dagrun.RetryLeafResume:
 					// A plain attempt continues the existing child run from
@@ -724,7 +724,7 @@ func (e *parallelExecutor) outputResults() error {
 	}
 
 	// Marshal to JSON
-	jsonData, err := marshalOutput(output)
+	jsonData, err := json.MarshalIndent(output, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal outputs: %w", err)
 	}
@@ -805,6 +805,10 @@ func (e *parallelExecutor) newChildExecutor(
 		return nil, runParams, err
 	}
 	if err := validateSubDAG(child.DAG, target, runParams.WorkerSelector); err != nil {
+		_ = child.Cleanup(context.WithoutCancel(ctx))
+		return nil, runParams, err
+	}
+	if err := validateChatHost(ctx, child.DAG, target, runParams); err != nil {
 		_ = child.Cleanup(context.WithoutCancel(ctx))
 		return nil, runParams, err
 	}

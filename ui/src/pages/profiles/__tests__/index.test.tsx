@@ -7,13 +7,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  NamespaceState,
+  ProjectState,
   RuntimeProfileEntryKind,
   RuntimeProfileStatus,
   UserRole,
 } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { NamespaceContext } from '@/contexts/NamespaceContext';
+import { ProjectContext } from '@/contexts/ProjectContext';
 import { useQuery } from '@/hooks/api';
 import ProfilesPage from '..';
 
@@ -59,26 +59,26 @@ function renderPage(initialEntry = '/profiles', remoteNode = 'local') {
   );
 }
 
-// A developer of a namespace that is not the default one, with no server role.
-function renderInNamespace() {
+// A developer of a project that is not the default one, with no server role.
+function renderInProject() {
   render(
     <MemoryRouter initialEntries={['/profiles']}>
-      <NamespaceContext.Provider
+      <ProjectContext.Provider
         value={{
           enabled: true,
-          namespaces: [
+          projects: [
             {
               name: 'payments',
               displayName: 'Payments',
               createdAt: '2026-01-01T00:00:00Z',
-              state: NamespaceState.active,
+              state: ProjectState.active,
               role: UserRole.developer,
             },
           ],
           loaded: true,
           error: null,
-          namespace: 'payments',
-          selectNamespace: () => undefined,
+          project: 'payments',
+          selectProject: () => undefined,
           refresh: () => undefined,
         }}
       >
@@ -92,7 +92,7 @@ function renderInNamespace() {
         >
           <ProfilesPage />
         </AppBarContext.Provider>
-      </NamespaceContext.Provider>
+      </ProjectContext.Provider>
     </MemoryRouter>
   );
 }
@@ -189,25 +189,39 @@ describe('ProfilesPage', () => {
     ).toBeVisible();
   });
 
-  it('names the selected namespace while namespaces are on', () => {
-    renderInNamespace();
+  it('names the selected project while projects are on', () => {
+    renderInProject();
 
     expect(
       screen.getByText(
-        'Manage the environment profiles and secret references that runs in the Payments namespace use.'
+        'Manage the environment profiles and secret references that runs in the Payments project use.'
       )
     ).toBeVisible();
   });
 
-  // The server lets a namespace developer change the defaults of the namespace.
-  it('reads the defaults of a namespace for its developer', () => {
-    renderInNamespace();
+  // The server lets a project developer change the defaults of the project.
+  it('reads the defaults of a project for its developer', () => {
+    renderInProject();
 
     const calls = (useQuery as unknown as { mock: { calls: unknown[][] } }).mock
       .calls;
     const global = calls.filter(([path]) => path === '/profiles/_global');
     expect(global.length).toBeGreaterThan(0);
     expect(global.every(([, init]) => init != null)).toBe(true);
+  });
+
+  it('masks profile secrets and clears the draft before editing a variable', async () => {
+    isAdminMock.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Edit API_TOKEN' }));
+    const field = screen.getByLabelText('Value');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(field).toHaveValue('');
+    await user.type(field, 'temporary-value');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getAllByRole('button', { name: 'Variable' })[0]!);
+    expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('');
   });
 
   it('copies a profile through its actions menu', async () => {

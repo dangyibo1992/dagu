@@ -73,7 +73,7 @@ export function activityColumnClasses(
 }
 
 /** Whether the Workflows list shows the activity of its rows at all. */
-export function useListShowsActivity(): boolean {
+export function useListShowsActivity(columnEnabled = true): boolean {
   const { cards, column } = useActivityPlacement();
-  return cards || column;
+  return cards || (column && columnEnabled);
 }

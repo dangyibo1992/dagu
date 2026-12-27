@@ -6,48 +6,33 @@ import { statusTone, type StatusTone } from '@/lib/statusPalette';
 
 interface CanvasColor {
   border: string;
-  ring: string;
   stroke: string;
-  tint?: string;
 }
 
-// The colours of the graph, from the --graph-* tokens: one bright set in both
-// themes, since a line or a tint reads by its hue. A step that did not run
-// has no tint. Literal strings, so that Tailwind finds them.
+// Literal classes so the compiler can discover each theme-aware outline.
 const CANVAS_COLOR: Record<StatusTone, CanvasColor> = {
   success: {
     border: 'border-[var(--graph-success)] dark:border-[var(--graph-success)]',
-    ring: 'ring-[var(--graph-success)]',
     stroke: 'stroke-[var(--graph-success)]',
-    tint: 'bg-[color-mix(in_srgb,var(--graph-success)_10%,var(--card))]',
   },
   error: {
     border: 'border-[var(--graph-error)] dark:border-[var(--graph-error)]',
-    ring: 'ring-[var(--graph-error)]',
     stroke: 'stroke-[var(--graph-error)]',
-    tint: 'bg-[color-mix(in_srgb,var(--graph-error)_10%,var(--card))]',
   },
   running: {
     border: 'border-[var(--graph-running)] dark:border-[var(--graph-running)]',
-    ring: 'ring-[var(--graph-running)]',
     stroke: 'stroke-[var(--graph-running)]',
-    tint: 'bg-[color-mix(in_srgb,var(--graph-running)_10%,var(--card))]',
   },
   warning: {
     border: 'border-[var(--graph-warning)] dark:border-[var(--graph-warning)]',
-    ring: 'ring-[var(--graph-warning)]',
     stroke: 'stroke-[var(--graph-warning)]',
-    tint: 'bg-[color-mix(in_srgb,var(--graph-warning)_10%,var(--card))]',
   },
   aborted: {
     border: 'border-[var(--graph-aborted)] dark:border-[var(--graph-aborted)]',
-    ring: 'ring-[var(--graph-aborted)]',
     stroke: 'stroke-[var(--graph-aborted)]',
-    tint: 'bg-[color-mix(in_srgb,var(--graph-aborted)_10%,var(--card))]',
   },
   neutral: {
     border: 'border-[var(--graph-neutral)] dark:border-[var(--graph-neutral)]',
-    ring: 'ring-[var(--graph-neutral)]',
     stroke: 'stroke-[var(--graph-neutral)]',
   },
 };
@@ -65,17 +50,13 @@ export function statusBorderClass(status: NodeStatus): string {
   return canvasColor(status).border;
 }
 
-/**
- * Classes for the card of a step of the run, so that its status reads at
- * any zoom: the border in the colour of the status, a ring of the same
- * colour that doubles the line without moving the box, and a light tint of
- * the colour over the card. A step that did not run keeps a neutral border
- * and the plain card.
- */
+/** A running step keeps its outline legible at low zoom. Other states use
+ * just one semantic border, leaving the card surface neutral. */
 export function statusCardClass(status: NodeStatus): string {
-  const { border, ring, tint } = canvasColor(status);
-  if (!tint) return border;
-  return `${border} ring-1 ${ring} ${tint}`;
+  const border = statusBorderClass(status);
+  return status === NodeStatus.Running
+    ? border + ' ring-1 ring-[var(--graph-running)]'
+    : border;
 }
 
 /**

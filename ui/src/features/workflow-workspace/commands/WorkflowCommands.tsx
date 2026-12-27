@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  Bot,
   CalendarClock,
   CircleStop,
   Crosshair,
@@ -21,11 +22,20 @@ import {
   Webhook,
   X,
 } from 'lucide-react';
-import { useMemo, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   usePaletteCommands,
   type PaletteCommand,
 } from '@/components/command-palette/CommandPaletteProvider';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import { useWorkspaceEditor } from '../canvas/WorkspaceEditorContext';
 import type { ApiDAGDetails, WorkspaceEditorHandle } from '../contracts';
@@ -37,6 +47,10 @@ import { dockTabBodies } from '../dock/tabs';
 import { workflowTabsOf } from '../panel/WorkflowTabsPanel';
 import { useSettingsLeaveGuard } from '../settings/useSettingsLeaveGuard';
 import { useWorkspaceUrl } from '../state/workspaceUrl';
+
+const AgentAssistDialog = lazy(
+  () => import('@/features/mcp-clients/AgentAssistDialog')
+);
 
 /** Value of the data-ww-action attribute of a run control in the bar. */
 export type BarAction = 'start' | 'stop' | 'retry';
@@ -74,6 +88,15 @@ export function WorkflowCommands({
   const dock = useDockCommands();
   const frame = useDockFrame();
   const { canManageWebhooks } = useWorkspacePermissions();
+  const scope = JSON.stringify([
+    useRemoteNode(),
+    useRequestProject(),
+    dag.name,
+    run.details?.dagRunId,
+    run.details?.attemptId,
+  ]);
+  const [assistScope, setAssistScope] = useState<string>();
+  useEffect(() => setAssistScope(undefined), [scope]);
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const list: PaletteCommand[] = [];
@@ -226,6 +249,19 @@ export function WorkflowCommands({
       });
     }
     list.push({
+      id: 'agent-assist',
+      label: ts('AI agent assistant'),
+      keywords: [
+        'agent',
+        'mcp',
+        'yaml',
+        ts('Explain a failure'),
+        ts('Check a run'),
+      ],
+      icon: <Bot />,
+      run: () => setAssistScope(scope),
+    });
+    list.push({
       id: 'refresh',
       label: ts('Refresh'),
       shortcut: 'R',
@@ -261,11 +297,19 @@ export function WorkflowCommands({
     handle,
     refresh,
     run,
+    scope,
     setUrl,
     state,
     ts,
   ]);
 
   usePaletteCommands({ id: 'workflow', label: ts('This workflow') }, commands);
-  return null;
+  return assistScope === scope ? (
+    <Suspense fallback={null}>
+      <AgentAssistDialog
+        run={run.details}
+        onClose={() => setAssistScope(undefined)}
+      />
+    </Suspense>
+  ) : null;
 }

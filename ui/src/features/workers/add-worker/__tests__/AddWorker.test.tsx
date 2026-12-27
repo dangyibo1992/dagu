@@ -19,6 +19,7 @@ import {
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import { RemoteNodeProvider } from '@/contexts/RemoteNodeContext';
 import WorkerInvites from '../../components/WorkerInvites';
+import * as commands from '../commands';
 import { AddWorker } from '../AddWorker';
 
 type Worker = components['schemas']['Worker'];
@@ -182,6 +183,12 @@ function shownCommand(): string {
 
 const writeText = vi.fn();
 
+// Exercise the existing container UI with a fixture, independent of the build version.
+const testImage = 'example.invalid/fork/worker@sha256:' + 'a'.repeat(64);
+function withTestImage() {
+  vi.spyOn(commands, 'publishedImage').mockReturnValue(testImage);
+}
+
 beforeEach(() => {
   api.GET.mockReset();
   api.POST.mockReset();
@@ -195,6 +202,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -1021,6 +1029,7 @@ describe('AddWorker', () => {
 
   // The whole ID names the objects, so IDs that share a prefix do not.
   it('gives Kubernetes a reusable invite named after it', async () => {
+    withTestImage();
     await open(readiness());
     typeAddress('192.168.1.20:30055');
     fireEvent.click(screen.getByRole('tab', { name: 'Kubernetes' }));
@@ -1061,24 +1070,51 @@ describe('AddWorker', () => {
   });
 
   // The text-only panel takes the focus after its tab.
-  it('offers no container command for a development build', async () => {
-    const user = userEvent.setup();
-    config.version = 'dev';
+  it.each(['dev', '2.28.0', 'v2.28.0-rc.1', 'v3.0.0-fork.1'])(
+    'offers no guessed container commands for %s',
+    async (version) => {
+      const user = userEvent.setup();
+      config.version = version;
+      await open(readiness());
+      typeAddress('192.168.1.20:50055');
+      fireEvent.click(screen.getByRole('tab', { name: 'Docker' }));
+      screen.getByRole('tab', { name: 'Docker' }).focus();
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
+
+      expect(
+        screen.getByText(/approved fork image pinned by digest/)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Create invite' })
+      ).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: 'Kubernetes' }));
+      expect(
+        screen.getByText(/approved fork image pinned by digest/)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Create invite' })
+      ).toBeNull();
+      expect(api.POST).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('tab', { name: 'Linux' }));
+      expect(
+        screen.getByRole('button', { name: 'Create invite' })
+      ).toBeInTheDocument();
+    }
+  );
+
+  it('keeps the Linux command and installation help local to the fork', async () => {
     await open(readiness());
     typeAddress('192.168.1.20:50055');
-    fireEvent.click(screen.getByRole('tab', { name: 'Docker' }));
-    screen.getByRole('tab', { name: 'Docker' }).focus();
-    await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
-
+    await createInvite();
+    expect(shownCommand()).toContain(
+      'dagu worker --worker.coordinators=192.168.1.20:50055'
+    );
+    fireEvent.click(screen.getByText('Installation guide'));
+    expect(screen.getByText(/dagu version/)).toBeVisible();
     expect(
-      screen.getByText(/no published image matches it/)
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create invite' })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Linux' }));
-    expect(
-      screen.getByRole('button', { name: 'Create invite' })
-    ).toBeInTheDocument();
+      screen.queryByRole('link', { name: 'Installation guide' })
+    ).toBeNull();
   });
 
   it('lets Linux choose a reusable invite', async () => {
@@ -1330,7 +1366,8 @@ describe('AddWorker', () => {
       `dagu worker --worker.coordinators=192.168.1.21:50055 --worker.invite=${second}`,
       `dagu worker --worker.coordinators=192.168.1.20:50055 --worker.invite=${INVITE}`,
     ]);
-    const items = document.querySelectorAll('details');
+    const items =
+      document.querySelectorAll<HTMLDetailsElement>('details:has(pre)');
     expect([...items].map((d) => d.open)).toEqual([true, false]);
     api.GET.mockResolvedValue(answer(200, { workers: [], errors: [] }));
     await act(async () => {
@@ -1518,10 +1555,13 @@ describe('AddWorker', () => {
     ],
     [
       'Docker',
-      'docker run --rm ghcr.io/dagucloud/dagu:2.28.0 dagu worker --check --worker.coordinators=192.168.1.20:50055',
+      'docker run --rm ' +
+        testImage +
+        ' dagu worker --check --worker.coordinators=192.168.1.20:50055',
     ],
     ['Kubernetes', 'kubectl logs deployment/dagu-worker-inv-1'],
   ])('lists the usual causes after 60 seconds on %s', async (tab, check) => {
+    if (tab !== 'Linux') withTestImage();
     vi.useFakeTimers();
     await open(readiness());
     typeAddress('192.168.1.20:50055');
@@ -1609,6 +1649,7 @@ describe('AddWorker', () => {
 
   // A second container needs its own volume and an invite it can use.
   it('says to give another Docker worker its own volume', async () => {
+    withTestImage();
     await open(readiness());
     typeAddress('192.168.1.20:50055');
     fireEvent.click(screen.getByRole('tab', { name: 'Docker' }));

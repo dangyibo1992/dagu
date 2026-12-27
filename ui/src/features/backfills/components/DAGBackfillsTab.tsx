@@ -63,7 +63,7 @@ export function DAGBackfillsTab({
   const search = new URLSearchParams(location.search);
   const gapFrom = search.get(GAP_FROM_PARAM);
   const gapTo = search.get(GAP_TO_PARAM);
-  const dismissMissedSlots = useDismissMissedSlotsOnStart(remoteNode);
+  const dismissMissedSlots = useDismissMissedSlotsOnStart(fileName, remoteNode);
   // A start opens the backfill's page, which closing the panel must keep.
   const started = useRef(false);
   const closeGap = () => {
@@ -91,7 +91,7 @@ export function DAGBackfillsTab({
           }}
           onStarted={(backfill) => {
             started.current = true;
-            void dismissMissedSlots(fileName);
+            void dismissMissedSlots();
             // Back from the backfill skips the link that opened the panel.
             navigate(backfillPath(backfill.id, remoteNode), { replace: true });
           }}

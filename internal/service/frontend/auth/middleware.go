@@ -208,7 +208,7 @@ func Middleware(opts Options) func(next http.Handler) http.Handler {
 						Username:        "apikey:" + apiKey.Name,
 						Role:            apiKey.Role,
 						WorkspaceAccess: auth.CloneWorkspaceAccess(apiKey.WorkspaceAccess),
-						NamespaceGrants: slices.Clone(apiKey.NamespaceGrants),
+						ProjectGrants:   slices.Clone(apiKey.ProjectGrants),
 					}
 					ctx := auth.WithAPIKey(auth.WithUser(r.Context(), syntheticUser), apiKey)
 					next.ServeHTTP(w, r.WithContext(ctx))
@@ -315,6 +315,19 @@ func GetClientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// forwardingHeaders, and every header that starts with forwardingPrefix,
+// pass on what a proxy knows of the client of a request. Keys are in
+// canonical form.
+var forwardingHeaders = []string{"Forwarded", "X-Real-Ip", "True-Client-Ip"}
+
+const forwardingPrefix = "X-Forwarded-"
+
+// IsForwardingHeader reports whether key, in canonical form, names a header
+// by which a proxy passes on what it knows of the client of a request.
+func IsForwardingHeader(key string) bool {
+	return strings.HasPrefix(key, forwardingPrefix) || slices.Contains(forwardingHeaders, key)
 }
 
 // stripPort removes a trailing ":port" from an IP string.

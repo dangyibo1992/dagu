@@ -53,7 +53,7 @@ func (a *API) GetWorkers(ctx context.Context, _ api.GetWorkersRequestObject) (ap
 		}
 	}
 
-	namespaces, err := a.runningTaskNamespaces(ctx)
+	projects, err := a.runningTaskProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (a *API) GetWorkers(ctx context.Context, _ api.GetWorkersRequestObject) (ap
 			Labels:          w.Labels,
 			TotalPollers:    int(w.TotalPollers),
 			BusyPollers:     int(w.BusyPollers),
-			RunningTasks:    transformRunningTasks(w.RunningTasks, namespaces),
+			RunningTasks:    transformRunningTasks(w.RunningTasks, projects),
 			LastHeartbeatAt: time.Unix(w.LastHeartbeatAt, 0).Format(time.RFC3339),
 			HealthStatus:    healthStatus,
 			VersionDrift:    workerVersionDrift(w.Version, config.Version),
@@ -99,8 +99,8 @@ func (a *API) GetWorkers(ctx context.Context, _ api.GetWorkersRequestObject) (ap
 		if w.Removing {
 			worker.Removing = &w.Removing
 		}
-		if w.DefaultNamespaceOnly {
-			worker.DefaultNamespaceOnly = &w.DefaultNamespaceOnly
+		if w.DefaultProjectOnly {
+			worker.DefaultProjectOnly = &w.DefaultProjectOnly
 		}
 		if environment, ok := hostEnvironments[w.Environment]; ok {
 			worker.Environment = &environment
@@ -115,32 +115,32 @@ func (a *API) GetWorkers(ctx context.Context, _ api.GetWorkersRequestObject) (ap
 	}, nil
 }
 
-// runningTaskNamespaces returns the name of each namespace the caller can see,
-// by the namespace ID that a running task records for it, or nil while
-// namespaces are off.
-func (a *API) runningTaskNamespaces(ctx context.Context) (map[string]string, error) {
-	if !a.NamespacesEnabled() {
+// runningTaskProjects returns the name of each project the caller can see,
+// by the project ID that a running task records for it, or nil while
+// projects are off.
+func (a *API) runningTaskProjects(ctx context.Context) (map[string]string, error) {
+	if !a.ProjectsEnabled() {
 		return nil, nil
 	}
-	user, err := a.namespaceCaller(ctx)
+	user, err := a.projectCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	visible, err := a.namespaceRequests.List(ctx, user)
+	visible, err := a.projectRequests.List(ctx, user)
 	if err != nil {
 		return nil, err
 	}
 	names := make(map[string]string, len(visible))
 	for _, access := range visible {
-		names[queuedNamespaceID(access.Namespace)] = access.Namespace.Name
+		names[queuedProjectID(access.Project)] = access.Project.Name
 	}
 	return names, nil
 }
 
 // transformRunningTasks converts proto running tasks to API running tasks.
-// With namespaces, the name of each task's namespace, it names that namespace and
-// leaves out the tasks of the namespaces missing from it.
-func transformRunningTasks(tasks []*coordinatorv1.RunningTask, namespaces map[string]string) []api.RunningTask {
+// With projects, the name of each task's project, it names that project and
+// leaves out the tasks of the projects missing from it.
+func transformRunningTasks(tasks []*coordinatorv1.RunningTask, projects map[string]string) []api.RunningTask {
 	result := make([]api.RunningTask, 0, len(tasks))
 	for _, task := range tasks {
 		item := api.RunningTask{
@@ -152,12 +152,12 @@ func transformRunningTasks(tasks []*coordinatorv1.RunningTask, namespaces map[st
 			ParentDagRunName: &task.ParentDagRunName,
 			ParentDagRunId:   &task.ParentDagRunId,
 		}
-		if namespaces != nil {
-			name, ok := namespaces[task.GetNamespace().GetNamespaceId()]
+		if projects != nil {
+			name, ok := projects[task.GetProject().GetProjectId()]
 			if !ok {
 				continue
 			}
-			item.Namespace = &name
+			item.Project = &name
 		}
 		result = append(result, item)
 	}

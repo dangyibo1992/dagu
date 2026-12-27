@@ -55,6 +55,26 @@ describe('computeReferenceHover', () => {
     expect(hover?.lines[1]).toBe('Parameters');
   });
 
+  it('warns about model output in shell fields only', () => {
+    const scope: ReferenceScope = {
+      ...scopeHttpJq,
+      steps: scopeHttpJq.steps.map((step) => ({
+        ...step,
+        outputs: step.outputs.map((output) => ({
+          ...output,
+          modelOutput: true,
+        })),
+      })),
+    };
+    const command = yamlHttpJq.replace('      data: ', '    run: echo ');
+    const hover = (text: string) =>
+      computeReferenceHover(text, at(text, '${steps.fetch.outputs.body}', 4), {
+        scope,
+      })?.lines.join(' ');
+    expect(hover(command)).toContain('Pass it through env');
+    expect(hover(yamlHttpJq)).not.toContain('Pass it through env');
+  });
+
   it('flags a step output that this step cannot use', () => {
     const text = yamlHttpJq.replace(
       '${params.API_URL}',

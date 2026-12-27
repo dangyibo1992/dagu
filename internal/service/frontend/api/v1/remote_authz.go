@@ -49,7 +49,7 @@ var errRemoteNodeOperationUnavailable = &Error{
 // remoteNodeOperationAccess mirrors the permission each local handler
 // enforces, keyed by OpenAPI operation ID.
 var remoteNodeOperationAccess = map[string]remoteNodeAccess{
-	// Reads that every signed-in user can make locally.
+	// Reads available to any server-wide role.
 	"ListArtifacts":                   remoteNodeAccessRead,
 	"GetCurrentUser":                  remoteNodeAccessRead,
 	"ListCalendars":                   remoteNodeAccessRead,
@@ -57,7 +57,6 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"PreviewCalendar":                 remoteNodeAccessRead,
 	"GetDAGRunActivity":               remoteNodeAccessRead,
 	"GetDAGListActivity":              remoteNodeAccessRead,
-	"GetDAGListMissedSlots":           remoteNodeAccessRead,
 	"GetDAGRunChanges":                remoteNodeAccessRead,
 	"GetDAGRunNotices":                remoteNodeAccessRead,
 	"ListDAGRuns":                     remoteNodeAccessRead,
@@ -106,7 +105,6 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"GetAllDAGLabels":                 remoteNodeAccessRead,
 	"SearchDAGs":                      remoteNodeAccessRead,
 	"GetAllDAGTags":                   remoteNodeAccessRead,
-	"ValidateDAGSpec":                 remoteNodeAccessRead,
 	"GetDAGDetails":                   remoteNodeAccessRead,
 	"GetDAGMissedSlots":               remoteNodeAccessRead,
 	"GetDAGDAGRunHistory":             remoteNodeAccessRead,
@@ -187,8 +185,8 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 
 	// Changes to DAGs, calendars, skills, Wiki pages, and Git sync, which need
 	// write permission.
-	// A namespace delete removes the namespace's DAG directory.
-	"DeleteNamespace":          remoteNodeAccessAdminWrite,
+	// A project delete removes the project's DAG directory.
+	"DeleteProject":            remoteNodeAccessAdminWrite,
 	"CreateCalendar":           remoteNodeAccessWrite,
 	"DeleteCalendar":           remoteNodeAccessWrite,
 	"UpdateCalendar":           remoteNodeAccessWrite,
@@ -197,6 +195,7 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"DeleteDAG":                remoteNodeAccessWrite,
 	"RenameDAG":                remoteNodeAccessWrite,
 	"UpdateDAGSpec":            remoteNodeAccessWrite,
+	"ValidateDAGSpec":          remoteNodeAccessWrite,
 	"SyncCleanup":              remoteNodeAccessWrite,
 	"SyncDeleteBatch":          remoteNodeAccessWrite,
 	"SyncDeleteMissing":        remoteNodeAccessWrite,
@@ -248,15 +247,15 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 
 	// Endpoints that act on the stored credential itself or authenticate by
 	// other means.
-	"ChangePassword":          remoteNodeAccessDenied,
-	"Login":                   remoteNodeAccessDenied,
-	"Setup":                   remoteNodeAccessDenied,
-	"DesktopSetup":            remoteNodeAccessDenied,
-	"DesktopBind":             remoteNodeAccessDenied,
-	"DesktopAdministrators":   remoteNodeAccessDenied,
-	"GetMetrics":              remoteNodeAccessDenied,
-	"TriggerWebhook":          remoteNodeAccessDenied,
-	"TriggerNamespaceWebhook": remoteNodeAccessDenied,
+	"ChangePassword":        remoteNodeAccessDenied,
+	"Login":                 remoteNodeAccessDenied,
+	"Setup":                 remoteNodeAccessDenied,
+	"DesktopSetup":          remoteNodeAccessDenied,
+	"DesktopBind":           remoteNodeAccessDenied,
+	"DesktopAdministrators": remoteNodeAccessDenied,
+	"GetMetrics":            remoteNodeAccessDenied,
+	"TriggerWebhook":        remoteNodeAccessDenied,
+	"TriggerProjectWebhook": remoteNodeAccessDenied,
 
 	// Node inventories, host key trust, and node connection tests, which
 	// remote nodes do not support.
@@ -582,7 +581,9 @@ func (a *API) requireRemoteNodeAccess(ctx context.Context, access remoteNodeAcce
 func (access remoteNodeAccess) allows(role auth.Role) bool {
 	switch access {
 	case remoteNodeAccessRead:
-		return true
+		// Project grants identify local projects only. The remote node
+		// uses its own credentials, even for a project of the same name.
+		return role.Valid()
 	case remoteNodeAccessExecute:
 		return role.CanExecute()
 	case remoteNodeAccessWrite, remoteNodeAccessWriteAndRun, remoteNodeAccessDeveloper:

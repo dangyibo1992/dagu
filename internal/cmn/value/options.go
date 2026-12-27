@@ -25,6 +25,10 @@ type options struct {
 	// the command interpreter that parses the result.
 	QuotedRefStyle quotedRefStyle
 
+	// ResolvedInput marks the input as the result of an earlier evaluation, so
+	// a secret in it is data as an inserted one is.
+	ResolvedInput bool
+
 	// NoExpansion skips all expansion and returns the input unchanged.
 	// Used by executors like template that treat the script body as a
 	// literal template, not a shell expression.
@@ -98,12 +102,6 @@ func withoutSubstitute() option {
 	}
 }
 
-func withoutShellCommandSubstitution() option {
-	return func(opts *options) {
-		opts.SubstituteShellCommand = false
-	}
-}
-
 func withShellCommandSubstitution() option {
 	return func(opts *options) {
 		opts.SubstituteShellCommand = true
@@ -114,6 +112,12 @@ func withShellCommandSubstitution() option {
 func withoutDollarEscape() option {
 	return func(opts *options) {
 		opts.EscapeDollar = false
+	}
+}
+
+func withResolvedInput() option {
+	return func(opts *options) {
+		opts.ResolvedInput = true
 	}
 }
 

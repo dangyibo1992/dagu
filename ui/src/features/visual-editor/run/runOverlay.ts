@@ -4,6 +4,7 @@
 import { NodeStatus, type components } from '@/api/v1/schema';
 import type { RunOverlay, StepRunState } from '../contracts';
 import { outputsFromRunId, runInputProvenance } from './inputProvenance';
+import { isRunActive } from './stepRunInfo';
 
 type DAGRunDetails = components['schemas']['DAGRunDetails'];
 type Node = components['schemas']['Node'];
@@ -42,6 +43,21 @@ function toState(node: Node): StepRunState {
 export function buildRunOverlay(details?: DAGRunDetails): RunOverlay {
   const overlay: RunOverlay = {};
   if (!details) return overlay;
+  const {
+    name: dagName,
+    dagRunId,
+    attemptId,
+    rootDAGRunName,
+    rootDAGRunId,
+  } = details;
+  const run = {
+    name: dagName,
+    dagRunId,
+    attemptId,
+    rootDAGRunName,
+    rootDAGRunId,
+  };
+  const active = isRunActive(details);
   const reused = runInputProvenance(details);
   // A run that took outputs from a source run: a step that it skipped without
   // carrying any is a step that the source could not give. The server writes
@@ -61,6 +77,9 @@ export function buildRunOverlay(details?: DAGRunDetails): RunOverlay {
     const name = node?.step?.name;
     if (!node || !name) continue;
     const state = toState(node);
+    if (active && node.status === NodeStatus.Running && node.progressRevision) {
+      state.progress = { run, stepName: name, revision: node.progressRevision };
+    }
     const source = reused.get(name);
     if (source) state.reused = source;
     else if (sourceRunId !== null && node.status === NodeStatus.Skipped) {

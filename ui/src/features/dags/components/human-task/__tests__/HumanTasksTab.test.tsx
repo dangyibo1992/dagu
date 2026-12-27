@@ -24,6 +24,7 @@ import { HumanTasksTab } from '../HumanTasksTab';
 const runExecutingNotice =
   'This DAG-run is queued or running. Open tasks become editable once it is waiting.';
 const postMock = vi.hoisted(() => vi.fn());
+const showErrorMock = vi.hoisted(() => vi.fn());
 const artifactPreviewMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/hooks/api', () => ({
@@ -32,6 +33,10 @@ vi.mock('@/hooks/api', () => ({
 
 vi.mock('@/contexts/AuthContext', () => ({
   useCanExecuteForWorkspace: vi.fn(),
+}));
+
+vi.mock('@/components/ui/error-modal', () => ({
+  useErrorModal: () => ({ showError: showErrorMock }),
 }));
 
 vi.mock('@/contexts/RemoteNodeContext', () => ({
@@ -269,7 +274,7 @@ describe('HumanTasksTab', () => {
               dagRunId: 'run-1',
               stepId: 'review',
             },
-            query: { remoteNode: 'worker-a' },
+            query: { remoteNode: 'worker-a', expectedIteration: 0 },
           },
           body: {},
         }
@@ -387,6 +392,20 @@ describe('HumanTasksTab', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it('binds completion to the reviewed attempt and project', async () => {
+    const run = humanTaskRun();
+    run.attemptId = 'attempt-1';
+    run.approvalProjectId = 'project-1';
+    run.waitingBundleDigest = 'b'.repeat(64);
+    render(<HumanTasksTab dagRun={run} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Complete task' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledOnce());
+    expect(postMock.mock.calls[0]?.[1].params.query).toMatchObject({
+      expectedAttemptId: 'attempt-1',
+      expectedProjectId: 'project-1',
+      expectedBundleDigest: 'b'.repeat(64),
+    });
+  });
   it('refreshes the run after a completion transport failure', async () => {
     postMock.mockRejectedValueOnce(new Error('Network unavailable'));
     const onChanged = vi.fn();
@@ -394,7 +413,10 @@ describe('HumanTasksTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Complete task' }));
 
-    expect(await screen.findByText('Network unavailable')).toBeVisible();
+    expect(await screen.findByText(/Decision not confirmed/)).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Complete task' })
+    ).toBeDisabled();
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -489,6 +511,30 @@ describe('HumanTasksTab', () => {
     rerender(<HumanTasksTab dagRun={waitingRun} onChanged={vi.fn()} />);
 
     expect(screen.queryByText(/is not waiting/)).not.toBeInTheDocument();
+  });
+
+  it('reports a stale completion even when refreshing removes the card', async () => {
+    const message = 'Review changed';
+    postMock.mockResolvedValueOnce({
+      error: { message },
+      response: { status: 409 },
+    });
+    const onChanged = vi.fn();
+    const run = humanTaskRun();
+    run.nodes![0]!.approvalIteration = 2;
+    render(<HumanTasksTab dagRun={run} onChanged={onChanged} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Complete task' }));
+    await waitFor(() =>
+      expect(showErrorMock).toHaveBeenCalledWith(
+        'Failed to complete the human task.',
+        message
+      )
+    );
+    expect(postMock.mock.calls[0]?.[1].params.query).toEqual({
+      remoteNode: 'worker-a',
+      expectedIteration: 2,
+    });
+    expect(onChanged).toHaveBeenCalledOnce();
   });
 
   it('disables mutations without workspace execute permission', () => {
@@ -919,7 +965,7 @@ describe('HumanTasksTab step filter', () => {
         {
           params: {
             path: { name: 'deploy', dagRunId: 'run-1', stepId: 'signoff' },
-            query: { remoteNode: 'worker-a' },
+            query: { remoteNode: 'worker-a', expectedIteration: 0 },
           },
           body: {},
         }

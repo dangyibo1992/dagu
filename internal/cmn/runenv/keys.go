@@ -103,14 +103,9 @@ const (
 	// EnvKeyParallelItem carries parallel child-run identity into subprocesses.
 	EnvKeyParallelItem = "DAGU_PARALLEL_ITEM"
 
-	// EnvKeyNamespace names the namespace a dagu command addresses when it has
-	// no --namespace flag. Dagu sets it for each step of a run on the server
-	// while namespaces are on.
-	EnvKeyNamespace = "DAGU_NAMESPACE"
-
-	// EnvKeyProject is the deprecated name of EnvKeyNamespace. Dagu sets it
-	// beside EnvKeyNamespace, and a dagu command reads it when
-	// EnvKeyNamespace is unset, until v3.1.
+	// EnvKeyProject names the project a dagu command addresses when it has
+	// no --project flag. Dagu sets it for each step of a run on the server
+	// while projects are on.
 	EnvKeyProject = "DAGU_PROJECT"
 )
 

@@ -35,7 +35,7 @@ describe('McpToolField', () => {
     renderMcpCall({ connection: 'tracker' });
 
     expect(rowTexts(openTools())).toEqual([
-      'create_issueDestructiveCreate an issue in a namespace.',
+      'create_issueDestructiveCreate an issue in a project.',
       'list_issuesRead onlyList the open issues.',
       'ping',
     ]);

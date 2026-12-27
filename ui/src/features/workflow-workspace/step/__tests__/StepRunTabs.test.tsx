@@ -50,6 +50,7 @@ vi.mock('../../dock/tabs', async () => {
       timeline: body('timeline'),
       history: body('history'),
       outputs: body('outputs'),
+      progress: body('progress'),
       actions: actual.ActionsTab,
       agent: actual.AgentTab,
     },
@@ -263,6 +264,29 @@ describe('StepRunTabs with a run', () => {
 });
 
 describe('StepRunTabs with the selected run', () => {
+  it('offers progress for an enabled step with no reports', () => {
+    const merge = node('merge', NodeStatus.Running, { progressEnabled: true });
+    setup('r2', selected(run('r2', [merge])));
+    expect(screen.getByRole('tab', { name: 'Progress' })).toBeVisible();
+  });
+
+  it('offers progress for the selected step via keyboard and can return to its log', () => {
+    const merge = node('merge', NodeStatus.Running, { progressRevision: 'v1' });
+    setup('r2', selected(run('r2', [merge])));
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Log' }), {
+      key: 'ArrowRight',
+    });
+    expect(screen.getByRole('tab', { name: 'Progress' })).toHaveFocus();
+    expect(screen.getByTestId('body-progress')).toBeVisible();
+    const props = h.bodies[h.bodies.length - 1] as {
+      step: string;
+      selectTab: (tab: string) => void;
+    };
+    expect(props.step).toBe('merge');
+    act(() => props.selectTab('log'));
+    expect(screen.getByTestId('body-log')).toBeVisible();
+  });
+
   // A pick in the History of the selected run selects a run that this view
   // then shows, so the History may open the Log tab of this strip.
   it('lets the History select a tab of the strip', () => {

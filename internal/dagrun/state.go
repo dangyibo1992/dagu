@@ -21,13 +21,13 @@ const (
 	StateScopeDAG StateScope = "dag"
 	// StateScopeRootDAG stores state under the root DAG name for nested runs.
 	StateScopeRootDAG StateScope = "root_dag"
-	// StateScopeGlobal stores state in a process-wide store.
+	// StateScopeGlobal stores state in a process-wide namespace.
 	StateScopeGlobal StateScope = "global"
-	// StateScopeCustom stores state in an explicitly named store.
+	// StateScopeCustom stores state in an explicitly provided namespace.
 	StateScopeCustom StateScope = "custom"
 
-	// DefaultGlobalStateStore names the store of global state that names none.
-	DefaultGlobalStateStore = "_"
+	// DefaultGlobalStateNamespace is used when global state does not need a user namespace.
+	DefaultGlobalStateNamespace = "_"
 	// MaxStateValueBytes is the maximum normalized JSON payload size for one state entry.
 	MaxStateValueBytes = 1 << 20
 )
@@ -40,16 +40,14 @@ var (
 	ErrStateValueTooLarge = errors.New("dag state: value too large")
 )
 
-// StateScope identifies how a state entry's store is chosen.
+// StateScope identifies the namespace strategy for a state entry.
 type StateScope string
 
-// StateRef identifies one persistent DAG state entry: a key in the named
-// store of a scope.
+// StateRef identifies one persistent DAG state entry.
 type StateRef struct {
-	Scope StateScope `json:"scope"`
-	// Store keeps the JSON key namespace, which stored entries use.
-	Store string `json:"namespace"`
-	Key   string `json:"key"`
+	Scope     StateScope `json:"scope"`
+	Namespace string     `json:"namespace"`
+	Key       string     `json:"key"`
 }
 
 // StateUpdateSource records the DAG run and step that last updated an entry.
@@ -78,10 +76,10 @@ type StatePutOptions struct {
 	UpdatedBy       *StateUpdateSource
 }
 
-// StateListOptions filters state entries by scope, store, and key prefix.
+// StateListOptions filters state entries by scope, namespace, and key prefix.
 type StateListOptions struct {
 	Scope     StateScope
-	Store     string
+	Namespace string
 	KeyPrefix string
 	Limit     int
 }
@@ -91,7 +89,7 @@ func (o StateListOptions) Validate() error {
 	if !o.Scope.Valid() {
 		return fmt.Errorf("%w: unsupported scope %q", ErrInvalidStateRef, o.Scope)
 	}
-	if err := validateStatePathPart("store", o.Store); err != nil {
+	if err := validateStatePathPart("namespace", o.Namespace); err != nil {
 		return err
 	}
 	if o.Limit < 0 {
@@ -116,7 +114,7 @@ func (r StateRef) Validate() error {
 	if !r.Scope.Valid() {
 		return fmt.Errorf("%w: unsupported scope %q", ErrInvalidStateRef, r.Scope)
 	}
-	if err := validateStatePathPart("store", r.Store); err != nil {
+	if err := validateStatePathPart("namespace", r.Namespace); err != nil {
 		return err
 	}
 	return validateStateKey("key", r.Key)

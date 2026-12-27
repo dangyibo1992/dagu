@@ -33,6 +33,26 @@ async function setup(readOnly = false) {
 }
 
 describe('StepYamlSection', () => {
+  it('checks the draft without applying it and clears feedback on edit', async () => {
+    const { onEdit, type } = await setup();
+    const check = screen.getByRole('button', { name: 'Check step YAML' });
+    type('name: [');
+    fireEvent.click(check);
+    expect(screen.getByRole('alert')).toBeVisible();
+    type('name: fetch\nrun: echo ok');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(check);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'YAML syntax is valid'
+    );
+    expect(screen.getByText('Not applied yet')).toBeVisible();
+    type('name: fetch\nrun: echo test');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.queryByText('Not applied yet')).toBeNull();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it('completes references in the YAML of the step', async () => {
     completionProviders.length = 0;
     await setup();

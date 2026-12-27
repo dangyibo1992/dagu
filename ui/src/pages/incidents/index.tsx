@@ -31,7 +31,7 @@ import { Switch } from '@/components/ui/switch';
 import Title from '@/components/ui/title';
 import { useSimpleToast } from '@/components/ui/simple-toast';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { useNamespaceLabel } from '@/contexts/NamespaceContext';
+import { useProjectLabel } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { WorkspaceKind, workspaceNameForSelection } from '@/lib/workspace';
 import { IncidentPolicyScope, IncidentProviderType } from '@/api/v1/schema';
@@ -99,7 +99,7 @@ function IncidentHomeLinks({
 
 export default function IncidentsPage(): ReactElement {
   const { setTitle } = useContext(AppBarContext);
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
 
   useEffect(() => {
     setTitle('Incidents');
@@ -120,8 +120,8 @@ export default function IncidentsPage(): ReactElement {
           {
             to: '/incident-policies',
             label: 'Routing',
-            description: namespaceLabel
-              ? 'Choose where incidents of the selected namespace go.'
+            description: projectLabel
+              ? 'Choose where incidents of the selected project go.'
               : 'Choose where Global and workspace incidents go.',
           },
         ]}
@@ -171,7 +171,7 @@ function IncidentSectionTabs({
 }
 
 function ProvidersHeader({ onAdd }: { onAdd: () => void }): ReactElement {
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -182,8 +182,8 @@ function ProvidersHeader({ onAdd }: { onAdd: () => void }): ReactElement {
           <p className="text-sm text-muted-foreground">
             <I18nText
               text={
-                namespaceLabel
-                  ? 'Connections are configured once, then selected by namespace or workflow incident routing.'
+                projectLabel
+                  ? 'Connections are configured once, then selected by project or workflow incident routing.'
                   : 'Connections are configured once, then selected by Global, workspace, or workflow incident routing.'
               }
             />
@@ -619,11 +619,11 @@ export function IncidentProvidersPage(): ReactElement {
 type ScopeKey = 'global' | 'workspace';
 
 function PoliciesHeader({
-  namespaceLabel,
+  projectLabel,
   saving,
   onSave,
 }: {
-  namespaceLabel: string;
+  projectLabel: string;
   saving: boolean;
   onSave: () => void;
 }): ReactElement {
@@ -637,8 +637,8 @@ function PoliciesHeader({
           <p className="text-sm text-muted-foreground">
             <I18nText
               text={
-                namespaceLabel
-                  ? 'Effective order is workflow, then namespace.'
+                projectLabel
+                  ? 'Effective order is workflow, then project.'
                   : 'Effective order is workflow, workspace, then Global.'
               }
             />
@@ -661,16 +661,16 @@ function PoliciesHeader({
 function ScopeSelector({
   activeScope,
   workspaceName,
-  namespaceLabel,
+  projectLabel,
   globalDraft,
   workspaceDraft,
   onChange,
 }: {
   activeScope: ScopeKey;
   workspaceName: string;
-  // Names the selected namespace while namespaces are on, whose routing stands
+  // Names the selected project while projects are on, whose routing stands
   // in for Global routing and has no workspace layer.
-  namespaceLabel: string;
+  projectLabel: string;
   globalDraft: DraftIncidentPolicySet;
   workspaceDraft: DraftIncidentPolicySet;
   onChange: (scope: ScopeKey) => void;
@@ -695,10 +695,10 @@ function ScopeSelector({
         >
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-foreground">
-              {namespaceLabel ? (
+              {projectLabel ? (
                 <I18nText
-                  text={'{namespace} namespace'}
-                  values={{ namespace: namespaceLabel }}
+                  text={'{project} project'}
+                  values={{ project: projectLabel }}
                 />
               ) : (
                 <I18nText text={'Global'} />
@@ -722,7 +722,7 @@ function ScopeSelector({
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
             <I18nText
               text={
-                namespaceLabel
+                projectLabel
                   ? 'Default route for workflows without workflow overrides.'
                   : 'Default route for workflows without workspace or workflow overrides.'
               }
@@ -730,7 +730,7 @@ function ScopeSelector({
           </p>
         </button>
 
-        {!namespaceLabel && (
+        {!projectLabel && (
           <button
             type="button"
             onClick={() => canUseWorkspace && onChange('workspace')}
@@ -787,7 +787,7 @@ export function IncidentPoliciesPage(): ReactElement {
   const client = useClient();
   const { showToast } = useSimpleToast();
   const { ts } = useI18n();
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
   const selectedWorkspaceName = workspaceNameForSelection(
     appBarContext.workspaceSelection
   );
@@ -942,7 +942,7 @@ export function IncidentPoliciesPage(): ReactElement {
   return (
     <div className="flex h-full min-h-0 flex-col gap-5 overflow-auto">
       <PoliciesHeader
-        namespaceLabel={namespaceLabel}
+        projectLabel={projectLabel}
         saving={saving}
         onSave={savePolicies}
       />
@@ -980,7 +980,7 @@ export function IncidentPoliciesPage(): ReactElement {
       <ScopeSelector
         activeScope={activeScope}
         workspaceName={selectedWorkspaceName}
-        namespaceLabel={namespaceLabel}
+        projectLabel={projectLabel}
         globalDraft={globalDraft}
         workspaceDraft={workspaceDraft}
         onChange={setActiveScope}
@@ -993,14 +993,14 @@ export function IncidentPoliciesPage(): ReactElement {
         inheritTitle={
           activeScope === 'workspace'
             ? 'Workspace'
-            : namespaceLabel
-              ? ts('{namespace} namespace', { namespace: namespaceLabel })
+            : projectLabel
+              ? ts('{project} project', { project: projectLabel })
               : 'Global'
         }
         inheritDescription={
           activeScope === 'workspace'
             ? 'Use Global routing, turn incidents off, or choose workspace connections.'
-            : namespaceLabel
+            : projectLabel
               ? 'Default routing for DAGs without a DAG override.'
               : 'Default routing for DAGs without a workspace or DAG override.'
         }

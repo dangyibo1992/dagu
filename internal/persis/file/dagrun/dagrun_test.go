@@ -696,6 +696,8 @@ func TestDAGRunRemove(t *testing.T) {
 		require.NoError(t, os.MkdirAll(nodeRunsDir, 0750))
 		repeatCheckDir := filepath.Join(attemptLogDir, logpath.RepeatCheckDirName)
 		require.NoError(t, os.MkdirAll(repeatCheckDir, 0750))
+		progressDir := filepath.Join(attemptLogDir, logpath.StepProgressDirName)
+		require.NoError(t, os.MkdirAll(progressDir, 0750))
 
 		stepLog := filepath.Join(attemptLogDir, "each.out")
 		bodyLogs := []string{
@@ -704,6 +706,8 @@ func TestDAGRunRemove(t *testing.T) {
 			filepath.Join(nestedLogDir, "inner.out"),
 			filepath.Join(nodeRunsDir, logpath.NodeRunsFile),
 			filepath.Join(repeatCheckDir, "each.check"),
+			filepath.Join(progressDir, "each.out.json"),
+			filepath.Join(progressDir, "each.out.1.json"),
 		}
 		for _, logFile := range append([]string{stepLog}, bodyLogs...) {
 			require.NoError(t, os.WriteFile(logFile, []byte("log"), 0600))
@@ -734,6 +738,7 @@ func TestDAGRunRemove(t *testing.T) {
 		assert.NoDirExists(t, foreachLogDir)
 		assert.NoDirExists(t, nodeRunsDir)
 		assert.NoDirExists(t, repeatCheckDir)
+		assert.NoDirExists(t, progressDir)
 		assert.NoDirExists(t, attemptLogDir)
 		assert.NoDirExists(t, dagRunLogDir)
 	})

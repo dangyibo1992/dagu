@@ -2,9 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Check, ListChecks, Play, Target, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ListChecks,
+  Play,
+  Target,
+  X,
+} from 'lucide-react';
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -82,6 +90,8 @@ export interface StepRunChoice {
   busy?: boolean;
   /** The reason that the choice is disabled. */
   title?: string;
+  /** What runs or is reused when choosing this action. */
+  scope?: string;
 }
 
 const CHOICE_ICON = { only: Target, changed: ListChecks, run: Play } as const;
@@ -110,6 +120,8 @@ export function StepRunConfirmDialog({
   children: ReactNode;
 }): ReactElement {
   const { ts } = useI18n();
+  const scopeId = useId();
+  const hasScope = choices.some((choice) => choice.scope);
   const content = useRef<HTMLDivElement>(null);
   // The button that this dialog focused last. The focus follows the primary
   // choice while it is still there; a user who moved it keeps it.
@@ -150,30 +162,48 @@ export function StepRunConfirmDialog({
             focusPrimary();
           }}
           className={cn(
-            'fixed left-1/2 top-1/2 grid w-full max-w-[500px] -translate-x-1/2 -translate-y-1/2 gap-4 border border-border bg-card p-6 shadow-lg focus:outline-none sm:rounded-xl',
+            'fixed left-1/2 top-1/2 flex max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-border bg-card shadow-lg focus:outline-none',
+            hasScope ? 'max-w-2xl' : 'max-w-lg',
             Z.dialog
           )}
         >
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+          <DialogHeader className="shrink-0 border-b px-4 py-3 text-left sm:px-5">
+            <DialogTitle className="flex items-center gap-2">
+              <Play className="size-4" aria-hidden />
+              {title}
+            </DialogTitle>
             <DialogDescription className="sr-only">
               {ts('Confirm the requested action.')}
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">{children}</div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onCancel}>
+          <div className="min-h-24 overflow-y-auto px-4 py-4 [overflow-wrap:anywhere] sm:px-5">
+            {children}
+          </div>
+          <DialogFooter className="shrink-0 gap-2 border-t bg-muted/30 p-3 sm:items-start sm:space-x-0">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onCancel}
+              className="h-auto min-h-9 px-3 py-1.5"
+            >
               <X className="h-4 w-4" aria-hidden="true" />
               {ts('Cancel')}
             </Button>
             {choices.map((choice) => {
               const isPrimary = choice.id === primary;
               const Icon = isPrimary ? Check : CHOICE_ICON[choice.id];
+              const description = choice.title ?? choice.scope;
+              const descriptionId = `${scopeId}-${choice.id}`;
               const button = (
                 <Button
                   key={choice.id}
                   type="button"
                   variant={isPrimary ? 'primary' : 'outline'}
+                  className={cn(
+                    'h-auto min-h-9 whitespace-normal px-3 py-1.5 [overflow-wrap:anywhere]',
+                    description && 'w-full sm:px-2'
+                  )}
+                  aria-describedby={description ? descriptionId : undefined}
                   data-testid={`step-run-${choice.id}`}
                   {...(isPrimary ? { 'data-confirm': '' } : {})}
                   disabled={choice.disabled}
@@ -189,9 +219,22 @@ export function StepRunConfirmDialog({
               );
               // A disabled button gets no pointer events: its reason sits on
               // a wrapper.
-              return choice.title ? (
-                <span key={choice.id} title={choice.title}>
+              return description ? (
+                <span
+                  key={choice.id}
+                  title={choice.title}
+                  className={cn(
+                    'grid min-w-0 items-center gap-x-2 gap-y-1 sm:flex-1 sm:grid-cols-1',
+                    choices.length === 1 ? 'sm:max-w-[50%]' : 'grid-cols-2'
+                  )}
+                >
                   {button}
+                  <span
+                    id={descriptionId}
+                    className="text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere] sm:text-center"
+                  >
+                    {description}
+                  </span>
                 </span>
               ) : (
                 button
@@ -490,6 +533,10 @@ export function StepRunReuseDialog({
     choices.push({
       id: 'only',
       label: ts('Step only'),
+      scope:
+        source !== null || covered > 0
+          ? ts('Reuse available outputs')
+          : ts('Skip upstream steps'),
       onSelect: pick('only'),
       disabled: wait !== undefined,
       busy: wait !== undefined,
@@ -500,10 +547,18 @@ export function StepRunReuseDialog({
     choices.push({
       id: 'changed',
       label: keptNow.length > 0 ? ts('Selected steps') : ts('Changed steps'),
+      scope: ts('Target + {count} checked', { count: plan.changed.length - 1 }),
       onSelect: pick('changed'),
     });
   }
-  choices.push({ id: 'run', label: ts('Run'), onSelect: pick('run') });
+  choices.push({
+    id: 'run',
+    label: ts('Run'),
+    scope: ts('Target + all upstream ({count})', {
+      count: plan.full.length - 1,
+    }),
+    onSelect: pick('run'),
+  });
 
   // The nouns of the changes, with the names of the changed parameters.
   const changeList = (
@@ -704,6 +759,16 @@ export function StepRunReuseDialog({
       onCancel={onCancel}
     >
       <div className="space-y-3 text-sm">
+        <div className="flex items-center gap-2" data-testid="run-step-target">
+          <Target
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <span className="shrink-0 text-muted-foreground">
+            {ts('Target step')}
+          </span>
+          <bdi className="min-w-0 font-mono font-semibold">{step}</bdi>
+        </div>
         {refused.length > 0 ? (
           <div data-testid="run-step-refused" className="text-warning">
             <p>
@@ -807,35 +872,50 @@ export function StepRunReuseDialog({
             )}
           </p>
         ) : null}
-        <ul
-          data-testid="run-steps-list"
-          className="max-h-40 space-y-1 overflow-y-auto"
-        >
-          {previous.map((name) => (
-            <li
-              key={name}
-              data-testid="run-step-item"
-              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
-            >
-              <span
-                aria-hidden="true"
-                className={cn('size-1.5 shrink-0 rounded-full', dot(name))}
-              />
-              <span className="min-w-0 truncate">{name}</span>
-              {mark(name)}
-              {!loading && hasChanged && redo.includes(name) ? (
-                <label className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-                  <Checkbox
-                    data-testid="run-step-rerun"
-                    checked={!kept.has(name)}
-                    onCheckedChange={(value) => keep(name, value === true)}
-                  />
-                  {ts('rerun')}
-                </label>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+        <section className="overflow-hidden rounded-md border">
+          <h3 className="flex items-center gap-2 border-b bg-muted/40 px-3 py-2 text-xs font-medium">
+            <ListChecks aria-hidden className="size-4 text-muted-foreground" />
+            {ts('Upstream steps')}
+            <span className="ml-auto font-mono tabular-nums">
+              {previous.length}
+            </span>
+          </h3>
+          <ul
+            data-testid="run-steps-list"
+            className="max-h-48 divide-y overflow-y-auto text-xs"
+          >
+            {previous.map((name) => (
+              <li
+                key={name}
+                data-testid="run-step-item"
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('size-1.5 shrink-0 rounded-full', dot(name))}
+                />
+                <bdi className="min-w-0 font-mono font-medium">{name}</bdi>
+                {mark(name)}
+                {!loading && hasChanged && redo.includes(name) ? (
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5">
+                    <Checkbox
+                      data-testid="run-step-rerun"
+                      aria-label={`${ts('rerun')} · ${name}`}
+                      checked={!kept.has(name)}
+                      onCheckedChange={(value) => keep(name, value === true)}
+                    />
+                    {ts('rerun')}
+                  </label>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+        {hasChanged && !loading && keptNow.length > 0 && (
+          <p className="text-xs text-muted-foreground" role="status">
+            {ts('Unchecked steps keep their earlier outputs if available.')}
+          </p>
+        )}
         {offersOnly && !loading && stale.length > 0 ? (
           <p data-testid="run-step-consent" className="text-muted-foreground">
             {ts(
@@ -843,11 +923,21 @@ export function StepRunReuseDialog({
             )}
           </p>
         ) : null}
-        {unsaved ? (
-          <p className="text-muted-foreground">
-            {ts('The step runs from the unsaved editor text.')}
-          </p>
-        ) : null}
+        <div className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2 text-xs leading-5">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <div>
+            <p>
+              {ts(
+                'These commands run for real and may change external systems.'
+              )}
+            </p>
+            {unsaved && (
+              <p className="font-medium">
+                {ts('The step runs from the unsaved editor text.')}
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </StepRunConfirmDialog>
   );
@@ -933,7 +1023,7 @@ function ProfileLine({
         ? NO_PROFILE
         : choice;
   return (
-    <div className="flex items-center gap-2 text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
       <span>{ts('Runtime profile')}</span>
       <Select
         value={value}
@@ -949,7 +1039,8 @@ function ProfileLine({
       >
         <SelectTrigger
           data-testid="run-step-profile-picker"
-          className="h-7 w-auto min-w-40 px-2 py-1"
+          aria-label={ts('Runtime profile')}
+          className="h-8 w-auto min-w-[min(10rem,100%)] max-w-full px-2 py-1"
         >
           <SelectValue />
         </SelectTrigger>
@@ -1027,6 +1118,7 @@ function SourceLine({
     >
       <span>{ts('Inputs from')}</span>
       <RunSourcePicker
+        className="h-8 px-2 text-foreground"
         options={options}
         selectedId={reuse.selectedOptionId}
         onSelect={reuse.choose}

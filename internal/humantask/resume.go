@@ -25,6 +25,9 @@ func (s *Service) Resume(ctx context.Context, dagName, dagRunID string) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	if err := s.checkReview(target, target.status); err != nil {
+		return Result{}, err
+	}
 	nodes := target.status.Nodes
 	if target.status.Status != ir.Waiting {
 		if !hasCompletedHumanTask(nodes) && !hasPendingPushBack(nodes) {

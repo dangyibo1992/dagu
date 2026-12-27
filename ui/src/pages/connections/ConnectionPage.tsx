@@ -17,13 +17,14 @@ import { Button } from '@/components/ui/button';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import Title from '@/components/ui/title';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { useNamespaceLabel, useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjectLabel, useProjects } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
 import { useI18n } from '@/i18n/I18nProvider';
-import dayjs from '@/lib/dayjs';
 import { isNotFoundQueryError } from '@/lib/queryErrors';
 import {
+  ArrowLeft,
+  CircleAlert,
   KeyRound,
   ListRestart,
   Loader2,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import React, { useContext, useEffect, useState } from 'react';
 import {
+  Link,
   useLocation,
   useNavigate,
   useParams,
@@ -91,7 +93,7 @@ export default function ConnectionPage(): React.ReactElement {
 function ConnectionDetails(): React.ReactElement {
   const { name = '' } = useParams();
   const [searchParams] = useSearchParams();
-  const { enabled: namespacesEnabled } = useNamespaces();
+  const { enabled: projectsEnabled, project } = useProjects();
   const workspace = useConnectionWorkspace(searchParams.get('workspace'));
   const { ts } = useI18n();
   const { data, error, isLoading, mutate } = useQuery('/connections/{name}', {
@@ -108,8 +110,8 @@ function ConnectionDetails(): React.ReactElement {
         <NotFoundState
           title={ts('Connection not found')}
           description={
-            namespacesEnabled
-              ? ts('No connection {name} in this namespace.', { name })
+            projectsEnabled
+              ? ts('No connection {name} in this project.', { name })
               : ts('No connection {name} in workspace {workspace}.', {
                   name,
                   workspace,
@@ -135,7 +137,7 @@ function ConnectionDetails(): React.ReactElement {
     <ConnectionView
       // Another connection's page starts afresh, so no dialog, field, or
       // result of the last one carries over.
-      key={`${data.workspace}/${data.name}`}
+      key={`${project}/${data.workspace}/${data.name}`}
       connection={data}
       onChanged={() => void mutate()}
       // A failed read keeps the last data, so a removed connection is
@@ -156,10 +158,10 @@ function ConnectionView({
 }): React.ReactElement {
   const client = useClient();
   const navigate = useNavigate();
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
   const { canTest, canManage } = useConnectionAccess(connection.workspace);
-  const { enabled: namespacesEnabled } = useNamespaces();
-  const namespaceLabel = useNamespaceLabel();
+  const { enabled: projectsEnabled } = useProjects();
+  const projectLabel = useProjectLabel();
   const location = useLocation();
   // The wizard opens a new connection's page to sign in at once.
   const [connecting, setConnecting] = useState(
@@ -179,6 +181,11 @@ function ConnectionView({
   const [fetching, setFetching] = useState(false);
   const [probes, setProbes] = useState<ConnectionProbe[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const formatDate = (value: string) =>
+    new Date(value).toLocaleString(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
   // Advances on each confirmed reconnect, which may sign in another account,
   // so the tools panel lists that account's tools.
   const [reconnects, setReconnects] = useState(0);
@@ -218,6 +225,13 @@ function ConnectionView({
       ? connected || connection.status === ConnectionStatus.pending
       : connected;
 
+  // A check applies only to the credentials and scopes used for that check.
+  function settingsChanged() {
+    setActionError(null);
+    setProbes(null);
+    onChanged();
+  }
+
   async function reload() {
     setActionError(null);
     const failed = await models.reload();
@@ -227,6 +241,7 @@ function ConnectionView({
   async function reconnectWithToken() {
     setFetching(true);
     setActionError(null);
+    setProbes(null);
     const failed = await fetchToken(connection);
     setFetching(false);
     if (failed) setActionError(failed);
@@ -250,13 +265,7 @@ function ConnectionView({
       // A model connection's one result is its read of the models, which
       // also saved the catalog; a static connection's is its listing of
       // the tools, which may change its status.
-      const unnamed = isModel ? ts('Models') : ts('MCP server');
-      setProbes(
-        data.services.map((probe) => ({
-          ...probe,
-          service: probe.service || unnamed,
-        }))
-      );
+      setProbes(data.services);
       if (isModel) models.refresh();
     } catch (err) {
       setActionError(
@@ -290,22 +299,33 @@ function ConnectionView({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto">
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-auto p-1 [&>*]:shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Title className="truncate">{connection.name}</Title>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="icon-sm">
+            <Link
+              to={connectionsPath(connection.workspace)}
+              aria-label={ts('Back to connections')}
+              title={ts('Back to connections')}
+            >
+              <ArrowLeft aria-hidden />
+            </Link>
+          </Button>
+          <Title className="min-w-0 text-xl [overflow-wrap:anywhere]">
+            {connection.name}
+          </Title>
           <ConnectionStatusBadge
             status={connection.status}
             provider={connection.provider}
             grant={connection.grant}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {canManage && route && (
             <Button
               size="sm"
-              variant="primary"
-              disabled={fetching}
+              variant={connected ? 'outline' : 'primary'}
+              disabled={fetching || testing}
               onClick={() =>
                 route === 'token'
                   ? void reconnectWithToken()
@@ -330,6 +350,7 @@ function ConnectionView({
               <Button
                 size="sm"
                 variant={connected ? 'default' : 'primary'}
+                disabled={testing}
                 onClick={() => setRotating(true)}
               >
                 <KeyRound className="h-4 w-4" />
@@ -340,6 +361,7 @@ function ConnectionView({
             <Button
               size="sm"
               variant={connected ? 'default' : 'primary'}
+              disabled={testing}
               onClick={() => setRotatingCredentials(true)}
             >
               <KeyRound className="h-4 w-4" />
@@ -349,7 +371,7 @@ function ConnectionView({
           {canTest && hasModels && (
             <Button
               size="sm"
-              disabled={models.reloading}
+              disabled={models.reloading || testing}
               onClick={() => void reload()}
             >
               {models.reloading ? (
@@ -361,7 +383,13 @@ function ConnectionView({
             </Button>
           )}
           {canTest && testable && (
-            <Button size="sm" disabled={testing} onClick={() => void test()}>
+            <Button
+              size="sm"
+              variant={connected ? 'primary' : 'outline'}
+              disabled={testing || fetching || models.reloading}
+              aria-busy={testing}
+              onClick={() => void test()}
+            >
               {testing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
@@ -371,7 +399,12 @@ function ConnectionView({
             </Button>
           )}
           {canManage && (
-            <Button size="sm" onClick={() => setRemoving(true)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="hover:text-destructive"
+              onClick={() => setRemoving(true)}
+            >
               <Trash2 className="h-4 w-4" />
               {ts('Remove')}
             </Button>
@@ -382,63 +415,96 @@ function ConnectionView({
       {connection.statusReason && (
         <p
           role="status"
-          className="whitespace-normal break-words rounded-md bg-warning/10 p-3 text-sm"
+          className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm [overflow-wrap:anywhere]"
         >
+          <CircleAlert
+            aria-hidden
+            className="mt-0.5 size-4 shrink-0 text-warning"
+          />
           {connection.statusReason}
         </p>
       )}
       {actionError && (
         <p
           role="alert"
-          className="rounded-md bg-destructive/10 p-3 text-sm text-destructive"
+          className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm [overflow-wrap:anywhere]"
         >
+          <CircleAlert
+            aria-hidden
+            className="mt-0.5 size-4 shrink-0 text-destructive"
+          />
           {actionError}
         </p>
       )}
-      {probes && (
-        <section className="card-obsidian p-3 text-sm">
-          <h2 className="mb-2 text-sm font-semibold">{ts('Test results')}</h2>
-          <ProbeResults probes={probes} />
+      {canTest && testing && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ts('Testing connection…')}
+        </p>
+      )}
+      {canTest && probes && (
+        <section
+          className="rounded-lg border bg-card text-sm"
+          aria-live="polite"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-lg bg-muted/40 px-3 py-2">
+            <h2 className="font-semibold">{ts('Test results')}</h2>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {probes.length
+                ? ts('{passed} of {total} checks passed', {
+                    passed: probes.filter((probe) => probe.ok).length,
+                    total: probes.length,
+                  })
+                : ts('No service checks returned')}
+            </span>
+          </div>
+          {probes.length > 0 && (
+            <div className="border-t px-3 py-2 [overflow-wrap:anywhere]">
+              <ProbeResults
+                probes={probes.map((probe) => ({
+                  ...probe,
+                  service:
+                    probe.service ||
+                    (isModel ? ts('Models') : ts('MCP server')),
+                }))}
+              />
+            </div>
+          )}
         </section>
       )}
 
-      <section className="card-obsidian p-3">
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-          <Detail label={ts('Provider')}>
-            {PROVIDER_LABELS[connection.provider]}
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-card p-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+        <Detail label={ts('Provider')}>
+          {ts(PROVIDER_LABELS[connection.provider] ?? connection.provider)}
+        </Detail>
+        <Detail label={ts('Account')}>
+          {connection.account || (
+            <span className="text-muted-foreground">{ts('None')}</span>
+          )}
+        </Detail>
+        {projectsEnabled ? (
+          <Detail label={ts('Project')}>{projectLabel}</Detail>
+        ) : (
+          <Detail label={ts('Workspace')}>
+            {connection.workspace === GLOBAL_WORKSPACE
+              ? ts('Global')
+              : connection.workspace}
           </Detail>
-          <Detail label={ts('Account')}>
-            {connection.account || (
-              <span className="text-muted-foreground">{ts('None')}</span>
+        )}
+        {connection.refreshedAt && (
+          <Detail label={ts('Last refreshed')}>
+            {formatDate(connection.refreshedAt)}
+          </Detail>
+        )}
+        {connection.refreshTokenExpiresAt && (
+          <Detail label={ts('Sign-in ends')}>
+            {formatDate(connection.refreshTokenExpiresAt)}{' '}
+            {/* As on the list, only a connected sign-in counts down. */}
+            {connected && (
+              <SignInEnds expiresAt={connection.refreshTokenExpiresAt} bare />
             )}
           </Detail>
-          {namespacesEnabled ? (
-            <Detail label={ts('Namespace')}>{namespaceLabel}</Detail>
-          ) : (
-            <Detail label={ts('Workspace')}>
-              {connection.workspace === GLOBAL_WORKSPACE
-                ? ts('Global')
-                : connection.workspace}
-            </Detail>
-          )}
-          {connection.refreshedAt && (
-            <Detail label={ts('Last refreshed')}>
-              {dayjs(connection.refreshedAt).format('MMM D, YYYY HH:mm')}
-            </Detail>
-          )}
-          {connection.refreshTokenExpiresAt && (
-            <Detail label={ts('Sign-in ends')}>
-              {dayjs(connection.refreshTokenExpiresAt).format(
-                'MMM D, YYYY HH:mm'
-              )}{' '}
-              {/* As on the list, only a connected sign-in counts down. */}
-              {connected && (
-                <SignInEnds expiresAt={connection.refreshTokenExpiresAt} bare />
-              )}
-            </Detail>
-          )}
-        </dl>
-      </section>
+        )}
+      </dl>
 
       {connection.provider === ConnectionProviderName.oauth2 ? (
         // Remounted on each confirmed reconnect, which asks for the stored
@@ -446,7 +512,7 @@ function ConnectionView({
         <OAuth2Settings
           key={reconnects}
           connection={connection}
-          onChanged={onChanged}
+          onChanged={settingsChanged}
         />
       ) : isStatic ? (
         <StaticSettings connection={connection} />
@@ -468,18 +534,21 @@ function ConnectionView({
       ) : (
         <section className="card-obsidian p-3 text-sm">
           <h2 className="mb-2 text-sm font-semibold">{ts('Services')}</h2>
-          <ul className="space-y-1.5">
+          <ul className="divide-y">
             {connection.services.map((service) => (
-              <li key={service.name}>
-                <span className="font-medium">{service.name}</span>
-                <span className="text-muted-foreground">
-                  {' · '}
-                  {service.access === ConnectionAccess.write
-                    ? ts('Read and write')
-                    : ts('Read')}
-                </span>
+              <li key={service.name} className="py-2 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-medium [overflow-wrap:anywhere]">
+                    {service.name}
+                  </span>
+                  <span className="rounded-md border bg-muted/40 px-2 py-0.5 text-xs">
+                    {service.access === ConnectionAccess.write
+                      ? ts('Read and write')
+                      : ts('Read')}
+                  </span>
+                </div>
                 {service.missingScopes.length > 0 && (
-                  <div className="mt-1 space-y-1 rounded-md bg-warning/10 p-2">
+                  <div className="mt-2 space-y-1.5 rounded-md border-l-2 border-warning bg-muted/40 p-2">
                     <p>
                       {ts(
                         'Not granted. Reconnect to ask for the missing scopes:'
@@ -520,9 +589,9 @@ function ConnectionView({
           onClose={() => setConnecting(false)}
           onConnected={() => {
             setReconnects((count) => count + 1);
-            onChanged();
+            settingsChanged();
           }}
-          onReplaced={onChanged}
+          onReplaced={settingsChanged}
           onRemoved={() => {
             onGone();
             navigate(connectionsPath(connection.workspace));
@@ -536,7 +605,7 @@ function ConnectionView({
           open={rotating}
           onClose={() => setRotating(false)}
           onRotated={() => {
-            onChanged();
+            settingsChanged();
             if (hasModels) models.refresh();
           }}
         />
@@ -550,7 +619,7 @@ function ConnectionView({
             // A rotation that wrote the values changed the status, also
             // when its answer is an error.
             setReconnects((count) => count + 1);
-            onChanged();
+            settingsChanged();
           }}
         />
       )}
@@ -618,9 +687,9 @@ function Detail({
   children: React.ReactNode;
 }): React.ReactElement {
   return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 whitespace-normal break-words">{children}</dd>
-    </>
+    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-sm font-medium tabular-nums">{children}</dd>
+    </div>
   );
 }

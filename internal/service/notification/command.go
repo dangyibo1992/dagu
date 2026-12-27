@@ -58,15 +58,12 @@ var commandEnvFields = []commandEnvField{
 	{"SUCCEEDED_STEPS", "run.succeeded_steps"},
 }
 
-// namespaceCommandEnvFields name a run's namespace. A run has one only while
-// namespaces are on; otherwise the variables stay as the server's
+// projectCommandEnvFields name a run's project. A run has one only while
+// projects are on; otherwise the variables stay as the server's
 // environment has them.
-var namespaceCommandEnvFields = []commandEnvField{
-	{"NAMESPACE_NAME", "namespace.name"},
-	{"NAMESPACE_DISPLAY_NAME", "namespace.displayName"},
-	// The names of releases with projects, which scripts may still read.
-	{"PROJECT_NAME", "namespace.name"},
-	{"PROJECT_DISPLAY_NAME", "namespace.displayName"},
+var projectCommandEnvFields = []commandEnvField{
+	{"PROJECT_NAME", "project.name"},
+	{"PROJECT_DISPLAY_NAME", "project.displayName"},
 }
 
 func (s *Service) sendCommand(ctx context.Context, target notificationmodel.Target, events []chatbridge.NotificationEvent) error {
@@ -200,7 +197,7 @@ func commandEnvironment(base []string, values map[string]string, logPath string)
 	for _, field := range commandEnvFields {
 		extra[field.env] = sanitizeEnvValue(values[field.token])
 	}
-	for _, field := range namespaceCommandEnvFields {
+	for _, field := range projectCommandEnvFields {
 		if value, ok := values[field.token]; ok {
 			extra[field.env] = sanitizeEnvValue(value)
 		}

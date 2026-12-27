@@ -6,12 +6,15 @@ package distr_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/cmd"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
+	"github.com/dagucloud/dagu/v2/internal/runtime/workspacebundle"
 	"github.com/dagucloud/dagu/v2/internal/test"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -136,6 +139,72 @@ steps:
 		require.Equal(t, map[string]string{"feedback": feedback}, waiting.Nodes[0].PushBackInputs)
 		require.Equal(t, ir.NodeWaiting, waiting.Nodes[1].Status)
 	}
+}
+
+// The worker must use the file the person reviewed, even after the source
+// changes and the coordinator's ordinary bundle cache expires.
+func TestHumanTask_ResumeKeepsFileDependencies(t *testing.T) {
+	parallelUnlessWindows(t)
+
+	t.Run("Edited", func(t *testing.T) { resumeWithReviewedFiles(t, false) })
+	t.Run("Removed", func(t *testing.T) { resumeWithReviewedFiles(t, true) })
+}
+
+func resumeWithReviewedFiles(t *testing.T, removedAtSource bool) {
+	t.Helper()
+
+	root := t.TempDir()
+	message := filepath.Join(root, "message.txt")
+	require.NoError(t, os.WriteFile(message, []byte("reviewed"), 0o600))
+	f := newTestFixture(t, fmt.Sprintf(`
+working_dir: %q
+worker_selector:
+  type: test-worker
+steps:
+  - id: review
+    action: human.task
+    with: {prompt: Review the message}
+  - id: after
+    depends: review
+    action: file.read
+    with: {path: message.txt}
+    dependencies: message.txt
+    output: AFTER
+`, root), withLabels(map[string]string{"type": "test-worker"}), withIsolatedWorker())
+	defer f.cleanup()
+
+	require.NoError(t, f.enqueue())
+	f.waitForQueued()
+	f.startScheduler(30 * time.Second)
+	waiting := f.waitForStatus(ir.Waiting, 20*time.Second)
+	require.Equal(t, "worker-1", waiting.WorkerID)
+	require.Len(t, waiting.Nodes, 2)
+	require.Equal(t, ir.NodeWaiting, waiting.Nodes[0].Status)
+	f.waitForRunReleasedFromWorkers(waiting.DAGRunID, 10*time.Second)
+
+	require.NoError(t, os.WriteFile(message, []byte("edited"), 0o600))
+	if removedAtSource {
+		require.NoError(t, os.Rename(message, message+".bak"))
+	}
+	store := workspacebundle.NewStore(workspacebundle.StoreDir(f.coord.Config.Paths.DataDir), workspacebundle.Limits{})
+	removed, err := store.Cleanup(f.coord.Context, time.Now().Add(time.Hour), nil)
+	require.NoError(t, err)
+	require.Positive(t, removed)
+	f.runHumanTaskCommand("complete", "--run-id="+waiting.DAGRunID, "--step=review")
+
+	completed := f.waitForStatus(ir.Succeeded, 20*time.Second)
+	require.Equal(t, waiting.DAGRunID, completed.DAGRunID)
+	require.Equal(t, waiting.AttemptID, completed.AttemptID)
+	require.Equal(t, "worker-1", completed.WorkerID)
+	require.Len(t, completed.Nodes, 2)
+	require.Equal(t, "reviewed", nodeOutputValue(t, completed.Nodes[1], "AFTER"))
+	if removedAtSource {
+		require.NoFileExists(t, message)
+		return
+	}
+	source, err := os.ReadFile(message)
+	require.NoError(t, err)
+	require.Equal(t, "edited", string(source))
 }
 
 func (f *testFixture) runHumanTaskCommand(args ...string) {

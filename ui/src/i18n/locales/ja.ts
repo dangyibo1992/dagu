@@ -4,12 +4,13 @@
 import { backfillMessages } from '@/features/backfills/messages';
 import { addWorkerMessages } from '@/features/workers/add-worker/messages';
 import { mcpClientMessages } from '@/features/mcp-clients/messages';
+import { feishuMessages } from '@/pages/notifications/feishuMessages';
 import { workspaceMessages } from '@/features/workflow-workspace/messages';
 import { connectionMessages } from '@/pages/connections/messages';
 import { libraryMessages } from '@/pages/library/messages';
 import { skillMessages } from '@/pages/skills/messages';
 import { gitSyncMessages } from '@/pages/git-sync/messages';
-import { namespaceMessages } from '@/pages/namespaces/messages';
+import { projectMessages } from '@/pages/projects/messages';
 import { inventoryMessages } from '@/pages/nodes/inventories/messages';
 import { nodeTestMessages, workerNodeMessages } from '@/pages/nodes/messages';
 import { workerAdminMessages } from '@/features/workers/messages';
@@ -22,12 +23,10 @@ export const baseJapanese = {
   'License status unavailable': 'ライセンス状態を取得できません',
   Community: 'Community',
   Licensed: 'ライセンスあり',
-  Trial: '試用',
   'Expires today': '本日失効',
   'Ask your administrator to manage the license and available features.':
     'ライセンスと利用可能な機能の管理については管理者にお問い合わせください。',
   'Manage license': 'ライセンスを管理',
-  'Start free trial': '無料で試す',
   'View plans': 'プランを見る',
   'Renew license': 'ライセンスを更新',
   'Activate a key': 'キーを有効化',
@@ -77,8 +76,8 @@ export const baseJapanese = {
     'ローカルコマンドのチャネルを変更・テストできるのは管理者だけです。',
   'This server does not run local commands. Enable permissions.write_dags and permissions.run_dags to deliver to this channel.':
     'このサーバーはローカルコマンドを実行しません。このチャネルに送信するには permissions.write_dags と permissions.run_dags を有効にしてください。',
-  'Set the rules of the selected namespace.':
-    '選択した名前空間のルールを設定します。',
+  'Set the rules of the selected project.':
+    '選択したプロジェクトのルールを設定します。',
   'Set Global defaults and workspace overrides.':
     'グローバルのデフォルトとワークスペースの個別設定を設定します。',
   'Manage Slack, email, webhook, Telegram, and local command destinations.':
@@ -162,7 +161,7 @@ export const baseJapanese = {
     'チャネルごとに1つのルールを設定できます。通知先ごとに複数のイベントを選択できます。',
   'All changes saved': 'すべての変更を保存済み',
   'Rules take effect after saving.': 'ルールは保存後に適用されます。',
-  'Namespace rules saved': '名前空間のルールを保存しました',
+  'Project rules saved': 'プロジェクトのルールを保存しました',
   'Global rules saved': 'グローバルのルールを保存しました',
   'Workspace rules saved': 'ワークスペースのルールを保存しました',
   'Workspace now inherits Global rules':
@@ -259,7 +258,7 @@ export const baseJapanese = {
   '500 lines': '500行',
   '5000 lines': '5000行',
   'A view with this name already exists.': 'この名前のビューは既に存在します。',
-  aborted: '中止',
+  aborted: '中断済み',
   'Accepted Surfaces': '許可されたサーフェス',
   Action: 'アクション',
   Actions: 'アクション',
@@ -325,8 +324,6 @@ export const baseJapanese = {
   Apply: '適用',
   Approval: '承認',
   Approve: '承認',
-  'Approve: {step}': '承認: {step}',
-  'Approving...': '承認中...',
   'Approved by:': '承認者:',
   'Are you sure you want to': '実行してもよろしいですか?',
   'Are you sure you want to delete': '削除してもよろしいですか:',
@@ -489,8 +486,8 @@ export const baseJapanese = {
   Connection: '接続',
   'Connection disabled': '接続が無効',
   Connections: '接続',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    '接続は一度設定され、その後名前空間またはワークフローのインシデントルーティングによって選択されます。',
+  'Connections are configured once, then selected by project or workflow incident routing.':
+    '接続は一度設定され、その後プロジェクトまたはワークフローのインシデントルーティングによって選択されます。',
   'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
     '接続は一度設定され、その後グローバル、ワークスペース、またはワークフローのインシデントルーティングによって選択されます。',
   'console.dagu.sh': 'console.dagu.sh',
@@ -505,15 +502,14 @@ export const baseJapanese = {
   'Copy message': 'メッセージをコピー',
   'Copy URL': 'URL をコピー',
   'Copy value': '値をコピー',
-  'Copy value for {name}': '{name} の値をコピー',
   'Copy YAML': 'YAML をコピー',
   'Correlation ID': '相関 ID',
   'CPU Usage': 'CPU 使用率',
   Create: '作成',
   'Create a channel before adding notification routes.':
     '通知ルートを追加する前にチャネルを作成します。',
-  'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then namespace.':
-    'このワークフローが異なるイベントまたは宛先を必要とする場合のみ、ワークフローのオーバーライドを作成します。有効な順序はワークフロー、次に名前空間です。',
+  'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then project.':
+    'このワークフローが異なるイベントまたは宛先を必要とする場合のみ、ワークフローのオーバーライドを作成します。有効な順序はワークフロー、次にプロジェクトです。',
   'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then workspace, then Global.':
     'このワークフローが異なるイベントまたは宛先を必要とする場合のみ、ワークフローのオーバーライドを作成します。有効な順序はワークフロー、次にワークスペース、最後にグローバルです。',
   'Create an incoming-webhook Workflow in Teams, select its destination, save it, and copy the generated URL. Dagu sends the compatible MessageCard format automatically.':
@@ -577,7 +573,7 @@ export const baseJapanese = {
     'DAG 実行は実行待ちのキューに登録されています',
   'Execution was aborted': '実行は中止されました',
   'Waiting for manual action': '手動操作を待っています',
-  'Execution was rejected': '実行は却下されました',
+  'Execution was rejected': '実行は拒否されました',
   Workflow: 'ワークフロー',
   DAGs: 'DAG',
   'Dagu runs workflows defined in YAML. Create one from scratch or start from the documentation examples.':
@@ -680,7 +676,6 @@ export const baseJapanese = {
   'Double-click: Navigate to sub dagRun': 'ダブルクリック：サブ dagRun に移動',
   Download: 'ダウンロード',
   'Download full log': '完全なログをダウンロード',
-  'Could not request download': 'ダウンロードを要求できませんでした',
   'Downstream steps keep their current status.':
     '下流のステップは現在のステータスを保持します。',
   'Due now': '現在期限切れ',
@@ -701,8 +696,8 @@ export const baseJapanese = {
   'Edit workflow': 'ワークフローを編集',
   Edited: '編集済み',
   'Effective Inherited Routes': '有効な継承ルート',
-  'Effective order is workflow, then namespace.':
-    '有効な順序はワークフロー、名前空間の順です。',
+  'Effective order is workflow, then project.':
+    '有効な順序はワークフロー、プロジェクトの順です。',
   'Effective order is workflow, workspace, then Global.':
     '有効な順序はワークフロー、ワークスペース、グローバルの順です。',
   'Eligible steps execute and replace their materializations only after success.':
@@ -728,10 +723,7 @@ export const baseJapanese = {
     '新しい Wiki ページのパスを入力してください。ディレクトリには / を使用します。',
   'Enter a search term and press Enter or click Search':
     '検索語を入力し、Enter キーを押すか、検索をクリックしてください',
-  'Enter {field}': '{field} を入力',
   'Enter a custom run ID': 'カスタム実行 ID を入力',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from':
-    'Dagu の機能を有効にするには、ライセンスキーまたはトライアルキーを入力してください。キーは以下から取得できます：',
   'Enter: Confirm': 'Enter: 確認',
   'Enter: select': 'Enter: 選択',
   entries: 'エントリ',
@@ -761,8 +753,6 @@ export const baseJapanese = {
   Examples: '例',
   'Execute permission is required to answer or restart this session.':
     'このセッションに回答したり再起動したりするには、実行権限が必要です。',
-  'Execute permission is required to act on this approval.':
-    'この承認を処理するには、実行権限が必要です。',
   'Execute permission is required to complete this task.':
     'このタスクを完了するには、実行権限が必要です。',
   Execution: '実行',
@@ -786,9 +776,8 @@ export const baseJapanese = {
   failed: '失敗',
   Failed: '失敗',
   'Failed audit entries': '失敗した監査エントリ',
-  'Failed to approve step': 'ステップを承認できませんでした',
-  'Failed to reject the run': '実行を却下できませんでした',
-  'Failed to retry step': 'ステップを再試行できませんでした',
+  'Failed to complete the human task.': '人間タスクを完了できませんでした。',
+  'Failed to push back the human task.': '人間タスクを差し戻せませんでした。',
   'Failed to load DAG run details': 'DAG 実行の詳細を読み込めませんでした',
   'Failed to load DAG spec:': 'DAG 仕様の読み込みに失敗しました：',
   'Failed to load data': 'データの読み込みに失敗しました',
@@ -842,14 +831,14 @@ export const baseJapanese = {
   'Generate HMAC': 'HMAC を生成',
   'Git Sync': 'Git 同期',
   Global: 'グローバル',
-  '{namespace} namespace defaults inherited by its workflows':
-    '{namespace} 名前空間のワークフローに継承されるデフォルト',
-  'Choose where the {namespace} namespace sends workflow updates, and when.':
-    '{namespace} 名前空間がワークフローの通知を送る先とタイミングを設定します。',
-  'Manage the environment profiles and secret references that runs in the {namespace} namespace use.':
-    '{namespace} 名前空間の実行で使用される環境プロファイルとシークレット参照を管理します。',
-  'The secret ref belongs to namespace {namespace}.':
-    'このシークレット参照は名前空間 {namespace} に属します。',
+  '{project} project defaults inherited by its workflows':
+    '{project} プロジェクトのワークフローに継承されるデフォルト',
+  'Choose where the {project} project sends workflow updates, and when.':
+    '{project} プロジェクトがワークフローの通知を送る先とタイミングを設定します。',
+  'Manage the environment profiles and secret references that runs in the {project} project use.':
+    '{project} プロジェクトの実行で使用される環境プロファイルとシークレット参照を管理します。',
+  'The secret ref belongs to project {project}.':
+    'このシークレット参照はプロジェクト {project} に属します。',
   'Global defaults inherited by all workflows':
     'すべてのワークフローに継承されるグローバルデフォルト',
   'Global rules apply by default. Workspace and workflow settings override them only when configured.':
@@ -924,8 +913,6 @@ export const baseJapanese = {
   'in:': '入力:',
   Inactive: '無効',
   'Incident Connections': 'インシデント接続',
-  'Incident connections and routing require an active Dagu license or trial. Visit the':
-    'インシデントの接続とルーティングには、有効な Dagu ライセンスまたはトライアルが必要です。',
   'Incident Routing': 'インシデントルーティング',
   'Incident routing mode': 'インシデントルーティングモード',
   Incidents: 'インシデント',
@@ -968,7 +955,6 @@ export const baseJapanese = {
   'Last Used': '最終使用',
   License: 'ライセンス',
   'License key': 'ライセンスキー',
-  'license or trial': 'ライセンスまたはトライアル',
   'License Required': 'ライセンスが必要です',
   lines: '行',
   'Linking to this DAG': 'この DAG へのリンク',
@@ -995,7 +981,7 @@ export const baseJapanese = {
   'Loading logs...': 'ログを読み込み中...',
   'Loading messages...': 'メッセージを読み込み中...',
   'Loading more runs...': 'さらに実行を読み込み中...',
-  'Loading more queued items...': 'さらにキュー待ちの項目を読み込み中...',
+  'Loading more queued items...': 'さらにキュー済みの項目を読み込み中...',
   'Loading more workflows...': 'ワークフローをさらに読み込み中...',
   'Loading outputs...': '出力を読み込み中...',
   'Loading preview...': 'プレビューを読み込み中...',
@@ -1161,7 +1147,7 @@ export const baseJapanese = {
   'No path information available': 'パス情報が利用できません',
   'No profile': 'プロファイルなし',
   'No profiles found.': 'プロファイルが見つかりません。',
-  'No namespace roles': '名前空間のロールなし',
+  'No project roles': 'プロジェクトのロールなし',
   'No workspace roles': 'ワークスペースのロールなし',
   'No queued items in this queue.':
     'このキューにキューイングされた項目はありません。',
@@ -1233,8 +1219,8 @@ export const baseJapanese = {
   'No workers connected': 'ワーカーが接続されていません',
   'Version not reported': 'バージョン未報告',
   'older than the server': 'サーバーより古い',
-  'gets only default-namespace runs':
-    'デフォルト名前空間の実行のみを受け取ります',
+  'gets only default-project runs':
+    'デフォルトプロジェクトの実行のみを受け取ります',
   'newer than the server': 'サーバーより新しい',
   '{count} worker runs an older Dagu version than the server.':
     '{count} 台のワーカーがサーバーより古い Dagu を実行しています。',
@@ -1369,7 +1355,6 @@ export const baseJapanese = {
   'Lifecycle handlers': 'ライフサイクルハンドラー',
   'Copy run ID': '実行 ID をコピー',
   'Run ID copied to clipboard': '実行 ID をクリップボードにコピーしました',
-  'Please fill in all required fields': '必須項目をすべて入力してください',
   'Please check the following errors:': '以下のエラーを確認してください：',
   pollers: 'ポーラー',
   Port: 'ポート',
@@ -1406,13 +1391,13 @@ export const baseJapanese = {
   Publish: '公開',
   Queue: 'キュー',
   'Queue name is missing.': 'キュー名がありません。',
-  queued: 'キュー待ち',
-  Queued: 'キュー待ち',
-  'Queued ': 'キュー待ち ',
-  'Queued (': 'キュー待ち (',
+  queued: 'キュー済み',
+  Queued: 'キュー済み',
+  'Queued ': 'キュー済み ',
+  'Queued (': 'キュー済み (',
   'Queued At': 'キュー登録日時',
   'Queued for execution': '実行用にキューに登録されました',
-  'Queued:': 'キュー待ち:',
+  'Queued:': 'キュー済み:',
   'Queueing…': 'キューイング中…',
   Queues: 'キュー',
   Quick: 'クイック',
@@ -1441,14 +1426,13 @@ export const baseJapanese = {
   'Refreshing...': '更新中...',
   'Regenerate HMAC Secret': 'HMAC シークレットを再生成',
   'Regenerate token': 'トークンを再生成',
-  Reject: '却下',
-  'Reject this run': 'この実行を却下',
-  'Reject run': '実行を却下',
-  rejected: '却下',
-  Rejected: '却下',
-  'Rejected by:': '却下者:',
-  'Rejecting...': '却下中...',
-  'Rejection reason (optional)': '却下理由（任意）',
+  Reject: '拒否',
+  'Reject this run': 'この実行を拒否',
+  'Reject run': '実行を拒否',
+  rejected: '拒否済み',
+  Rejected: '拒否されました',
+  'Rejected by:': '拒否者:',
+  'Rejection reason (optional)': '拒否理由（任意）',
   'Relative path without .md extension. Use / for directories.':
     '.md 拡張子なしの相対パス。ディレクトリには / を使用します。',
   Reload: '再読み込み',
@@ -1564,16 +1548,16 @@ export const baseJapanese = {
     '{name} を追加しましたが、まだ接続していません。',
   'Only a manager of this workspace adds or reconnects connections.':
     '接続の追加と再接続は、このワークスペースのマネージャーだけが行えます。',
-  'Only a manager of this namespace adds or reconnects connections.':
-    '接続の追加と再接続は、この名前空間のマネージャーだけが行えます。',
+  'Only a manager of this project adds or reconnects connections.':
+    '接続の追加と再接続は、このプロジェクトのマネージャーだけが行えます。',
   "Couldn't load the connections.": '接続を読み込めませんでした。',
   'Edit the other fields in YAML':
     'その他のフィールドは YAML で編集してください',
-  'Namespace default ({name})': '名前空間の既定 ({name})',
+  'Project default ({name})': 'プロジェクトの既定 ({name})',
   "The CLI's own sign-in": 'CLI 自身のサインイン',
   "No connection: the step's provider settings":
     '接続なし: ステップのプロバイダー設定',
-  'Namespace default model ({model})': '名前空間の既定モデル ({model})',
+  'Project default model ({model})': 'プロジェクトの既定モデル ({model})',
   'Choose a model': 'モデルを選択',
   'Search models': 'モデルを検索',
   'No matching models': '一致するモデルがありません',
@@ -1735,8 +1719,8 @@ export const baseJapanese = {
   'No error recorded': 'エラーの記録なし',
   'Run of {time}': '{time} の実行',
   'Backfill {id}': 'バックフィル {id}',
-  'This run belongs to namespace {namespace}':
-    'この実行は名前空間 {namespace} に属しています',
+  'This run belongs to project {project}':
+    'この実行はプロジェクト {project} に属しています',
   Slot: 'スロット',
   'the latest fire': '直近の実行時刻',
   'from the clock': '現在時刻から',
@@ -1877,8 +1861,8 @@ export const baseJapanese = {
   'Remove incident connection': 'インシデント接続を削除',
   'Remove the license from this machine and return to community mode.':
     'このマシンからライセンスを削除し、コミュニティモードに戻ります。',
-  'Remove this workflow override and inherit the namespace notification rules?':
-    'このワークフローのオーバーライドを削除し、名前空間の通知ルールを継承しますか？',
+  'Remove this workflow override and inherit the project notification rules?':
+    'このワークフローのオーバーライドを削除し、プロジェクトの通知ルールを継承しますか？',
   'Remove this workflow override and inherit workspace or Global notification rules?':
     'このワークフローのオーバーライドを削除し、ワークスペースまたはグローバルの通知ルールを継承しますか？',
   Rename: '名前の変更',
@@ -1910,8 +1894,6 @@ export const baseJapanese = {
   'Resize step details': 'ステップ詳細のサイズを変更',
   'Maximize panel': 'パネルを最大化',
   'Restore panel': 'パネルを元のサイズに戻す',
-  'Full screen': '全画面表示',
-  'Exit full screen': '全画面表示を終了',
   'Resize sub-run view': 'サブ実行ビューのサイズを変更',
   'Resize workflow view': 'ワークフロービューのサイズを変更',
   'Cmd/Ctrl+Click for new tab': 'Cmd/Ctrl+クリックで新しいタブを開く',
@@ -1962,7 +1944,6 @@ export const baseJapanese = {
   'Retry scope': '再試行範囲',
   'Retry selected': '選択項目を再試行',
   'Retry step': 'ステップを再試行',
-  'Retry: {step}': '再試行: {step}',
   'Retry this step?': 'このステップを再試行しますか？',
   'Retry unavailable while the DAG run is running.':
     'DAG 実行が実行中のため再試行できません。',
@@ -2278,13 +2259,11 @@ export const baseJapanese = {
     'このワークフローは選択されたワークスペースにはありません。',
   'This workflow override has no destinations. Inherited rules are not used while the override exists.':
     'このワークフローのオーバーライドには宛先がありません。オーバーライドが存在する間、継承されたルールは使用されません。',
-  'This workflow override replaces the namespace rules for future runs. Send test verifies delivery now.':
-    'このワークフローのオーバーライドは、今後の実行で名前空間のルールを置き換えます。テスト送信で現在の配信を確認します。',
+  'This workflow override replaces the project rules for future runs. Send test verifies delivery now.':
+    'このワークフローのオーバーライドは、今後の実行でプロジェクトのルールを置き換えます。テスト送信で現在の配信を確認します。',
   'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.':
     'このワークフローのオーバーライドは、今後の実行でワークスペースおよびグローバルルールを置き換えます。テスト送信で現在の配信を確認します。',
   'This DAG uses': 'この DAG は',
-  'This feature requires an active Dagu license or trial. Visit the':
-    'この機能には有効な Dagu ライセンスまたはトライアルが必要です。',
   'This file can’t be rendered inline. Download it to inspect the contents.':
     'このファイルはインラインレンダリングできません。内容を確認するにはダウンロードしてください。',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
@@ -2298,10 +2277,6 @@ export const baseJapanese = {
     'このスコープは、次に設定された親ルートを使用します。',
   'This starts a new conversation and retries this step with its original prompt. The previous conversation is retained until this DAG run is deleted. Files already changed in the workspace are not reverted.':
     '新しい会話を開始し、元のプロンプトでこのステップを再試行します。以前の会話は、この DAG の実行が削除されるまで保持されます。ワークスペースで既に変更されたファイルは元に戻されません。',
-  'Runs this step again, then waits for approval again.':
-    'このステップをもう一度実行し、再び承認を待ちます。',
-  'Runs {step} and every step that depends on it again, then waits for approval again.':
-    '{step} と、それに依存するすべてのステップをもう一度実行し、再び承認を待ちます。',
   'This step and all downstream steps': 'このステップとすべての下流ステップ',
   'This step only': 'このステップのみ',
   'This webhook currently accepts the existing token only. HMAC signing is off until you enable it.':
@@ -2404,8 +2379,6 @@ export const baseJapanese = {
   'View artifacts': '成果物を表示',
   'View DAG': 'DAG の表示',
   'View workflow definition': 'ワークフロー定義を表示',
-  'View license status and activate a Dagu license or trial key.':
-    'ライセンスのステータスを表示し、Dagu ライセンスまたはトライアルキーを有効化します。',
   'View mode': '表示モード',
   'View raw': '生データを表示',
   'Upgrade guide': 'アップグレードガイド',
@@ -2546,7 +2519,7 @@ export const baseJapanese = {
   Regenerate: '再生成',
   'Regenerate the token for "{name}"? The old token will immediately stop working.':
     '「{name}」のトークンを再生成しますか？古いトークンは直ちに使用できなくなります。',
-  'Rejected at {step}': 'ステップ {step} で却下',
+  'Rejected at {step}': 'ステップ {step} で拒否',
   'Remove {count} missing item from sync tracking? Files remain in the remote repository.':
     '同期管理から欠落アイテムを {count} 件削除しますか？ファイルはリモートリポジトリに残ります。',
   'Remove {count} missing items from sync tracking? Files remain in the remote repository.':
@@ -2632,7 +2605,7 @@ export const baseJapanese = {
   '{title} column': '{title}列',
   '{workspace} overrides layered on top of global defaults':
     '{workspace} の上書き設定をグローバル既定値に重ねて適用',
-  '{namespace} namespace': '{namespace} 名前空間',
+  '{project} project': '{project} プロジェクト',
   '{workspace} workspace': '{workspace} ワークスペース',
   '{workspace} override': '{workspace} の上書き設定',
   'Actions for {name}': '{name} のアクション',
@@ -2697,7 +2670,7 @@ export const baseJapanese = {
   'Reschedule {count} Run': 'DAG 実行を {count} 件再スケジュール',
   'Reschedule {count} Runs': 'DAG 実行を {count} 件再スケジュール',
   'Reset Password for {username}': '{username} のパスワードをリセット',
-  'May resolve during a run ({count})': '実行時に解決される可能性あり（{count}）',
+  'Resolved during a run ({count})': '実行時に解決（{count}）',
   'Retry {count} Run': 'DAG 実行を {count} 件再試行',
   'Retry {count} Runs': 'DAG 実行を {count} 件再試行',
   'Reuse previous output for {step}': '{step} の前回の出力を再利用',
@@ -2710,10 +2683,6 @@ export const baseJapanese = {
   'Step references its own output': 'ステップが自身の出力を参照しています',
   'Sibling Properties ({count})': '同階層のプロパティ（{count}）',
   'Step id does not exist': 'ステップ ID が存在しません',
-  'Step property does not exist': 'ステップのプロパティが存在しません',
-  'Param is not declared': 'パラメータが宣言されていません',
-  'Step does not depend on the referenced step':
-    'ステップが参照先のステップに依存していません',
   'Supporting files': '補助ファイル',
   'A2A publishing file': 'A2A公開ファイル',
   'A2A publishing files': 'A2A公開ファイル',
@@ -2811,7 +2780,6 @@ export const baseJapanese = {
     'Dagu の{license}は{expiry}。ライセンス機能を継続するには{action}してください。',
   'Your Dagu {license} {expiry}. Please {action}.':
     'Dagu の{license}は{expiry}。{action}してください。',
-  trial: 'トライアル',
   license: 'ライセンス',
   upgrade: 'アップグレード',
   renew: '更新',
@@ -2842,8 +2810,6 @@ export const baseJapanese = {
   'Page {current} of {total}': '{total} ページ中 {current} ページ',
   'Discard local changes to {item}? This cannot be undone.':
     '{item}のローカル変更を破棄しますか？この操作は元に戻せません。',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.':
-    'ライセンスまたはトライアルキーを入力して Dagu の機能を有効にします。キーは {console} から取得できます。',
   'from {scope}': '{scope}から',
   'send to {channel}': '{channel}に送信',
   'Searching {type}...': '{type}を検索中...',
@@ -2877,7 +2843,7 @@ export const baseJapanese = {
   'Retrying steps': '再試行中のステップ',
   'Failed steps': '失敗したステップ',
   'Partial Success': '一部成功',
-  '{namespace} namespace rules': '{namespace} 名前空間のルール',
+  '{project} project rules': '{project} プロジェクトのルール',
   'Global rules': 'グローバルルール',
   '{workspace} workspace rules': '{workspace} のワークスペースルール',
   'No events': 'イベントなし',
@@ -2910,7 +2876,7 @@ export const baseJapanese = {
   'Restore dialog': 'ダイアログを元のサイズに戻す',
   'Maximize dialog': 'ダイアログを最大化',
   'Approved by': '承認者',
-  'Rejected by': '却下者',
+  'Rejected by': '拒否者',
   'Completed by': '完了者',
   Retries: '再試行回数',
   Completions: '完了回数',
@@ -3063,14 +3029,8 @@ export const baseJapanese = {
   'Off: MCP calls are refused': 'オフ: MCP 呼び出しを拒否',
   'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
     'MCP クライアントは OAuth で Dagu Cloud に接続します。Dagu Cloud はこのサーバーからのアウトバウンド接続で呼び出しを中継するため、パブリック IP や開放ポートは不要です。',
-  'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    'リモート MCP に必要です。14 日間、カード登録不要。SSO、RBAC、監査ログ、インシデントルーティング、CPU・メモリ・ディスクの監視も含みます。',
-  '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '14 日間、カード登録不要。リモート MCP、SSO、RBAC、監査ログ、インシデントルーティング、CPU・メモリ・ディスクの監視を含みます。',
   'Dagu version, OS, uptime, and service status':
     'Dagu のバージョン、OS、稼働時間、サービスの状態',
-  'CPU, memory, and disk use, on a paid plan or trial':
-    'CPU、メモリ、ディスクの使用量（有料プランまたはトライアル）',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG 名とステップ名、実行 ID、ステータス、トリガー、時刻',
   'Queues, next scheduled runs, and workers':
@@ -3104,8 +3064,6 @@ export const baseJapanese = {
     'メール、Slack、Teams、PagerDuty、Webhook',
   "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
     'このサーバーが停止したとき、ワークフローが失敗したとき、スケジュール実行が始まらなかったときに、Dagu Console で設定したメールと、Slack、Teams、PagerDuty、Webhook などのチャネルへ通知します。',
-  "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.":
-    '有料プランまたはトライアルでは、スケジュール実行が始まらなかったときや長引いたときにも通知し、すべてのサーバーを 1 か所で確認できます。',
   'Health, run status, and error messages':
     'ヘルス、実行状況、エラーメッセージ',
   'Not now': '今はしない',
@@ -3165,7 +3123,6 @@ export const baseJapanese = {
   'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
     'サーバー設定の cloud.remote_access がこれを指定しています。設定を変更して Dagu を再起動してください。',
   'Connect for free': '無料で接続',
-  'Connect and start trial': '接続してトライアルを開始',
   'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
     'Dagu Console はこのサーバーの監視を停止し、無料枠は他のサーバーで使えるようになります。',
   'Public URL': '公開 URL',
@@ -3229,6 +3186,7 @@ export const baseJapanese = {
   runs: '件の実行',
   'In progress': '進行中',
   'Up next': '次の実行',
+  upcoming: '件の予定',
   Fit: 'フィット',
   '24h': '24 時間',
   'Open Executions': '実行一覧を開く',
@@ -3283,37 +3241,6 @@ export const baseJapanese = {
     'ほかに {count} 件のサブ実行が待っています',
   'Action required': '対応が必要',
   'An agent is waiting for an answer.': 'エージェントが回答を待っています。',
-  Send: '送信',
-  'Message to {step}': '{step} へのメッセージ',
-  'The chat has ended.': 'チャットは終了しました。',
-  'Continue to {step}': '{step} に進む',
-  Continue: '続行',
-  'Finish chat': 'チャットを終える',
-  'Ask for a change': '直したい点を書く',
-  'Back to chat': 'チャットに戻る',
-  'Back to approval': '承認に戻る',
-  'You cannot come back to the chat after this.': 'この後はチャットに戻れません。',
-  'The chat goes on with your message.': 'メッセージを送るとチャットが続きます。',
-  'Finish without answering': '回答せずに終える',
-  'The last reply is the result of this step.': '最後の返信がこのステップの結果になります。',
-  'The last reply becomes {output}.': '最後の返信が {output} になります。',
-  'You can send the next message after the reply.': '次のメッセージは返信の後に送信できます。',
-  'The agent continues after your answer.': '回答するとエージェントが続行します。',
-  'Answer the question': '質問に回答',
-  'Or ask for a change': 'または変更を依頼',
-  'Working on the reply': '返信を作成中',
-  'Step prompt': 'ステップのプロンプト',
-  'System prompt': 'システムプロンプト',
-  'Tool result': 'ツールの結果',
-  '{count} tokens': '{count} トークン',
-  '{step} continues the conversation': '{step} が会話を続けます',
-  '{step} is waiting for your reply.': '{step} が返信を待っています。',
-  'Chat: {step}': 'チャット: {step}',
-  Reply: '返信',
-  'Failed to send the message': 'メッセージを送信できませんでした',
-  'Failed to end the chat': 'チャットを終了できませんでした',
-  'Execute permission is required to chat with this step.':
-    'このステップとチャットするには実行権限が必要です。',
   'Queue wait': 'キュー待ち',
   Manual: '手動',
   'Sub-DAG': 'サブワークフロー',
@@ -3367,7 +3294,6 @@ export const baseJapanese = {
   'Notification channel': '通知チャネル',
   'Local MCP': 'ローカル MCP',
   'Free for one server': '1 台まで無料',
-  'Paid plan or trial': '有料プランまたはトライアル',
   'Watches this server from outside: alerts when it goes down or a workflow fails.':
     'このサーバーを外部から監視し、停止したときやワークフローが失敗したときに通知します。',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
@@ -3410,22 +3336,12 @@ export const baseJapanese = {
     'その後、Claude Code で /mcp を実行してサインインします。',
   'Other clients and connections in Dagu Cloud':
     'Dagu Cloud のほかのクライアントと接続',
-  'Included in your trial until {date}. Choose a plan to keep MCP clients working.':
-    'トライアルに {date} まで含まれています。MCP クライアントを使い続けるにはプランを選んでください。',
   'Use this server from Claude, ChatGPT, and other MCP clients':
     'Claude、ChatGPT などの MCP クライアントからこのサーバーを使う',
-  'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.':
-    'トライアルに含まれています。リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
   'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
     'プランに含まれています。リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
-  'Needs a paid plan or a trial. No card needed for the 14-day free trial.':
-    '有料プランまたはトライアルが必要です。14 日間の無料トライアルはカード登録不要です。',
   'Turn on remote MCP, then add the MCP URL to your client.':
     'リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
-  'MCP calls need a paid plan or a trial':
-    'MCP の呼び出しには有料プランまたはトライアルが必要です',
-  'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.':
-    'ワークスペースに有料プランかトライアルが付くまで、Dagu Cloud はこのサーバーへの呼び出しを拒否します。14 日間の無料トライアルはカード登録不要です。',
   'Choose the remote MCP role': 'リモート MCP のロールを選択',
   'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
     'Dagu Cloud のユーザーがこのサーバーで得る最も高いロールです。Dagu Cloud はこれより低いロールを付与することはあっても、高いロールは付与しません。',
@@ -3651,8 +3567,8 @@ export const baseJapanese = {
     'サービスアカウントが持てるキーは10個までです。別のキーを作成するには、既存のキーを削除してください。',
   'An API key with this name already exists.':
     '同じ名前のAPIキーがすでに存在します。',
-  'Only an admin can give a service account a server-wide role, a workspace grant, or a grant on a namespace you do not manage.':
-    'サーバー全体のロール、ワークスペースの権限、または管理していない名前空間の権限をサービスアカウントに与えられるのは管理者だけです。',
+  'Only an admin can give a service account a server-wide role, a workspace grant, or a grant on a project you do not manage.':
+    'サーバー全体のロール、ワークスペースの権限、または管理していないプロジェクトの権限をサービスアカウントに与えられるのは管理者だけです。',
   'The request failed.': 'リクエストに失敗しました。',
   'Edit service account': 'サービスアカウントを編集',
   'Create service account': 'サービスアカウントを作成',
@@ -3696,11 +3612,18 @@ export const baseJapanese = {
     '旧キーの有効期限を設定した応答が返りませんでした。期限が設定されたかどうかは分かりません。旧キーを確認し、新しいキーに切り替えたら削除してください。',
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'このアカウントとそのキーは、サーバー設定の auth.builtin.service_accounts で定義されます。ここでは無効化と有効化のみ行えます。',
+  'Workflow README': 'ワークフロー README',
+  'Loading the workflow README...': 'ワークフロー README を読み込み中...',
+  'No README.md next to this workflow.': 'このワークフローの README.md はありません。',
+  'You do not have permission to read this workflow README.':
+    'このワークフローの README を読む権限がありません。',
+  'Failed to load the workflow README.': 'ワークフロー README の読み込みに失敗しました。',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a
 // workspace module entry with the same key.
 export const japanese = {
+  ...feishuMessages['ja'],
   ...workspaceMessages.ja,
   ...backfillMessages.ja,
   ...addWorkerMessages.ja,
@@ -3710,7 +3633,7 @@ export const japanese = {
   ...workerAdminMessages.ja,
   ...inventoryMessages.ja,
   ...connectionMessages.ja,
-  ...namespaceMessages.ja,
+  ...projectMessages.ja,
   ...libraryMessages.ja,
   ...skillMessages.ja,
   ...gitSyncMessages.ja,

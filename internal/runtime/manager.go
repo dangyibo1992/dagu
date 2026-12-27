@@ -24,9 +24,9 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/launcher"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/proc"
+	"github.com/dagucloud/dagu/v2/internal/project"
 )
 
 const staleLocalRunStartupGrace = 2 * time.Second
@@ -66,17 +66,17 @@ func WithLatestStatusAllHistory() ManagerOption {
 	}
 }
 
-// WithManagerNamespace binds the Manager to the runs of the named namespace: it
-// reaches their control sockets, starts each child process with --namespace,
-// and gives each run it executes the namespace's name.
-func WithManagerNamespace(name string) ManagerOption {
+// WithManagerProject binds the Manager to the runs of the named project: it
+// reaches their control sockets, starts each child process with --project,
+// and gives each run it executes the project's name.
+func WithManagerProject(name string) ManagerOption {
 	return func(m *Manager) {
-		m.namespace = name
-		m.subCmdBuilder = m.subCmdBuilder.ForNamespace(name)
+		m.project = name
+		m.subCmdBuilder = m.subCmdBuilder.ForProject(name)
 	}
 }
 
-// WithManagerWikiDir sets the wiki directory of the Manager's namespace. Each
+// WithManagerWikiDir sets the wiki directory of the Manager's project. Each
 // run the Manager executes gives its steps their DAG's directory there as
 // DAG_WIKI_DIR.
 func WithManagerWikiDir(dir string) ManagerOption {
@@ -86,7 +86,7 @@ func WithManagerWikiDir(dir string) ManagerOption {
 }
 
 // WithManagerLibrary binds the Manager to the runs of the library DAGs of
-// its namespace, whose control sockets are apart from those of the namespace's
+// its project, whose control sockets are apart from those of the project's
 // own runs of the same names.
 func WithManagerLibrary() ManagerOption {
 	return func(m *Manager) {
@@ -126,33 +126,33 @@ type Manager struct {
 	subCmdBuilder        *launcher.SubCmdBuilder // Command builder for constructing command specs
 	nowFunc              func() time.Time
 	latestAttemptOptions persis.DAGRunLatestAttemptOptions
-	// namespace names the namespace whose runs the Manager handles. It is
-	// empty while namespaces are off.
-	namespace string
-	// wikiDir is the wiki directory of the namespace, or empty when the runs
+	// project names the project whose runs the Manager handles. It is
+	// empty while projects are off.
+	project string
+	// wikiDir is the wiki directory of the project, or empty when the runs
 	// use the configured one.
 	wikiDir string
 	// library reports that the Manager handles the runs of the library DAGs
-	// of its namespace.
+	// of its project.
 	library bool
 	// dataDir is the data directory of the install, which keeps the control
 	// sockets of its runs apart from those of other installs on the host.
 	dataDir string
 }
 
-// Namespace returns the name of the namespace whose runs the Manager handles,
+// Project returns the name of the project whose runs the Manager handles,
 // or "" when it is bound to none.
-func (m Manager) Namespace() string {
-	return m.namespace
+func (m Manager) Project() string {
+	return m.project
 }
 
 // Library reports whether the Manager handles the runs of the library DAGs
-// of its namespace.
+// of its project.
 func (m Manager) Library() bool {
 	return m.library
 }
 
-// WikiDir returns the wiki directory of the namespace whose runs the Manager
+// WikiDir returns the wiki directory of the project whose runs the Manager
 // handles, or "" when its runs use the configured one.
 func (m Manager) WikiDir() string {
 	return m.wikiDir
@@ -162,10 +162,10 @@ func (m Manager) WikiDir() string {
 // listens for control requests.
 func (m Manager) SocketAddr(dagRun ir.DAGRunRef) string {
 	if m.library {
-		// A namespace name holds no ".", so no namespace has this name.
-		return proc.NamespaceDAGSocketAddr(m.dataDir, m.namespace+".library", dagRun)
+		// A project name holds no ".", so no project has this name.
+		return proc.ProjectDAGSocketAddr(m.dataDir, m.project+".library", dagRun)
 	}
-	return proc.NamespaceDAGSocketAddr(m.dataDir, m.namespace, dagRun)
+	return proc.ProjectDAGSocketAddr(m.dataDir, m.project, dagRun)
 }
 
 type processRepository interface {
@@ -599,26 +599,6 @@ func (m *Manager) FindSubDAGRunStatus(ctx context.Context, rootDAGRun ir.DAGRunR
 	return m.resolveRunningStatus(ctx, dag, attempt, status, false), nil
 }
 
-// AttemptAlive implements dagrun.AttemptLiveness: the attempt runs while it
-// is the latest attempt of its DAG-run and the run's status, with a stale
-// local run repaired, is running.
-func (m *Manager) AttemptAlive(ctx context.Context, root, dagRun ir.DAGRunRef, attemptID string) (bool, error) {
-	if m.dagRunRepository == nil {
-		return false, dagrun.ErrNoStatusData
-	}
-	var status *ir.DAGRunStatus
-	var err error
-	if dagRun == root {
-		status, err = m.GetSavedStatus(ctx, dagRun)
-	} else {
-		status, err = m.FindSubDAGRunStatus(ctx, root, dagRun.ID)
-	}
-	if err != nil {
-		return false, err
-	}
-	return status.AttemptID == attemptID && status.Status == ir.Running, nil
-}
-
 // currentStatus retrieves the current status of a running DAG by querying its
 // socket. The caller holds a stored Running status of this install, so an
 // address of an earlier version reaches a run that such a version started.
@@ -648,8 +628,8 @@ func (m *Manager) currentStatusAt(dagRunID string, addrs ...string) (*ir.DAGRunS
 // own, then those of earlier versions, which named no data directory.
 func (m *Manager) dagSocketCandidates(dagRun ir.DAGRunRef, dag *ir.DAG) []string {
 	addrs := []string{m.SocketAddr(dagRun)}
-	// Earlier versions served the default namespace's own runs only.
-	if m.library || m.namespace != "" && !strings.EqualFold(m.namespace, namespace.DefaultName) {
+	// Earlier versions served the default project's own runs only.
+	if m.library || m.project != "" && !strings.EqualFold(m.project, project.DefaultName) {
 		return addrs
 	}
 	addrs = append(addrs, sock.LegacyAddr(dagRun.Name, dagRun.ID))
@@ -697,6 +677,9 @@ func (m *Manager) resolveRunningStatus(
 	if isRoot {
 		currentStatus, err := m.currentStatus(ctx, status.DAGRun(), dag)
 		if err == nil {
+			if currentStatus.AttemptID == status.AttemptID {
+				currentStatus.SetDefinitionVersion(status.DefinitionHash, status.GitCommit)
+			}
 			return currentStatus
 		}
 		logger.Debug(ctx, "Failed to get current status from socket", tag.Error(err))

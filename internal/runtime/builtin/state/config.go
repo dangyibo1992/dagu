@@ -5,7 +5,6 @@ package state
 
 import (
 	"fmt"
-	"maps"
 	"strings"
 
 	"github.com/dagucloud/dagu/v2/internal/executor/registry"
@@ -16,7 +15,7 @@ import (
 
 type config struct {
 	Scope           string `mapstructure:"scope"`
-	Store           string `mapstructure:"store"`
+	Namespace       string `mapstructure:"namespace"`
 	Key             string `mapstructure:"key"`
 	Prefix          string `mapstructure:"prefix"`
 	Value           any    `mapstructure:"value"`
@@ -40,15 +39,6 @@ func decodeConfig(raw map[string]any, cfg *config) error {
 	}
 	_, cfg.hasValue = raw["value"]
 	_, cfg.hasDefault = raw["default"]
-	// namespace is the deprecated name of store, which DAG files keep using.
-	if storeName, ok := raw["namespace"]; ok {
-		if _, ok := raw["store"]; ok {
-			return fmt.Errorf("%w: store and namespace are both set; remove namespace, the deprecated name of store", errConfig)
-		}
-		raw = maps.Clone(raw)
-		delete(raw, "namespace")
-		raw["store"] = storeName
-	}
 
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		Result:           cfg,
@@ -87,8 +77,7 @@ var configSchema = &jsonschema.Schema{
 	AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
 	Properties: map[string]*jsonschema.Schema{
 		"scope":     {Type: "string", Enum: []any{"dag", "root_dag", "global", "custom"}, Description: "State scope. Defaults to dag."},
-		"store":     {Type: "string", Description: "Name of the state store. Required for custom scope; otherwise defaults from scope."},
-		"namespace": {Type: "string", Deprecated: true, Description: "Deprecated name of store. Use store."},
+		"namespace": {Type: "string", Description: "State namespace. Required for custom scope; otherwise defaults from scope."},
 		"key":       {Type: "string", Description: "State key for get, set, delete, and diff."},
 		"prefix":    {Type: "string", Description: "Key prefix for state.list."},
 		"value":     {Description: "JSON-serializable value for state.set and state.diff."},

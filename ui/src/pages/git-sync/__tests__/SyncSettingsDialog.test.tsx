@@ -51,7 +51,7 @@ const STORED: SyncConfig = {
   source: SyncConfigResponseSource.settings,
 };
 
-// Settings of a namespace never set up.
+// Settings of a project never set up.
 const UNSET: SyncConfig = {
   enabled: false,
   branch: '',
@@ -68,7 +68,7 @@ function renderDialog(config: SyncConfig = STORED) {
       configError={undefined}
       onRetry={vi.fn()}
       remoteNode="local"
-      namespaceName="Weather"
+      projectName="Weather"
       onClose={onClose}
       onSaved={onSaved}
     />
@@ -92,6 +92,54 @@ beforeEach(() => {
 });
 
 describe('SyncSettingsDialog', () => {
+  it('keeps the target folder visible during setup and saves it with the branch', async () => {
+    const user = userEvent.setup();
+    renderDialog(UNSET);
+    const folder = screen.getByLabelText('Folder in the repository');
+    expect(folder).toHaveAccessibleDescription(
+      'Empty syncs the whole repository.'
+    );
+    await user.type(folder, 'ops');
+    await user.type(
+      screen.getByLabelText('Repository URL'),
+      STORED.repository!
+    );
+    await user.type(screen.getByLabelText('Token'), 'test-value');
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(sentBody()).toMatchObject({ branch: 'main', path: 'ops' });
+  });
+
+  it('distinguishes saved credentials from replacements when the destination changes', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const repository = screen.getByLabelText('Repository URL');
+    await user.clear(repository);
+    await user.type(repository, 'https://git.example.com/ops');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Verify the destination'
+    );
+    const token = screen.getByLabelText('Token');
+    await user.type(token, 'new-value');
+    expect(token).toHaveAccessibleDescription(
+      'Saving will replace the stored value.'
+    );
+    expect(screen.queryByRole('note')).toBeNull();
+    await user.clear(token);
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Verify the destination'
+    );
+    const test = screen.getByRole('button', { name: 'Test connection' });
+    expect(test).toHaveAccessibleDescription(
+      'Only the saved configuration is tested.'
+    );
+    client.POST.mockResolvedValueOnce({ data: { success: true } });
+    await user.click(test);
+    expect(client.POST).toHaveBeenCalledWith('/sync/test-connection', {
+      params: { query: { remoteNode: 'local' } },
+    });
+    expect(client.PUT).not.toHaveBeenCalled();
+  });
+
   it('keeps a stored token unless a new one is entered', async () => {
     const user = userEvent.setup();
     const { onSaved } = renderDialog();
@@ -272,7 +320,7 @@ describe('SyncSettingsDialog', () => {
 
   it("keeps the dialog open with the server's reason", async () => {
     client.PUT.mockResolvedValue({
-      error: { message: 'path weather is already synced by namespace ops' },
+      error: { message: 'path weather is already synced by project ops' },
     });
     const user = userEvent.setup();
     const { onSaved, onClose } = renderDialog();
@@ -280,7 +328,7 @@ describe('SyncSettingsDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'path weather is already synced by namespace ops'
+      'path weather is already synced by project ops'
     );
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -291,7 +339,7 @@ describe('SyncSettingsDialog', () => {
 
   // A first setup on a server connected to Dagu Cloud starts from GitHub
   // and publishes edits: the admin picks a repository of the account, the
-  // branch follows it, and connecting adds the account to the namespace, able
+  // branch follows it, and connecting adds the account to the project, able
   // to push, before saving the sync.
   it('sets up a sync with a GitHub account of Dagu Cloud', async () => {
     queries[ACCOUNTS_PATH] = {
@@ -647,7 +695,7 @@ describe('SyncSettingsDialog', () => {
   });
 
   // A sync that leaves its GitHub account for a token stops naming the
-  // namespace's connection.
+  // project's connection.
   it('drops the connection of a sync that moves to a token', async () => {
     queries[ACCOUNTS_PATH] = {
       data: {

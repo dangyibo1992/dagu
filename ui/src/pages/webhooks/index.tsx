@@ -1,13 +1,19 @@
+// Copyright The Dagu Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import {
-  components,
-  WebhookAuthMode as WebhookAuthModeValue,
-  WebhookHMACEnforcementMode as WebhookHMACEnforcementModeValue,
+  type components,
+  WebhookAuthMode,
+  WebhookHMACEnforcementMode,
 } from '@/api/v1/schema';
+import { EmptyState } from '@/components/PageStates';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import ConfirmModal from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -19,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import {
   Table,
@@ -29,523 +36,572 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { useRequestNamespace } from '@/contexts/NamespaceContext';
-import { NAMESPACE_PARAM } from '@/lib/namespace';
 import { useCanManageWebhooks } from '@/contexts/AuthContext';
-import { getSessionHeaders } from '@/lib/authHeaders';
 import { useConfig } from '@/contexts/ConfigContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useI18n } from '@/i18n/I18nProvider';
-import { I18nProps } from '@/i18n/I18nProps';
-import { I18nText } from '@/i18n/I18nText';
-import dayjs from '@/lib/dayjs';
-import ConfirmModal from '@/components/ui/confirm-dialog';
-import { EmptyState } from '@/components/PageStates';
+import { getSessionHeaders } from '@/lib/authHeaders';
 import {
   Check,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   MoreHorizontal,
   RefreshCw,
+  Search,
   Trash2,
   Webhook,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 type WebhookDetails = components['schemas']['WebhookDetails'];
-type WebhookAuthMode = components['schemas']['WebhookAuthMode'];
+type Pending = { action: Action; name: string };
+type Action = 'enable' | 'disable' | 'regenerate' | 'delete';
 
-function formatWebhookAuthMode(mode: WebhookAuthMode): string {
-  switch (mode) {
-    case WebhookAuthModeValue.token_and_hmac:
-      return 'Token + HMAC';
-    case WebhookAuthModeValue.hmac_only:
-      return 'HMAC only';
-    case WebhookAuthModeValue.token_only:
-    default:
-      return 'Token only';
-  }
-}
-
-function authModeVariant(
-  webhook: WebhookDetails
-): React.ComponentProps<typeof Badge>['variant'] {
-  if (webhook.authMode === WebhookAuthModeValue.hmac_only) {
-    return 'warning';
-  }
-  if (webhook.authMode === WebhookAuthModeValue.token_and_hmac) {
-    return webhook.hmac.enforcementMode ===
-      WebhookHMACEnforcementModeValue.observe
-      ? 'info'
-      : 'primary';
-  }
-  return 'default';
-}
+const authLabels = {
+  [WebhookAuthMode.token_and_hmac]: 'Token + HMAC',
+  [WebhookAuthMode.hmac_only]: 'HMAC only',
+  [WebhookAuthMode.token_only]: 'Token only',
+};
+const filters = [
+  ['all', 'All'],
+  ['enabled', 'Enabled'],
+  ['disabled', 'Disabled'],
+  ['unused', 'Never triggered'],
+] as const;
+type Filter = (typeof filters)[number][0];
 
 export default function WebhooksPage() {
   const { ts } = useI18n();
-  const config = useConfig();
-  const canManageWebhooks = useCanManageWebhooks();
-  const navigate = useNavigate();
-  const appBarContext = useContext(AppBarContext);
-  const [webhooks, setWebhooks] = useState<WebhookDetails[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Modal states
-  const [deletingWebhook, setDeletingWebhook] = useState<WebhookDetails | null>(
-    null
-  );
-  const [regeneratingWebhook, setRegeneratingWebhook] =
-    useState<WebhookDetails | null>(null);
-  const [togglingWebhook, setTogglingWebhook] = useState<{
-    webhook: WebhookDetails;
-    enabled: boolean;
-  } | null>(null);
-  const [newToken, setNewToken] = useState<string | null>(null);
-  const { copied, copy, reset: resetCopied } = useCopyFeedback();
-
-  // Set page title
+  const { setTitle, selectedRemoteNode } = useContext(AppBarContext);
+  const project = useRequestProject();
+  const allowed = useCanManageWebhooks();
   useEffect(() => {
-    appBarContext.setTitle('Webhooks');
-  }, [appBarContext]);
-
-  const getAuthHeaders = useCallback(() => {
-    return {
-      ...getSessionHeaders(),
-      'Content-Type': 'application/json',
-    };
-  }, []);
-
-  // The webhooks of the namespace shown.
-  const namespace = useRequestNamespace();
-  const getRequestQuery = useCallback(() => {
-    const query = new URLSearchParams({
-      remoteNode: appBarContext.selectedRemoteNode || 'local',
-    });
-    if (namespace) query.set(NAMESPACE_PARAM, namespace);
-    return query.toString();
-  }, [appBarContext.selectedRemoteNode, namespace]);
-
-  const fetchWebhooks = useCallback(async () => {
-    try {
-      const requestQuery = getRequestQuery();
-      const response = await fetch(
-        `${config.apiURL}/webhooks?${requestQuery}`,
-        { headers: getAuthHeaders() }
-      );
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch webhooks');
-      }
-
-      const data = await response.json();
-      setWebhooks(data.webhooks || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load webhooks');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [config.apiURL, getAuthHeaders, getRequestQuery]);
-
-  useEffect(() => {
-    fetchWebhooks();
-  }, [fetchWebhooks]);
-
-  const handleToggleClick = (webhook: WebhookDetails, enabled: boolean) => {
-    setTogglingWebhook({ webhook, enabled });
-  };
-
-  const handleToggleConfirm = async () => {
-    if (!togglingWebhook) return;
-    try {
-      setError(null);
-      const requestQuery = getRequestQuery();
-      const response = await fetch(
-        `${config.apiURL}/dags/${encodeURIComponent(togglingWebhook.webhook.dagName)}/webhook/toggle?${requestQuery}`,
-        {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ enabled: togglingWebhook.enabled }),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || 'Failed to toggle webhook');
-      }
-
-      fetchWebhooks();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to toggle webhook');
-    } finally {
-      setTogglingWebhook(null);
-    }
-  };
-
-  const handleRegenerate = async () => {
-    if (!regeneratingWebhook) return;
-
-    try {
-      setError(null);
-      const requestQuery = getRequestQuery();
-      const response = await fetch(
-        `${config.apiURL}/dags/${encodeURIComponent(regeneratingWebhook.dagName)}/webhook/regenerate?${requestQuery}`,
-        {
-          method: 'POST',
-          headers: getAuthHeaders(),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || 'Failed to regenerate token');
-      }
-
-      const data = await response.json();
-      setNewToken(data.token);
-      fetchWebhooks();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to regenerate token'
-      );
-      setRegeneratingWebhook(null);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deletingWebhook) return;
-
-    try {
-      const requestQuery = getRequestQuery();
-      const response = await fetch(
-        `${config.apiURL}/dags/${encodeURIComponent(deletingWebhook.dagName)}/webhook?${requestQuery}`,
-        {
-          method: 'DELETE',
-          headers: getAuthHeaders(),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || 'Failed to delete webhook');
-      }
-
-      setError(null);
-      setDeletingWebhook(null);
-      fetchWebhooks();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete webhook');
-    }
-  };
-
-  const handleCopyToken = () => {
-    if (newToken) {
-      void copy(newToken);
-    }
-  };
-
-  const handleCloseTokenModal = () => {
-    setNewToken(null);
-    setRegeneratingWebhook(null);
-    resetCopied();
-  };
-
-  const navigateToDAG = (dagName: string) => {
-    navigate(`/dags/${encodeURIComponent(dagName)}?tab=webhook`);
-  };
-
-  if (!canManageWebhooks) {
+    setTitle(ts('Webhooks'));
+  }, [setTitle, ts]);
+  if (!allowed)
     return (
-      <div className="flex items-center justify-center h-64">
-        <p className="text-muted-foreground">
-          <I18nText text={'You do not have permission to access this page.'} />
-        </p>
-      </div>
+      <p className="p-6 text-center text-muted-foreground">
+        {ts('You do not have permission to access this page.')}
+      </p>
     );
-  }
+  const query = new URLSearchParams({
+    remoteNode: selectedRemoteNode || 'local',
+  });
+  if (project) query.set('project', project);
+  // Old lists, pending confirmations and one-time secrets belong to their scope.
+  return <WebhookList key={query.toString()} query={query.toString()} />;
+}
 
+function WebhookList({ query }: { query: string }) {
+  const { ts } = useI18n();
+  const { apiURL } = useConfig();
+  const [webhooks, setWebhooks] = useState<WebhookDetails[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState<string>();
+  const input = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [pending, setPending] = useState<Pending>();
+  const [saving, setSaving] = useState(false);
+  const [token, setToken] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(`${apiURL}/webhooks?${query}`, {
+          headers: getSessionHeaders(),
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setWebhooks(data.webhooks ?? []);
+      } catch {
+        if (!controller.signal.aborted) {
+          setWebhooks([]);
+          setError('The webhooks could not be read.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [apiURL, query, revision]);
+  function refresh() {
+    setError(undefined);
+    setLoading(true);
+    setRevision((n) => n + 1);
+  }
+  async function confirm() {
+    if (!pending || saving) return;
+    setSaving(true);
+    const { action, name } = pending;
+    const toggle = action === 'enable' || action === 'disable';
+    const suffix = toggle
+      ? '/toggle'
+      : action === 'regenerate'
+        ? '/regenerate'
+        : '';
+    try {
+      const response = await fetch(
+        `${apiURL}/dags/${encodeURIComponent(name)}/webhook${suffix}?${query}`,
+        {
+          method: action === 'delete' ? 'DELETE' : 'POST',
+          headers: {
+            ...getSessionHeaders(),
+            'Content-Type': 'application/json',
+          },
+          body: toggle
+            ? JSON.stringify({ enabled: action === 'enable' })
+            : undefined,
+        }
+      );
+      if (!response.ok) throw new Error();
+      if (action === 'regenerate') {
+        const data = await response.json();
+        if (typeof data.token !== 'string' || !data.token) throw new Error();
+        setToken(data.token);
+      }
+      refresh();
+    } catch {
+      setError(
+        action === 'regenerate'
+          ? 'The new token was not received. Check the webhook before regenerating it again.'
+          : 'The webhook change could not be confirmed. Refresh and check the workflow before retrying.'
+      );
+    } finally {
+      setSaving(false);
+      setPending(undefined);
+    }
+  }
+  const needle = search.trim().toLowerCase();
+  const matches = webhooks.filter(
+    (w) =>
+      !needle ||
+      [w.dagName, ...w.profileSelection.allowedProfiles].some((name) =>
+        name.toLowerCase().includes(needle)
+      )
+  );
+  const counts = { all: matches.length, enabled: 0, disabled: 0, unused: 0 };
+  for (const w of matches) {
+    counts[w.enabled ? 'enabled' : 'disabled']++;
+    if (!w.lastUsedAt) counts.unused++;
+  }
+  const rows = matches.filter(
+    (w) =>
+      filter === 'all' ||
+      (filter === 'unused'
+        ? !w.lastUsedAt
+        : w.enabled === (filter === 'enabled'))
+  );
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+    <div className="@container flex min-w-0 flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-            <I18nText text={'Webhooks'} />
+          <h1 className="text-xl font-semibold tracking-tight">
+            {ts('Webhooks')}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            <I18nText text={'Manage webhooks across all workflows'} />
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {ts('Manage webhooks across all workflows')}
           </p>
         </div>
+        {!error && (
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={ts('Refresh')}
+            disabled={loading || saving}
+            onClick={refresh}
+          >
+            <RefreshCw />
+          </Button>
+        )}
       </div>
-
       {error && (
-        <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          {error}
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-lg border bg-card p-3 text-xs"
+        >
+          {ts(error)}
+          <Button size="xs" onClick={refresh}>
+            {ts('Refresh')}
+          </Button>
         </div>
       )}
-
-      {!isLoading && webhooks.length === 0 ? (
-        <EmptyState
-          icon={<Webhook />}
-          title={<I18nText text={'No webhooks yet'} />}
-          description={
-            <I18nText
-              text={
-                "Create a webhook from a workflow's Webhook tab to trigger it over HTTP."
-              }
-            />
-          }
-          action={
-            <Button variant="outline" onClick={() => navigate('/dags')}>
-              <I18nText text={'Go to Workflows'} />
-            </Button>
-          }
-        />
-      ) : (
-        <Table className="text-xs">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-[250px]">
-                <I18nText text={'Workflow'} />
-              </TableHead>
-              <TableHead className="w-[150px]">
-                <I18nText text={'Token'} />
-              </TableHead>
-              <TableHead className="w-[160px]">
-                <I18nText text={'Auth'} />
-              </TableHead>
-              <TableHead className="w-[140px]">
-                <I18nText text={'Profiles'} />
-              </TableHead>
-              <TableHead className="w-[100px]">
-                <I18nText text={'Status'} />
-              </TableHead>
-              <TableHead className="w-[180px]">
-                <I18nText text={'Created'} />
-              </TableHead>
-              <TableHead className="w-[180px]">
-                <I18nText text={'Last Triggered'} />
-              </TableHead>
-              <TableHead className="w-[80px]">
-                <span className="sr-only">
-                  <I18nText text={'Actions'} />
-                </span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={8}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  <I18nText text={'Loading webhooks...'} />
-                </TableCell>
-              </TableRow>
-            ) : (
-              webhooks.map((webhook) => (
-                <TableRow key={webhook.id}>
-                  <TableCell className="font-medium">
-                    <button
-                      onClick={() => navigateToDAG(webhook.dagName)}
-                      className="flex items-center gap-2 hover:underline text-left"
-                    >
-                      <Webhook className="h-3.5 w-3.5 text-muted-foreground" />
-                      {webhook.dagName}
-                    </button>
-                  </TableCell>
-                  <TableCell>
-                    <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                      {webhook.tokenPrefix}...
-                    </code>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-1">
-                      <Badge variant={authModeVariant(webhook)}>
-                        {formatWebhookAuthMode(webhook.authMode)}
-                      </Badge>
-                      {webhook.authMode ===
-                        WebhookAuthModeValue.token_and_hmac &&
-                        webhook.hmac.enforcementMode ===
-                          WebhookHMACEnforcementModeValue.observe && (
-                          <span className="text-[11px] text-muted-foreground">
-                            <I18nText text={'Observe mode'} />
-                          </span>
-                        )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {webhook.profileSelection.allowedProfiles.length === 0 ? (
-                      <I18nText text={'Default only'} />
-                    ) : (
-                      ts('{count} selectable', {
-                        count: webhook.profileSelection.allowedProfiles.length,
-                      })
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        checked={webhook.enabled}
-                        onCheckedChange={(checked) =>
-                          handleToggleClick(webhook, checked)
-                        }
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        {webhook.enabled ? (
-                          <I18nText text={'Enabled'} />
-                        ) : (
-                          <I18nText text={'Disabled'} />
-                        )}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {dayjs(webhook.createdAt).format('MMM D, YYYY HH:mm')}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {webhook.lastUsedAt ? (
-                      dayjs(webhook.lastUsedAt).format('MMM D, YYYY HH:mm')
-                    ) : (
-                      <I18nText text={'Never'} />
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
-                          <MoreHorizontal className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onClick={() => navigateToDAG(webhook.dagName)}
-                        >
-                          <ExternalLink className="h-4 w-4 mr-2" />
-                          <I18nText text={'View DAG'} />
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => setRegeneratingWebhook(webhook)}
-                        >
-                          <RefreshCw className="h-4 w-4 mr-2" />
-                          <I18nText text={'Regenerate token'} />
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => setDeletingWebhook(webhook)}
-                          className="text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4 mr-2" />
-                          <I18nText text={'Delete'} />
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      )}
-
-      {/* Regenerate Token Confirmation / Token Display */}
-      {regeneratingWebhook && !newToken && (
-        <I18nProps>
-          <ConfirmModal
-            title="Regenerate token"
-            buttonText="Regenerate"
-            visible={true}
-            dismissModal={() => setRegeneratingWebhook(null)}
-            onSubmit={handleRegenerate}
-          >
-            <p>
-              {ts(
-                'Regenerate the token for "{name}"? The old token will immediately stop working.',
-                { name: regeneratingWebhook.dagName }
-              )}
-            </p>
-          </ConfirmModal>
-        </I18nProps>
-      )}
-
-      {/* New Token Display Modal */}
-      <Dialog open={!!newToken} onOpenChange={() => handleCloseTokenModal()}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              <I18nText text={'Token Regenerated'} />
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="p-3 bg-warning/10 border border-warning/20 rounded-md">
-              <p className="text-sm text-foreground">
-                <I18nText
-                  text={
-                    "Copy this token now. You won't be able to see it again!"
-                  }
-                />
-              </p>
+      {webhooks.length > 0 ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative min-w-0 flex-1 basis-56 @3xl:max-w-sm">
+              <Search
+                aria-hidden
+                className="absolute left-2.5 top-2 size-4 text-muted-foreground"
+              />
+              <Input
+                ref={input}
+                type="search"
+                className="h-8 pl-8 text-xs"
+                data-testid="webhook-search"
+                placeholder={ts('Search workflows or profiles')}
+                aria-label={ts('Search workflows or profiles')}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             </div>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 p-2 text-sm bg-muted rounded-md break-all font-mono">
-                {newToken}
-              </code>
-              <Button variant="outline" size="icon" onClick={handleCopyToken}>
-                {copied ? (
-                  <Check className="h-4 w-4" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </Button>
+            <div
+              role="group"
+              aria-label={ts('Status')}
+              className="flex flex-wrap gap-1"
+            >
+              {filters.map(([key, label]) => (
+                <Button
+                  key={key}
+                  data-testid={'webhook-filter-' + key}
+                  aria-pressed={key === filter}
+                  size="xs"
+                  variant="ghost"
+                  className="aria-pressed:bg-foreground aria-pressed:text-background"
+                  onClick={() => setFilter(key)}
+                >
+                  {ts(label)}{' '}
+                  <span className="tabular-nums">{counts[key]}</span>
+                </Button>
+              ))}
             </div>
           </div>
-          <DialogFooter>
-            <Button onClick={handleCloseTokenModal}>
-              <I18nText text={'Done'} />
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation */}
-      <I18nProps>
-        <ConfirmModal
-          title="Delete Webhook"
-          buttonText="Delete"
-          visible={!!deletingWebhook}
-          dismissModal={() => setDeletingWebhook(null)}
-          onSubmit={handleDelete}
-        >
-          <p>
-            {ts(
-              'Are you sure you want to delete the webhook for "{name}"? Any applications using this token will immediately lose access.',
-              { name: deletingWebhook?.dagName ?? '' }
+          {rows.length === 0 ? (
+            <EmptyState
+              icon={<Search />}
+              title={ts('No matching webhooks')}
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setFilter('all');
+                    input.current?.focus();
+                  }}
+                >
+                  {ts('Clear filters')}
+                </Button>
+              }
+            />
+          ) : (
+            <WebhookTable
+              rows={rows}
+              loading={loading}
+              disabled={saving || loading || !!error}
+              onAction={setPending}
+            />
+          )}
+        </>
+      ) : loading ? (
+        <div role="status" className="p-3 text-xs text-muted-foreground">
+          {ts('Loading webhooks...')}
+        </div>
+      ) : (
+        !error && (
+          <EmptyState
+            icon={<Webhook />}
+            title={ts('No webhooks yet')}
+            description={ts(
+              "Create a webhook from a workflow's Webhook tab to trigger it over HTTP."
             )}
-          </p>
-        </ConfirmModal>
-      </I18nProps>
-
-      {/* Toggle Confirmation */}
-      <I18nProps>
-        <ConfirmModal
-          title={
-            togglingWebhook?.enabled ? 'Enable Webhook' : 'Disable Webhook'
-          }
-          buttonText={togglingWebhook?.enabled ? 'Enable' : 'Disable'}
-          visible={!!togglingWebhook}
-          dismissModal={() => setTogglingWebhook(null)}
-          onSubmit={handleToggleConfirm}
-        >
-          <p>
-            {ts('Are you sure you want to {action} the webhook for "{name}"?', {
-              action: ts(togglingWebhook?.enabled ? 'enable' : 'disable'),
-              name: togglingWebhook?.webhook.dagName ?? '',
-            })}
-          </p>
-        </ConfirmModal>
-      </I18nProps>
+            action={
+              <Button asChild variant="outline">
+                <Link to="/dags">{ts('Go to Workflows')}</Link>
+              </Button>
+            }
+          />
+        )
+      )}
+      {pending && (
+        <ConfirmChange
+          pending={pending}
+          saving={saving}
+          onClose={() => setPending(undefined)}
+          confirm={confirm}
+        />
+      )}
+      {token && <NewToken token={token} close={() => setToken(undefined)} />}
     </div>
+  );
+}
+
+function NewToken({ token, close }: { token: string; close: () => void }) {
+  const { ts } = useI18n();
+  const [visible, setVisible] = useState(false);
+  const { copy, copied } = useCopyFeedback();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{ts('Token Regenerated')}</DialogTitle>
+          <DialogDescription>
+            {ts("Copy this token now. You won't be able to see it again!")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 break-all rounded-md bg-muted p-2 text-sm">
+            {visible ? token : '••••••••'}
+          </code>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={ts(
+              visible ? 'Hide webhook token' : 'Show webhook token'
+            )}
+            onClick={() => setVisible(!visible)}
+          >
+            {visible ? <EyeOff /> : <Eye />}
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={ts(copied ? 'Copied' : 'Copy webhook token')}
+            onClick={() => void copy(token)}
+          >
+            {copied ? <Check /> : <Copy />}
+          </Button>
+        </div>
+        <DialogFooter>
+          <Button onClick={close}>{ts('Done')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ConfirmChange({
+  pending,
+  saving,
+  onClose,
+  confirm,
+}: {
+  pending: Pending;
+  saving: boolean;
+  onClose: () => void;
+  confirm: () => void;
+}) {
+  const { ts } = useI18n();
+  return (
+    <ConfirmModal
+      visible
+      title={ts(
+        {
+          enable: 'Enable Webhook',
+          disable: 'Disable Webhook',
+          regenerate: 'Regenerate token',
+          delete: 'Delete Webhook',
+        }[pending.action]
+      )}
+      buttonText={ts(
+        {
+          enable: 'Enable',
+          disable: 'Disable',
+          regenerate: 'Regenerate',
+          delete: 'Delete',
+        }[pending.action]
+      )}
+      initialFocus="cancel"
+      submitOnEnter={false}
+      submitDisabled={saving}
+      cancelDisabled={saving}
+      dismissModal={() => {
+        if (!saving) onClose();
+      }}
+      onSubmit={confirm}
+    >
+      <p className="[overflow-wrap:anywhere]">
+        {pending.action === 'regenerate'
+          ? ts(
+              'Regenerate the token for "{name}"? The old token will immediately stop working.',
+              { name: pending.name }
+            )
+          : pending.action === 'delete'
+            ? ts(
+                'Are you sure you want to delete the webhook for "{name}"? Any applications using this token will immediately lose access.',
+                { name: pending.name }
+              )
+            : ts(
+                'Are you sure you want to {action} the webhook for "{name}"?',
+                { action: ts(pending.action), name: pending.name }
+              )}
+      </p>
+    </ConfirmModal>
+  );
+}
+
+function WebhookTable({
+  rows,
+  loading,
+  disabled,
+  onAction,
+}: {
+  rows: WebhookDetails[];
+  loading: boolean;
+  disabled: boolean;
+  onAction: (value: Pending) => void;
+}) {
+  const { ts, locale } = useI18n();
+  const date = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+  const stamp = (value: string) =>
+    Number.isFinite(Date.parse(value))
+      ? date.format(new Date(value))
+      : ts('Unknown');
+  return (
+    <Table aria-busy={loading} className="block @4xl:table">
+      <TableHeader className="sr-only @4xl:not-sr-only">
+        <TableRow>
+          {[
+            'Workflow',
+            'Status',
+            'Auth',
+            'Profiles',
+            'Created',
+            'Last Triggered',
+          ].map((label) => (
+            <TableHead key={label}>{ts(label)}</TableHead>
+          ))}
+          <TableHead>
+            <span className="sr-only">{ts('Actions')}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody className="block @4xl:table-row-group">
+        {rows.map((w) => {
+          const target =
+            '/dags/' + encodeURIComponent(w.dagName) + '?panel=webhook';
+          const profiles = w.profileSelection.allowedProfiles;
+          const act = (action: Action) => onAction({ action, name: w.dagName });
+          return (
+            <TableRow
+              key={w.id}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1 p-3 @4xl:table-row [&_td]:p-0 [&_td]:text-xs @4xl:[&_td]:px-3 @4xl:[&_td]:py-2"
+            >
+              <TableCell className="min-w-0 @4xl:max-w-56">
+                <Link
+                  to={target}
+                  className="inline-flex max-w-full items-center gap-1.5 font-medium [overflow-wrap:anywhere] hover:underline"
+                >
+                  <Webhook
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                  <bdi>{w.dagName}</bdi>
+                </Link>
+                {w.authMode !== WebhookAuthMode.hmac_only &&
+                  !!w.tokenPrefix &&
+                  /^[a-zA-Z0-9_-]{1,8}$/.test(w.tokenPrefix) && (
+                    <code className="block text-[11px] text-muted-foreground">
+                      {w.tokenPrefix}…
+                    </code>
+                  )}
+              </TableCell>
+              <TableCell className="col-span-2">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    aria-label={ts('Enable webhook for {name}', {
+                      name: w.dagName,
+                    })}
+                    checked={w.enabled}
+                    disabled={disabled}
+                    onCheckedChange={(enabled) =>
+                      act(enabled ? 'enable' : 'disable')
+                    }
+                  />
+                  <span>{ts(w.enabled ? 'Enabled' : 'Disabled')}</span>
+                </div>
+              </TableCell>
+              <TableCell className="col-span-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <Badge
+                    variant="outline"
+                    className="h-auto min-h-5 whitespace-normal"
+                  >
+                    {ts(authLabels[w.authMode] ?? 'Unknown')}
+                  </Badge>
+                  {w.authMode === WebhookAuthMode.token_and_hmac &&
+                    w.hmac.enforcementMode ===
+                      WebhookHMACEnforcementMode.observe && (
+                      <span className="text-[11px] text-muted-foreground">
+                        {ts('Observe mode')}
+                      </span>
+                    )}
+                </div>
+              </TableCell>
+              <TableCell className="col-span-2 min-w-0 [overflow-wrap:anywhere] @4xl:max-w-44">
+                <span className="mr-1.5 text-muted-foreground @4xl:hidden">
+                  {ts('Profiles')}
+                </span>
+                {profiles.length === 0 ? (
+                  ts('Default only')
+                ) : (
+                  <bdi>{profiles.join(', ')}</bdi>
+                )}
+              </TableCell>
+              <TableCell className="col-span-2 tabular-nums text-muted-foreground">
+                <span className="mr-1.5 @4xl:hidden">{ts('Created')}</span>
+                {stamp(w.createdAt)}
+              </TableCell>
+              <TableCell className="col-span-2 tabular-nums text-muted-foreground">
+                <span className="mr-1.5 @4xl:hidden">
+                  {ts('Last Triggered')}
+                </span>
+                {w.lastUsedAt ? stamp(w.lastUsedAt) : ts('Never')}
+              </TableCell>
+              <TableCell className="col-start-2 row-start-1 text-right">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      disabled={disabled}
+                      aria-label={ts('Webhook actions for {name}', {
+                        name: w.dagName,
+                      })}
+                    >
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem asChild>
+                      <Link to={target}>
+                        <ExternalLink />
+                        {ts('View DAG')}
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => act('regenerate')}>
+                      <RefreshCw />
+                      {ts('Regenerate token')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => act('delete')}
+                      className="text-destructive"
+                    >
+                      <Trash2 />
+                      {ts('Delete')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }

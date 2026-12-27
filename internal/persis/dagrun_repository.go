@@ -28,9 +28,6 @@ type DAGRunRepository struct {
 	retentionDays     int
 	removalEnqueuer   DAGRunRemovalEnqueuer
 	ephemeral         DAGRunStore
-	conversations     dagrun.ConversationStore
-	ephemeralConvs    dagrun.ConversationStore
-	resumeWatches     dagrun.ResumeWatchStore
 	slotIndex         SlotIndex
 	calendars         *spec.CalendarSource
 	onRetry           func(context.Context, *ir.DAGRunStatus) error
@@ -58,19 +55,10 @@ func NewDAGRunRepository(store DAGRunStore, workDirs dagrun.WorkDirStore, option
 		retentionDays:     options.RetentionDays,
 		removalEnqueuer:   options.RemovalEnqueuer,
 		ephemeral:         options.EphemeralStore,
-		conversations:     options.Conversations,
-		ephemeralConvs:    options.EphemeralConversations,
-		resumeWatches:     options.ResumeWatches,
 		slotIndex:         options.SlotIndex,
 		calendars:         calendarSource(options.CalendarsDir),
 		onRetry:           options.OnRetry,
 	}
-}
-
-// ResumeWatches returns the store of the watches of the resumes under way, or
-// nil when the repository keeps none.
-func (r *DAGRunRepository) ResumeWatches() dagrun.ResumeWatchStore {
-	return r.resumeWatches
 }
 
 func calendarSource(dir string) *spec.CalendarSource {
@@ -94,11 +82,6 @@ func (r *DAGRunRepository) CreateAttempt(
 	if !options.RootDAGRun.Zero() && options.RootDAGRun.ID == "" {
 		return nil, dagrun.ErrDAGRunIDEmpty
 	}
-	release, err := r.lockNewRoot(ctx, dag, options)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	store, ephemeral, err := r.createStore(ctx, dag, dagRunID, options)
 	if err != nil {
 		return nil, err
@@ -304,6 +287,7 @@ func (r *DAGRunRepository) CompareAndSwapLatestAttemptStatus(
 		return nil, false, dagrun.ErrDAGRunIDEmpty
 	}
 
+	previousStatus := expectedStatus
 	store, ephemeral := r.storeHolding(ctx, root)
 	status, swapped, err := store.CompareAndSwapLatestAttemptStatus(ctx, DAGRunCompareAndSwapStatusRequest{
 		DAGRun:             dagRun,
@@ -312,6 +296,9 @@ func (r *DAGRunRepository) CompareAndSwapLatestAttemptStatus(
 		ExpectedAttemptKey: options.ExpectedAttemptKey,
 		ExpectedStatus:     expectedStatus,
 		Mutate: func(status *ir.DAGRunStatus) error {
+			if options.FromRetriedOutcome && status.Retried != nil {
+				previousStatus = status.Retried.Status
+			}
 			if err := mutate(status); err != nil {
 				return err
 			}
@@ -327,7 +314,15 @@ func (r *DAGRunRepository) CompareAndSwapLatestAttemptStatus(
 		return status, swapped, err
 	}
 	if !ephemeral && !status.Ephemeral {
-		r.emitStatusEventAfterSwap(ctx, root, dagRun, expectedStatus, status)
+		r.emitStatusEventAfterSwap(ctx, root, dagRun, previousStatus, status)
+	}
+	// A retry queued before outcomes were recorded may also have waiting children.
+	if options.FromRetriedOutcome && !isSubDAG && status.Status == ir.Aborted &&
+		(previousStatus == ir.Waiting || previousStatus == ir.Queued) {
+		r.abortWaitingSubRuns(ctx, root, status, func(child *ir.DAGRunStatus) error {
+			dagrun.AbortWaiting(child, status.FinishedAt)
+			return nil
+		}, map[string]struct{}{})
 	}
 	return status, true, nil
 }

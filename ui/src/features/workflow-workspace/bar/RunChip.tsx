@@ -33,6 +33,7 @@ import { useVisibleRuns } from '../data/useVisibleRuns';
 import { useDockCommands } from '../dock/DockContext';
 import { useWorkspaceUrl } from '../state/workspaceUrl';
 import { RunFacts, hasHiddenFacts, visibleFacts } from './RunFacts';
+import { RunDetailsButton } from './RunDetailsPopover';
 import { RunIdMark, RunStaleDot } from './RunStaleDot';
 import { factsShownAt, useBarWidth } from './useFactTiers';
 
@@ -386,6 +387,7 @@ export function RunChip({ fileName, dag }: BarSlotProps) {
           className={rowShown ? 'order-1' : undefined}
         />
       )}
+      <RunDetailsButton details={details} className="order-1 -ml-1" />
     </div>
   );
 }

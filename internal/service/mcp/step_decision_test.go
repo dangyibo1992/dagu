@@ -86,13 +86,6 @@ type decisionFixture struct {
 
 func newDecisionFixture(t *testing.T, opts ...frontendapi.APIOption) *decisionFixture {
 	t.Helper()
-	return newWaitingRunFixture(t, decisionDAGSpec, opts...)
-}
-
-// newWaitingRunFixture parks a run of dagSpec, a DAG named decisionDAGName,
-// with every step waiting except one named build, which succeeded.
-func newWaitingRunFixture(t *testing.T, dagSpec string, opts ...frontendapi.APIOption) *decisionFixture {
-	t.Helper()
 
 	ctx := context.Background()
 	dataDir := t.TempDir()
@@ -112,7 +105,7 @@ func newWaitingRunFixture(t *testing.T, dagSpec string, opts ...frontendapi.APIO
 	dags := testutil.NewFileDAGRepository(t.TempDir(), filedag.WithSkipExamples(true))
 	api := frontendapi.New(dags, runs, queueStore, procs, runtime.NewManager(runs, procs, cfg), cfg, nil, nil, prometheus.NewRegistry(), nil, opts...)
 
-	dag, err := spec.LoadYAML(ctx, []byte(dagSpec))
+	dag, err := spec.LoadYAML(ctx, []byte(decisionDAGSpec))
 	require.NoError(t, err)
 	attempt, err := runs.CreateAttempt(ctx, dag, time.Now(), decisionDAGRunID, persis.DAGRunCreateAttemptOptions{})
 	require.NoError(t, err)

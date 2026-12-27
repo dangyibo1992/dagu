@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/dagucloud/dagu/v2/internal/cmd"
@@ -157,10 +158,12 @@ func TestMainFunction(t *testing.T) {
 }
 
 func TestInit(t *testing.T) {
-	// Test that init() sets up the version correctly
-	// Note: init() is automatically called by Go
-	// Since the test version is set to "0.0.0", that's what should be in config.Version
-	assert.NotEmpty(t, config.Version)
+	want := version
+	if want == "" {
+		want = strings.TrimSpace(sourceVersion)
+	}
+	assert.NotEmpty(t, want)
+	assert.Equal(t, want, config.Version)
 }
 
 func TestRootCommandStructure(t *testing.T) {

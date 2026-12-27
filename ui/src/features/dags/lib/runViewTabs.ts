@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { components, Status } from '@/api/v1/schema';
-import {
-  getManualActionState,
-  talksWithPerson,
-} from '@/features/dag-runs/lib/manualActionState';
+import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
 
 type DAGRunDetails = components['schemas']['DAGRunDetails'];
 
@@ -34,8 +31,6 @@ export interface RunViewFacts {
   waitingApprovals: number;
   hasHumanTaskWork: boolean;
   humanTasksWaiting: number;
-  /** Chat steps that wait for a message. */
-  chatsWaiting: number;
   /** Artifacts are enabled on the server or the run has artifacts. */
   hasArtifacts: boolean;
 }
@@ -50,19 +45,13 @@ export function runViewFacts(
 ): RunViewFacts {
   const nodes = dagRun.nodes ?? [];
   const agentNodes = nodes.filter((node) => !!node.agentSession);
-  const {
-    waitingApprovalNodes,
-    waitingHumanTaskNodes,
-    waitingChatNodes,
-    hasHumanTaskWork,
-  } = getManualActionState(dagRun);
+  const { waitingApprovalNodes, waitingHumanTaskNodes, hasHumanTaskWork } =
+    getManualActionState(dagRun);
   return {
     status: dagRun.status,
     hasNodes: nodes.length > 0,
-    hasChatSteps: nodes.some(
-      (node) =>
-        talksWithPerson(node.step) ||
-        CHAT_EXECUTOR_TYPES.includes(node.step.executorConfig?.type ?? '')
+    hasChatSteps: nodes.some((node) =>
+      CHAT_EXECUTOR_TYPES.includes(node.step.executorConfig?.type ?? '')
     ),
     hasAgentSessions: agentNodes.length > 0,
     agentWaiting: agentNodes.filter(
@@ -74,7 +63,6 @@ export function runViewFacts(
     waitingApprovals: waitingApprovalNodes.length,
     hasHumanTaskWork,
     humanTasksWaiting: waitingHumanTaskNodes.length,
-    chatsWaiting: waitingChatNodes.length,
     hasArtifacts: opts.artifactEnabled || !!dagRun.artifactsAvailable,
   };
 }
@@ -96,13 +84,12 @@ export function visibleRunTabs(f: RunViewFacts): RunViewTab[] {
 
 /**
  * Returns the view of the manual action that waits, or null. The order is
- * agent, then human tasks, then approval, then chat.
+ * agent, then human tasks, then approval.
  */
 export function autoRunTab(f: RunViewFacts): RunViewTab | null {
   if (f.agentWaiting > 0) return 'agent';
   if (f.hasHumanTaskWork) return 'human-tasks';
   if (f.waitingApprovals > 0) return 'approval';
-  if (f.chatsWaiting > 0) return 'chat';
   return null;
 }
 

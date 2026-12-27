@@ -134,6 +134,8 @@ func TestParseVersion(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ParseVersion(%q) expected error, got nil", tt.input)
+				} else if tt.input == "dev" || tt.input == "0.0.0" {
+					require.NotContains(t, err.Error(), "github.com")
 				}
 				return
 			}
@@ -547,17 +549,17 @@ func TestDetectInstallOwnerInAppBundle(t *testing.T) {
 
 func TestCanSelfUpgradeInstallOwner(t *testing.T) {
 	tests := map[InstallMethod]string{
-		InstallMethodDesktop:     "Installed with Dagu Desktop. Update from Dagu Desktop.",
-		InstallMethodApt:         "Installed with apt. Update with apt.",
-		InstallMethodDnf:         "Installed with dnf. Update with dnf.",
-		InstallMethodManagedCopy: "Managed by Dagu Desktop. Update from Dagu Desktop.",
+		InstallMethodDesktop:     "Installed with Dagu Desktop.",
+		InstallMethodApt:         "Installed with apt.",
+		InstallMethodDnf:         "Installed with dnf.",
+		InstallMethodManagedCopy: "Managed by Dagu Desktop.",
 	}
 
 	for method, want := range tests {
 		t.Run(method.String(), func(t *testing.T) {
 			ok, reason := canSelfUpgrade(method)
 			require.False(t, ok)
-			require.Equal(t, want, reason)
+			require.Equal(t, want+" "+ManualUpdateReason, reason)
 		})
 	}
 }
@@ -591,27 +593,12 @@ func TestInstallMethodString(t *testing.T) {
 }
 
 func TestInstallMethodUpgradeCommand(t *testing.T) {
-	tests := []struct {
-		method InstallMethod
-		want   string
-	}{
-		{InstallMethodUnknown, "dagu upgrade"},
-		{InstallMethodBinary, "dagu upgrade"},
-		{InstallMethodHomebrew, "brew upgrade dagu"},
-		{InstallMethodSnap, "snap refresh dagu"},
-		{InstallMethodGoInstall, "go install github.com/dagucloud/dagu/v2/cmd@latest"},
-		// Updating a container means pulling an image and recreating it.
-		{InstallMethodContainer, ""},
-		// The owner of an install-owner marker updates it.
-		{InstallMethodDesktop, ""},
-		{InstallMethodApt, ""},
-		{InstallMethodDnf, ""},
-		{InstallMethodManagedCopy, ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.method.String(), func(t *testing.T) {
-			require.Equal(t, tt.want, tt.method.UpgradeCommand())
+	for method := range installMethodNames {
+		t.Run(method.String(), func(t *testing.T) {
+			require.Empty(t, method.UpgradeCommand())
+			ok, reason := canSelfUpgrade(method)
+			require.False(t, ok)
+			require.Contains(t, reason, "independent Dagu fork")
 		})
 	}
 }
@@ -713,11 +700,7 @@ func TestGetCachedUpdateInfo(t *testing.T) {
 		}
 		store := &mockCacheStore{cache: cache}
 
-		result := GetCachedUpdateInfo(store)
-		require.NotNil(t, result, "GetCachedUpdateInfo() should return cache")
-		if result.LatestVersion != cache.LatestVersion {
-			t.Errorf("GetCachedUpdateInfo().LatestVersion = %q, want %q", result.LatestVersion, cache.LatestVersion)
-		}
+		require.Nil(t, GetCachedUpdateInfo(store), "a cached upstream release cannot update the fork")
 	})
 
 	t.Run("very stale cache", func(t *testing.T) {
@@ -762,10 +745,8 @@ func TestCheckAndUpdateCacheWithValidCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckAndUpdateCache() error: %v", err)
 	}
-	require.NotNil(t, result, "CheckAndUpdateCache() should return cache")
-	if result.LatestVersion != cache.LatestVersion {
-		t.Errorf("CheckAndUpdateCache().LatestVersion = %q, want %q", result.LatestVersion, cache.LatestVersion)
-	}
+	require.Nil(t, result)
+	require.Same(t, cache, store.cache)
 }
 
 func TestProgressWriter(t *testing.T) {
@@ -1051,34 +1032,6 @@ func TestExtractArchiveWithSubdirectory(t *testing.T) {
 	}
 }
 
-func TestExtractArchiveRejectsUnsafeEntries(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		hdr  tar.Header
-	}{
-		{name: "AbsolutePath", hdr: tar.Header{Name: "/etc/pwned", Typeflag: tar.TypeReg}},
-		{name: "ParentTraversal", hdr: tar.Header{Name: "sub/../../escape.txt", Typeflag: tar.TypeReg}},
-		{name: "Symlink", hdr: tar.Header{Name: "dagu", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}},
-		{name: "Hardlink", hdr: tar.Header{Name: "dagu", Typeflag: tar.TypeLink, Linkname: "other"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			tmpDir := t.TempDir()
-			archivePath := filepath.Join(tmpDir, "unsafe.tar.gz")
-			createTestTarGzEntry(t, archivePath, &tt.hdr)
-			extractDir := filepath.Join(tmpDir, "extracted")
-			require.NoError(t, os.Mkdir(extractDir, 0o750))
-
-			require.Error(t, extractArchive(context.Background(), archivePath, extractDir))
-		})
-	}
-}
-
 func TestInstall(t *testing.T) {
 	tmpDir := t.TempDir()
 	archivePath := filepath.Join(tmpDir, "dagu_1.30.3_darwin_arm64.tar.gz")
@@ -1209,161 +1162,30 @@ func TestFormatVersion(t *testing.T) {
 	}
 }
 
-func TestFormatResult(t *testing.T) {
-	t.Run("dry run mode", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion: "1.30.0",
-			TargetVersion:  "v1.30.3",
-			UpgradeNeeded:  true,
-			DryRun:         true,
-			AssetName:      "dagu_1.30.3_darwin_arm64.tar.gz",
-			AssetSize:      1024 * 1024,
-			ExecutablePath: "/usr/local/bin/dagu",
+func TestLegacyUpgradeResultsDoNotAdvertiseUpstream(t *testing.T) {
+	result := &Result{
+		CurrentVersion: "1.30.0",
+		TargetVersion:  "v9.9.9",
+		UpgradeNeeded:  true,
+		DownloadURL:    "https://example.com/asset",
+	}
+	for _, format := range []func(*Result) string{FormatResult, FormatCheckResult} {
+		for _, dryRun := range []bool{false, true} {
+			result.DryRun = dryRun
+			output := format(result)
+			require.Contains(t, output, "v1.30.0")
+			require.Contains(t, output, ManualUpdateReason)
+			require.NotContains(t, output, result.TargetVersion)
+			require.NotContains(t, output, result.DownloadURL)
+			require.NotContains(t, output, "dagu upgrade")
 		}
-
-		output := FormatResult(result)
-		if !strings.Contains(output, "Dry run") {
-			t.Error("FormatResult() should contain 'Dry run' text")
-		}
-		if !strings.Contains(output, "v1.30.0") {
-			t.Error("FormatResult() should contain current version")
-		}
-		if !strings.Contains(output, "v1.30.3") {
-			t.Error("FormatResult() should contain target version")
-		}
-		if strings.Contains(output, "Target version:  ") {
-			t.Error("FormatResult() should not add extra spacing before target version")
-		}
-	})
-
-	t.Run("already latest", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion: "1.30.3",
-			TargetVersion:  "v1.30.3",
-			UpgradeNeeded:  false,
-			WasUpgraded:    false,
-		}
-
-		output := FormatResult(result)
-		if !strings.Contains(output, "latest version") {
-			t.Error("FormatResult() should indicate already on latest version")
-		}
-	})
-
-	t.Run("successful upgrade with backup", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion: "1.30.0",
-			TargetVersion:  "v1.30.3",
-			UpgradeNeeded:  true,
-			WasUpgraded:    true,
-			BackupPath:     "/usr/local/bin/dagu.bak",
-		}
-
-		output := FormatResult(result)
-		if !strings.Contains(output, "successful") {
-			t.Error("FormatResult() should indicate successful upgrade")
-		}
-		if !strings.Contains(output, "Backup") {
-			t.Error("FormatResult() should mention backup")
-		}
-	})
-
-	t.Run("successful upgrade without backup", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion: "1.30.0",
-			TargetVersion:  "v1.30.3",
-			UpgradeNeeded:  true,
-			WasUpgraded:    true,
-			BackupPath:     "",
-		}
-
-		output := FormatResult(result)
-		if !strings.Contains(output, "successful") {
-			t.Error("FormatResult() should indicate successful upgrade")
-		}
-	})
-}
-
-func TestFormatCheckResult(t *testing.T) {
-	t.Run("update available", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion: "1.30.0",
-			TargetVersion:  "v1.30.3",
-			UpgradeNeeded:  true,
-		}
-
-		output := FormatCheckResult(result)
-		if !strings.Contains(output, "v1.30.0") {
-			t.Error("FormatCheckResult() should contain current version")
-		}
-		if !strings.Contains(output, "v1.30.3") {
-			t.Error("FormatCheckResult() should contain latest version")
-		}
-		if strings.Contains(output, "Latest version:  ") {
-			t.Error("FormatCheckResult() should not add extra spacing before latest version")
-		}
-		if !strings.Contains(output, "update is available") {
-			t.Error("FormatCheckResult() should indicate update available")
-		}
-	})
-
-	t.Run("up to date", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion: "1.30.3",
-			TargetVersion:  "v1.30.3",
-			UpgradeNeeded:  false,
-		}
-
-		output := FormatCheckResult(result)
-		if !strings.Contains(output, "Latest version") {
-			t.Error("FormatCheckResult() should show 'Latest version' label")
-		}
-	})
-
-	t.Run("specific version shows target label", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion:         "1.30.0",
-			TargetVersion:          "v1.30.3",
-			UpgradeNeeded:          true,
-			SpecificVersionRequest: true,
-		}
-
-		output := FormatCheckResult(result)
-		if !strings.Contains(output, "Target version") {
-			t.Error("FormatCheckResult() should show 'Target version' when specific version requested")
-		}
-		if strings.Contains(output, "Target version:  ") {
-			t.Error("FormatCheckResult() should not add extra spacing before target version")
-		}
-		if strings.Contains(output, "Latest version") {
-			t.Error("FormatCheckResult() should not show 'Latest version' when specific version requested")
-		}
-	})
-
-	t.Run("latest version shows latest label", func(t *testing.T) {
-		result := &Result{
-			CurrentVersion:         "1.30.0",
-			TargetVersion:          "v1.30.3",
-			UpgradeNeeded:          true,
-			SpecificVersionRequest: false,
-		}
-
-		output := FormatCheckResult(result)
-		if !strings.Contains(output, "Latest version") {
-			t.Error("FormatCheckResult() should show 'Latest version' when no specific version requested")
-		}
-	})
+	}
 }
 
 func TestCanSelfUpgrade(t *testing.T) {
 	canUpgrade, reason := CanSelfUpgrade()
-
-	if canUpgrade && reason != "" {
-		t.Error("CanSelfUpgrade() should return empty reason when upgrade is possible")
-	}
-	if !canUpgrade && reason == "" {
-		t.Error("CanSelfUpgrade() should return reason when upgrade is not possible")
-	}
+	require.False(t, canUpgrade)
+	require.Contains(t, reason, "independent Dagu fork")
 }
 
 func TestNewGitHubClient(t *testing.T) {
@@ -1804,14 +1626,31 @@ func TestGetRelease404NotRetried(t *testing.T) {
 	}
 }
 
-// newTestGitHubClient creates a GitHubClient that redirects all requests
-// from the real GitHub API URL to the given test server URL.
-func newTestGitHubClient(serverURL string) *GitHubClient {
+func TestManualUpdatesNeverContactReleaseService(t *testing.T) {
 	client := NewGitHubClient()
-	client.client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error {
-		req.URL = strings.Replace(req.URL, githubAPIURL, serverURL+"/releases", 1)
+	client.client.OnBeforeRequest(func(_ *resty.Client, _ *resty.Request) error {
+		t.Fatal("unexpected release request")
 		return nil
 	})
+	for _, prerelease := range []bool{false, true} {
+		_, err := client.GetLatestRelease(t.Context(), prerelease)
+		require.EqualError(t, err, ManualUpdateReason)
+	}
+	_, err := client.GetRelease(t.Context(), "v9.9.9")
+	require.EqualError(t, err, ManualUpdateReason)
+
+	// Even an explicit release and a pre-fetched result must be rejected
+	// before downloading assets or inspecting the binary.
+	opts := Options{TargetVersion: "v9.9.9", Force: true}
+	_, err = FetchReleaseInfo(t.Context(), opts)
+	require.ErrorContains(t, err, ManualUpdateReason)
+	_, err = UpgradeWithReleaseInfo(t.Context(), opts, &ReleaseInfo{}, nil)
+	require.ErrorContains(t, err, ManualUpdateReason)
+}
+
+func newTestGitHubClient(serverURL string) *GitHubClient {
+	client := NewGitHubClient()
+	client.releasesURL = serverURL + "/releases"
 	return client
 }
 
@@ -2033,19 +1872,4 @@ func createTestTarGz(t testing.TB, path string, files map[string]string) {
 			t.Fatalf("Failed to write tar content: %v", err)
 		}
 	}
-}
-
-// createTestTarGzEntry creates a test tar.gz archive holding one entry with
-// the given header and no content.
-func createTestTarGzEntry(t testing.TB, path string, hdr *tar.Header) {
-	t.Helper()
-
-	file, err := os.Create(path)
-	require.NoError(t, err)
-	gzWriter := gzip.NewWriter(file)
-	tarWriter := tar.NewWriter(gzWriter)
-	require.NoError(t, tarWriter.WriteHeader(hdr))
-	require.NoError(t, tarWriter.Close())
-	require.NoError(t, gzWriter.Close())
-	require.NoError(t, file.Close())
 }

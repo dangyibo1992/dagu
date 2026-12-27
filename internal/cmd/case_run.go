@@ -560,12 +560,12 @@ func (c *Context) inCaseDir(dir string) (*Context, error) {
 	cfg := *c.Config
 	cfg.Paths = casePaths(c.Config.Paths, dir)
 	server := file.NewServerStores(&cfg)
-	stores, err := openNamespace(c.Context, &cfg, server, c.namespace, file.NamespaceStoreOptions{})
+	stores, err := openProject(c.Context, &cfg, server, c.project, file.ProjectStoreOptions{})
 	if err != nil {
 		return nil, err
 	}
 	persistence := newPersistence(server, stores)
-	managerOpts, err := namespaceManagerOptions(&cfg, c.namespace)
+	managerOpts, err := projectManagerOptions(&cfg, c.project)
 	if err != nil {
 		return nil, err
 	}
@@ -579,8 +579,8 @@ func (c *Context) inCaseDir(dir string) (*Context, error) {
 	clone.Persistence = persistence
 	clone.DAGRunMgr = runtime.NewManager(persistence.DAGRunRepository, persistence.ProcRepository, &cfg, managerOpts...)
 	clone.serverStores = server
-	clone.namespaceStores = stores
-	clone.settings = stores.NamespaceSettings
+	clone.projectStores = stores
+	clone.settings = stores.ProjectSettings
 	clone.Caches = nil
 	clone.Proc = nil
 	if c.event == nil {
@@ -597,10 +597,9 @@ func (c *Context) inCaseDir(dir string) (*Context, error) {
 
 // casePaths moves every path that holds run records, logs, artifacts, state,
 // live-process records, queues, and locks into dir. The paths of the run's
-// inputs, the tools directory, and the data directory of the host are kept.
+// inputs and the tools directory are kept.
 func casePaths(paths config.PathsConfig, dir string) config.PathsConfig {
 	in := func(name string) string { return filepath.Join(dir, name) }
-	paths.HostDir = paths.HostDataDir()
 	paths.DataDir = dir
 	paths.LogDir = in("logs")
 	paths.AdminLogsDir = in("admin")

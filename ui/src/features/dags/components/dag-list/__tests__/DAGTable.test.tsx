@@ -81,16 +81,12 @@ vi.mock('@/features/dags/components/common', async (importOriginal) => ({
   DAGPagination: () => null,
 }));
 
-const auth = vi.hoisted(() => ({
-  canManageWebhooks: false,
-  /** The user may run DAGs outside the workspace finance. */
-  canExecuteIn: (workspace?: string | null) => workspace !== 'finance',
-}));
+const auth = vi.hoisted(() => ({ canManageWebhooks: false }));
 
 vi.mock('@/contexts/AuthContext', () => ({
   useCanWrite: () => true,
   useCanManageWebhooks: () => auth.canManageWebhooks,
-  useWorkspaceExecuteCheck: () => auth.canExecuteIn,
+  useWorkspaceExecuteCheck: () => () => true,
 }));
 
 // Reads the locale from stored preferences, as the app does.
@@ -148,11 +144,12 @@ function renderTable(
      * carry. Undefined stands for a node that gives no activity.
      */
     activity?: React.ComponentProps<typeof DAGTable>['activity'];
-    missedSlots?: React.ComponentProps<typeof DAGTable>['missedSlots'];
   } = {}
 ) {
   const onSortChange = vi.fn();
   const onShowAllWorkflows = vi.fn();
+  const onClearFilters = vi.fn();
+  const handleSearchTextChange = vi.fn();
   const handleActiveOnlyChange = vi.fn();
   const onDeleteDAGs =
     options.onDeleteDAGs ??
@@ -197,11 +194,11 @@ function renderTable(
               activity={
                 'activity' in options ? options.activity : activityOf(rows)
               }
-              missedSlots={options.missedSlots}
               group=""
               refreshFn={vi.fn()}
               searchText={searchText}
-              handleSearchTextChange={vi.fn()}
+              handleSearchTextChange={handleSearchTextChange}
+              onClearFilters={onClearFilters}
               searchLabels={[]}
               handleSearchLabelsChange={vi.fn()}
               activeOnly={options.activeOnly ?? false}
@@ -253,6 +250,8 @@ function renderTable(
     /** Renders the table again with other workflows, as a refetch does. */
     rerenderDAGs: (rows: typeof dags) => result.rerender(tree(rows)),
     handleActiveOnlyChange,
+    handleSearchTextChange,
+    onClearFilters,
     onDeleteDAGs,
     onSetDAGPinned,
     onSetDAGsPinned,
@@ -305,6 +304,38 @@ describe('DAGTable', () => {
     auth.canManageWebhooks = false;
   });
 
+  it('respects saved columns while keeping the name, actions and permission checks', () => {
+    localStorage.setItem(
+      'user_preferences',
+      JSON.stringify({
+        hiddenWorkflowColumns: [
+          'Webhook',
+          'Schedule',
+          'LastRun',
+          'Activity',
+          'Name',
+          'Actions',
+        ],
+      })
+    );
+    renderTable();
+    const table = screen.getByRole('table');
+    expect(
+      within(table).getByRole('link', { name: 'example' })
+    ).toBeInTheDocument();
+    expect(
+      within(table).queryByRole('columnheader', {
+        name: /Last Run|Schedule|Webhook|Activity/,
+      })
+    ).toBeNull();
+    expect(table.querySelectorAll('col')).toHaveLength(
+      within(table).getAllByRole('columnheader').length
+    );
+    expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(
+      table.querySelectorAll('col').length
+    );
+  });
+
   it('links workflow names to their canonical detail pages', () => {
     renderTable();
 
@@ -316,14 +347,15 @@ describe('DAGTable', () => {
     }
   });
 
-  it('uses the same control surface sizing as the executions page', () => {
+  it('keeps the filters aligned and lets the search and labels expand', () => {
     renderTable();
 
     const searchInput = screen.getByPlaceholderText(
       'Filter by workflow name...'
     );
     expect(searchInput.className).toContain('h-9');
-    expect(searchInput.className).toContain('w-[180px]');
+    expect(searchInput).toHaveAccessibleName('Filter by workflow name');
+    expect(searchInput.className).toContain('w-full');
 
     const controlSurface = searchInput.closest(
       '[data-testid="workflow-controls"]'
@@ -338,10 +370,9 @@ describe('DAGTable', () => {
     const labelBox = labelInput.parentElement;
     expect(labelBox?.className).toContain('min-h-9');
     expect(labelBox?.className).toContain('bg-card');
-    const labelWrapper = labelBox?.parentElement;
-    expect(labelWrapper?.className).toContain('h-9');
-    expect(labelWrapper?.className).toContain('min-w-[150px]');
-    expect(labelWrapper?.className).toContain('max-w-[180px]');
+    expect(
+      screen.queryByRole('button', { name: 'Clear all filters' })
+    ).toBeNull();
 
     const activeOnly = screen
       .getByRole('switch', { name: 'Active only' })
@@ -351,6 +382,25 @@ describe('DAGTable', () => {
       .getByRole('switch', { name: 'Gather the workflows by group' })
       .closest('label');
     expect(group?.className).toContain('h-9');
+  });
+
+  it('clears a search independently and can clear every filter without switching views', () => {
+    const { handleSearchTextChange, onClearFilters, onShowAllWorkflows } =
+      renderTable('alpha', { activeOnly: true });
+    const input = screen.getByRole('textbox', {
+      name: 'Filter by workflow name',
+    });
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    expect(handleSearchTextChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(handleSearchTextChange).toHaveBeenCalledWith('');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search (Esc)' }));
+    expect(handleSearchTextChange).toHaveBeenCalledTimes(2);
+    expect(onClearFilters).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
+    expect(onShowAllWorkflows).not.toHaveBeenCalled();
+    expect(input).toHaveFocus();
   });
 
   // The webhook cells read webhooks only for a user who may manage them, on
@@ -767,6 +817,57 @@ describe('DAGTable', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('translates built-in view labels without translating user-provided names', () => {
+    localStorage.setItem(
+      'user_preferences',
+      JSON.stringify({ locale: 'zh-CN' })
+    );
+    const { unmount } = renderTable();
+    expect(
+      screen.getByRole('button', { name: '工作流视图：所有工作流' })
+    ).toHaveTextContent('所有工作流');
+    unmount();
+
+    renderTable('', {
+      workflowViews: [
+        {
+          id: 'custom',
+          name: 'Active only',
+          pinned: false,
+          filters: {
+            searchText: '',
+            searchLabels: [],
+            activeOnly: true,
+            sortField: ViewSortField.name,
+            sortOrder: ViewSortOrder.asc,
+          },
+        },
+      ],
+      activeWorkflowViewId: 'custom',
+      isAllWorkflowsView: false,
+    });
+    expect(
+      screen.getByRole('button', { name: '工作流视图：Active only' })
+    ).toHaveTextContent('Active only');
+  });
+
+  it.each([
+    ['en', 'Select workflow Active', 'Edit workflow Active'],
+    ['zh-CN', '选择工作流 Active', '编辑工作流 Active'],
+    ['ja', 'ワークフロー Active を選択', 'ワークフロー Active を編集'],
+    ['de', 'Workflow Active auswählen', 'Workflow Active bearbeiten'],
+    ['fr', 'Sélectionner le workflow Active', 'Modifier le workflow Active'],
+  ])(
+    'localizes dynamic %s labels and preserves the workflow name',
+    (locale, select, edit) => {
+      localStorage.setItem('user_preferences', JSON.stringify({ locale }));
+      renderTable('', { dags: [workflow({ name: 'Active' })] });
+      const table = within(screen.getByRole('table'));
+      expect(table.getByRole('checkbox', { name: select })).toBeInTheDocument();
+      expect(table.getByRole('link', { name: edit })).toBeInTheDocument();
+    }
+  );
+
   it('translates the empty state', () => {
     localStorage.setItem('user_preferences', JSON.stringify({ locale: 'ja' }));
 
@@ -1109,56 +1210,6 @@ describe('DAGTable', () => {
     expect(card('stopped')).toHaveTextContent('Stopped');
     expect(card('failing')).toHaveTextContent('Enabled');
     expect(card('failing')).not.toHaveTextContent('Stopped');
-  });
-
-  it('marks only the workflows that missed slots, in rows and cards', () => {
-    const last = '2026-11-01T11:00:00Z';
-    renderTable('', {
-      dags: [workflow({ name: 'late' }), workflow({ name: 'fine' })],
-      missedSlots: new Map([
-        [
-          'late.yaml',
-          { slots: 3, first: last, last, reasons: [], until: last },
-        ],
-      ]),
-    });
-
-    const markers = screen.getAllByRole('link', { name: '3 missed slots' });
-    // The table and the cards are both in the page; CSS shows one.
-    expect(markers).toHaveLength(2);
-    for (const marker of markers) {
-      expect(marker).toHaveAttribute(
-        'href',
-        '/dags/late.yaml?remoteNode=local'
-      );
-    }
-  });
-
-  it('offers to backfill the marked workflows that the user may run', () => {
-    const at = '2026-11-01T11:00:00Z';
-    const missed = { slots: 3, first: at, last: at, reasons: [], until: at };
-    const payroll = workflow({ name: 'payroll' });
-    const dags = [
-      workflow({ name: 'late' }),
-      workflow({ name: 'fine' }),
-      { ...payroll, dag: { ...payroll.dag, workspace: 'finance' } },
-    ];
-    const { unmount } = renderTable('', {
-      dags,
-      missedSlots: new Map([
-        ['late.yaml', missed],
-        ['payroll.yaml', missed],
-      ]),
-    });
-    expect(
-      screen.getByRole('button', { name: 'Backfill missed slots (1)' })
-    ).toBeVisible();
-    unmount();
-
-    renderTable('', { dags, missedSlots: new Map([['payroll.yaml', missed]]) });
-    expect(
-      screen.queryByRole('button', { name: /Backfill missed slots/ })
-    ).not.toBeInTheDocument();
   });
 
   it('opens the workflow page when a row is clicked', () => {

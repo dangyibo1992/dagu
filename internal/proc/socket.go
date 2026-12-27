@@ -9,26 +9,26 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/sock"
 	"github.com/dagucloud/dagu/v2/internal/ir"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
+	"github.com/dagucloud/dagu/v2/internal/project"
 )
 
 // DAGSocketAddr returns the control socket address for a DAG run of the
-// default namespace of the install whose data lives in dataDir.
+// default project of the install whose data lives in dataDir.
 func DAGSocketAddr(dataDir string, dagRun ir.DAGRunRef) string {
-	return NamespaceDAGSocketAddr(dataDir, "", dagRun)
+	return ProjectDAGSocketAddr(dataDir, "", dagRun)
 }
 
-// NamespaceDAGSocketAddr returns the control socket address for a DAG run of
-// the named namespace of the install whose data lives in dataDir. The default
-// namespace, and an empty name, keep the address of DAGSocketAddr. Runs of DAGs
-// of the same name never share an address across two namespaces or two
+// ProjectDAGSocketAddr returns the control socket address for a DAG run of
+// the named project of the install whose data lives in dataDir. The default
+// project, and an empty name, keep the address of DAGSocketAddr. Runs of DAGs
+// of the same name never share an address across two projects or two
 // installs.
-func NamespaceDAGSocketAddr(dataDir, namespaceName string, dagRun ir.DAGRunRef) string {
+func ProjectDAGSocketAddr(dataDir, projectName string, dagRun ir.DAGRunRef) string {
 	identity := dagRun.Name
-	if namespaceName != "" && !strings.EqualFold(namespaceName, namespace.DefaultName) {
-		// A DAG name holds no "/", so no run of the default namespace has
+	if projectName != "" && !strings.EqualFold(projectName, project.DefaultName) {
+		// A DAG name holds no "/", so no run of the default project has
 		// this identity.
-		identity = namespaceName + "/" + dagRun.Name
+		identity = projectName + "/" + dagRun.Name
 	}
 	return sock.Addr(dataDir, identity, dagRun.ID)
 }

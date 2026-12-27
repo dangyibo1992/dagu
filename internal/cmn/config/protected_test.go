@@ -13,24 +13,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCheckNamespaceDAGsDir(t *testing.T) {
+func TestCheckProjectDAGsDir(t *testing.T) {
 	t.Parallel()
 
-	namespaces := filepath.Join(t.TempDir(), "namespaces")
+	projects := filepath.Join(t.TempDir(), "projects")
 	cfg := &config.Config{Paths: config.PathsConfig{
-		NamespacesDir:  namespaces,
-		DAGsDir:        filepath.Join(namespaces, "dags"),
-		AltDAGsDir:     filepath.Join(namespaces, "shared", "library"),
-		ConfigFileUsed: filepath.Join(namespaces, "etc", "config.yaml"),
+		ProjectsDir:    projects,
+		DAGsDir:        filepath.Join(projects, "dags"),
+		AltDAGsDir:     filepath.Join(projects, "shared", "library"),
+		ConfigFileUsed: filepath.Join(projects, "etc", "config.yaml"),
 	}}
 
-	require.NoError(t, cfg.CheckNamespaceDAGsDir(filepath.Join(namespaces, "weather")))
+	require.NoError(t, cfg.CheckProjectDAGsDir(filepath.Join(projects, "weather")))
 	for dir, protected := range map[string]string{
 		"dags":   "paths.dags_dir",
 		"shared": "paths.alt_dags_dir",
 		"etc":    "config.yaml",
 	} {
-		err := cfg.CheckNamespaceDAGsDir(filepath.Join(namespaces, dir))
+		err := cfg.CheckProjectDAGsDir(filepath.Join(projects, dir))
 		require.Error(t, err, dir)
 		assert.Contains(t, err.Error(), protected, dir)
 	}
@@ -40,13 +40,13 @@ func TestCheckNamespaceDAGsDir(t *testing.T) {
 	t.Run("LinkInside", func(t *testing.T) {
 		outside := filepath.Join(t.TempDir(), "calendars")
 		require.NoError(t, os.MkdirAll(outside, 0o750))
-		require.NoError(t, os.MkdirAll(filepath.Join(namespaces, "ops"), 0o750))
-		link := filepath.Join(namespaces, "ops", "calendars")
+		require.NoError(t, os.MkdirAll(filepath.Join(projects, "ops"), 0o750))
+		link := filepath.Join(projects, "ops", "calendars")
 		if err := os.Symlink(outside, link); err != nil {
 			t.Skipf("symbolic links are not available: %v", err)
 		}
 		cfg.Paths.CalendarsDir = link
-		err := cfg.CheckNamespaceDAGsDir(filepath.Join(namespaces, "ops"))
+		err := cfg.CheckProjectDAGsDir(filepath.Join(projects, "ops"))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "paths.calendars_dir")
 
@@ -59,7 +59,7 @@ func TestCheckNamespaceDAGsDir(t *testing.T) {
 			string(filepath.Separator) + "elsewhere"
 		for _, path := range []string{filepath.Join(link, "nested"), entry, climbs} {
 			cfg.Paths.CalendarsDir = path
-			err = cfg.CheckNamespaceDAGsDir(filepath.Join(namespaces, "ops"))
+			err = cfg.CheckProjectDAGsDir(filepath.Join(projects, "ops"))
 			require.Error(t, err, path)
 			assert.Contains(t, err.Error(), "paths.calendars_dir", path)
 		}

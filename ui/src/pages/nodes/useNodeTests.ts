@@ -3,7 +3,7 @@
 
 import type { components } from '@/api/v1/schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRequestNamespace } from '@/contexts/NamespaceContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { postNodeEvents } from './nodeEvents';
 
 type ConnectionTest = components['schemas']['InventoryNodeConnectionTest'];
@@ -71,7 +71,7 @@ export function keyOffers(
  * trusted keys stopped are tested again.
  */
 export function useNodeTests(apiURL: string) {
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const [results, setResults] = useState<Record<string, ConnectionTest>>({});
   const [runResults, setRunResults] = useState<Record<string, ConnectionTest>>(
     {}
@@ -138,13 +138,13 @@ export function useNodeTests(apiURL: string) {
             });
           },
           controller.signal,
-          namespace
+          project
         );
       } catch (error) {
         fail(error);
       }
     },
-    [apiURL, fail, namespace]
+    [apiURL, fail, project]
   );
 
   const test = useCallback(
@@ -187,7 +187,7 @@ export function useNodeTests(apiURL: string) {
             }
           },
           controller.signal,
-          namespace
+          project
         );
       } catch (error) {
         fail(error);
@@ -205,7 +205,7 @@ export function useNodeTests(apiURL: string) {
         await testNodes(retest, true);
       }
     },
-    [apiURL, fail, namespace, testNodes]
+    [apiURL, fail, project, testNodes]
   );
 
   const close = useCallback(() => {

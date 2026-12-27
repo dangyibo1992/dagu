@@ -171,9 +171,10 @@ function LabelCombobox({
   return (
     <div ref={containerRef} className={cn('relative', className)}>
       <div
+        data-slot="label-combobox"
         className={cn(
           'flex min-h-9 flex-wrap items-center gap-1 rounded-md border border-input bg-card px-2 py-0.5 shadow-sm cursor-text',
-          'focus-within:border-ring'
+          'hover:border-border-strong focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20'
         )}
         onClick={() => inputRef.current?.focus()}
       >

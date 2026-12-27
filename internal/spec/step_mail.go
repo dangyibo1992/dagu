@@ -66,7 +66,7 @@ func normalizeMailOrganizeAction(normalized map[string]any, with map[string]any)
 	_, hasMark := with["mark"]
 	_, hasMove := with["move"]
 	if !hasMark && !hasMove {
-		return missingWithKey(with, "mail.organize requires with.mark or with.move", "mark", "move")
+		return ir.NewValidationError("with", nil, fmt.Errorf("mail.organize requires with.mark or with.move"))
 	}
 	return normalizeOperationAction(normalized, "mail", with, "organize")
 }
@@ -76,13 +76,13 @@ func normalizeMailOrganizeAction(normalized map[string]any, with map[string]any)
 func validateMailFields(action string, with map[string]any, allowed map[string]mailFieldKind, required ...string) error {
 	for _, name := range required {
 		if _, ok := with[name]; !ok {
-			return missingWithKey(with, fmt.Sprintf("%s requires with.%s", action, name), name)
+			return ir.NewValidationError("with", nil, fmt.Errorf("%s requires with.%s", action, name))
 		}
 	}
 	for name, value := range with {
 		kind, ok := allowed[name]
 		if !ok {
-			return unsupportedWithKey(with, fmt.Sprintf("unsupported %s field %q", action, name), name, sortedKeys(allowed)...)
+			return ir.NewValidationError("with", nil, fmt.Errorf("unsupported %s field %q", action, name))
 		}
 		if err := validateMailField(name, kind, value); err != nil {
 			return ir.NewValidationError("with."+name, nil, err)

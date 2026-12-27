@@ -267,13 +267,7 @@ function runValue(d: Details): WorkspaceRunValue {
     overlay: {} as RunOverlay,
     nodeByStep: nodesByStep(d),
     handlers: [],
-    waiting: {
-      approvals: 2,
-      humanTasks: 1,
-      chats: 0,
-      agent: 1,
-      firstWaitingStep: null,
-    },
+    waiting: { approvals: 2, humanTasks: 1, agent: 1, firstWaitingStep: null },
     failedStep: null,
     select: vi.fn(),
     applyNodeStatus: vi.fn(),
@@ -384,7 +378,7 @@ describe('StepManualActions', () => {
         {
           params: {
             path: { name: 'example', dagRunId: 'run-1', stepName: 'gate-a' },
-            query: { remoteNode: 'edge' },
+            query: { remoteNode: 'edge', expectedIteration: 0 },
           },
           body: { inputs: undefined },
         }
@@ -431,7 +425,7 @@ describe('StepManualActions', () => {
         {
           params: {
             path: { name: 'example', dagRunId: 'run-1', stepName: 'gate-d' },
-            query: { remoteNode: 'edge' },
+            query: { remoteNode: 'edge', expectedIteration: 0 },
           },
           body: { inputs: { FEEDBACK: 'looks good' } },
         }
@@ -469,7 +463,7 @@ describe('StepManualActions', () => {
         {
           params: {
             path: { name: 'example', dagRunId: 'run-1', stepId: 'review' },
-            query: { remoteNode: 'edge' },
+            query: { remoteNode: 'edge', expectedIteration: 0 },
           },
           body: {},
         }
@@ -600,7 +594,7 @@ describe('StepManualActions', () => {
               stepName: 'send',
               subDAGRunId: 'sub-n',
             },
-            query: { remoteNode: 'edge' },
+            query: { remoteNode: 'edge', expectedIteration: 0 },
           },
           body: { inputs: undefined },
         }
@@ -630,7 +624,7 @@ describe('StepManualActions', () => {
               subDAGRunId: 'sub-1',
               stepName: 'gate-c',
             },
-            query: { remoteNode: 'edge' },
+            query: { remoteNode: 'edge', expectedIteration: 0 },
           },
           body: { reason: undefined },
         }
@@ -673,7 +667,7 @@ describe('StepManualActions', () => {
               stepName: 'gate-c',
               subDAGRunId: 'sub-1',
             },
-            query: { remoteNode: 'edge' },
+            query: { remoteNode: 'edge', expectedIteration: 0 },
           },
           body: { inputs: undefined },
         }

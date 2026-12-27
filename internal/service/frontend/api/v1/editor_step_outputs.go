@@ -21,9 +21,7 @@ import (
 // maxStepOutputBytes is the size at which a step output value is cut.
 const maxStepOutputBytes = 65536
 
-// GetDAGRunStepOutputs returns the persisted outputs of one step of a DAG-run.
-// The runtime masks secret values before it persists them; this handler never
-// changes them.
+// GetDAGRunStepOutputs returns the outputs of one step of the visible attempt.
 func (a *API) GetDAGRunStepOutputs(ctx context.Context, request api.GetDAGRunStepOutputsRequestObject) (api.GetDAGRunStepOutputsResponseObject, error) {
 	attempt, notFound, err := a.findVisibleAttempt(ctx, request.Name, request.DagRunId)
 	if err != nil {
@@ -39,6 +37,14 @@ func (a *API) GetDAGRunStepOutputs(ctx context.Context, request api.GetDAGRunSte
 	}
 	var node *ir.Node
 	if status != nil {
+		// Run details can already show a completed step while its outputs are
+		// still being saved. Never take outputs from a newer retry's socket.
+		if status.Status == ir.Running && status.AttemptID != "" {
+			live := a.dagRunMgr.ResolveRootStatus(ctx, attempt, status)
+			if live != nil && live.AttemptID == status.AttemptID && live.DAGRun() == status.DAGRun() {
+				status = live
+			}
+		}
 		node = findStepOutputsNode(status, request.StepName)
 	}
 	if node == nil {

@@ -8,6 +8,8 @@ import {
 } from '@/api/v1/schema';
 import { InlineLoadError } from '@/components/PageStates';
 import { Button } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -24,15 +26,16 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import Title from '@/components/ui/title';
+import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useIsAdmin } from '@/contexts/AuthContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjects } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { useCliProviders } from '@/hooks/useCliProviders';
 import type { CliProvider } from '@/lib/cliProviders';
 import { whenEnabled } from '@/hooks/queryUtils';
 import { useI18n } from '@/i18n/I18nProvider';
-import { Plus } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import React, { useContext, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -43,6 +46,7 @@ import {
   LOCAL_NODE,
   PROVIDER_LABELS,
   RemoteNodeNotice,
+  SIGN_IN_WARNING_MS,
   SignInEnds,
   connectRoute,
   connectionPath,
@@ -58,14 +62,31 @@ import { worksWith } from './model';
 
 const COLUMN_COUNT = 4;
 
+// Keep the filter in sync with the warnings displayed in the rows.
+function needsAttention(connection: Connection, now: number): boolean {
+  return (
+    connection.status !== ConnectionStatus.connected ||
+    (connection.grant === ConnectionGrant.static &&
+      !!connection.catalog?.error) ||
+    (!!connection.refreshTokenExpiresAt &&
+      Date.parse(connection.refreshTokenExpiresAt) <= now + SIGN_IN_WARNING_MS)
+  );
+}
+
 /**
  * Lists the connections of one workspace with their provider, account, and
  * status. The workspace comes from the address, else the app bar. While
- * namespaces are on, it lists the connections of the page's namespace.
+ * projects are on, it lists the connections of the page's project.
  */
 export default function ConnectionsPage(): React.ReactElement {
   const appBarContext = useContext(AppBarContext);
   const { t } = useI18n();
+  const [searchParams] = useSearchParams();
+  const { enabled, project } = useProjects();
+  const workspace = useConnectionWorkspace(
+    searchParams.get('workspace'),
+    workspaceForSelection(appBarContext.workspaceSelection)
+  );
   const remote =
     !!appBarContext.selectedRemoteNode &&
     appBarContext.selectedRemoteNode !== LOCAL_NODE;
@@ -75,26 +96,56 @@ export default function ConnectionsPage(): React.ReactElement {
   }, [appBarContext, t]);
 
   if (remote) return <RemoteNodeNotice />;
-  return <ConnectionList />;
+  // Don't carry account searches or an open wizard into another scope.
+  return (
+    <ConnectionList
+      key={enabled ? `project:${project}` : workspace}
+      workspace={workspace}
+    />
+  );
 }
 
-function ConnectionList(): React.ReactElement {
+function ConnectionList({
+  workspace,
+}: {
+  workspace: string;
+}): React.ReactElement {
   const appBarContext = useContext(AppBarContext);
-  const { t, ts } = useI18n();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { t, ts, locale } = useI18n();
+  const [, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const client = useClient();
-  const { enabled: namespacesEnabled } = useNamespaces();
-  const workspace = useConnectionWorkspace(
-    searchParams.get('workspace'),
-    workspaceForSelection(appBarContext.workspaceSelection)
-  );
+  const { enabled: projectsEnabled } = useProjects();
   const { data, error, isLoading, mutate } = useQuery('/connections', {
     params: { query: { workspace, remoteNode: LOCAL_NODE } },
   });
   const connections = data?.connections ?? [];
   const { canTest, canManage } = useConnectionAccess(workspace);
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const query = search.trim().toLowerCase();
+  const matches = query
+    ? connections.filter((connection) =>
+        [
+          connection.name,
+          connection.provider,
+          ts(PROVIDER_LABELS[connection.provider] ?? connection.provider),
+          connection.preset,
+          connection.account,
+          connection.host,
+        ].some((value) => value?.toLowerCase().includes(query))
+      )
+    : connections;
+  const now = Date.now();
+  const attention = matches.filter((connection) =>
+    needsAttention(connection, now)
+  );
+  const visible = attentionOnly ? attention : matches;
+  function clearFilters() {
+    setSearch('');
+    setAttentionOnly(false);
+  }
   // Shared keys are apps of the server, which only an admin manages.
   const isAdmin = useIsAdmin();
   const {
@@ -132,12 +183,12 @@ function ConnectionList(): React.ReactElement {
     await mutate();
   }
 
-  function message(text: string): React.ReactElement {
+  function message(text: React.ReactNode): React.ReactElement {
     return (
-      <TableRow>
+      <TableRow className="@max-2xl:block">
         <TableCell
           colSpan={COLUMN_COUNT}
-          className="py-8 text-center text-muted-foreground"
+          className="py-8 text-center text-muted-foreground @max-2xl:block"
         >
           {text}
         </TableCell>
@@ -146,28 +197,28 @@ function ConnectionList(): React.ReactElement {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+    <div className="@container flex h-full min-h-0 flex-col gap-4 overflow-auto p-0.5">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
           <Title>{t('navigation.connections')}</Title>
-          <p className="text-sm text-muted-foreground">
-            {namespacesEnabled
+          <p className="mt-1 text-sm text-muted-foreground">
+            {projectsEnabled
               ? ts(
-                  'Accounts that DAGs in this namespace use by name. Dagu keeps and refreshes their tokens.'
+                  'Accounts that DAGs in this project use by name. Dagu keeps and refreshes their tokens.'
                 )
               : ts(
                   'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.'
                 )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {!namespacesEnabled && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @max-lg:w-full">
+          {!projectsEnabled && (
             <Select
               value={workspace}
               onValueChange={(value) => setSearchParams({ workspace: value })}
             >
               <SelectTrigger
-                className="h-7 w-[180px]"
+                className="h-9 w-44 min-w-0 max-w-full @max-lg:flex-[1_1_8rem]"
                 aria-label={ts('Workspace')}
               >
                 <SelectValue />
@@ -183,8 +234,8 @@ function ConnectionList(): React.ReactElement {
             </Select>
           )}
           {canManage && (
-            <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
-              <Plus className="h-4 w-4" />
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" className="h-4 w-4" />
               {ts('New connection')}
             </Button>
           )}
@@ -205,6 +256,7 @@ function ConnectionList(): React.ReactElement {
           // its tools or why they could not be listed.
           onCreated={(created) => {
             if (created.grant === ConnectionGrant.static) {
+              clearFilters();
               void listCreated(created);
               return;
             }
@@ -221,22 +273,86 @@ function ConnectionList(): React.ReactElement {
         />
       )}
 
-      <div className="card-obsidian min-h-0 flex-1 !overflow-auto">
-        <Table className="text-xs">
-          <TableHeader>
+      {(connections.length > 0 || search || attentionOnly) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="relative min-w-0 grow basis-64 @2xl:max-w-sm">
+            <Search
+              aria-hidden="true"
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label={ts('Search connections')}
+              placeholder={ts('Name, provider or account')}
+              className="h-9 px-9"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Escape' &&
+                  search &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSearch('');
+                }
+              }}
+            />
+            {search && (
+              <IconButton
+                icon={X}
+                size="sm"
+                label={ts('Clear search (Esc)')}
+                className="absolute right-1 top-1/2 -translate-y-1/2"
+                onClick={() => setSearch('')}
+              />
+            )}
+          </div>
+          <ToggleGroup
+            aria-label={ts('Filter connections by status')}
+            className="min-h-9 flex-wrap @max-2xl:grow"
+          >
+            <ToggleButton
+              value="all"
+              groupValue={attentionOnly ? 'attention' : 'all'}
+              onClick={() => setAttentionOnly(false)}
+              className="grow gap-2 tabular-nums"
+            >
+              {ts('All')} {matches.length.toLocaleString(locale)}
+            </ToggleButton>
+            <ToggleButton
+              value="attention"
+              groupValue={attentionOnly ? 'attention' : 'all'}
+              onClick={() => setAttentionOnly(true)}
+              className="grow gap-2 tabular-nums"
+              title={ts(
+                'Disconnected, sign-in expiring within two days, or tool listing failed'
+              )}
+            >
+              {ts('Needs attention')} {attention.length.toLocaleString(locale)}
+            </ToggleButton>
+          </ToggleGroup>
+        </div>
+      )}
+      <div className="shrink-0">
+        <Table className="table-fixed text-xs @max-2xl:block">
+          <TableHeader className="@max-2xl:sr-only">
             <TableRow>
-              <TableHead className="w-[260px]">{ts('Name')}</TableHead>
-              <TableHead className="w-[180px]">{ts('Provider')}</TableHead>
-              <TableHead>{ts('Account')}</TableHead>
-              <TableHead className="w-[140px]">{ts('Status')}</TableHead>
+              <TableHead className="w-1/4">{ts('Name')}</TableHead>
+              <TableHead className="w-1/5">{ts('Provider')}</TableHead>
+              <TableHead>{ts('Account or credential')}</TableHead>
+              <TableHead className="w-[22%]">{ts('Status')}</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="@max-2xl:block">
             {isLoading ? (
               message(ts('Loading connections…'))
             ) : error && !data ? (
-              <TableRow>
-                <TableCell colSpan={COLUMN_COUNT} className="py-8">
+              <TableRow className="@max-2xl:block">
+                <TableCell
+                  colSpan={COLUMN_COUNT}
+                  className="py-8 @max-2xl:block"
+                >
                   <InlineLoadError
                     error={error}
                     onRetry={() => void mutate()}
@@ -245,23 +361,38 @@ function ConnectionList(): React.ReactElement {
               </TableRow>
             ) : connections.length === 0 ? (
               message(
-                namespacesEnabled
-                  ? ts('No connections in this namespace.')
+                projectsEnabled
+                  ? ts('No connections in this project.')
                   : ts('No connections in this workspace.')
               )
+            ) : !visible.length ? (
+              message(
+                <div className="flex flex-col items-center gap-2">
+                  <span role="status">{ts('No matching connections')}</span>
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    {ts('Clear all filters')}
+                  </Button>
+                </div>
+              )
             ) : (
-              connections.map((connection) => (
-                <TableRow key={connection.name}>
-                  <TableCell>
+              visible.map((connection) => (
+                <TableRow
+                  key={connection.name}
+                  className="whitespace-normal [overflow-wrap:anywhere] @max-2xl:grid @max-2xl:grid-cols-[1fr_auto] @max-2xl:items-start @max-2xl:gap-x-2 @max-2xl:gap-y-1 @max-2xl:p-3 @max-2xl:[&>td]:p-0"
+                >
+                  <TableCell className="py-3">
                     <Link
                       to={connectionPath(connection.name, connection.workspace)}
-                      className="font-medium text-primary hover:underline"
+                      className="font-semibold text-foreground hover:underline"
                     >
                       {connection.name}
                     </Link>
                   </TableCell>
-                  <TableCell>
-                    {PROVIDER_LABELS[connection.provider]}
+                  <TableCell className="text-xs @max-2xl:col-span-2 @max-2xl:text-muted-foreground">
+                    {ts(
+                      PROVIDER_LABELS[connection.provider] ??
+                        connection.provider
+                    )}
                     {connection.preset && (
                       <span className="text-muted-foreground">
                         {' · '}
@@ -269,7 +400,7 @@ function ConnectionList(): React.ReactElement {
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="whitespace-normal break-words">
+                  <TableCell className="text-xs @max-2xl:col-span-2">
                     {connection.provider === ConnectionProviderName.model ? (
                       // A model connection has no account: its row shows
                       // when its key was set and what can use it.
@@ -282,7 +413,7 @@ function ConnectionList(): React.ReactElement {
                       )
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-xs @max-2xl:col-start-2 @max-2xl:row-start-1 @max-2xl:max-w-40 @max-2xl:text-right [&_[data-slot=badge]]:h-auto [&_[data-slot=badge]]:max-w-full [&_[data-slot=badge]]:whitespace-normal">
                     <ConnectionStatusBadge
                       status={connection.status}
                       provider={connection.provider}

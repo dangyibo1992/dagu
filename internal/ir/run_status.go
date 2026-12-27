@@ -22,6 +22,18 @@ const (
 	legacyAbortHandlerName    = "onCancel"
 )
 
+// ErrMaskedParams rejects replay of display-only child arguments.
+var ErrMaskedParams = errors.New("saved child parameters are masked. Retry from the parent workflow to resolve them again")
+
+// ValidateRetryInputs checks whether the caller supplied replacements for
+// display-only inputs. A literal mask in an ordinary argument is valid.
+func (s *DAGRunStatus) ValidateRetryInputs(params, parallelItem string) error {
+	if s != nil && ((s.MaskedParams && strings.TrimSpace(params) == "") || (s.MaskedParallelItem && parallelItem == "")) {
+		return ErrMaskedParams
+	}
+	return nil
+}
+
 // InitialStatus creates an initial Status object for the given DAG
 func InitialStatus(dag *DAG) DAGRunStatus {
 	var (
@@ -113,16 +125,16 @@ func NoConnectionWorkerConditions(checkedAt time.Time) []DAGRunCondition {
 	}
 }
 
-// NoNamespaceWorkerConditions are the conditions a run of a namespace other
+// NoProjectWorkerConditions are the conditions a run of a project other
 // than the default one waits under when every matching worker runs a Dagu
-// version without namespaces, or has namespaces off. The scheduler's queue and
+// version without projects, or has projects off. The scheduler's queue and
 // the coordinator write the same pair.
-func NoNamespaceWorkerConditions(checkedAt time.Time) []DAGRunCondition {
+func NoProjectWorkerConditions(checkedAt time.Time) []DAGRunCondition {
 	return []DAGRunCondition{
 		NewDAGRunCondition(DAGRunConditionRunnable, DAGRunConditionStatusFalse, DAGRunReasonNoMatchingWorker,
-			NoNamespaceWorkerRunnableMessage, checkedAt),
+			NoProjectWorkerRunnableMessage, checkedAt),
 		NewDAGRunCondition(DAGRunConditionWorkerReady, DAGRunConditionStatusFalse, DAGRunReasonNoMatchingWorker,
-			NoNamespaceWorkerReadyMessage, checkedAt),
+			NoProjectWorkerReadyMessage, checkedAt),
 	}
 }
 
@@ -140,35 +152,16 @@ func NoAgentRunWorkerConditions(checkedAt time.Time) []DAGRunCondition {
 	}
 }
 
-// NoChatWorkerConditions are the conditions a run of a DAG with a chat step
-// waits under when its matching workers run every other consumer of the DAG
-// but not chat steps, as a worker of an older release does. The scheduler's
-// queue and the coordinator write the same pair.
-func NoChatWorkerConditions(checkedAt time.Time) []DAGRunCondition {
-	return []DAGRunCondition{
-		NewDAGRunCondition(DAGRunConditionRunnable, DAGRunConditionStatusFalse, DAGRunReasonNoMatchingWorker,
-			NoChatWorkerRunnableMessage, checkedAt),
-		NewDAGRunCondition(DAGRunConditionWorkerReady, DAGRunConditionStatusFalse, DAGRunReasonNoMatchingWorker,
-			NoChatWorkerReadyMessage, checkedAt),
-	}
-}
-
-// Messages of NoChatWorkerConditions.
-const (
-	NoChatWorkerRunnableMessage = "The DAG-run cannot start because it has a chat step, and no healthy matching worker runs chat steps. Upgrade the matching workers."
-	NoChatWorkerReadyMessage    = "No healthy matching worker runs chat steps. Upgrade the matching workers."
-)
-
 // Messages of NoAgentRunWorkerConditions.
 const (
 	NoAgentRunWorkerRunnableMessage = "The DAG-run cannot start because it has an agent.run step, and no healthy matching worker runs agent.run. Upgrade the matching workers."
 	NoAgentRunWorkerReadyMessage    = "No healthy matching worker runs agent.run. Upgrade the matching workers."
 )
 
-// Messages of NoNamespaceWorkerConditions.
+// Messages of NoProjectWorkerConditions.
 const (
-	NoNamespaceWorkerRunnableMessage = "The DAG-run cannot start because it belongs to another namespace than the default one, and every healthy matching worker runs a Dagu version without namespaces, or has namespaces off. Upgrade the matching workers and turn namespaces on."
-	NoNamespaceWorkerReadyMessage    = "No healthy matching worker runs other namespaces' runs. Upgrade the matching workers and turn namespaces on."
+	NoProjectWorkerRunnableMessage = "The DAG-run cannot start because it belongs to another project than the default one, and every healthy matching worker runs a Dagu version without projects, or has projects off. Upgrade the matching workers and turn projects on."
+	NoProjectWorkerReadyMessage    = "No healthy matching worker runs other projects' runs. Upgrade the matching workers and turn projects on."
 )
 
 // Messages of NoConnectionWorkerConditions.
@@ -269,6 +262,12 @@ func sortDAGRunConditions(conditions []DAGRunCondition) {
 	})
 }
 
+// WaitingBundle binds a manual checkpoint to the files its worker received.
+type WaitingBundle struct {
+	Digest  string `json:"digest"`
+	DAGPath string `json:"dagPath"`
+}
+
 // DAGRunStatus represents the complete execution state of a dag-run.
 type DAGRunStatus struct {
 	Root         DAGRunRef         `json:"root,omitzero"`
@@ -284,13 +283,19 @@ type DAGRunStatus struct {
 	TriggerActor string            `json:"triggerActor,omitempty"`
 	// Resume marks a queued checkpoint resume. Retry planning honors it only
 	// while the attempt is queued, so retries of finished runs reset as usual.
-	Resume          bool                   `json:"resume,omitempty"`
-	ResumeAdmission *ResumeAdmission       `json:"resumeAdmission,omitempty"`
-	WorkerID        string                 `json:"workerId,omitempty"`
-	PID             PID                    `json:"pid,omitempty"`
-	PIDStartedAt    int64                  `json:"pidStartedAt,omitempty"`
-	Nodes           []*Node                `json:"nodes,omitempty"`
-	AgentSessions   []AgentSessionResource `json:"agentSessions,omitempty"`
+	Resume          bool             `json:"resume,omitempty"`
+	ResumeAdmission *ResumeAdmission `json:"resumeAdmission,omitempty"`
+	WaitingBundle   *WaitingBundle   `json:"waitingBundle,omitempty"`
+	// Retried holds the result displaced by a retry queued on this same
+	// attempt. It is meaningful only while that admission is queued.
+	Retried       *RetriedOutcome        `json:"retried,omitempty"`
+	WorkerID      string                 `json:"workerId,omitempty"`
+	PID           PID                    `json:"pid,omitempty"`
+	PIDStartedAt  int64                  `json:"pidStartedAt,omitempty"`
+	Nodes         []*Node                `json:"nodes,omitempty"`
+	AgentSessions []AgentSessionResource `json:"agentSessions,omitempty"`
+	// StepProgressSupported identifies a worker that reports phase snapshots.
+	StepProgressSupported bool `json:"stepProgressSupported,omitempty"`
 	// ModelUsageRecorded marks a status written by an engine that records
 	// each step's model usage, so a run that shows none used no model
 	// rather than ran before the engine recorded it.
@@ -342,6 +347,9 @@ type DAGRunStatus struct {
 	// DefinitionDigest identifies the YAML the run ran, as DefinitionDigest
 	// computes it.
 	DefinitionDigest string `json:"definitionDigest,omitempty"`
+	// DefinitionHash and GitCommit are captured with the attempt's definition.
+	DefinitionHash string `json:"definitionHash,omitempty"`
+	GitCommit      string `json:"gitCommit,omitempty"`
 	// SuspendFlagName is retained for histories written before DefinitionID was introduced.
 	SuspendFlagName string   `json:"suspendFlagName,omitempty"`
 	Log             string   `json:"log,omitempty"`
@@ -350,8 +358,12 @@ type DAGRunStatus struct {
 	Error           string   `json:"error,omitempty"`
 	Params          string   `json:"params,omitempty"`
 	ParamsList      []string `json:"paramsList,omitempty"`
-	ParallelItem    string   `json:"parallelItem,omitempty"`
-	BoundNode       string   `json:"boundNode,omitempty"`
+	// MaskedParams marks display-only child arguments. Retry must obtain
+	// fresh arguments from the parent instead of replaying this snapshot.
+	MaskedParams       bool   `json:"maskedParams,omitempty"`
+	ParallelItem       string `json:"parallelItem,omitempty"`
+	MaskedParallelItem bool   `json:"maskedParallelItem,omitempty"`
+	BoundNode          string `json:"boundNode,omitempty"`
 	// BoundWorker names the worker node a run was started bound to, so a
 	// later dispatch of the run goes to that worker or is refused, never
 	// to a node that has taken the name since.
@@ -444,6 +456,19 @@ type ResumeAdmission struct {
 	Admitted bool   `json:"admitted,omitempty"`
 }
 
+// RetriedOutcome records only the outcome fields replaced at admission.
+// The original nodes, logs and error remain on the attempt. Never restore
+// the PID or lease of the process that finished it.
+type RetriedOutcome struct {
+	Status         Status            `json:"status"`
+	Conditions     []DAGRunCondition `json:"conditions,omitempty"`
+	TriggerType    TriggerType       `json:"triggerType,omitempty"`
+	TriggerActor   string            `json:"triggerActor,omitempty"`
+	WorkerID       string            `json:"workerId,omitempty"`
+	QueuedAt       string            `json:"queuedAt,omitempty"`
+	AutoRetryCount int               `json:"autoRetryCount,omitempty"`
+}
+
 // StepChange names what changed for a step since a run that it carries
 // outputs from.
 type StepChange string
@@ -527,6 +552,16 @@ func (st *DAGRunStatus) DAGDefinitionID() string {
 		return st.DefinitionID
 	}
 	return st.SuspendFlagName
+}
+
+// SetDefinitionVersion carries the saved attempt's provenance into a worker
+// or live status only if its execution digest agrees with the snapshot.
+func (st *DAGRunStatus) SetDefinitionVersion(hash, commit string) {
+	st.DefinitionHash, st.GitCommit = "", ""
+	if hash == "" || (st.DefinitionDigest != "" && !strings.HasPrefix(hash, "sha256:"+st.DefinitionDigest)) {
+		return
+	}
+	st.DefinitionHash, st.GitCommit = hash, commit
 }
 
 // NodesInRunOrder returns the run's step nodes together with the lifecycle
@@ -792,7 +827,7 @@ func (st *DAGRunStatus) HasUnsettledFailure() bool {
 // retries left that will still run: a run with an unsettled failure has
 // none, whatever its retry count.
 func (st *DAGRunStatus) AwaitsAutoRetry() bool {
-	return st != nil && st.Status == Failed &&
+	return st != nil && st.Status == Failed && !st.RetryDisabled &&
 		st.AutoRetryCount < st.AutoRetryLimit && !st.HasUnsettledFailure()
 }
 

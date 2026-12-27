@@ -679,8 +679,8 @@ func backfillDefaultProfile(ctx *Context, dag *ir.DAG) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve the DAG's profile: %w", err)
 	}
-	// While namespaces are on, a workspace chooses no DAG's default profile.
-	if ctx.Config != nil && ctx.Config.NamespacesEnabled {
+	// While projects are on, a workspace chooses no DAG's default profile.
+	if ctx.Config != nil && ctx.Config.ProjectsEnabled {
 		workspaceName = ""
 	}
 	profileName, err := dagsettings.ResolveProfile(
@@ -729,8 +729,8 @@ func loadBackfillDAG(ctx *Context, name string) (*ir.DAG, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ctx.namespaceStores != nil {
-		if err := ctx.namespaceStores.CheckStart(ctx, dag.Location); err != nil {
+	if ctx.projectStores != nil {
+		if err := ctx.projectStores.CheckStart(ctx, dag.Location); err != nil {
 			return nil, err
 		}
 	}

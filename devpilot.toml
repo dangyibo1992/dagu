@@ -1,0 +1,104 @@
+runner = ["dsh", "--profile", "headless", "--permission-mode", "workspace-write", "--approval-policy", "never", "-"]
+review = true
+timeout = 2700
+attempts = 3
+backoff = 10
+
+[dsh]
+provider = "ark-agent-plan-cn"
+model = "glm-5.3-flash"
+review_model = "glm-5.4"
+api = "anthropic-messages"
+base_url = "https://ark.cn-beijing.volces.com/api/plan"
+no_proxy_host = "ark.cn-beijing.volces.com"
+key_ref = "ARK_AGENT_PLAN_CN_API_KEY"
+context_window = 1048576
+max_tokens = 131072
+input = ["text", "image"]
+
+[tasks."001-inventory/T001"]
+paths = ["docs/automation/capabilities.md"]
+gates = [["test", "-s", "docs/automation/capabilities.md"]]
+
+[tasks."002-oidc/T001"]
+paths = ["internal/service/frontend/auth/personal.go", "internal/service/frontend/auth/personal_test.go", "PERSONAL_OIDC.md"]
+gates = [["test", "-s", "internal/service/frontend/auth/personal.go"], ["test", "-s", "internal/service/frontend/auth/personal_test.go"], ["test", "-s", "PERSONAL_OIDC.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./internal/service/frontend/auth"]]
+
+[tasks."003-cloudtools/T001"]
+paths = ["internal/secret/providers/cloudtools.go", "internal/secret/providers/cloudtools_test.go", "internal/secret/providers/resolver.go", "docs/automation/cloudtools.md"]
+gates = [["test", "-s", "internal/secret/providers/cloudtools.go"], ["test", "-s", "internal/secret/providers/cloudtools_test.go"], ["test", "-s", "internal/secret/providers/resolver.go"], ["test", "-s", "docs/automation/cloudtools.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./internal/secret/providers"]]
+
+[tasks."004-approle/T001"]
+paths = ["internal/secret/providers/vault_approle.go", "internal/secret/providers/vault_approle_test.go", "docs/automation/vault-approle.md"]
+gates = [["test", "-s", "internal/secret/providers/vault_approle.go"], ["test", "-s", "internal/secret/providers/vault_approle_test.go"], ["test", "-s", "docs/automation/vault-approle.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./internal/secret/providers"]]
+
+[tasks."005-gitpublish/T001"]
+paths = ["cmd/dagpublish/", "docs/automation/git-publish.md"]
+gates = [["test", "-s", "docs/automation/git-publish.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./cmd/dagpublish"]]
+
+[tasks."006-traffic/T001"]
+paths = ["cmd/trafficcheck/", "docs/automation/traffic.md"]
+gates = [["test", "-s", "docs/automation/traffic.md"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "./cmd/trafficcheck"]]
+
+[tasks."007-operations/T001"]
+paths = ["ui/src/pages/settings/operations/"]
+gates = [["test","-s","ui/src/pages/settings/operations/index.tsx"],["npm","--prefix","ui","exec","--offline","--","vitest","run","--root","ui","src/pages/settings/operations"]]
+
+[tasks."008-feishu/T001"]
+paths = ["internal/feishu/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."]]
+
+[tasks."008-feishu/T002"]
+needs = ["008-feishu/T001"]
+paths = ["internal/opssettings/", "internal/service/frontend/operations.go", "internal/service/frontend/operations_test.go", "internal/service/frontend/operations_feishu.go", "internal/service/frontend/operations_feishu_test.go"]
+gates = [["test", "-s", "internal/service/frontend/operations_feishu_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."008-feishu/T003"]
+needs = ["008-feishu/T002"]
+paths = ["internal/feishu/", "go.mod", "go.sum"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."]]
+
+[tasks."008-feishu/T004"]
+needs = ["008-feishu/T003"]
+paths = ["internal/feishu/", "internal/service/frontend/", "internal/service/notification/", "internal/notification/", "internal/cmd/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/notification"]]
+
+[tasks."008-feishu/T005"]
+needs = ["008-feishu/T004"]
+paths = ["ui/src/pages/settings/operations/"]
+gates = [["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "--root", "ui", "src/pages/settings/operations"]]
+
+[tasks."008-feishu/T006"]
+needs = ["008-feishu/T005"]
+paths = ["docs/automation/feishu.md", "internal/service/frontend/feishu_integration_test.go", "internal/feishu/integration_test.go"]
+gates = [["test", "-s", "docs/automation/feishu.md"], ["test", "-s", "internal/service/frontend/feishu_integration_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/..."], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/opssettings", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Operations|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."009-feishu-channels/T001"]
+needs = ["008-feishu/T006"]
+paths = ["internal/notification/", "internal/persis/store/", "internal/persis/file/", "internal/service/frontend/api/v1/", "api/v1/api.yaml", "api/v1/api.gen.go", "ui/src/api/v1/schema.ts"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/notification", "./internal/persis/store"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/frontend/api/v1", "-run", "Notification|Feishu|Lark"]]
+
+[tasks."009-feishu-channels/T002"]
+needs = ["009-feishu-channels/T001"]
+paths = ["internal/service/notification/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification"]]
+
+[tasks."009-feishu-channels/T003"]
+needs = ["009-feishu-channels/T001"]
+paths = ["internal/feishu/", "internal/opssettings/", "internal/service/frontend/", "internal/service/notification/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/feishu/...", "./internal/opssettings"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/feishu/...", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Lark|NotificationChannel|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."009-feishu-channels/T004"]
+needs = ["009-feishu-channels/T002", "009-feishu-channels/T003"]
+paths = ["internal/feishu/", "internal/service/notification/", "internal/service/frontend/", "internal/notification/"]
+gates = [["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/notification"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/feishu/...", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Lark|NotificationChannel|ApproveDAGRunStep|RejectDAGRunStep"]]
+
+[tasks."009-feishu-channels/T005"]
+needs = ["009-feishu-channels/T004"]
+paths = ["ui/src/pages/notifications/", "ui/src/pages/notification-channels/", "ui/src/pages/settings/operations/", "ui/src/features/dags/components/dag-details/notifications/", "ui/src/features/dags/components/dag-details/NotificationsTab.tsx", "ui/src/i18n/"]
+gates = [["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "--root", "ui", "src/pages/notifications", "src/pages/settings/operations", "src/features/dags/components/dag-details/notifications"], ["npm", "--prefix", "ui", "run", "typecheck"]]
+
+[tasks."009-feishu-channels/T006"]
+needs = ["009-feishu-channels/T005"]
+paths = ["docs/automation/feishu-channels.md", "internal/service/notification/feishu_channels_integration_test.go", "internal/service/frontend/feishu_channels_integration_test.go"]
+gates = [["test", "-s", "docs/automation/feishu-channels.md"], ["test", "-s", "internal/service/notification/feishu_channels_integration_test.go"], ["env", "GOPATH=/root/go", "GOCACHE=/root/.cache/go-build", "go", "test", "-p", "2", "-count=1", "./internal/service/notification", "./internal/feishu/...", "./internal/service/frontend", "./internal/service/frontend/api/v1", "-run", "Feishu|Lark|NotificationChannel|ApproveDAGRunStep|RejectDAGRunStep"], ["npm", "--prefix", "ui", "exec", "--offline", "--", "vitest", "run", "--root", "ui", "src/pages/notifications", "src/pages/settings/operations", "src/features/dags/components/dag-details/notifications"], ["npm", "--prefix", "ui", "run", "typecheck"]]

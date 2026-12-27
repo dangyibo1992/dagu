@@ -91,6 +91,74 @@ describe('ConfirmDialog', () => {
     expect(onSecondary).toHaveBeenCalledTimes(1);
   });
 
+  it('does not confirm from links or editable text in the body', () => {
+    const submit = vi.fn();
+    render(
+      <ConfirmDialog
+        title="Review"
+        buttonText="Go"
+        visible
+        onSubmit={submit}
+        dismissModal={vi.fn()}
+      >
+        <a href="#changes">Changes</a>
+        <div role="textbox" contentEditable tabIndex={0} />
+      </ConfirmDialog>
+    );
+    for (const role of ['link', 'textbox']) {
+      const field = screen.getByRole(role);
+      field.focus();
+      expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(true);
+    }
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('ignores repeated and composing Enter, but accepts one deliberate confirmation', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Host onSubmit={onSubmit} />);
+    await user.click(screen.getByRole('button', { name: 'Opener' }));
+    const confirm = screen.getByRole('button', { name: 'Do it' });
+    expect(
+      fireEvent.keyDown(confirm, { key: 'Enter', isComposing: true })
+    ).toBe(false);
+    expect(fireEvent.keyDown(confirm, { key: 'Enter', repeat: true })).toBe(
+      false
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps focus in a busy dialog without dismissing it on Escape', async () => {
+    const user = userEvent.setup();
+    render(<Host cancelDisabled submitDisabled />);
+    await user.click(screen.getByRole('button', { name: 'Opener' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAccessibleDescription('Body');
+    expect(dialog).toHaveFocus();
+    expect(dialog).toHaveAttribute('aria-busy', 'true');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeVisible();
+  });
+
+  it('preserves custom scrolling layouts without describing the full editor', async () => {
+    const user = userEvent.setup();
+    render(
+      <Host
+        contentClassName="max-h-[80dvh] overflow-hidden"
+        bodyClassName="min-h-0 overflow-hidden p-0"
+        footerClassName="p-3"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Opener' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveClass('max-h-[80dvh]', 'overflow-hidden');
+    expect(dialog).not.toHaveClass('overflow-y-auto');
+    expect(dialog).toHaveAccessibleDescription('Confirm the requested action.');
+    expect(screen.getByText('Body')).toHaveClass('overflow-hidden', 'p-0');
+  });
+
   it('has a ghost Cancel and a py-4 body', async () => {
     const user = userEvent.setup();
     render(<Host />);

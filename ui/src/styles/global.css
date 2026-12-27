@@ -58,7 +58,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 
   /* Border Radius */
-  --radius-lg: 10px;
+  --radius-lg: 8px;
   --radius-md: 6px;
   --radius-sm: 4px;
   --radius-xs: 2px;
@@ -85,10 +85,12 @@
   /* Font Family */
   --font-sans:
     'Hanken Grotesk Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    Roboto, sans-serif;
-  --font-heading:
-    'Hanken Grotesk Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    Roboto, sans-serif;
+    Roboto, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Noto Sans CJK SC', sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono:
+    ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono',
+    'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans Mono CJK SC', monospace;
 
   /* Font Sizes */
   --text-xs: 12px;
@@ -96,7 +98,7 @@
   --text-base: 14px;
   --text-lg: 16px;
   --text-xl: 18px;
-  --text-2xl: 22px;
+  --text-2xl: 20px;
   --text-3xl: 28px;
 
   /* Elevation for shadow utilities: hairline-soft, never a glow. */
@@ -115,8 +117,8 @@
 
 @layer base {
   :root {
-    /* Neutral daylight: near-white canvas, white surfaces, cool hairlines,
-       one violet accent. */
+    /* Neutral controls leave the accent for links and running work. */
+    color-scheme: light;
     --background: #f9f9fa;
     --foreground: #111114;
 
@@ -130,13 +132,13 @@
     --primary: #5d4fe0;
     --primary-foreground: #ffffff;
     --primary-hover: #4e40d4;
-    --primary-fill: #5d4fe0;
-    --primary-fill-hover: #4e40d4;
+    --primary-fill: #1c1c1f;
+    --primary-fill-hover: #353538;
 
     --secondary: #f1f1f4;
     --secondary-foreground: #18181c;
     --muted: #f1f1f4;
-    --muted-foreground: #6b6b76;
+    --muted-foreground: #606069;
     --accent: #ededf1;
     --accent-foreground: #111114;
 
@@ -178,10 +180,10 @@
     --graph-aborted: #a8208a;
     --graph-neutral: #80808b;
 
-    --border: #e7e7ec;
-    --border-strong: #d3d3db;
-    --input: #dcdce3;
-    --ring: #5d4fe0;
+    --border: #e5e5e8;
+    --border-strong: #acacb3;
+    --input: #d4d4d9;
+    --ring: #53535a;
 
     --text-primary: #111114;
     --text-secondary: #52525c;
@@ -193,13 +195,13 @@
     --sidebar-border: #e7e7ec;
     --sidebar-hover: #eaeaee;
     --sidebar-active: #e4e4ea;
-    --sidebar-primary: #5d4fe0;
+    --sidebar-primary: #1c1c1f;
     --sidebar-primary-foreground: #ffffff;
     --sidebar-accent: #eaeaee;
     --sidebar-accent-foreground: #111114;
-    --sidebar-ring: #5d4fe0;
+    --sidebar-ring: var(--ring);
 
-    --shadow-sm: 0 1px 2px 0 rgba(17, 17, 20, 0.04);
+    --shadow-sm: 0 1px 1px rgba(17, 17, 20, 0.035);
     --shadow-md:
       0 1px 3px 0 rgba(17, 17, 20, 0.06), 0 1px 2px -1px rgba(17, 17, 20, 0.04);
     --shadow-lg:
@@ -214,8 +216,7 @@
   }
 
   .dark {
-    /* Neutral night: graphite surfaces without a blue cast, the same violet
-       accent, signal-green success. */
+    color-scheme: dark;
     --background: #0e0e11;
     --foreground: #ededf0;
 
@@ -226,17 +227,16 @@
     --surface: #141417;
     --surface-variant: #1a1a1e;
 
-    --primary: #7c6ef4;
-    --primary-foreground: #ffffff;
-    --primary-hover: #8e82f6;
-    /* Darker than --primary so white labels clear 4.5:1 on dark surfaces. */
-    --primary-fill: #6a5ce8;
-    --primary-fill-hover: #6355e0;
+    --primary: #a89ff8;
+    --primary-foreground: #141417;
+    --primary-hover: #bcb5ff;
+    --primary-fill: #ededf0;
+    --primary-fill-hover: #d4d4d9;
 
     --secondary: #1c1c21;
     --secondary-foreground: #ededf0;
     --muted: #1c1c21;
-    --muted-foreground: #9a9aa5;
+    --muted-foreground: #a4a4ae;
     --accent: #1f1f25;
     --accent-foreground: #ededf0;
 
@@ -272,10 +272,10 @@
     --tool-mcp: #2dd4bf;
     --tool-builtin: #f472b6;
 
-    --border: #24242a;
-    --border-strong: #32323a;
-    --input: #2e2e36;
-    --ring: #7c6ef4;
+    --border: #2a2a30;
+    --border-strong: #55555f;
+    --input: #393940;
+    --ring: #bebec6;
 
     --text-primary: #ededf0;
     --text-secondary: #a8a8b2;
@@ -287,11 +287,11 @@
     --sidebar-border: #1f1f24;
     --sidebar-hover: #16161a;
     --sidebar-active: #1c1c21;
-    --sidebar-primary: #a89ff8;
+    --sidebar-primary: #ededf0;
     --sidebar-primary-foreground: #0a0a0c;
     --sidebar-accent: #1c1c21;
     --sidebar-accent-foreground: #ededf0;
-    --sidebar-ring: #7c6ef4;
+    --sidebar-ring: var(--ring);
 
     /* Elevation (More Subtle in Dark Mode) */
     --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
@@ -304,7 +304,7 @@
     --text: 237 237 240;
     --sidebar-bg: 10 10 12;
     --sidebar-text: 161 161 171;
-    --primary-rgb: 124 110 244;
+    --primary-rgb: 168 159 248;
   }
 
   * {
@@ -315,7 +315,7 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: var(--text-base);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -329,6 +329,21 @@
     font-family:
       system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
       sans-serif;
+  }
+
+  /* Component focus and validation styles take precedence over native fields. */
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    border-color: var(--ring);
+  }
+
+  time,
+  code,
+  pre,
+  kbd,
+  [data-slot='table'] {
+    font-variant-numeric: tabular-nums;
   }
 
   /* Clean dark mode - no gradients */
@@ -369,6 +384,34 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0;
+  }
+}
+
+/* Compact desktop controls keep explicit small sizes and touch targets. */
+@layer utilities {
+  @media (min-width: 48rem) and (pointer: fine) {
+    html[data-density='compact'] {
+      --height-md: var(--height-sm);
+    }
+
+    :where(html[data-density='compact'])
+      .h-9:where(
+        [data-slot='button'],
+        [data-slot='input'],
+        [data-slot='select-trigger'],
+        [data-slot='table-head']
+      ) {
+      height: var(--height-md);
+    }
+
+    :where(html[data-density='compact']) [data-slot='label-combobox'] {
+      min-height: var(--height-md);
+    }
+
+    :where(html[data-density='compact'])
+      .py-2:where([data-slot='table-head'], [data-slot='table-cell']) {
+      padding-block: 6px;
+    }
   }
 }
 
@@ -631,14 +674,6 @@
   outline: none;
 }
 
-/* Input Focus States - subtle border change only */
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
-  border-color: var(--ring);
-  outline: none;
-}
-
 /* Scrollbar Styling - Subtle */
 ::-webkit-scrollbar {
   width: 8px;
@@ -808,7 +843,7 @@ select:focus-visible {
 
 /* The lines of the step that is selected on the canvas. */
 .ve-block-active {
-  background-color: color-mix(in srgb, var(--primary) 9%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
 /*

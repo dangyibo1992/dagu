@@ -5,7 +5,6 @@ package auth
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -273,11 +272,11 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 
 		// Verify state
 		stateCookie, err := r.Cookie(cookieState)
-		if err != nil || stateCookie.Value == "" {
+		if err != nil {
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: state not found")
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("state")), []byte(stateCookie.Value)) != 1 {
+		if r.URL.Query().Get("state") != stateCookie.Value {
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: state mismatch")
 			return
 		}
@@ -317,11 +316,11 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 
 		// Verify nonce
 		nonceCookie, err := r.Cookie(cookieNonce)
-		if err != nil || nonceCookie.Value == "" {
+		if err != nil {
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: nonce not found")
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(nonceCookie.Value)) != 1 {
+		if idToken.Nonce != nonceCookie.Value {
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: nonce mismatch")
 			return
 		}

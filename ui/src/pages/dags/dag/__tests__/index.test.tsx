@@ -11,14 +11,14 @@ import {
 import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NodeStatus, NamespaceState, Status, UserRole } from '@/api/v1/schema';
+import { NodeStatus, ProjectState, Status, UserRole } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { LayoutChromeProvider } from '@/contexts/LayoutChromeContext';
-import { NamespaceContext } from '@/contexts/NamespaceContext';
+import { ProjectContext } from '@/contexts/ProjectContext';
 import { WorkflowWorkspace } from '@/features/workflow-workspace';
 import { LogPopoutPage } from '@/features/workflow-workspace/popout/LogPopoutPage';
 import { useQuery } from '@/hooks/api';
-import type { Namespace } from '@/lib/namespace';
+import type { Project } from '@/lib/project';
 import { WorkspaceKind } from '@/lib/workspace';
 import LegacyRunRedirect from '@/pages/dag-runs/LegacyRunRedirect';
 import DAGDetails from '..';
@@ -132,30 +132,30 @@ function renderPage(
   );
 }
 
-function namespace(name: string, displayName: string): Namespace {
+function project(name: string, displayName: string): Project {
   return {
     name,
     displayName,
     createdAt: '2026-01-01T00:00:00Z',
-    state: NamespaceState.active,
+    state: ProjectState.active,
     role: UserRole.viewer,
   };
 }
 
-// Renders the page with namespaces on and the default namespace selected.
-function renderNamespacePage(initialEntry: string) {
+// Renders the page with projects on and the default project selected.
+function renderProjectPage(initialEntry: string) {
   render(
-    <NamespaceContext.Provider
+    <ProjectContext.Provider
       value={{
         enabled: true,
-        namespaces: [
-          namespace('default', 'Default'),
-          namespace('weather', 'Forecasts'),
+        projects: [
+          project('default', 'Default'),
+          project('weather', 'Forecasts'),
         ],
         loaded: true,
         error: null,
-        namespace: 'default',
-        selectNamespace: vi.fn(),
+        project: 'default',
+        selectProject: vi.fn(),
         refresh: vi.fn(),
       }}
     >
@@ -168,16 +168,16 @@ function renderNamespacePage(initialEntry: string) {
           </AppBarContext.Provider>
         </LayoutChromeProvider>
       </MemoryRouter>
-    </NamespaceContext.Provider>
+    </ProjectContext.Provider>
   );
 }
 
-// The 404 of a DAG that the namespace lacks names the namespaces the caller
+// The 404 of a DAG that the project lacks names the projects the caller
 // can see that have one.
-const notInNamespace = {
+const notInProject = {
   code: 'not_found',
-  message: 'DAG forecast not found in namespace default',
-  details: { namespaces: ['weather'] },
+  message: 'DAG forecast not found in project default',
+  details: { projects: ['weather'] },
 };
 
 // parity:test-dag-page-index
@@ -349,14 +349,14 @@ describe('DAGDetails page', () => {
       expect(claimHideBreadcrumb).not.toHaveBeenCalled();
     });
 
-    // A link may open in another namespace than the one it was copied in.
-    it('names the namespace shown and links to the namespace that has the workflow', () => {
+    // A link may open in another project than the one it was copied in.
+    it('names the project shown and links to the project that has the workflow', () => {
       useQueryMock.mockImplementation(
         () =>
-          ({ data: undefined, error: notInNamespace, mutate: vi.fn() }) as never
+          ({ data: undefined, error: notInProject, mutate: vi.fn() }) as never
       );
 
-      renderNamespacePage('/dags/forecast?namespace=default');
+      renderProjectPage('/dags/forecast?project=default');
 
       expect(
         screen.getByRole('heading', { name: 'Workflow not found' })
@@ -366,23 +366,23 @@ describe('DAGDetails page', () => {
       );
       expect(
         screen.getByRole('link', { name: 'Open it in Forecasts' })
-      ).toHaveAttribute('href', '/dags/forecast?namespace=weather');
+      ).toHaveAttribute('href', '/dags/forecast?project=weather');
     });
 
-    it('links a run to the namespace that has its workflow', () => {
+    it('links a run to the project that has its workflow', () => {
       useQueryMock.mockImplementation(
         () =>
-          ({ data: undefined, error: notInNamespace, mutate: vi.fn() }) as never
+          ({ data: undefined, error: notInProject, mutate: vi.fn() }) as never
       );
 
-      renderNamespacePage('/dags/forecast?run=r1&namespace=default');
+      renderProjectPage('/dags/forecast?run=r1&project=default');
 
       expect(
         screen.getByRole('heading', { name: 'Run not found' })
       ).toBeVisible();
       expect(
         screen.getByRole('link', { name: 'Open it in Forecasts' })
-      ).toHaveAttribute('href', '/dags/forecast?run=r1&namespace=weather');
+      ).toHaveAttribute('href', '/dags/forecast?run=r1&project=weather');
     });
 
     it('offers a retry when the run of a link cannot be read', () => {

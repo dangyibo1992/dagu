@@ -24,67 +24,67 @@ func TestExcludedPaths(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	cfg := &config.Config{NamespacesEnabled: true}
+	cfg := &config.Config{ProjectsEnabled: true}
 	cfg.Paths.DAGsDir = filepath.Join(root, "dags")
-	cfg.Paths.NamespacesDir = filepath.Join(root, "dags", "namespaces")
+	cfg.Paths.ProjectsDir = filepath.Join(root, "dags", "projects")
 	global := &gitsync.Config{Enabled: true, Repository: "github.com/acme/dags"}
-	namespaces := []*gitsync.Config{
+	projects := []*gitsync.Config{
 		{Enabled: true, Repository: "github.com:443/acme/dags.git", Path: "/ops/", InventoryPath: "shared/nodes.json"},
 		{Enabled: false, Repository: "github.com/acme/dags", Path: "billing"},
 		{Enabled: true, Repository: "github.com/acme/other", Path: "sales"},
 		nil,
 	}
-	assert.Equal(t, []string{"namespaces", "ops", "shared/nodes.json"}, gitsync.ExcludedPaths(cfg, global, namespaces))
-	// Inside the wiki folder, namespaces are left out of wiki/ and docs/,
+	assert.Equal(t, []string{"projects", "ops", "shared/nodes.json"}, gitsync.ExcludedPaths(cfg, global, projects))
+	// Inside the wiki folder, projects are left out of wiki/ and docs/,
 	// which both land there.
-	cfg.Paths.NamespacesDir = filepath.Join(root, "dags", "wiki", "namespaces")
-	assert.Equal(t, []string{"wiki/namespaces", "wiki/namespaces", "docs/namespaces"}, gitsync.ExcludedPaths(cfg, global, nil))
+	cfg.Paths.ProjectsDir = filepath.Join(root, "dags", "wiki", "projects")
+	assert.Equal(t, []string{"wiki/projects", "wiki/projects", "docs/projects"}, gitsync.ExcludedPaths(cfg, global, nil))
 	cfg.Paths.WikiDir = filepath.Join(root, "shared")
-	cfg.Paths.NamespacesDir = cfg.Paths.WikiDir
-	assert.Equal(t, []string{"wiki", "docs"}, gitsync.ExcludedPaths(cfg, global, nil), "a wiki folder that is namespaces_dir")
+	cfg.Paths.ProjectsDir = cfg.Paths.WikiDir
+	assert.Equal(t, []string{"wiki", "docs"}, gitsync.ExcludedPaths(cfg, global, nil), "a wiki folder that is projects_dir")
 	cfg.Paths.WikiDir = ""
-	cfg.Paths.NamespacesDir = filepath.Join(root, "dags", "namespaces")
+	cfg.Paths.ProjectsDir = filepath.Join(root, "dags", "projects")
 
 	sshGlobal := &gitsync.Config{Enabled: true, Repository: "ssh://git@host/srv/dags.git"}
-	scpNamespace := []*gitsync.Config{{Enabled: true, Repository: "git@host:/srv/dags.git", Path: "ops"}}
-	assert.Equal(t, []string{"namespaces", "ops"}, gitsync.ExcludedPaths(cfg, sshGlobal, scpNamespace))
+	scpProject := []*gitsync.Config{{Enabled: true, Repository: "git@host:/srv/dags.git", Path: "ops"}}
+	assert.Equal(t, []string{"projects", "ops"}, gitsync.ExcludedPaths(cfg, sshGlobal, scpProject))
 	portGlobal := &gitsync.Config{Enabled: true, Repository: "ssh://git@host:2222/srv/dags.git"}
-	portNamespace := []*gitsync.Config{{Enabled: true, Repository: "git@host:2222:/srv/dags.git", Path: "ops"}}
-	assert.Equal(t, []string{"namespaces", "ops"}, gitsync.ExcludedPaths(cfg, portGlobal, portNamespace))
+	portProject := []*gitsync.Config{{Enabled: true, Repository: "git@host:2222:/srv/dags.git", Path: "ops"}}
+	assert.Equal(t, []string{"projects", "ops"}, gitsync.ExcludedPaths(cfg, portGlobal, portProject))
 
-	// A namespace directory linked from namespaces_dir into the DAG directory
+	// A project directory linked from projects_dir into the DAG directory
 	// is left out where it lies.
 	if runtime.GOOS != "windows" {
 		require.NoError(t, os.MkdirAll(filepath.Join(root, "dags", "ops"), 0o750))
 		require.NoError(t, os.MkdirAll(filepath.Join(root, "linked"), 0o750))
 		require.NoError(t, os.Symlink(filepath.Join(root, "dags", "ops"), filepath.Join(root, "linked", "ops")))
-		cfg.Paths.NamespacesDir = filepath.Join(root, "linked")
+		cfg.Paths.ProjectsDir = filepath.Join(root, "linked")
 		assert.Equal(t, []string{"ops"}, gitsync.ExcludedPaths(cfg, global, nil))
-		cfg.Paths.NamespacesDir = filepath.Join(root, "dags", "namespaces")
+		cfg.Paths.ProjectsDir = filepath.Join(root, "dags", "projects")
 	}
 
 	// The paths are relative to the repository's root, whatever path
-	// git_sync syncs, and a namespace syncing the whole repository leaves
+	// git_sync syncs, and a project syncing the whole repository leaves
 	// none of it to git_sync.
 	teams := &gitsync.Config{Enabled: true, Repository: "git@github.com:acme/dags.git", Path: "teams"}
-	whole := slices.Concat(namespaces, []*gitsync.Config{{Enabled: true, Repository: "github.com/acme/dags"}})
-	assert.Equal(t, []string{"teams/namespaces", "ops", "shared/nodes.json", "."}, gitsync.ExcludedPaths(cfg, teams, whole))
+	whole := slices.Concat(projects, []*gitsync.Config{{Enabled: true, Repository: "github.com/acme/dags"}})
+	assert.Equal(t, []string{"teams/projects", "ops", "shared/nodes.json", "."}, gitsync.ExcludedPaths(cfg, teams, whole))
 
-	// A DAG directory reached through a link still holds the namespaces.
+	// A DAG directory reached through a link still holds the projects.
 	if runtime.GOOS != "windows" {
 		realDir := filepath.Join(root, "real")
 		require.NoError(t, os.MkdirAll(realDir, 0o750))
 		require.NoError(t, os.Symlink(realDir, filepath.Join(root, "link")))
 		cfg.Paths.DAGsDir = filepath.Join(root, "link")
-		cfg.Paths.NamespacesDir = filepath.Join(realDir, "namespaces")
-		assert.Equal(t, []string{"namespaces", "ops", "shared/nodes.json"}, gitsync.ExcludedPaths(cfg, global, namespaces))
+		cfg.Paths.ProjectsDir = filepath.Join(realDir, "projects")
+		assert.Equal(t, []string{"projects", "ops", "shared/nodes.json"}, gitsync.ExcludedPaths(cfg, global, projects))
 	}
 
-	cfg.Paths.NamespacesDir = filepath.Join(root, "namespaces")
-	assert.Equal(t, []string{"ops", "shared/nodes.json"}, gitsync.ExcludedPaths(cfg, global, namespaces))
+	cfg.Paths.ProjectsDir = filepath.Join(root, "projects")
+	assert.Equal(t, []string{"ops", "shared/nodes.json"}, gitsync.ExcludedPaths(cfg, global, projects))
 
-	cfg.NamespacesEnabled = false
-	assert.Empty(t, gitsync.ExcludedPaths(cfg, global, namespaces))
+	cfg.ProjectsEnabled = false
+	assert.Empty(t, gitsync.ExcludedPaths(cfg, global, projects))
 }
 
 // A pull leaves an excluded path alone: it writes nothing there, and an item
@@ -214,7 +214,7 @@ func TestStatusLeavesExcludedLocalFilesOut(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A legacy docs/ directory that a namespace owns does not stand beside wiki/
+// A legacy docs/ directory that a project owns does not stand beside wiki/
 // as a second wiki of git_sync.
 func TestPullIgnoresExcludedWikiDirectory(t *testing.T) {
 	t.Parallel()

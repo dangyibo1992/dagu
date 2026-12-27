@@ -20,7 +20,7 @@ const (
 	cancelReasonIncompleteTask = "running task is incomplete"
 	cancelReasonLeaseMissing   = "lease missing"
 	cancelReasonLeaseMismatch  = "lease belongs to another attempt"
-	cancelReasonOtherNamespace = "lease belongs to another namespace"
+	cancelReasonOtherProject   = "lease belongs to another project"
 	cancelReasonRunMissing     = "run data missing"
 	cancelReasonOtherAttempt   = "latest status names another attempt"
 	cancelReasonFailed         = "run already finished without success"

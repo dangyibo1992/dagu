@@ -6,6 +6,8 @@ import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import StatusIcon from '@/components/ui/status-icon';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { projectLink } from '@/lib/project';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import DAGRunActions from '@/features/dag-runs/components/common/DAGRunActions';
 import { RunMetaLine } from '@/features/dag-runs/components/common/RunMetaLine';
@@ -13,6 +15,7 @@ import {
   buildDAGPageURL,
   buildDAGRunPageURL,
 } from '@/features/dag-runs/lib/dagRunUrls';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
 import { runDisplayStatus } from '@/lib/runDisplayStatus';
@@ -34,6 +37,7 @@ export interface PopoutBarProps {
   latestRun?: ApiDAGRunDetails;
   kind: 'step' | 'run';
   step: string | null;
+  stream?: 'stdout' | 'stderr';
   carry: WorkspaceUrlState['carry'];
   refresh(): void | Promise<unknown>;
 }
@@ -74,12 +78,15 @@ export function PopoutBar({
   latestRun,
   kind,
   step,
+  stream,
   carry,
   refresh,
 }: PopoutBarProps) {
   const { ts } = useI18n();
   const remoteNode = useRemoteNode();
   const sub = isSubRun(run);
+  const project = useRequestProject();
+  const narrow = useMediaQuery('(max-width: 1023px)');
 
   const crumbs: { label: string; href: string }[] = [];
   if (run && sub) {
@@ -135,6 +142,7 @@ export function PopoutBar({
             runName: run.name,
             step: kind === 'step' ? (step ?? undefined) : undefined,
             dock: 'log',
+            stream,
           }),
           carry
         )
@@ -149,7 +157,10 @@ export function PopoutBar({
           </span>
           {crumbs.map((crumb) => (
             <Fragment key={crumb.href}>
-              <Link to={crumb.href} className={crumbClass}>
+              <Link
+                to={projectLink(withCarry(crumb.href, carry), project)}
+                className={crumbClass}
+              >
                 {crumb.label}
               </Link>
               <span className="mx-1 text-muted-foreground" aria-hidden="true">
@@ -160,11 +171,11 @@ export function PopoutBar({
         </nav>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 shrink items-baseline gap-2">
+        <div className="flex min-w-0 shrink items-baseline gap-2 max-lg:max-w-[85%]">
           <h1 className="min-w-0 truncate text-xl font-semibold tracking-[-0.01em] text-foreground">
             {run?.name || dagName}
           </h1>
-          <span className="shrink-0 text-sm text-muted-foreground">
+          <span className="min-w-0 truncate text-sm text-muted-foreground">
             {kind === 'run' ? (
               ts('Run log')
             ) : (
@@ -181,12 +192,19 @@ export function PopoutBar({
           </span>
         </div>
         {run && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="contents lg:flex lg:min-w-0 lg:flex-wrap lg:items-center lg:gap-2">
             <StatusIcon
               status={run.status}
               healthy={runDisplayStatus(run, { service }).healthy}
             />
-            <RunMetaLine dagRun={run} compact runHref={runHref} />
+            <RunMetaLine
+              dagRun={run}
+              compact
+              keepSecondary={narrow}
+              runHref={
+                runHref && projectLink(withCarry(runHref, carry), project)
+              }
+            />
             {!sub && (
               <DAGRunActions
                 dagRun={run}
@@ -210,7 +228,7 @@ export function PopoutBar({
           )}
           {workflowHref && (
             <Link
-              to={workflowHref}
+              to={projectLink(workflowHref, project)}
               className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <Workflow className="h-3.5 w-3.5" aria-hidden="true" />

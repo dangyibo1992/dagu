@@ -29,7 +29,7 @@ type Source = LoadSource | 'github';
 export function AddSkill({
   onCreate,
   remoteNode,
-  namespace,
+  project,
   onImported,
   disabled,
   existing,
@@ -37,7 +37,7 @@ export function AddSkill({
   existing: components['schemas']['SkillSummary'][];
   onCreate: () => void;
   remoteNode: string;
-  namespace: string;
+  project: string;
   onImported: (names: string[]) => void;
   disabled: boolean;
 }): React.ReactElement {
@@ -148,7 +148,7 @@ export function AddSkill({
         <ImportDialog
           source={source}
           existing={existing}
-          namespace={namespace}
+          project={project}
           remoteNode={remoteNode}
           onImported={onImported}
           onClose={() => setSource(undefined)}

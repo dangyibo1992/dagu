@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactListQuery } from '../artifactListPagination';
 import { usePaginatedArtifacts } from '../artifactListPagination';
 
+let requestProject = 'one';
+vi.mock('@/contexts/ProjectContext', () => ({
+  useRequestProject: () => requestProject,
+}));
 const getMock = vi.fn();
 const client = {
   GET: getMock,
@@ -54,6 +58,7 @@ function createItem(name: string, dagRunId: string) {
 
 describe('usePaginatedArtifacts', () => {
   beforeEach(() => {
+    requestProject = 'one';
     getMock.mockReset();
     useQueryState.data = null;
     useQueryState.error = null;
@@ -72,7 +77,10 @@ describe('usePaginatedArtifacts', () => {
     };
     getMock.mockResolvedValueOnce({
       data: {
-        items: [createItem('reporter', 'run-2'), createItem('reporter', 'run-1')],
+        items: [
+          createItem('reporter', 'run-2'),
+          createItem('reporter', 'run-1'),
+        ],
         nextCursor: 'cursor-2',
       },
     });
@@ -99,6 +107,39 @@ describe('usePaginatedArtifacts', () => {
     });
   });
 
+  it('drops continuation rows across project switches even when the query and cursor are identical', async () => {
+    useQueryState.data = {
+      items: [createItem('demo', 'one')],
+      nextCursor: 'same',
+    };
+    getMock.mockResolvedValueOnce({
+      data: { items: [createItem('demo', 'older')] },
+    });
+    const seen: string[][] = [];
+    const { result, rerender } = renderHook(() => {
+      const page = usePaginatedArtifacts({ query: createQuery() });
+      seen.push(page.items.map((item) => item.dagRunId));
+      return page;
+    });
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    expect(result.current.items).toHaveLength(2);
+    requestProject = 'two';
+    useQueryState.data = {
+      items: [createItem('demo', 'two')],
+      nextCursor: 'same',
+    };
+    seen.length = 0;
+    rerender();
+    expect(seen.flat()).not.toContain('older');
+    expect(result.current.hasMore).toBe(true);
+    useQueryState.error = new Error('forbidden');
+    rerender();
+    expect(result.current.items).toEqual([]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it('re-anchors the row chain when the head page moves', async () => {
     useQueryState.data = {
       items: [createItem('reporter', 'run-4'), createItem('reporter', 'run-3')],
@@ -106,7 +147,10 @@ describe('usePaginatedArtifacts', () => {
     };
     getMock.mockResolvedValueOnce({
       data: {
-        items: [createItem('reporter', 'run-2'), createItem('reporter', 'run-1')],
+        items: [
+          createItem('reporter', 'run-2'),
+          createItem('reporter', 'run-1'),
+        ],
         nextCursor: 'cursor-2',
       },
     });
@@ -133,7 +177,10 @@ describe('usePaginatedArtifacts', () => {
     };
     getMock.mockResolvedValueOnce({
       data: {
-        items: [createItem('reporter', 'run-3'), createItem('reporter', 'run-2')],
+        items: [
+          createItem('reporter', 'run-3'),
+          createItem('reporter', 'run-2'),
+        ],
         nextCursor: 'cursor-4',
       },
     });
@@ -240,7 +287,10 @@ describe('usePaginatedArtifacts', () => {
     };
     getMock.mockResolvedValueOnce({
       data: {
-        items: [createItem('reporter', 'run-3'), createItem('reporter', 'run-2')],
+        items: [
+          createItem('reporter', 'run-3'),
+          createItem('reporter', 'run-2'),
+        ],
         nextCursor: null,
       },
     });

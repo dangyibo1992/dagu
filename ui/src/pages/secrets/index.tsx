@@ -44,17 +44,17 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useCanManageSecrets } from '@/contexts/AuthContext';
-import { useNamespaceLabel } from '@/contexts/NamespaceContext';
+import { useProjectLabel } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
-import dayjs from '@/lib/dayjs';
+import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
+import { useI18n } from '@/i18n/I18nProvider';
 import {
   WorkspaceKind,
   workspaceNameForSelection,
   sanitizeWorkspaceSelection,
 } from '@/lib/workspace';
 import {
-  ExternalLink,
   KeyRound,
   Loader2,
   MoreHorizontal,
@@ -62,7 +62,9 @@ import {
   Plus,
   Power,
   RefreshCw,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import React, {
   useCallback,
@@ -84,7 +86,6 @@ type UpdateSecretRequest = components['schemas']['UpdateSecretRequest'];
 type SecretFormState = {
   ref: string;
   description: string;
-  providerType: SecretProviderType;
   providerConnectionId: string;
   providerRef: string;
   value: string;
@@ -100,33 +101,12 @@ const PROVIDER_LABELS: Record<SecretProviderType, string> = {
   [SecretProviderType.alibaba]: 'Alibaba Cloud KMS',
 };
 
-const PROVIDERS = Object.values(SecretProviderType);
-const EXTERNAL_SECRET_REQUEST_URL = 'https://dagu.sh/contact';
 const SECRET_GLOBAL_SCOPE = 'global';
-
-function isRequestBasedProvider(provider: SecretProviderType): boolean {
-  return provider !== SecretProviderType.dagu_managed;
-}
-
-function providerOptionLabel(provider: SecretProviderType): React.ReactElement {
-  const isRequestBased = isRequestBasedProvider(provider);
-  return (
-    <span className="flex w-full items-center justify-between gap-3">
-      <span>{PROVIDER_LABELS[provider]}</span>
-      {isRequestBased && (
-        <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
-          <I18nText text={'By request'} />
-        </Badge>
-      )}
-    </span>
-  );
-}
 
 function initialFormState(): SecretFormState {
   return {
     ref: '',
     description: '',
-    providerType: SecretProviderType.dagu_managed,
     providerConnectionId: '',
     providerRef: '',
     value: '',
@@ -147,7 +127,6 @@ function formStateFromSecret(secret: SecretResponse): SecretFormState {
   return {
     ref: secret.ref,
     description: secret.description || '',
-    providerType: secret.providerType,
     providerConnectionId: secret.providerConnectionId || '',
     providerRef: secret.providerRef || '',
     value: '',
@@ -159,19 +138,6 @@ function optionalString(value: string): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
-function errorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message.trim() !== '') {
-      return message;
-    }
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
-
 function isProfileBackingSecret(secret: SecretResponse): boolean {
   return (
     secret.ref.startsWith('runtime-profiles/') ||
@@ -180,9 +146,31 @@ function isProfileBackingSecret(secret: SecretResponse): boolean {
 }
 
 export function SecretRefsSection(): React.ReactNode {
-  // While namespaces are on, the selected namespace's secrets stand in for
+  const { ts, locale } = useI18n();
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<'all' | SecretStatus>('all');
+  const timestamp = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    [locale]
+  );
+
+  function secretTime(value?: string) {
+    if (!value) return ts('Never');
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? (
+      '—'
+    ) : (
+      <time dateTime={value}>{timestamp.format(date)}</time>
+    );
+  }
+
+  // While projects are on, the selected project's secrets stand in for
   // Global ones.
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
   const client = useClient();
   const appBarContext = useContext(AppBarContext);
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
@@ -215,6 +203,17 @@ export function SecretRefsSection(): React.ReactNode {
     setSelectedScope(workspaceSelectionScope);
   }, [workspaceSelectionScope]);
 
+  useEffect(() => {
+    setQuery('');
+    setStatus('all');
+    setEditingSecret(null);
+    setIsFormOpen(false);
+    setDeletingSecret(null);
+    setRotatingSecret(null);
+    setError(null);
+    setSuccess(null);
+  }, [remoteNode, projectLabel, selectedScope, canManageSecrets]);
+
   const {
     data,
     error: loadError,
@@ -237,6 +236,38 @@ export function SecretRefsSection(): React.ReactNode {
     (secret) => !isProfileBackingSecret(secret)
   );
 
+  function providerLabel(provider: SecretProviderType) {
+    return provider === SecretProviderType.dagu_managed
+      ? ts('Dagu Managed')
+      : PROVIDER_LABELS[provider];
+  }
+
+  // Keep search local and limited to the same metadata displayed in the list.
+  const term = query.trim().toLowerCase();
+  const matches = secrets.filter(
+    (secret) =>
+      secret.ref.toLowerCase().includes(term) ||
+      providerLabel(secret.providerType)?.toLowerCase().includes(term)
+  );
+  const filtered =
+    status === 'all'
+      ? matches
+      : matches.filter((secret) => secret.status === status);
+  const counts = [
+    ['all', 'All', matches.length],
+    [
+      SecretStatus.active,
+      'Enabled',
+      matches.filter((secret) => secret.status === SecretStatus.active).length,
+    ],
+    [
+      SecretStatus.disabled,
+      'Disabled',
+      matches.filter((secret) => secret.status === SecretStatus.disabled)
+        .length,
+    ],
+  ] as const;
+
   const reload = useCallback(() => {
     void mutate();
   }, [mutate]);
@@ -253,9 +284,11 @@ export function SecretRefsSection(): React.ReactNode {
             params: { path: { secretId: secret.id }, query: { remoteNode } },
           }
         );
-        if (apiError)
-          throw new Error(apiError.message || 'Failed to disable secret');
-        setSuccess(`${secret.ref} disabled`);
+        if (apiError) {
+          setError(ts('Failed to disable secret'));
+          return;
+        }
+        setSuccess(ts('{name} disabled', { name: secret.ref }));
       } else {
         const { error: apiError } = await client.POST(
           '/secrets/{secretId}/enable',
@@ -263,13 +296,15 @@ export function SecretRefsSection(): React.ReactNode {
             params: { path: { secretId: secret.id }, query: { remoteNode } },
           }
         );
-        if (apiError)
-          throw new Error(apiError.message || 'Failed to enable secret');
-        setSuccess(`${secret.ref} enabled`);
+        if (apiError) {
+          setError(ts('Failed to enable secret'));
+          return;
+        }
+        setSuccess(ts('{name} enabled', { name: secret.ref }));
       }
       reload();
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to update secret'));
+    } catch {
+      setError(ts('Failed to update secret'));
     } finally {
       setActionSecretId(null);
     }
@@ -287,14 +322,16 @@ export function SecretRefsSection(): React.ReactNode {
           query: { remoteNode },
         },
       });
-      if (apiError)
-        throw new Error(apiError.message || 'Failed to delete secret');
-      setSuccess(`${deletingSecret.ref} deleted`);
-      setDeletingSecret(null);
+      if (apiError) {
+        setError(ts('Failed to delete secret'));
+        return;
+      }
+      setSuccess(ts('{name} deleted', { name: deletingSecret.ref }));
       reload();
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to delete secret'));
+    } catch {
+      setError(ts('Failed to delete secret'));
     } finally {
+      setDeletingSecret(null);
       setActionSecretId(null);
     }
   }
@@ -303,13 +340,22 @@ export function SecretRefsSection(): React.ReactNode {
     <section
       id="secret-refs"
       aria-labelledby="secret-refs-heading"
-      className="flex h-full min-h-0 flex-col gap-4 overflow-hidden"
+      className="flex h-full min-h-0 flex-col gap-3 overflow-auto"
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
-          <h2 id="secret-refs-heading" className="text-base font-semibold">
-            <I18nText text={'Secret refs'} />
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="secret-refs-heading" className="text-base font-semibold">
+              <I18nText text={'Secret refs'} />
+            </h2>
+            {canManageSecrets && data && (
+              <Badge className="font-normal tabular-nums">
+                {ts('{count} loaded', {
+                  count: secrets.length.toLocaleString(locale),
+                })}
+              </Badge>
+            )}
+          </div>
           <p className="text-sm text-muted-foreground">
             <I18nTemplate
               text="Individual secrets that workflows reference with {reference}."
@@ -319,11 +365,11 @@ export function SecretRefsSection(): React.ReactNode {
             />
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
           <Select value={selectedScope} onValueChange={setSelectedScope}>
             <I18nProps>
               <SelectTrigger
-                className="h-7 w-[180px]"
+                className="h-9 w-44 min-w-24 max-w-full max-sm:flex-1"
                 aria-label="Secret scope"
               >
                 <SelectValue />
@@ -331,10 +377,10 @@ export function SecretRefsSection(): React.ReactNode {
             </I18nProps>
             <SelectContent>
               <SelectItem value={SECRET_GLOBAL_SCOPE}>
-                {namespaceLabel ? (
+                {projectLabel ? (
                   <I18nText
-                    text={'{namespace} namespace'}
-                    values={{ namespace: namespaceLabel }}
+                    text={'{project} project'}
+                    values={{ project: projectLabel }}
                   />
                 ) : (
                   <I18nText text={'Global'} />
@@ -350,7 +396,7 @@ export function SecretRefsSection(): React.ReactNode {
           <Button
             size="sm"
             variant="primary"
-            className="h-8"
+            className="h-9"
             disabled={!canManageSecrets}
             onClick={() => {
               setEditingSecret(null);
@@ -363,136 +409,195 @@ export function SecretRefsSection(): React.ReactNode {
         </div>
       </div>
 
+      {canManageSecrets && secrets.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 basis-56 sm:max-w-sm">
+            <Search
+              aria-hidden
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              className="h-9 px-9"
+              aria-label={ts('Search by ref or provider')}
+              placeholder={ts('Search by ref or provider')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing)
+                  setQuery('');
+              }}
+            />
+            {query && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={ts('Clear search (Esc)')}
+                className="absolute top-1 right-1"
+                onClick={() => setQuery('')}
+              >
+                <X aria-hidden />
+              </Button>
+            )}
+          </div>
+          <ToggleGroup
+            aria-label={ts('Status')}
+            className="flex-wrap max-sm:grow"
+          >
+            {counts.map(([value, label, count]) => (
+              <ToggleButton
+                key={value}
+                value={value}
+                groupValue={status}
+                onClick={() => setStatus(value)}
+                className="grow gap-1.5 px-2 tabular-nums sm:px-3"
+              >
+                {ts(label)}{' '}
+                <span className="text-muted-foreground">
+                  {count.toLocaleString(locale)}
+                </span>
+              </ToggleButton>
+            ))}
+          </ToggleGroup>
+        </div>
+      )}
+
       {error && (
-        <div className="shrink-0 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+        <div
+          role="alert"
+          className="shrink-0 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
+        >
           {error}
         </div>
       )}
       {success && (
-        <div className="shrink-0 rounded-md bg-success/10 p-3 text-sm text-success">
+        <div
+          role="status"
+          className="shrink-0 rounded-md border bg-card p-3 text-sm"
+        >
           {success}
         </div>
       )}
 
-      <div className="card-obsidian min-h-0 flex-1 !overflow-auto">
-        <Table className="text-xs">
-          <TableHeader>
+      <div>
+        <Table className="table-fixed text-xs max-lg:block [&_td]:text-xs">
+          <TableHeader className="max-lg:sr-only">
             <TableRow>
-              <TableHead className="w-[320px]">
-                <I18nText text={'Ref'} />
-              </TableHead>
-              <TableHead className="w-[180px]">
-                <I18nText text={'Provider'} />
-              </TableHead>
-              <TableHead className="w-[110px]">
-                <I18nText text={'Status'} />
-              </TableHead>
-              <TableHead className="w-[90px]">
-                <I18nText text={'Version'} />
-              </TableHead>
-              <TableHead className="w-[170px]">
-                <I18nText text={'Rotated'} />
-              </TableHead>
-              <TableHead className="w-[80px]">
-                <span className="sr-only">
-                  <I18nText text={'Actions'} />
-                </span>
+              <TableHead>{ts('Ref')}</TableHead>
+              <TableHead className="w-[16%]">{ts('Provider')}</TableHead>
+              <TableHead className="w-28">{ts('Status')}</TableHead>
+              <TableHead className="w-20">{ts('Version')}</TableHead>
+              <TableHead className="w-[18%]">{ts('Rotated')}</TableHead>
+              <TableHead className="w-[18%]">{ts('Last resolved')}</TableHead>
+              <TableHead className="w-14">
+                <span className="sr-only">{ts('Actions')}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {!canManageSecrets ? (
-              <TableRow>
+          <TableBody className="max-lg:block">
+            {!canManageSecrets ||
+            isLoading ||
+            (loadError && !data) ||
+            !filtered.length ? (
+              <TableRow className="max-lg:block">
                 <TableCell
-                  colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
+                  colSpan={7}
+                  className="py-8 text-center text-muted-foreground max-lg:block"
                 >
-                  <I18nText
-                    text={
+                  {!canManageSecrets ? (
+                    ts(
                       'You do not have permission to access this secret scope.'
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            ) : isLoading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  <I18nText text={'Loading secret refs...'} />
-                </TableCell>
-              </TableRow>
-            ) : loadError && !data ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8">
-                  <InlineLoadError
-                    error={loadError}
-                    onRetry={() => void mutate()}
-                  />
-                </TableCell>
-              </TableRow>
-            ) : secrets.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  <I18nText text={'No secret refs found.'} />
+                    )
+                  ) : isLoading ? (
+                    ts('Loading secret refs...')
+                  ) : loadError && !data ? (
+                    <InlineLoadError
+                      error={{ message: ts('Failed to load secret refs') }}
+                      onRetry={() => void mutate()}
+                    />
+                  ) : !secrets.length ? (
+                    ts('No secret refs found.')
+                  ) : (
+                    <div className="flex flex-col items-center gap-2">
+                      {ts('No matching secret refs.')}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setStatus('all');
+                          setQuery('');
+                        }}
+                      >
+                        {ts('Clear all filters')}
+                      </Button>
+                    </div>
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
-              secrets.map((secret) => (
-                <TableRow key={secret.id}>
-                  <TableCell>
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <KeyRound className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
-                        <code className="whitespace-normal break-words text-xs">
-                          {secret.ref}
-                        </code>
-                      </div>
+              filtered.map((secret) => (
+                <TableRow
+                  key={secret.id}
+                  className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto_auto] max-lg:items-center max-lg:py-1"
+                >
+                  <TableCell className="max-lg:col-span-2 max-lg:pb-0">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <KeyRound
+                        aria-hidden
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <code className="font-medium [overflow-wrap:anywhere]">
+                        {secret.ref}
+                      </code>
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <span>{PROVIDER_LABELS[secret.providerType]}</span>
+                  <TableCell className="text-muted-foreground [overflow-wrap:anywhere]">
+                    {providerLabel(secret.providerType)}
                   </TableCell>
                   <TableCell>
                     <Badge
                       variant={
                         secret.status === SecretStatus.active
-                          ? 'success'
-                          : 'warning'
+                          ? 'outline'
+                          : 'default'
                       }
                     >
-                      {secret.status}
+                      {ts(
+                        secret.status === SecretStatus.active
+                          ? 'Enabled'
+                          : 'Disabled'
+                      )}
                     </Badge>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="tabular-nums">
                     {secret.currentVersion > 0 ? (
-                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                      <code className="rounded bg-muted px-1.5 py-0.5">
                         v{secret.currentVersion}
                       </code>
                     ) : (
-                      <span className="text-muted-foreground">
-                        <I18nText text={'None'} />
-                      </span>
+                      ts('None')
                     )}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {secret.lastRotatedAt ? (
-                      dayjs(secret.lastRotatedAt).format('MMM D, YYYY HH:mm')
-                    ) : (
-                      <I18nText text={'Never'} />
-                    )}
+                  <TableCell className="text-muted-foreground tabular-nums max-lg:col-span-3 max-lg:flex max-lg:flex-wrap max-lg:justify-between max-lg:gap-x-2 max-lg:py-1">
+                    <span aria-hidden className="lg:hidden">
+                      {ts('Rotated')}
+                    </span>
+                    {secretTime(secret.lastRotatedAt)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-muted-foreground tabular-nums max-lg:col-span-3 max-lg:flex max-lg:flex-wrap max-lg:justify-between max-lg:gap-x-2 max-lg:pt-1">
+                    <span aria-hidden className="lg:hidden">
+                      {ts('Last resolved')}
+                    </span>
+                    {secretTime(secret.lastResolvedAt)}
+                  </TableCell>
+                  <TableCell className="text-right max-lg:col-start-3 max-lg:row-start-1 max-lg:pb-0">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Actions for ${secret.ref}`}
+                          aria-label={ts('Actions for {name}', {
+                            name: secret.ref,
+                          })}
                           disabled={actionSecretId === secret.id}
                         >
                           {actionSecretId === secret.id ? (
@@ -581,7 +686,13 @@ export function SecretRefsSection(): React.ReactNode {
           title="Delete secret ref"
           buttonText="Delete"
           visible={!!deletingSecret}
-          dismissModal={() => setDeletingSecret(null)}
+          initialFocus="cancel"
+          submitOnEnter={false}
+          submitDisabled={actionSecretId !== null}
+          cancelDisabled={actionSecretId !== null}
+          dismissModal={() => {
+            if (!actionSecretId) setDeletingSecret(null);
+          }}
           onSubmit={deleteSecret}
         >
           <span className="text-sm text-muted-foreground">
@@ -597,6 +708,43 @@ export function SecretRefsSection(): React.ReactNode {
         </ConfirmModal>
       </I18nProps>
     </section>
+  );
+}
+
+function SecretContext({
+  scope,
+  provider,
+  version,
+}: {
+  scope: string;
+  provider: SecretProviderType;
+  version?: number;
+}): React.ReactElement {
+  const { ts } = useI18n();
+  const project = useProjectLabel();
+  const scopeLabel =
+    scope === SECRET_GLOBAL_SCOPE
+      ? project
+        ? ts('{project} project', { project })
+        : ts('Global')
+      : scope;
+  return (
+    <dl className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm [overflow-wrap:anywhere]">
+      <div className="min-w-0 flex-1 basis-28">
+        <dt className="text-xs text-muted-foreground">{ts('Provider')}</dt>
+        <dd className="mt-0.5 font-medium">{ts(PROVIDER_LABELS[provider])}</dd>
+      </div>
+      <div className="min-w-0 flex-1 basis-28">
+        <dt className="text-xs text-muted-foreground">{ts('Scope')}</dt>
+        <dd className="mt-0.5 font-medium">{scopeLabel}</dd>
+      </div>
+      {version !== undefined && version > 0 && (
+        <div>
+          <dt className="text-xs text-muted-foreground">{ts('Version')}</dt>
+          <dd className="mt-0.5 font-mono">v{version}</dd>
+        </div>
+      )}
+    </dl>
   );
 }
 
@@ -616,7 +764,8 @@ function SecretFormDialog({
   onSaved: (message: string) => void;
 }): React.ReactElement {
   const client = useClient();
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
+  const { ts } = useI18n();
   const isEditing = !!secret;
   const [form, setForm] = useState<SecretFormState>(() => initialFormState());
   const [error, setError] = useState<string | null>(null);
@@ -632,26 +781,32 @@ function SecretFormDialog({
     setError(null);
   }, [open, secret]);
 
-  const isDaguManaged = form.providerType === SecretProviderType.dagu_managed;
+  const provider = secret?.providerType ?? SecretProviderType.dagu_managed;
+  const isDaguManaged = provider === SecretProviderType.dagu_managed;
 
   async function handleSubmit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
+    if (isSaving) return;
     setError(null);
 
-    if (!isEditing && form.ref.trim() === '') {
-      setError('Ref is required');
+    // Keep the client hint aligned with secret.ValidateRef.
+    if (
+      !isEditing &&
+      !/^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/.test(form.ref.trim())
+    ) {
+      setError(
+        ts(
+          'Use lowercase letters, numbers and hyphens. Separate names with a slash and start each with a letter or number.'
+        )
+      );
       return;
     }
     if (!isEditing && isDaguManaged && form.value === '') {
-      setError('Value is required');
-      return;
-    }
-    if (!isEditing && isRequestBasedProvider(form.providerType)) {
-      setError('External secret providers are available by request');
+      setError(ts('Value is required'));
       return;
     }
     if (!isDaguManaged && form.providerRef.trim() === '') {
-      setError('Provider ref is required');
+      setError(ts('Provider ref is required'));
       return;
     }
 
@@ -669,37 +824,54 @@ function SecretFormDialog({
           params: { path: { secretId: secret.id }, query: { remoteNode } },
           body,
         });
-        if (apiError)
-          throw new Error(apiError.message || 'Failed to save secret');
-        onSaved(`${secret.ref} updated`);
+        if (apiError) {
+          setError(ts('Failed to save secret'));
+          return;
+        }
+        onSaved(ts('{ref} updated', { ref: secret.ref }));
       } else {
         const body: CreateSecretRequest = {
           workspace: selectedScope,
           ref: form.ref.trim(),
           description: optionalString(form.description),
           providerType: CreateSecretRequestProviderType.dagu_managed,
-          value: isDaguManaged ? form.value : undefined,
+          value: form.value,
         };
-        const { error: apiError } = await client.POST('/secrets', {
+        const { error: apiError, response } = await client.POST('/secrets', {
           params: { query: { remoteNode } },
           body,
         });
-        if (apiError)
-          throw new Error(apiError.message || 'Failed to create secret');
-        onSaved(`${body.ref} created`);
+        if (apiError) {
+          setError(
+            response?.status === 409
+              ? ts('This ref already exists in the selected scope.')
+              : ts('Failed to create secret')
+          );
+          return;
+        }
+        onSaved(ts('{ref} created', { ref: body.ref }));
       }
       setForm(initialFormState());
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to save secret'));
+    } catch {
+      // A transport error may contain the submitted plaintext.
+      setError(
+        isEditing ? ts('Failed to save secret') : ts('Failed to create secret')
+      );
     } finally {
       setIsSaving(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
+    <Dialog
+      open={open}
+      onOpenChange={(isOpen) => !isOpen && !isSaving && onClose()}
+    >
+      <DialogContent
+        hideCloseButton={isSaving}
+        className="max-h-[92dvh] w-[calc(100%-1.5rem)] grid-cols-1 overflow-y-auto rounded-xl p-5 sm:max-w-lg"
+      >
+        <DialogHeader className="pr-6 text-left [overflow-wrap:anywhere]">
           <DialogTitle>
             {isEditing ? (
               <I18nText text={'Edit secret ref'} />
@@ -707,73 +879,27 @@ function SecretFormDialog({
               <I18nText text={'Add secret ref'} />
             )}
           </DialogTitle>
-          {namespaceLabel && (
+          {projectLabel ? (
             <DialogDescription>
               <I18nText
-                text="The secret ref belongs to namespace {namespace}."
-                values={{ namespace: namespaceLabel }}
+                text="The secret ref belongs to project {project}."
+                values={{ project: projectLabel }}
               />
+            </DialogDescription>
+          ) : (
+            <DialogDescription>
+              {isEditing && isDaguManaged
+                ? ts('To change the value, rotate the secret.')
+                : ts('Use this ref in secrets[].ref in your workflow.')}
             </DialogDescription>
           )}
         </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="mt-2 space-y-4">
-          {error && (
-            <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="secret-provider">
-              <I18nText text={'Provider'} />
-            </Label>
-            <Select
-              value={form.providerType}
-              disabled={isEditing}
-              onValueChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  providerType: value as SecretProviderType,
-                  value: '',
-                  providerRef: '',
-                  providerConnectionId: '',
-                }))
-              }
-            >
-              <SelectTrigger id="secret-provider" className="h-9 w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PROVIDERS.map((provider) => (
-                  <SelectItem
-                    key={provider}
-                    value={provider}
-                    disabled={isRequestBasedProvider(provider)}
-                  >
-                    {providerOptionLabel(provider)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {!isEditing && (
-              <p className="text-xs text-muted-foreground">
-                <I18nText
-                  text={'External providers are available by request.'}
-                />{' '}
-                <a
-                  href={EXTERNAL_SECRET_REQUEST_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center font-medium text-primary underline-offset-4 hover:underline"
-                >
-                  <I18nText text={'Request access'} />
-                  <ExternalLink className="ml-1 h-3 w-3" aria-hidden />
-                </a>
-              </p>
-            )}
-          </div>
-
+        <SecretContext
+          scope={secret?.workspace ?? selectedScope}
+          provider={provider}
+          version={secret?.currentVersion}
+        />
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="secret-ref">
               <I18nText text={'Ref'} />
@@ -782,7 +908,10 @@ function SecretFormDialog({
               <Input
                 id="secret-ref"
                 value={form.ref}
-                disabled={isEditing}
+                readOnly={isEditing}
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-required="true"
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
@@ -791,7 +920,7 @@ function SecretFormDialog({
                 }
                 placeholder="prod/db-password"
                 autoComplete="off"
-                className="h-9"
+                className="h-9 font-mono read-only:bg-muted/40"
               />
             </I18nProps>
           </div>
@@ -853,7 +982,7 @@ function SecretFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="secret-description">
-              <I18nText text={'Description'} />
+              <I18nText text={'Optional description'} />
             </Label>
             <Textarea
               id="secret-description"
@@ -864,12 +993,22 @@ function SecretFormDialog({
                   description: event.target.value,
                 }))
               }
-              className="min-h-20"
+              className="min-h-16 overflow-y-auto"
             />
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="border-t pt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isSaving}
+              onClick={onClose}
+            >
               <I18nText text={'Cancel'} />
             </Button>
             <Button type="submit" variant="primary" disabled={isSaving}>
@@ -895,6 +1034,7 @@ function RotateSecretDialog({
   onSaved: (message: string) => void;
 }): React.ReactElement {
   const client = useClient();
+  const { ts } = useI18n();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -906,9 +1046,9 @@ function RotateSecretDialog({
 
   async function handleSubmit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
-    if (!secret) return;
+    if (!secret || isSaving) return;
     if (value === '') {
-      setError('Value is required');
+      setError(ts('Value is required'));
       return;
     }
 
@@ -922,31 +1062,47 @@ function RotateSecretDialog({
           body: { value },
         }
       );
-      if (apiError)
-        throw new Error(apiError.message || 'Failed to rotate secret');
+      if (apiError) {
+        setError(ts('Failed to rotate secret'));
+        return;
+      }
       setValue('');
-      onSaved(`${secret.ref} rotated`);
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to rotate secret'));
+      onSaved(ts('{ref} rotated', { ref: secret.ref }));
+    } catch {
+      setError(ts('Failed to rotate secret'));
     } finally {
       setIsSaving(false);
     }
   }
 
   return (
-    <Dialog open={!!secret} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+    <Dialog
+      open={!!secret}
+      onOpenChange={(isOpen) => !isOpen && !isSaving && onClose()}
+    >
+      <DialogContent
+        hideCloseButton={isSaving}
+        className="max-h-[92dvh] w-[calc(100%-1.5rem)] grid-cols-1 overflow-y-auto rounded-xl p-5 sm:max-w-lg"
+      >
+        <DialogHeader className="pr-6 text-left">
           <DialogTitle>
             <I18nText text={'Rotate Secret'} />
           </DialogTitle>
+          <DialogDescription className="[overflow-wrap:anywhere]">
+            <span className="mb-1 block font-mono text-foreground">
+              {secret?.ref}
+            </span>
+            {ts('Saving creates a new version. Workflows keep the same ref.')}
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="mt-2 space-y-4">
-          {error && (
-            <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
+        {secret && (
+          <SecretContext
+            scope={secret.workspace}
+            provider={secret.providerType}
+            version={secret.currentVersion}
+          />
+        )}
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="rotate-secret-value">
               <I18nText text={'Value'} />
@@ -958,8 +1114,18 @@ function RotateSecretDialog({
               onChange={setValue}
             />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="border-t pt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isSaving}
+              onClick={onClose}
+            >
               <I18nText text={'Cancel'} />
             </Button>
             <Button type="submit" variant="primary" disabled={isSaving}>

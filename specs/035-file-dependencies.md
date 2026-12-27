@@ -44,7 +44,7 @@ A DAG can use declared files from its working directory with the same isolated w
 
 ### Workspace execution
 
-- A local or distributed start or retry snapshots the current matching entries before execution.
+- A new run snapshots the current matching entries before execution.
 - The snapshot contains the exact DAG definition carried by the dispatched task.
 - Local execution materializes the snapshot directly. Distributed execution transports the immutable content-addressed bundle through the coordinator before the worker materializes it.
 - The snapshot is materialized as `DAG_RUN_WORK_DIR` and `${context.paths.work_dir}` before execution.
@@ -56,7 +56,14 @@ A DAG can use declared files from its working directory with the same isolated w
 - Inline multi-document child DAGs reuse the root DAG's snapshot.
 - A separately fetched named child DAG creates an independent snapshot from its authoritative source workspace and does not inherit its parent's snapshot.
 - When the dispatching host cannot access that source workspace, the coordinator verifies that the fetched definition still matches the authoritative stored DAG before creating the snapshot. If the definition changed, dispatch fails so the caller can reload and retry.
-- Each independently executed retry creates a fresh snapshot from the DAG working directory.
+- Ordinary retries, including automatic DAG retries, take a fresh snapshot from the DAG working directory.
+
+### Waiting on a worker
+
+- Before publishing a worker's waiting status, the coordinator copies the bundle identified by its lease into the project's attempt directory. This copy outlives the ordinary bundle cache and is removed with the attempt. An in-process child sharing its parent's lease cannot claim the parent's bundle.
+- Approval, push-back, human task completion and retries with an open approval use the retained files. A parent scheduling a step retry of a resumed child also keeps that child's reviewed files.
+- The coordinator verifies the saved digest and DAG definition on resume. Editing or removing files at the source does not affect a reviewed run.
+- A run with declared dependencies that was already waiting before the upgrade may have no verified copy. Start a new run for review in that case. Runs without file dependencies can resume as before.
 
 ## Errors
 
@@ -70,6 +77,8 @@ A DAG can use declared files from its working directory with the same isolated w
 | Named child changed after remote resolution | dispatch fails and instructs the caller to reload and retry |
 | Authoritative named-child source unavailable | dispatch fails before worker execution |
 | Worker download, verification, or extraction failure | DAG-run fails before step execution |
+| Cannot retain a worker's bundle | coordinator rejects the waiting status |
+| Reviewed bundle missing or corrupt | coordinator refuses to resume and directs the caller to restore the snapshot or start a new run |
 
 ## Examples
 

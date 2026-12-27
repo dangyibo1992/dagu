@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeStatus, Stream } from '@/api/v1/schema';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import StepLog from '../StepLog';
+import { indexStepLogSignals } from '../stepLogSignals';
 
 type Log = { content: string; lineCount: number; totalLines: number };
 
@@ -171,5 +172,167 @@ describe('StepLog stream switch', () => {
     expect(
       screen.getByPlaceholderText('Search in loaded lines...')
     ).toHaveValue('');
+  });
+});
+
+describe('StepLog navigation', () => {
+  it('recognizes localized level tags and skips non-errors and embedded identifiers', () => {
+    const result = indexStepLogSignals([
+      '错误：未找到',
+      '【警告】重试',
+      '[エラー] 入力',
+      'severity=警告',
+      'Fehler: Abbruch',
+      'Warnung: Timeout',
+      'Erreur : saisie',
+      'Avertissement : arrêt',
+      '2026-10-02 12:13:14 ERROR request',
+      'no error found',
+      '0 warnings',
+      'error_count=0',
+      'level=debug WARNING is a sample',
+      'failed_check=0',
+    ]);
+    expect(result.counts).toEqual({ error: 5, warning: 4 });
+  });
+
+  it('navigates error and warning markers in the loaded tail without hiding context', () => {
+    api.logs.stdout = {
+      content: [
+        'INFO preparing',
+        '[ERROR] build timeout',
+        '  at line 18',
+        'level=warn retry',
+        '\x1b[31mFATAL\x1b[0m deploy timeout',
+        '{"level":"info","message":"no error found"}',
+        '{"level":"warning","message":"failed earlier"}',
+      ].join('\n'),
+      lineCount: 7,
+      totalLines: 1247,
+      hasMore: true,
+    };
+    renderLog();
+    const output = screen.getByRole('region', { name: 'Step output' });
+    const current = () => output.querySelector('[aria-current="true"]');
+    const errors = screen.getByRole('button', {
+      name: 'Error markers in loaded lines (2/7)',
+    });
+    const warnings = screen.getByRole('button', {
+      name: 'Warning markers in loaded lines (2/7)',
+    });
+    const search = screen.getByPlaceholderText('Search in loaded lines...');
+    fireEvent.click(errors);
+    expect(current()).toHaveTextContent('1242[ERROR] build timeout');
+    expect(screen.getByText('at line 18')).toBeVisible();
+    expect(screen.getByText('1/2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Next match (Enter)' }));
+    expect(current()).toHaveTextContent('FATAL');
+    fireEvent.click(warnings);
+    expect(current()).toHaveTextContent('level=warn retry');
+    expect(errors).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.change(search, { target: { value: 'timeout' } });
+    expect(screen.getByText('No matches')).toBeVisible();
+    expect(current()).toBeNull();
+    fireEvent.click(warnings);
+    expect(search).toHaveValue('timeout');
+    expect(screen.getByText('1/2')).toBeVisible();
+    fireEvent.click(errors);
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(errors).toHaveAttribute('aria-pressed', 'false');
+    expect(current()).toBeNull();
+    expect(output.querySelectorAll('[data-line-number]')).toHaveLength(7);
+  });
+
+  it('pins the loaded markers until following resumes and resets on a stream switch', () => {
+    api.logs.stdout = log('ERROR');
+    const view = renderLog({ status: NodeStatus.Running });
+    fireEvent.click(screen.getByTestId('step-log-error'));
+    api.logs.stdout = log('WARN');
+    view.rerender(<StepLog {...props} status={NodeStatus.Running} />);
+    expect(screen.getByTestId('step-log-error')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.queryByTestId('step-log-warning')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to live' }));
+    expect(screen.queryByTestId('step-log-error')).toBeNull();
+    fireEvent.click(screen.getByTestId('step-log-warning'));
+    delete api.logs.stderr;
+    switchTo('stderr');
+    expect(screen.queryByTestId('step-log-signals')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Next match (Enter)' })
+    ).toBeNull();
+    api.logs.stderr = log('WARNING');
+    view.rerender(<StepLog {...props} status={NodeStatus.Running} />);
+    expect(screen.getByTestId('step-log-warning')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
+
+  it('marks matches in reading order and keeps keyboard navigation inside search', () => {
+    renderLog();
+    const search = screen.getByRole('textbox', {
+      name: 'Search in loaded lines...',
+    });
+    const current = () =>
+      screen
+        .getByRole('region', { name: 'Step output' })
+        .querySelector('[aria-current="true"]');
+
+    fireEvent.change(search, { target: { value: 'LINE' } });
+    expect(current()).toHaveAttribute('data-log-index', '0');
+    expect(screen.getByText('1/2')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+    expect(current()).toHaveAttribute('data-log-index', '0');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(current()).toHaveAttribute('data-log-index', '1');
+    expect(screen.getByText('2/2')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Enter', shiftKey: true });
+    expect(current()).toHaveAttribute('data-log-index', '0');
+    fireEvent.click(screen.getByTestId('log-order'));
+    expect(current()).toHaveAttribute('data-log-index', '1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next match (Enter)' }));
+    expect(current()).toHaveAttribute('data-log-index', '0');
+    expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
+    expect(search).toHaveValue('');
+    expect(current()).toBeNull();
+    expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(true);
+  });
+
+  it('returns a finished step to its latest lines without offering a live stream', () => {
+    renderLog({ status: NodeStatus.Failed });
+    fireEvent.focus(screen.getByPlaceholderText('Search in loaded lines...'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show latest lines' }));
+    expect(screen.queryByRole('button', { name: 'Back to live' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull();
+  });
+
+  it('announces new output while paused even when the tail repeats', () => {
+    const view = renderLog({ status: NodeStatus.Running });
+    const live = screen.getByRole('button', { name: 'LIVE' });
+    expect(live).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.focus(screen.getByPlaceholderText('Search in loaded lines...'));
+    const resume = screen.getByRole('button', { name: 'Back to live' });
+    expect(screen.queryByText('New output available')).toBeNull();
+    api.logs.stdout = { ...log('out'), totalLines: 3, hasMore: true };
+    view.rerender(<StepLog {...props} status={NodeStatus.Running} />);
+    expect(screen.getByText('New output available')).toBeInTheDocument();
+    fireEvent.click(resume);
+    expect(screen.queryByText('New output available')).toBeNull();
+    expect(screen.getByText('3')).toBeVisible();
+    fireEvent.click(live);
+    expect(live).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('offers reload on a read error without retaining previous output', () => {
+    delete api.logs.stderr;
+    api.errors.stderr = new Error('read denied');
+    renderLog();
+    switchTo('stderr');
+    expect(screen.getByRole('alert')).toHaveTextContent('read denied');
+    expect(screen.getByTitle('Reload logs')).toBeVisible();
+    expect(screen.queryByText('out line 1')).toBeNull();
   });
 });

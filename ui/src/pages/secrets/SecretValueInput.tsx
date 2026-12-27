@@ -29,6 +29,7 @@ export function SecretValueInput({
   onChange: (value: string) => void;
 }): React.ReactElement {
   const [mode, setMode] = useState<ValueMode>('single');
+  const [revealed, setRevealed] = useState(false);
   const [loadedFile, setLoadedFile] = useState<LoadedFile | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   // Counts file reads, so a read that finishes after a newer selection, a
@@ -46,6 +47,7 @@ export function SecretValueInput({
     if (next === mode) return;
     readGeneration.current++;
     setMode(next);
+    setRevealed(false);
     setLoadedFile(null);
     setReadFailed(false);
     onChange('');
@@ -71,26 +73,14 @@ export function SecretValueInput({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id={`${id}-multiline`}
-          checked={mode !== 'single'}
-          onCheckedChange={(checked) =>
-            switchMode(checked === true ? 'text' : 'single')
-          }
-        />
-        <Label htmlFor={`${id}-multiline`} className="font-normal">
-          <I18nText text={'Multi-line or file'} />
-        </Label>
-      </div>
-
+    <div className="flex min-w-0 flex-col gap-2">
       {mode === 'single' ? (
         <Input
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           type="password"
+          aria-required="true"
           autoComplete="new-password"
           className="h-9"
         />
@@ -120,20 +110,27 @@ export function SecretValueInput({
               value={value}
               onChange={(event) => onChange(event.target.value)}
               rows={6}
+              aria-required="true"
               spellCheck={false}
+              autoCapitalize="none"
+              autoCorrect="off"
               autoComplete="off"
-              className="font-mono text-xs"
+              className={`overflow-y-auto font-mono text-xs transition-none ${revealed ? '' : 'text-transparent caret-foreground selection:text-transparent [-webkit-text-security:disc] supports-[-webkit-text-security:disc]:text-foreground'}`}
             />
           ) : (
             <>
               <Input
                 id={id}
                 type="file"
+                aria-required="true"
                 onChange={(event) => void handleFile(event)}
                 className="h-9"
               />
               {loadedFile ? (
-                <p className="text-xs text-muted-foreground">
+                <p
+                  role="status"
+                  className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                >
                   <I18nTemplate
                     text={'{name} loaded ({size} bytes)'}
                     values={{ name: loadedFile.name, size: loadedFile.size }}
@@ -141,7 +138,7 @@ export function SecretValueInput({
                 </p>
               ) : null}
               {readFailed ? (
-                <p className="text-xs text-destructive">
+                <p role="alert" className="text-xs text-destructive">
                   <I18nText text={'Failed to read the selected file'} />
                 </p>
               ) : null}
@@ -149,6 +146,32 @@ export function SecretValueInput({
           )}
         </>
       )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={`${id}-multiline`}
+            checked={mode !== 'single'}
+            onCheckedChange={(checked) =>
+              switchMode(checked === true ? 'text' : 'single')
+            }
+          />
+          <Label htmlFor={`${id}-multiline`} className="font-normal">
+            <I18nText text={'Multi-line or file'} />
+          </Label>
+        </div>
+        {mode === 'text' && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={`${id}-reveal`}
+              checked={revealed}
+              onCheckedChange={(checked) => setRevealed(checked === true)}
+            />
+            <Label htmlFor={`${id}-reveal`} className="font-normal">
+              <I18nText text="Show value" />
+            </Label>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   EyeOff,
   MoreHorizontal,
   Rows2,
+  TriangleAlert,
   Trash2,
   Undo2,
   X,
@@ -32,8 +33,8 @@ import { WIDE_QUERY } from '@/lib/breakpoints';
 import { cn } from '@/lib/utils';
 import { SyncDiff, type DiffView } from './SyncDiff';
 import type { SyncRow } from './SyncItemList';
-import { syncKindIcons, syncKindLabels } from './sync-kind';
-import { isDeletionConflict, STATUS_POLL_MS, statusMeta } from './sync-status';
+import { SyncFileIcon } from './SyncFileIcon';
+import { STATUS_POLL_MS, statusMeta } from './sync-status';
 
 const DIFF_VIEW_KEY = 'dagu.gitSync.diffView';
 const SHORT_COMMIT = 7;
@@ -44,8 +45,8 @@ export type SyncItemActions = {
   canWrite: boolean;
   /** Whether the settings let this server change the repository. */
   pushEnabled: boolean;
-  onPublish: (itemId: string) => void;
-  onDiscard: (itemId: string) => void;
+  onPublish: (itemId: string, remoteDeleted: boolean) => void;
+  onDiscard: (itemId: string, remoteDeleted: boolean) => void;
   onForget: (itemId: string) => void;
   onDelete: (itemId: string) => void;
   onMove: (itemId: string) => void;
@@ -81,12 +82,14 @@ function useDiffView(): [DiffView, (view: DiffView) => void] {
  */
 export function SyncItemPanel({
   row,
+  openPath,
   remoteNode,
   actions,
   refreshKey,
   onClose,
 }: {
   row: SyncRow;
+  openPath?: (path: string) => void;
   remoteNode: string;
   actions: SyncItemActions;
   /** Changes when the reader asks for fresh data. */
@@ -95,17 +98,11 @@ export function SyncItemPanel({
   onClose?: () => void;
 }): React.ReactElement {
   const { ts } = useI18n();
-  const { itemId, item, kind, status } = row;
+  const { itemId, item, kind } = row;
   const [chosenView, setView] = useDiffView();
   // A phone has no room for two columns.
   const roomy = useMediaQuery(WIDE_QUERY, true);
   const view = roomy ? chosenView : 'unified';
-  const { buttons, menu } = useItemActions({
-    itemId,
-    status,
-    deleted: isDeletionConflict(item),
-    ...actions,
-  });
   // The status tracks no hash of an untracked or conflicting file, so the
   // file follows the status poll to show edits made since.
   const { data, error, mutate } = useQuery(
@@ -130,23 +127,32 @@ export function SyncItemPanel({
   }, [version, mutate]);
 
   const diff = data?.itemId === itemId ? data : undefined;
+  const conflict = item.status === SyncStatus.conflict;
+  const deleted = conflict && !!diff?.remoteDeleted;
+  const { buttons, menu } = useItemActions({
+    itemId,
+    status: item.status,
+    deleted,
+    ...actions,
+  });
   const twoSided =
     roomy &&
     !!diff &&
     !diff.binary &&
     !diff.remoteDeleted &&
-    diff.status !== SyncStatus.untracked &&
-    diff.status !== SyncStatus.missing &&
-    diff.status !== SyncStatus.synced;
-  const Icon = syncKindIcons[kind];
-  const meta = statusMeta[status];
+    (diff.status === SyncStatus.modified ||
+      diff.status === SyncStatus.conflict) &&
+    !!diff.localContent &&
+    !!diff.remoteContent &&
+    diff.localContent !== diff.remoteContent;
+  const meta = statusMeta[item.status];
   // Beside the name, the actions wrap under it when the two do not fit. A
   // dialog, which may be as narrow as a phone, gives them a row of their own.
   const actionRow = buttons && (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-1.5',
-        !onClose && 'ml-auto'
+        'flex min-w-0 flex-wrap items-center gap-1.5 [&>button]:h-auto [&>button]:min-h-7 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:py-1',
+        !onClose && !conflict && 'ml-auto'
       )}
     >
       {buttons}
@@ -155,7 +161,7 @@ export function SyncItemPanel({
 
   let body: React.ReactNode;
   if (diff) {
-    body = <SyncDiff diff={diff} view={view} />;
+    body = <SyncDiff diff={diff} view={view} openPath={openPath} />;
   } else if (error) {
     body = (
       <div className="p-6">
@@ -171,21 +177,17 @@ export function SyncItemPanel({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 space-y-1 border-b px-4 py-2.5">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <header className="max-h-[60%] shrink-0 space-y-2 overflow-auto border-b bg-card px-3 py-2.5 sm:px-4">
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
-            <div className="flex h-7 min-w-0 flex-[1_1_10rem] items-center gap-2">
-              <Icon
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-label={ts(syncKindLabels[kind].singular)}
-                role="img"
-              />
+            <div className="flex min-h-7 min-w-0 flex-[1_1_12rem] items-center gap-2">
+              <SyncFileIcon path={item.filePath} kind={kind} />
               <h2
                 className="min-w-0 truncate font-mono text-sm font-medium"
                 title={item.filePath}
               >
-                {item.displayName}
+                {item.filePath}
               </h2>
               <span
                 className={cn(
@@ -196,21 +198,25 @@ export function SyncItemPanel({
                 {ts(meta.label)}
               </span>
             </div>
-            {!onClose && actionRow}
+            {!onClose && !conflict && actionRow}
           </div>
           <MoreMenu items={menu} />
           {onClose && (
             <IconButton icon={X} label={ts('Close')} onClick={onClose} />
           )}
         </div>
-        {onClose && actionRow}
+        {onClose && !conflict && actionRow}
         <div className="flex min-h-6 items-center gap-3 text-xs text-muted-foreground">
-          <StatusLine row={row} />
+          <StatusLine
+            row={row}
+            canPublish={actions.canWrite && actions.pushEnabled}
+            lastChange={diff?.lastChange?.hash}
+          />
           {twoSided && (
             <div
               role="group"
               aria-label={ts('Diff layout')}
-              className="ml-auto flex shrink-0 items-center"
+              className="ml-auto flex shrink-0 items-center gap-0.5 rounded-md border bg-muted/40 p-0.5 [&_button[aria-pressed=true]]:bg-foreground [&_button[aria-pressed=true]]:text-background"
             >
               <IconButton
                 size="sm"
@@ -229,6 +235,31 @@ export function SyncItemPanel({
             </div>
           )}
         </div>
+        {conflict &&
+          actions.canWrite &&
+          diff?.status === SyncStatus.conflict && (
+            <div className="flex items-start gap-2 rounded-md border bg-muted/40 px-2.5 py-2 text-xs leading-5">
+              <TriangleAlert
+                aria-hidden
+                className="mt-0.5 size-4 shrink-0 text-warning"
+              />
+              <p>
+                {deleted
+                  ? ts('Accepting the deletion removes the local file.')
+                  : ts('Using the repository version discards local edits.')}
+                {actions.pushEnabled && (
+                  <>
+                    {' '}
+                    {deleted
+                      ? ts('Publishing restores the file in the repository.')
+                      : ts('Publishing replaces the repository version.')}
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+        {/* A status alone cannot tell whether discarding will delete the file. */}
+        {conflict && diff?.status === SyncStatus.conflict && actionRow}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
     </div>
@@ -236,7 +267,15 @@ export function SyncItemPanel({
 }
 
 /** What an item's status means for it, with the commit and time it names. */
-function StatusLine({ row }: { row: SyncRow }): React.ReactElement {
+function StatusLine({
+  row,
+  canPublish,
+  lastChange,
+}: {
+  row: SyncRow;
+  canPublish: boolean;
+  lastChange?: string;
+}): React.ReactElement {
   const { ts } = useI18n();
   const { item } = row;
   const commit = (hash?: string) => (hash ? <CommitHash hash={hash} /> : null);
@@ -248,7 +287,7 @@ function StatusLine({ row }: { row: SyncRow }): React.ReactElement {
   const remoteSubject = item.remoteMessage?.trim().split('\n')[0];
 
   let line: React.ReactNode;
-  switch (row.status) {
+  switch (item.status) {
     case SyncStatus.modified:
       line = item.baseCommit ? (
         <I18nTemplate
@@ -266,17 +305,15 @@ function StatusLine({ row }: { row: SyncRow }): React.ReactElement {
       );
       break;
     case SyncStatus.untracked:
-      line = ts('Not in the repository yet. Publish it to add it.');
+      line = canPublish
+        ? ts('Not in the repository yet. Publish it to add it.')
+        : ts('Only on this server');
       break;
     case SyncStatus.conflict:
       line = (
         <>
           <I18nTemplate
-            text={
-              isDeletionConflict(item)
-                ? 'Deleted here and changed in the repository by {author} at {commit}'
-                : 'Changed here and in the repository by {author} at {commit}'
-            }
+            text="Changed here and in the repository by {author} at {commit}"
             values={{
               author: (
                 <span className="text-foreground">
@@ -286,11 +323,15 @@ function StatusLine({ row }: { row: SyncRow }): React.ReactElement {
               commit: commit(item.remoteCommit) ?? '—',
             }}
           />
-          {remoteSubject && (
-            <span className="ml-1.5 text-foreground" title={item.remoteMessage}>
-              {remoteSubject}
-            </span>
-          )}
+          {remoteSubject &&
+            (!lastChange || item.remoteCommit !== lastChange) && (
+              <span
+                className="block truncate text-foreground"
+                title={item.remoteMessage}
+              >
+                {remoteSubject}
+              </span>
+            )}
         </>
       );
       break;
@@ -313,7 +354,7 @@ function StatusLine({ row }: { row: SyncRow }): React.ReactElement {
         />
       );
   }
-  return <p className="min-w-0">{line}</p>;
+  return <p className="min-w-0 [overflow-wrap:anywhere]">{line}</p>;
 }
 
 /** The short form of a commit hash, with the full one in its tooltip. */
@@ -330,9 +371,7 @@ export function CommitHash({ hash }: { hash: string }): React.ReactElement {
 
 /**
  * The actions of an item's status: the usual ones as buttons, the rest for
- * a menu. Those that write to the repository need publishing on. A
- * conflict whose file was deleted here has no file to publish: its deletion
- * goes to the repository as a delete.
+ * a menu. Those that write to the repository need publishing on.
  */
 function useItemActions({
   itemId,
@@ -354,17 +393,27 @@ function useItemActions({
   if (!canWrite) return { buttons: null, menu: [] };
 
   const publish = pushEnabled && (
-    <Button variant="primary" size="xs" onClick={() => onPublish(itemId)}>
+    <Button
+      variant="primary"
+      size="xs"
+      onClick={() => onPublish(itemId, deleted)}
+    >
       <ArrowUpFromLine />
       {status === SyncStatus.conflict ? ts('Publish mine') : ts('Publish')}
     </Button>
   );
   const discard = (
-    <Button variant="outline" size="xs" onClick={() => onDiscard(itemId)}>
+    <Button
+      variant="outline"
+      size="xs"
+      onClick={() => onDiscard(itemId, deleted)}
+    >
       <Undo2 />
-      {status === SyncStatus.conflict || status === SyncStatus.missing
-        ? ts('Use the repository version')
-        : ts('Discard changes')}
+      {deleted
+        ? ts('Accept deletion')
+        : status === SyncStatus.conflict
+          ? ts('Use the repository version')
+          : ts('Discard changes')}
     </Button>
   );
   const forget: MenuAction = {
@@ -385,17 +434,6 @@ function useItemActions({
   };
   const menu = (...items: (MenuAction | false)[]) =>
     items.filter((item): item is MenuAction => !!item);
-  const removeButton = remove && (
-    <Button
-      variant="outline"
-      size="xs"
-      className="text-destructive hover:text-destructive"
-      onClick={remove.run}
-    >
-      <Trash2 />
-      {remove.label}
-    </Button>
-  );
 
   switch (status) {
     case SyncStatus.modified:
@@ -411,17 +449,6 @@ function useItemActions({
     case SyncStatus.untracked:
       return { buttons: publish || null, menu: [forget] };
     case SyncStatus.conflict:
-      if (deleted) {
-        return {
-          buttons: (
-            <>
-              {discard}
-              {removeButton}
-            </>
-          ),
-          menu: [forget],
-        };
-      }
       return {
         buttons: (
           <>
@@ -432,15 +459,27 @@ function useItemActions({
         menu: menu(move, remove, forget),
       };
     case SyncStatus.missing:
-      // A pull keeps the deletion, so the file comes back by a discard.
       return {
         buttons: (
           <>
-            {discard}
-            {removeButton}
+            <Button variant="outline" size="xs" onClick={forget.run}>
+              <EyeOff />
+              {forget.label}
+            </Button>
+            {remove && (
+              <Button
+                variant="outline"
+                size="xs"
+                className="text-destructive hover:text-destructive"
+                onClick={remove.run}
+              >
+                <Trash2 />
+                {remove.label}
+              </Button>
+            )}
           </>
         ),
-        menu: menu(move, forget),
+        menu: menu(move),
       };
     default:
       return { buttons: null, menu: menu(move, remove) };

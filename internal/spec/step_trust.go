@@ -23,14 +23,7 @@ import (
 
 // stepTrustKeys are the keys that a foreach body step and the block defaults
 // cannot have.
-var stepTrustKeys = []string{"secrets", identityKey}
-
-// defaultsTrustHints tells, for each of stepTrustKeys, where to set the key
-// in place of the block defaults.
-var defaultsTrustHints = map[string]string{ //nolint:gosec // keys of the DAG YAML, not credentials
-	"secrets":   "set it on each step",
-	identityKey: "set it on the DAG",
-}
+var stepTrustKeys = []string{"secrets"}
 
 // buildStepTrust sets the key secrets of the built step.
 func buildStepTrust(s *step, result *ir.Step) ir.ErrorList {
@@ -42,15 +35,15 @@ func buildStepTrust(s *step, result *ir.Step) ir.ErrorList {
 
 // rejectStepTrustKeys returns an error when raw, the block at field, has a key
 // of stepTrustKeys in any letter case, as the step decoder matches keys. where
-// names the place for the error, and the hint of the key, if any, ends it.
-func rejectStepTrustKeys(field string, raw map[string]any, where string, hints map[string]string) error {
+// names the place for the error, and hint ends it when it is not empty.
+func rejectStepTrustKeys(field string, raw map[string]any, where, hint string) error {
 	for _, key := range stepTrustKeys {
 		for rawKey, value := range raw {
 			if !strings.EqualFold(rawKey, key) {
 				continue
 			}
 			message := fmt.Sprintf("the key %q is not valid in %s", rawKey, where)
-			if hint := hints[key]; hint != "" {
+			if hint != "" {
 				message += "; " + hint
 			}
 			return ir.NewValidationError(field+"."+rawKey, value, errors.New(message))
@@ -110,8 +103,8 @@ func stepsByPath(steps []trustStep) map[string]*ir.Step {
 	return byPath
 }
 
-// foreachBodyTrustErrors rejects the keys of stepTrustKeys on each step of the
-// body of a foreach step, at any depth. A body step can get them from
+// foreachBodyTrustErrors rejects the key secrets on each step of the body of
+// a foreach step, at any depth. A body step can get them from
 // a custom action template, which the raw key check of the body does not see.
 // It also rejects agent.run in the body: Spec 091 does not define an agent
 // node there.
@@ -126,10 +119,6 @@ func foreachBodyTrustErrors(path string, step *ir.Step) ir.ErrorList {
 		if body.Secrets != nil {
 			errs = append(errs, ir.NewValidationError(bodyPath+".secrets", body.Secrets,
 				errors.New(`the key "secrets" is not valid in a step of foreach.steps`)))
-		}
-		if body.Identities != nil {
-			errs = append(errs, ir.NewValidationError(bodyPath+"."+identityKey, nil,
-				fmt.Errorf("the key %q is not valid in a step of foreach.steps", identityKey)))
 		}
 		if body.AgentRun != nil {
 			errs = append(errs, ir.NewValidationError(bodyPath+".action", nil,

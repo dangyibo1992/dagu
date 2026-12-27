@@ -3,7 +3,7 @@
 
 import { useContext } from 'react';
 import { Link } from 'react-router-dom';
-import { Stream } from '@/api/v1/schema';
+import { NodeStatus, Stream } from '@/api/v1/schema';
 import { PageLoading } from '@/components/PageStates';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
@@ -14,6 +14,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { isServiceDAG } from '@/lib/dagSchedule';
 import type { ApiDAGRunDetails, DAGPageData } from '../contracts';
 import { useWorkspaceUrl } from '../state/workspaceUrl';
+import { LogSources } from './LogSources';
 import { PopoutBar, withCarry } from './PopoutBar';
 
 export interface LogPopoutPageProps {
@@ -47,7 +48,7 @@ export function LogPopoutPage({
   const { ts } = useI18n();
   const remoteNode = useRemoteNode();
   const dagContext = useContext(DAGContext);
-  const [url] = useWorkspaceUrl();
+  const [url, setUrl] = useWorkspaceUrl();
   const kind: 'step' | 'run' = tab === 'dagRun-log' ? 'run' : 'step';
   const shown = dagRun ?? (runLoading ? undefined : dagData.latestDAGRun);
   // The latest run of a workflow that never ran can come without an ID.
@@ -56,6 +57,10 @@ export function LogPopoutPage({
   const step = url.step;
   const stream = url.stream === 'stderr' ? Stream.stderr : Stream.stdout;
 
+  const node = run?.nodes?.find((n) => n.step.name === step);
+  // Failed steps default to stderr in the dock, while direct popout links default to stdout.
+  const returnStream =
+    url.stream ?? (node?.status === NodeStatus.Failed ? 'stdout' : undefined);
   let body;
   if (runLoading) {
     body = <PageLoading />;
@@ -99,7 +104,13 @@ export function LogPopoutPage({
         stepName={step}
         dagRun={run}
         stream={stream}
-        node={run.nodes?.find((node) => node.step.name === step)}
+        node={node}
+        onStreamShown={(next) =>
+          setUrl(
+            { stream: next === Stream.stderr ? 'stderr' : 'stdout' },
+            { replace: true }
+          )
+        }
       />
     );
   }
@@ -108,7 +119,7 @@ export function LogPopoutPage({
     <div
       data-testid="ww-popout"
       data-tab={tab}
-      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 p-4"
+      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-2 p-2 sm:gap-3 sm:p-4"
     >
       <PopoutBar
         fileName={fileName}
@@ -119,10 +130,14 @@ export function LogPopoutPage({
         latestRun={dagData.latestDAGRun}
         kind={kind}
         step={step}
+        stream={returnStream}
         carry={url.carry}
         refresh={refresh ?? dagContext.refresh}
       />
-      <div className="flex min-h-0 flex-1 flex-col">{body}</div>
+      {run && !runLoading && (kind === 'run' || step) && (
+        <LogSources run={run} step={kind === 'run' ? null : step} />
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</div>
     </div>
   );
 }

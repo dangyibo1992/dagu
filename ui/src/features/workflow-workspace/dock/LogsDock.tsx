@@ -1,7 +1,13 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChevronDown, ChevronUp, Maximize2, Minimize2 } from 'lucide-react';
+import {
+  ChartColumn,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -354,6 +360,17 @@ export function LogsDock({
             className="flex min-w-0 flex-1 items-center justify-end self-stretch"
             title={run.hasRun ? run.ref?.runId : undefined}
           />
+          {dock.open && run.hasRun && dock.toggleChart && (
+            <IconButton
+              size="sm"
+              icon={ChartColumn}
+              label={ts(
+                dock.chartVisible ? 'Hide run chart' : 'Show run chart'
+              )}
+              pressed={dock.chartVisible}
+              onClick={dock.toggleChart}
+            />
+          )}
           {dock.open && (
             <IconButton
               size="sm"
@@ -374,7 +391,9 @@ export function LogsDock({
           {/* A collapsed panel keeps its last render: its steps and timeline do
             not render for the events of a run while nobody sees them. */}
           <FreezeWhenHidden hidden={!dock.open}>
-            {mounted && <RunTimeline compact={narrow} />}
+            {mounted && (narrow || dock.chartVisible !== false) && (
+              <RunTimeline compact={narrow} />
+            )}
             <div className="relative flex min-h-0 flex-1 @max-[600px]:flex-col">
               {mounted && (
                 <RunStepPicker
@@ -413,11 +432,11 @@ export function LogsDock({
                     run={run}
                     fileName={fileName}
                     dag={dag}
-                    // Only the output and the history are about the step: the
-                    // other tabs read the URL, and the run tabs have no step
-                    // scope in this panel.
+                    // The other tabs read the URL or show the whole run.
                     step={
-                      shown === 'outputs' || shown === 'history'
+                      shown === 'outputs' ||
+                      shown === 'history' ||
+                      shown === 'progress'
                         ? (step ?? undefined)
                         : undefined
                     }

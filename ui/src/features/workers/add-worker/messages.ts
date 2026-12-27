@@ -79,11 +79,13 @@ export const addWorkerMessages = defineMessages({
       'Label {position} breaks the worker label rule: a key takes letters, digits, -, _, and ., at most 63, and a value also /, at most 255, each starting with a letter or digit.',
     'Save this as a file and apply it with kubectl apply -f to the cluster that runs the workers.':
       'Save this as a file and apply it with kubectl apply -f to the cluster that runs the workers.',
-    'This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab.':
-      'This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab.',
+    'No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest.':
+      'No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest.',
     'Installation guide': 'Installation guide',
-    'Install Dagu on the worker host, then run this there.':
-      'Install Dagu on the worker host, then run this there.',
+    'Run this on the worker host with the same reviewed build as the server.':
+      'Run this on the worker host with the same reviewed build as the server.',
+    'Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining.':
+      'Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining.',
     'The coordinator cannot create invites.':
       'The coordinator cannot create invites.',
     'Copy the command': 'Copy the command',
@@ -244,11 +246,13 @@ export const addWorkerMessages = defineMessages({
       '第 {position} 个标签不符合 Worker 标签规则：键只能使用字母、数字、-、_ 和 .，最多 63 个字符；值还可以使用 /，最多 255 个字符；两者都必须以字母或数字开头。',
     'Save this as a file and apply it with kubectl apply -f to the cluster that runs the workers.':
       '将以下内容保存为文件，并用 kubectl apply -f 应用到运行 Worker 的集群。',
-    'This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab.':
-      '此服务器是开发版本（{version}），没有与之匹配的已发布镜像。请运行已发布的 Dagu 版本来通过 Docker 或 Kubernetes 添加 Worker，或使用 Linux 选项卡。',
+    'No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest.':
+      '此版本（{version}）未配置已验证的镜像。请使用 Linux 选项卡，或向管理员索取经审核并按摘要固定的独立分支镜像。',
     'Installation guide': '安装指南',
-    'Install Dagu on the worker host, then run this there.':
-      '在 Worker 主机上安装 Dagu，然后在那里运行以下命令。',
+    'Run this on the worker host with the same reviewed build as the server.':
+      '请在 Worker 主机上使用与服务器相同且已审核的版本执行此命令。',
+    'Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining.':
+      '向管理员索取本分支的可执行文件，核对校验和，将 dagu 加入 PATH，加入前运行 dagu version 检查版本。',
     'The coordinator cannot create invites.': '协调器无法创建邀请。',
     'Copy the command': '复制命令',
     'How the worker runs': 'Worker 的运行方式',
@@ -408,11 +412,13 @@ export const addWorkerMessages = defineMessages({
       'ラベル {position} はワーカーのラベル規則に反しています: キーは英字、数字、-、_、. で 63 文字まで、値はそれに加えて / も使え 255 文字まで、どちらも英字か数字で始めます。',
     'Save this as a file and apply it with kubectl apply -f to the cluster that runs the workers.':
       'これをファイルに保存し、ワーカーを実行するクラスターに kubectl apply -f で適用してください。',
-    'This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab.':
-      'このサーバーは開発ビルド ({version}) のため、対応する公開イメージがありません。Docker や Kubernetes でワーカーを追加するにはリリース版の Dagu を実行するか、Linux タブを使ってください。',
+    'No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest.':
+      'このビルド（{version}）には検証済みのイメージが設定されていません。Linux タブを使うか、ダイジェストで固定された承認済みのフォーク用イメージを管理者に依頼してください。',
     'Installation guide': 'インストールガイド',
-    'Install Dagu on the worker host, then run this there.':
-      'ワーカーのホストに Dagu をインストールし、そこでこれを実行してください。',
+    'Run this on the worker host with the same reviewed build as the server.':
+      'サーバーと同じレビュー済みビルドを使い、ワーカーホストで実行してください。',
+    'Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining.':
+      '管理者からこのフォークの実行ファイルを入手し、チェックサムを照合します。dagu を PATH に追加し、参加前に dagu version で確認します。',
     'The coordinator cannot create invites.':
       'コーディネーターは招待を作成できません。',
     'Copy the command': 'コマンドをコピー',
@@ -575,11 +581,13 @@ export const addWorkerMessages = defineMessages({
       'Label {position} verletzt die Label-Regel des Workers: Ein Schlüssel besteht aus Buchstaben, Ziffern, -, _ und ., höchstens 63, ein Wert auch aus /, höchstens 255, beide beginnen mit einem Buchstaben oder einer Ziffer.',
     'Save this as a file and apply it with kubectl apply -f to the cluster that runs the workers.':
       'Speichern Sie dies als Datei und wenden Sie es mit kubectl apply -f auf den Cluster an, in dem die Worker laufen.',
-    'This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab.':
-      'Dieser Server ist ein Entwicklungs-Build ({version}), daher passt kein veröffentlichtes Image zu ihm. Betreiben Sie eine veröffentlichte Dagu-Version, um einen Worker mit Docker oder Kubernetes hinzuzufügen, oder nutzen Sie den Linux-Tab.',
+    'No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest.':
+      'Für diesen Build ({version}) ist kein verifiziertes Image eingerichtet. Verwenden Sie den Tab Linux oder fragen Sie die Administration nach einem freigegebenen Fork-Image mit festem Digest.',
     'Installation guide': 'Installationsanleitung',
-    'Install Dagu on the worker host, then run this there.':
-      'Installieren Sie Dagu auf dem Worker-Host und führen Sie dies dort aus.',
+    'Run this on the worker host with the same reviewed build as the server.':
+      'Führen Sie dies auf dem Worker-Host mit demselben geprüften Build wie auf dem Server aus.',
+    'Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining.':
+      'Beziehen Sie die Binärdatei dieses Forks von der Administration. Prüfen Sie die Prüfsumme, nehmen Sie dagu in PATH auf und prüfen Sie vor dem Beitritt die Version mit dagu version.',
     'The coordinator cannot create invites.':
       'Der Koordinator kann keine Einladungen erstellen.',
     'Copy the command': 'Befehl kopieren',
@@ -748,11 +756,13 @@ export const addWorkerMessages = defineMessages({
       'L’étiquette {position} enfreint la règle des étiquettes du worker : une clé prend des lettres, des chiffres, -, _ et ., 63 au plus, et une valeur aussi /, 255 au plus, chacune commençant par une lettre ou un chiffre.',
     'Save this as a file and apply it with kubectl apply -f to the cluster that runs the workers.':
       'Enregistrez ceci dans un fichier et appliquez-le avec kubectl apply -f au cluster qui exécute les workers.',
-    'This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab.':
-      'Ce serveur est une version de développement ({version}), donc aucune image publiée ne lui correspond. Utilisez une version publiée de Dagu pour ajouter un worker avec Docker ou Kubernetes, ou utilisez l’onglet Linux.',
+    'No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest.':
+      'Aucune image vérifiée n’est configurée pour cette version ({version}). Utilisez l’onglet Linux ou demandez à votre administrateur une image approuvée du fork, épinglée par son empreinte.',
     'Installation guide': 'Guide d’installation',
-    'Install Dagu on the worker host, then run this there.':
-      'Installez Dagu sur l’hôte du worker, puis exécutez ceci sur cet hôte.',
+    'Run this on the worker host with the same reviewed build as the server.':
+      'Exécutez cette commande sur l’hôte du worker avec la même version validée que le serveur.',
+    'Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining.':
+      'Demandez le binaire de ce fork à votre administrateur. Vérifiez sa somme de contrôle, ajoutez dagu au PATH et vérifiez la version avec dagu version avant la connexion.',
     'The coordinator cannot create invites.':
       'Le coordinateur ne peut pas créer d’invitations.',
     'Copy the command': 'Copier la commande',

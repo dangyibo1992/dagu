@@ -1,6 +1,0 @@
-steps:
-  - id: fetch
-    action: http.reqest
-    with:
-      method: GET
-      url: http://localhost

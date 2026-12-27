@@ -2,20 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { useRequestNamespace } from '@/contexts/NamespaceContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { outputCache, type CacheEntries, type CacheScope } from './outputCache';
 
-/** The cache scope of a workflow on the current remote node and namespace. */
+/** The cache scope of a workflow on the current remote node and project. */
 export function useCacheScope(fileName: string): CacheScope {
   const remoteNode = useRemoteNode();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   return useMemo(
     () =>
-      namespace
-        ? { remoteNode, namespace, fileName }
-        : { remoteNode, fileName },
-    [remoteNode, namespace, fileName]
+      project ? { remoteNode, project, fileName } : { remoteNode, fileName },
+    [remoteNode, project, fileName]
   );
 }
 

@@ -167,6 +167,13 @@ async function openRotate() {
   return screen.findByRole('dialog');
 }
 
+async function revealKey(secret: string) {
+  const button = await screen.findByTestId('key-reveal');
+  expect(screen.queryByText(secret)).toBeNull();
+  fireEvent.click(button);
+  expect(await screen.findByText(secret)).toBeVisible();
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 
 describe('Service accounts', () => {
@@ -194,7 +201,12 @@ describe('Service accounts', () => {
     expect(within(row).getByText('2')).toBeVisible();
     // The list shows times in the browser's zone.
     expect(
-      within(row).getByText(dayjs(ciBot.lastUsedAt).format('MMM D, YYYY HH:mm'))
+      within(row).getByText(
+        new Intl.DateTimeFormat('en', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(Date.parse(ciBot.lastUsedAt!))
+      )
     ).toBeVisible();
     expect(within(row).getByText('Enabled')).toBeVisible();
     expect(within(row).getByRole('link')).toHaveAttribute(
@@ -209,6 +221,81 @@ describe('Service accounts', () => {
     });
   });
 
+  it('filters by grants and status without reloading or exposing fallback roles', async () => {
+    client.GET.mockResolvedValue(
+      answer(200, {
+        serviceAccounts: [
+          ciBot,
+          {
+            ...ciBot,
+            id: 'sa-2',
+            name: 'old-bot',
+            role: UserRole.viewer,
+            workspaceAccess: { all: false, grants: [] },
+            projectGrants: [{ project: 'EU-finance', role: UserRole.manager }],
+            keyCount: 0,
+            disabled: true,
+          },
+          {
+            ...ciBot,
+            id: 'sa-3',
+            name: 'managed',
+            managedBy: ServiceAccountManager.config,
+          },
+        ],
+      })
+    );
+    renderAt('/service-accounts');
+    const search = await screen.findByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'FINANCE' } });
+    expect(screen.getByText('old-bot')).toBeVisible();
+    expect(screen.queryByText('ci-bot')).toBeNull();
+    expect(screen.queryByText('viewer')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Enabled/ }));
+    expect(screen.queryByText('old-bot')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reset account filters' })
+    );
+    expect(screen.getByText('ci-bot')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^No API keys/ }));
+    expect(screen.queryByText('managed')).toBeNull();
+    expect(screen.getByText('old-bot')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^Config-managed/ }));
+    expect(screen.getByText('managed')).toBeVisible();
+    expect(screen.queryByText('old-bot')).toBeNull();
+    expect(client.GET).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed read distinct from an empty list and retries on the selected node', async () => {
+    client.GET.mockRejectedValueOnce(
+      new Error('timeout')
+    ).mockResolvedValueOnce(answer(200, { serviceAccounts: [] }));
+    renderAt('/service-accounts', undefined, 'edge');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load service accounts'
+    );
+    expect(screen.queryByText(/No service accounts found/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Create account' })
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/No service accounts found/)).toBeVisible();
+    expect(client.GET).toHaveBeenLastCalledWith('/service-accounts', {
+      params: { query: { remoteNode: 'edge' } },
+    });
+  });
+
+  it('shows access and key impact before reactivating an account, with no writes on cancel', async () => {
+    await openAccount({ ...ciBot, disabled: true, keyCount: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    const impact = await screen.findByTestId('service-account-impact');
+    expect(impact).toHaveTextContent('ci-bot-1');
+    expect(impact).toHaveTextContent('operator');
+    expect(impact).not.toHaveTextContent('dagu_abc');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(client.PATCH).not.toHaveBeenCalled();
+  });
+
   it('shows a new key once and refetches when it is closed', async () => {
     await openAccount();
     client.POST.mockResolvedValue(
@@ -217,7 +304,7 @@ describe('Service accounts', () => {
 
     await createKey('ci-bot-2');
 
-    expect(await screen.findByText('dagu_secret')).toBeVisible();
+    await revealKey('dagu_secret');
     expect(client.POST).toHaveBeenCalledWith(
       '/service-accounts/{serviceAccountId}/keys',
       expect.objectContaining({
@@ -312,7 +399,7 @@ describe('Service accounts', () => {
     expect(screen.getByRole('dialog')).toBeVisible();
 
     answerCreate(answer(201, { apiKey: ciKey, key: 'dagu_slow' }));
-    expect(await screen.findByText('dagu_slow')).toBeVisible();
+    await revealKey('dagu_slow');
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(client.GET).toHaveBeenCalledTimes(2));
   });
@@ -452,6 +539,36 @@ describe('Service accounts', () => {
     );
   });
 
+  it('blocks repeat changes until the new account status is known', async () => {
+    await openAccount();
+    client.PATCH.mockResolvedValue(
+      answer(200, { serviceAccount: { ...ciBot, disabled: true } })
+    );
+    client.GET.mockRejectedValueOnce(new Error('timeout'));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Disable',
+      })
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load the service account'
+    );
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled();
+    client.GET.mockResolvedValue(
+      answer(200, {
+        serviceAccount: { ...ciBot, disabled: true },
+        apiKeys: [ciKey],
+      })
+    );
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(client.PATCH).toHaveBeenCalledTimes(1);
+  });
+
   it('disables an account after confirmation', async () => {
     await openAccount();
     client.PATCH.mockResolvedValue(
@@ -521,7 +638,7 @@ describe('Service accounts', () => {
       .setup()
       .click(within(dialog).getByRole('button', { name: 'Rotate' }));
 
-    expect(await screen.findByText('dagu_rotated')).toBeVisible();
+    await revealKey('dagu_rotated');
     expect(screen.queryByRole('alert')).toBeNull();
     const params = {
       path: { serviceAccountId: 'sa-1' },
@@ -609,7 +726,7 @@ describe('Service accounts', () => {
       .setup()
       .click(within(dialog).getByRole('button', { name: 'Rotate' }));
 
-    expect(await screen.findByText('dagu_rotated')).toBeVisible();
+    await revealKey('dagu_rotated');
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The old key was not set to expire. It keeps its previous expiry.'
     );
@@ -632,7 +749,7 @@ describe('Service accounts', () => {
       .setup()
       .click(within(dialog).getByRole('button', { name: 'Rotate' }));
 
-    expect(await screen.findByText('dagu_rotated')).toBeVisible();
+    await revealKey('dagu_rotated');
     expect(screen.getByRole('alert')).toHaveTextContent(
       "No answer came when setting the old key's expiry, so it may or may not expire."
     );
@@ -661,7 +778,7 @@ describe('Service accounts', () => {
     expect(screen.getByRole('dialog')).toBe(dialog);
 
     expired(answer(200, { apiKey: ciKey }));
-    expect(await screen.findByText('dagu_rotated')).toBeVisible();
+    await revealKey('dagu_rotated');
   });
 
   // In a repeated hour after the clocks go back, a local time names two
@@ -685,7 +802,7 @@ describe('Service accounts', () => {
         .setup()
         .click(within(dialog).getByRole('button', { name: 'Rotate' }));
 
-      expect(await screen.findByText('dagu_rotated')).toBeVisible();
+      await revealKey('dagu_rotated');
       expect(client.PATCH.mock.calls[0]![1].body).toEqual({ expiresAt });
     } finally {
       vi.useRealTimers();
@@ -777,7 +894,10 @@ describe('Service accounts', () => {
     const row = (name: string) => screen.getByText(name).closest('tr')!;
     expect(
       within(row('ci-bot-1')).getByText(
-        dayjs(expiresAt).format('MMM D, YYYY HH:mm')
+        new Intl.DateTimeFormat('en', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(Date.parse(expiresAt))
       )
     ).toBeVisible();
     expect(within(row('old')).getByText('Expired')).toBeVisible();

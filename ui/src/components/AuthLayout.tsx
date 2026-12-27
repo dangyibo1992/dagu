@@ -16,22 +16,24 @@ export function AuthLayout({ subtitle, children }: AuthLayoutProps) {
   const config = useConfig();
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-4 text-center">
-          <DaguMark className="h-10 w-10 text-foreground" />
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold tracking-tight">
+    <main className="flex min-h-dvh flex-col items-center bg-background px-3 py-5 sm:px-4">
+      <div className="my-auto w-full max-w-sm rounded-xl border bg-card text-card-foreground shadow-sm">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5">
+          <h1 className="flex min-w-0 items-center gap-2 text-base font-semibold tracking-tight">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground text-background">
+              <DaguMark className="size-5" />
+            </span>
+            <bdi className="[overflow-wrap:anywhere]">
               {config.title || 'Dagu'}
-            </h1>
-            <p className="text-sm text-muted-foreground">{subtitle}</p>
-          </div>
-        </div>
-        <div className="space-y-4 rounded-xl border border-border bg-card p-6 shadow-sm">
-          {children}
-        </div>
-        <div className="mt-6 flex justify-center">
+            </bdi>
+          </h1>
           <LanguageSelector />
+        </header>
+        <div className="space-y-4 p-4 sm:p-5">
+          <h2 className="text-lg font-semibold leading-snug tracking-tight">
+            {subtitle}
+          </h2>
+          {children}
         </div>
       </div>
     </main>

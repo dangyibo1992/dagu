@@ -17,10 +17,7 @@ import { ConnectionStatus } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
-import {
-  useNamespaces,
-  useRequestNamespace,
-} from '@/contexts/NamespaceContext';
+import { useProjects, useRequestProject } from '@/contexts/ProjectContext';
 import {
   connectionFits,
   NO_CONNECTIONS,
@@ -30,7 +27,7 @@ import {
 } from '@/features/dags/components/dag-editor/connectionSchema';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
-import { namespaceLink } from '@/lib/namespace';
+import { projectLink } from '@/lib/project';
 import { cn } from '@/lib/utils';
 import {
   ConnectionStatusBadge,
@@ -300,12 +297,12 @@ const ACTION_CLASS =
 
 /** Why a user who cannot manage the connections has no action on them. */
 function ManagersOnly(): ReactElement {
-  const { enabled: namespaces } = useNamespaces();
+  const { enabled: projects } = useProjects();
   return (
     <I18nText
       text={
-        namespaces
-          ? 'Only a manager of this namespace adds or reconnects connections.'
+        projects
+          ? 'Only a manager of this project adds or reconnects connections.'
           : 'Only a manager of this workspace adds or reconnects connections.'
       }
     />
@@ -480,7 +477,7 @@ interface ConnectionPickerProps {
  * until another one is picked. A user who can manage the connections adds
  * one from the list, and connects or reconnects the value under the
  * trigger, in dialogs over the editor. Links to the connection pages open
- * in a new tab of the editor's namespace. Either way the draft stays open.
+ * in a new tab of the editor's project. Either way the draft stays open.
  */
 function ConnectionPicker({
   id,
@@ -496,7 +493,7 @@ function ConnectionPicker({
 }: ConnectionPickerProps): ReactElement {
   const { ts } = useI18n();
   const valueId = useId();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const { workspace, list } = connections;
   const { canManage } = useConnectionAccess(workspace);
   const manages = canManage && !locked;
@@ -510,7 +507,7 @@ function ConnectionPicker({
     accepts: model ? (name) => modelAccepts(model, name) : undefined,
   });
   const page = (name: string) =>
-    namespaceLink(connectionPath(name, workspace), namespace);
+    projectLink(connectionPath(name, workspace), project);
 
   const fits = (connection: EditorConnectionHint) =>
     connectionFits(use, connection.provider) &&
@@ -674,7 +671,7 @@ function fallbackText(
 ): string | null {
   switch (fallback.kind) {
     case 'llm':
-      return ts('Namespace default ({name})', { name: fallback.name });
+      return ts('Project default ({name})', { name: fallback.name });
     case 'sign-in':
       return ts("The CLI's own sign-in");
     case 'provider':

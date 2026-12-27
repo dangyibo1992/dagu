@@ -671,8 +671,6 @@ func (r *Local) newAgent(
 		}
 	}
 	opts.MaterializationStore = rCtx.MaterializationStore
-	// A child run keeps its chat steps' conversations in the root's run.
-	opts.Conversations = rCtx.Conversations
 	opts.NoReuse = rCtx.NoReuse
 	opts.SecretStore = r.secretStore
 	if r.secretResolver != nil {
@@ -787,6 +785,7 @@ func loadInProcessDAG(
 	var workspace localWorkspace
 	workDir := req.WorkDir
 	target := req.DAG.Location
+	inline := req.ParentDAG != nil && req.ParentDAG.LocalDAGs[req.DAG.Name] != nil
 	if req.Workspace != nil {
 		var err error
 		workspace, err = materializeLocalWorkspace(req)
@@ -794,7 +793,11 @@ func loadInProcessDAG(
 			return nil, localWorkspace{}, err
 		}
 		workDir = workspace.dir
-		target = workspace.dagPath
+		// The inline executor has already staged the selected child first,
+		// followed by its siblings. The workspace file starts with the parent.
+		if !inline {
+			target = workspace.dagPath
+		}
 	}
 
 	loadOpts := inProcessLoadOptions(ctx, req, workDir)
@@ -803,6 +806,10 @@ func loadInProcessDAG(
 		err error
 	)
 	switch {
+	case target != "" && req.NodeStep != "" && len(req.DAG.YamlData) > 0:
+		// The file may have changed or belong to the enclosing workflow.
+		// Keep its path, but narrow the definition this run started with.
+		dag, err = spec.LoadYAMLAt(ctx, req.DAG.YamlData, target, loadOpts...)
 	case target != "":
 		dag, err = spec.Load(ctx, target, loadOpts...)
 	case len(req.DAG.YamlData) > 0 && req.DAG.SourceFile != "":
@@ -884,15 +891,15 @@ func inProcessLoadOptions(
 	return loadOpts
 }
 
-// runBaseConfig returns the base config file of the namespace of the run that
-// ctx carries, so a child gets its caller's namespace's base config, or "" when
+// runBaseConfig returns the base config file of the project of the run that
+// ctx carries, so a child gets its caller's project's base config, or "" when
 // none applies.
 func runBaseConfig(ctx context.Context, cfg *config.Config) string {
-	if !cfg.NamespacesEnabled {
+	if !cfg.ProjectsEnabled {
 		return cfg.Paths.BaseConfig
 	}
-	// The name of a running namespace always places a DAG directory.
-	baseConfig, _ := cfg.NamespaceBaseConfig(runNamespace(ctx))
+	// The name of a running project always places a DAG directory.
+	baseConfig, _ := cfg.ProjectBaseConfig(runProject(ctx))
 	return baseConfig
 }
 

@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { linkedNamespace, namespaceLink } from '@/lib/namespace';
+import { PROJECT_PARAM, projectLink } from '@/lib/project';
 
 type DAGRunPageURLInput = {
   rootDAGRunName: string;
@@ -59,15 +59,13 @@ type WorkspaceDAGPageURLInput = {
   step?: string;
   /** Dock tab, for example 'log'. */
   dock?: string;
-  /** 'attention' opens what needs the user in the run (?focus). */
-  focus?: string;
   /** Opens the YAML editor of the workflow file (?ndv=docked). */
   yaml?: boolean;
   tab?: never;
   rootDAGRunName?: never;
   rootDAGRunId?: never;
   subDAGRunId?: never;
-  stream?: never;
+  stream?: 'stdout' | 'stderr';
 };
 
 type DAGPageURLInput = LegacyDAGPageURLInput | WorkspaceDAGPageURLInput;
@@ -184,7 +182,7 @@ function buildWorkspaceDAGPageURL({
   subRun,
   step,
   dock,
-  focus,
+  stream,
   yaml,
 }: WorkspaceDAGPageURLInput): string {
   const params = new URLSearchParams();
@@ -207,8 +205,8 @@ function buildWorkspaceDAGPageURL({
   if (dock) {
     params.set('dock', dock);
   }
-  if (focus) {
-    params.set('focus', focus);
+  if (step && dock === 'log' && stream) {
+    params.set('stream', stream);
   }
   if (yaml) {
     params.set('ndv', 'docked');
@@ -234,7 +232,7 @@ const LEGACY_RUN_TAB_DOCK: Readonly<Record<string, string>> = {
  * /dag-runs/:name/:dagRunId. A sub-run link (?subDAGRunId with the root run
  * in ?dagRunId and ?dagRunName) opens its root run with the sub-run in
  * ?subRun, and ?step is a step of the sub-run. remoteNode and workspace stay;
- * the old ?tab becomes ?dock. ?focus stays on a link to a root run.
+ * the old ?tab becomes ?dock.
  */
 export function legacyRunPageRedirectURL(
   name: string,
@@ -258,10 +256,9 @@ export function legacyRunPageRedirectURL(
     subRun,
     step: search.get('step') || undefined,
     dock: (tab && LEGACY_RUN_TAB_DOCK[tab]) || undefined,
-    focus: (!subRun && search.get('focus')) || undefined,
   });
-  // A link that names a namespace opens the run in it.
-  return namespaceLink(url, linkedNamespace(search)?.trim() || '');
+  // A link that names a project opens the run in it.
+  return projectLink(url, search.get(PROJECT_PARAM)?.trim() || '');
 }
 
 type RunningTaskLike = {

@@ -91,12 +91,6 @@ process's stdin as a separate script body. A built-in CLI provider that does not
 beside its prompt gets `with.stdin` after the prompt and a blank line instead. `with.provider` selects either
 a built-in CLI provider name or a name defined under the DAG's top-level
 `harnesses:` block; an unknown name fails with `unknown provider`.
-`with.chat: true` makes the step a chat step of
-[Spec 114](114-agent-conversations.md); it passes to the CLI as no flag, and
-a turn that answers a message gets neither the prompt nor `with.stdin` of
-the step. `with.conversation` names a conversation of the root DAG-run that
-the step continues ([Spec 114](114-agent-conversations.md#conversations-across-steps));
-it passes to the CLI as no flag either.
 
 The file form accepts one or more literal paths relative to the authored DAG
 directory (not the agent's working directory). Files are read as UTF-8 text
@@ -167,12 +161,8 @@ steps:
       args: ["--max-turns", "5", "--verbose"]
 ```
 
-runs `claude -p --model sonnet --max-turns 5 --verbose` with
-`Summarize the open issues.` on stdin. `claude` reads its prompt from stdin,
-then `with.stdin` after a blank line, so a prompt is never read as an
-option or a subcommand. With `--input-format` other than `text`, as a key
-or in `args`, claude reads `with.stdin` as messages and ignores the
-prompt; the prompt then follows `-p`, and `with.stdin` alone is the stdin. `deepseek` reads its launcher options, such as `--patch`, only
+runs `claude -p "Summarize the open issues." --model sonnet --max-turns 5
+--verbose`. `deepseek` reads its launcher options, such as `--patch`, only
 before its other options, so for it the arguments come right after the
 flags of its launcher options, before the other flags.
 
@@ -180,9 +170,8 @@ A config with `args`, which is the step's `with`, a `fallback` entry, or
 the DAG-level `harness:` defaults, holds no option of the CLI beside it.
 Its other keys are keys of `harness.run`: `prompt_files`, `provider`,
 `fallback`, `skills`, `mcp_servers`, `managed`, `acp_permission`,
-`connection`, `model`, `effort`, `session`, `session_config`, `chat`, and
-`conversation`,
-and in the step's `with` its inputs `prompt` and `stdin`. In a `fallback` entry or
+`connection`, `model`, `effort`, `session`, and `session_config`, and in
+the step's `with` its inputs `prompt` and `stdin`. In a `fallback` entry or
 the defaults, `prompt` and `stdin` pass to the CLI as flags, so a config
 with `args` there cannot hold them. The rule applies to each config as
 written: a step without `args` of its own that takes `args` from the
@@ -227,35 +216,6 @@ off when it turns off an option that the CLI gets by default. A key that
 the managed server of `opencode` takes, such as `agent`, gets no warning in
 an attempt whose `managed` is not `false`, since `args` has no form for it.
 No warning prints a value.
-
-### Typed reply
-
-A `harness.run` step with `output_schema` asks for its reply in that shape:
-
-- The prompt of each attempt ends with a `## Reply Format` section, which
-  holds the schema as one line of JSON.
-- A reply that is one JSON value, with nothing around it but one code fence or
-  a `</think>` block before it, and that matches the schema is the reply of
-  the step. Its stdout then holds the JSON alone.
-- Any other reply gets one correction: Dagu runs the CLI of the attempt once
-  more, with the same options. The prompt holds the rejected reply, the
-  reason, and the schema. It does not hold the prompt or `with.stdin` of the
-  step, so the agent does not repeat the task, and the run has no
-  `mcp_servers`. In a step with `conversation`, the correction is a turn of
-  that conversation. A line in the step's stderr says why the reply was
-  rejected.
-- When the correction fails or gives no match, the step's stdout holds the
-  first reply, and the step fails as it does for any stdout that does not
-  match `output_schema`. This starts no `fallback` attempt, since the agent
-  did the task.
-- A reply above 1 MiB is not read, and one above 64 KiB gets no correction.
-  The check of `output_schema` alone decides on them.
-
-An attempt whose CLI writes JSON of its own form to stdout gets neither the
-section nor a correction, and its stdout must match the schema as it is. That
-is an attempt with an option named `json`, `json-schema`, or `output-schema`,
-or with an option whose value is `json`, `jsonl`, or `stream-json`, such as
-`--output-format json`. The `prefix_args` of a `harnesses:` entry count too.
 
 ### Model output in shell commands
 
@@ -444,8 +404,8 @@ The step fails before its first attempt starts when:
   as `-c`, of a CLI that refuses any name, since it cannot tell which
   setting a short option names. The error asks for the long form.
 - a string value of an option of an attempt other than `args`, or a string
-  in its list, starts with `-`, or the prompt does for a CLI that takes it
-  as an argument, since the CLI can read it as an option of its own
+  in its list, starts with `-`, or the prompt does, since the CLI can read
+  it as an option of its own
 
 `dagu validate` checks the option values as written, and the step checks
 them again, with the prompt, after references resolve.
@@ -486,8 +446,7 @@ binary, unlike a remote action's schema. It checks:
   Supplying both sources, or an invalid or empty file list, is also a validation error.
 - `with.provider` missing, or naming neither a built-in provider nor a
   defined `harnesses:` entry: `config.provider is required` or `unknown
-  provider "<name>"`. The error names the step, and the provider that a
-  mistyped name may mean ([Spec 002](002-yaml-schema.md#command)).
+  provider "<name>"`.
 - `with.binary` or `with.prompt_args` present: both are rejected outright
   (`config.binary is not supported...` / `config.prompt_args is not
   supported...`) -- a custom CLI must be defined under `harnesses:` and

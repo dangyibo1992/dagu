@@ -28,8 +28,6 @@ export interface RunHandler {
 export interface WaitingCounts {
   approvals: number;
   humanTasks: number;
-  /** Chat steps that wait for a message. */
-  chats: number;
   agent: number;
   firstWaitingStep: string | null;
 }

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/dagucloud/dagu/v2/conformance/harness"
 	"github.com/stretchr/testify/assert"
@@ -99,11 +98,9 @@ func TestFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			started := time.Now()
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				n := calls.Add(1)
-				t.Logf("decision request %d after %s: %s %s (%d bytes)", n, time.Since(started), r.Method, r.URL.Path, r.ContentLength)
+				calls.Add(1)
 				_, _ = io.Copy(io.Discard, r.Body)
 				if tc.fixture == "timeout.yaml" {
 					<-r.Context().Done()

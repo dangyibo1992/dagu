@@ -147,7 +147,7 @@ func (m *mockUserStore) SyncAuthorization(
 	id string,
 	role auth.Role,
 	workspaceAccess *auth.WorkspaceAccess,
-	namespaceGrants *[]auth.NamespaceGrant,
+	projectGrants *[]auth.ProjectGrant,
 ) (auth.AuthorizationSyncResult, error) {
 	user, exists := m.users[id]
 	if !exists {
@@ -163,7 +163,7 @@ func (m *mockUserStore) SyncAuthorization(
 	}
 	if user.Role == role &&
 		(workspaceAccess == nil || auth.WorkspaceAccessEqual(user.WorkspaceAccess, workspaceAccess)) &&
-		(namespaceGrants == nil || slices.Equal(user.NamespaceGrants, *namespaceGrants)) {
+		(projectGrants == nil || slices.Equal(user.ProjectGrants, *projectGrants)) {
 		return result, nil
 	}
 	m.updateCalls++
@@ -174,8 +174,8 @@ func (m *mockUserStore) SyncAuthorization(
 	if workspaceAccess != nil {
 		user.WorkspaceAccess = auth.CloneWorkspaceAccess(workspaceAccess)
 	}
-	if namespaceGrants != nil {
-		user.NamespaceGrants = slices.Clone(*namespaceGrants)
+	if projectGrants != nil {
+		user.ProjectGrants = slices.Clone(*projectGrants)
 	}
 	result.Changed = true
 	return result, nil
@@ -199,7 +199,7 @@ func (m *mockUserStore) Count(_ context.Context) (int64, error) {
 	return int64(len(m.users)), nil
 }
 
-func (*mockUserStore) RemoveNamespaceGrants(context.Context, string) error {
+func (*mockUserStore) RemoveProjectGrants(context.Context, string) error {
 	return nil
 }
 

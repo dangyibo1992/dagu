@@ -364,10 +364,58 @@ describe('dock tab bodies', () => {
         'log',
         'nodes',
         'outputs',
+        'progress',
         'tasks',
         'timeline',
       ].sort()
     );
+  });
+
+  it('reads phases only after selecting Progress, follows run changes and links back to the log', async () => {
+    const job = (progressRevision: string) =>
+      run(
+        'run-1',
+        [node('job', NodeStatus.Running, { progressRevision })],
+        Status.Running
+      );
+    setLatest(job('v1'));
+    const view = renderDock(`/dags/${FILE_NAME}?step=job&dock=log`);
+    const route = '/dag-runs/{name}/{dagRunId}/steps/{stepName}/log';
+    expect(h.GET.mock.calls.map(([path]) => path)).not.toContain(route);
+    const respond = (current: number) => ({
+      data: {
+        content: '',
+        progress: {
+          attempt: 1,
+          latestAttempt: 1,
+          truncated: false,
+          phases: [
+            {
+              sequence: 1,
+              name: 'Verify',
+              status: 'running',
+              startedAt: '2026-01-15T02:00:00Z',
+              current,
+              total: 40,
+            },
+          ],
+        },
+      },
+    });
+    const reply = serve(server);
+    let count = 26;
+    h.GET.mockImplementation(async (...args: Parameters<typeof reply>) =>
+      args[0] === route ? respond(count) : reply(...args)
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Progress' }));
+    expect(await screen.findByText('65%')).toBeVisible();
+    count = 40;
+    setLatest(job('v2'));
+    view.refresh();
+    expect(await screen.findByText('100%')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'View log' }));
+    expect(propsOf('stepRun').target).toMatchObject({ step: 'job' });
+    expect(new URLSearchParams(location.search).get('dock')).toBe('log');
   });
 
   // parity:timeline-tab parity:run-tab-timeline parity:test-timeline parity:dup-3
@@ -956,6 +1004,29 @@ describe('dock tab bodies', () => {
       expect(leaves.mounts.stepRun).toBe(1);
     });
 
+    it('keeps the summary visible and expands the recorded details as text', async () => {
+      setLatest(
+        run(
+          'run-1',
+          [
+            node('a', NodeStatus.Failed, {
+              error: 'exit status 1\nrecent stderr (tail):\n<img src=x>',
+            }),
+          ],
+          Status.Failed
+        )
+      );
+      await renderBody('log', `/dags/${FILE_NAME}?step=a&stream=stderr`);
+      const banner = screen.getByTestId('ww-step-failure');
+      expect(within(banner).getByText('exit status 1')).toBeVisible();
+      const details = within(banner).getByText(/recent stderr/);
+      expect(details).not.toBeVisible();
+      fireEvent.click(within(banner).getByText('Failure details'));
+      expect(details).toBeVisible();
+      expect(details).toHaveTextContent('<img src=x>');
+      expect(banner.querySelector('img')).toBeNull();
+    });
+
     // The step log has no error text: the banner above it gives the reason.
     it('shows the error of a failed step above its log', async () => {
       setLatest(
@@ -973,6 +1044,57 @@ describe('dock tab bodies', () => {
       expect(
         within(banner).queryByRole('button', { name: 'View stderr' })
       ).toBeNull();
+    });
+
+    it('shows the current step, outcome, recorded exit code and retry count', async () => {
+      setLatest(
+        run(
+          'run-1',
+          [
+            node('a', NodeStatus.Failed, {
+              error: 'failed: exit status 9',
+              retryCount: 2,
+            }),
+          ],
+          Status.Failed
+        )
+      );
+      await renderBody('log', `/dags/${FILE_NAME}?step=a&stream=stderr`);
+      const banner = within(screen.getByTestId('ww-step-failure'));
+      expect(banner.getByText('a')).toBeVisible();
+      expect(banner.getByText('Failed')).toBeVisible();
+      expect(banner.getByText('Exit code 9')).toBeVisible();
+      expect(banner.getByLabelText('Retried 2×')).toBeVisible();
+      expect(banner.getByRole('button', { name: 'Open step' })).toBeVisible();
+    });
+
+    it('shows an aborted step without guessing why it was stopped', async () => {
+      setLatest(run('run-1', [node('a', NodeStatus.Aborted)], Status.Aborted));
+      await renderBody('log', `/dags/${FILE_NAME}?step=a`);
+      const banner = within(screen.getByTestId('ww-step-failure'));
+      expect(banner.getByText('Aborted')).toBeVisible();
+      expect(banner.getByText('No reason was recorded.')).toBeVisible();
+      expect(banner.queryByText(/Exit code/)).toBeNull();
+    });
+
+    it('shows the rejection reason in preference to a generic error', async () => {
+      setLatest(
+        run(
+          'run-1',
+          [
+            node('a', NodeStatus.Rejected, {
+              error: 'approval declined',
+              rejectionReason: 'missing inputs',
+            }),
+          ],
+          Status.Rejected
+        )
+      );
+      await renderBody('log', `/dags/${FILE_NAME}?step=a`);
+      const banner = within(screen.getByTestId('ww-step-failure'));
+      expect(banner.getByText('Rejected')).toBeVisible();
+      expect(banner.getByText('missing inputs')).toBeVisible();
+      expect(banner.queryByText('approval declined')).toBeNull();
     });
 
     it('offers the stderr of a failed step while its stdout shows', async () => {

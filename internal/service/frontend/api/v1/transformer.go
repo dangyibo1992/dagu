@@ -282,8 +282,6 @@ func toStep(obj ir.Step) api.Step {
 		}
 		step.HumanTask = humanTask
 	}
-	step.Chat = ptrOf(obj.Chat)
-	step.AskUser = ptrOf(obj.AskUser)
 
 	if obj.Router != nil {
 		routes := make([]struct {
@@ -538,6 +536,9 @@ func toDAGRunDetails(s ir.DAGRunStatus, convertNode func(*ir.Node) api.Node) api
 	}
 
 	return api.DAGRunDetails{
+		DefinitionId:           stringOrNil(s.DAGDefinitionID()),
+		DefinitionHash:         stringOrNil(s.DefinitionHash),
+		GitCommit:              stringOrNil(s.GitCommit),
 		AgentTasks:             agentTaskProgress(s.Nodes),
 		AgentEvents:            agentTimeline(s.Nodes),
 		RootDAGRunName:         s.Root.Name,
@@ -572,6 +573,7 @@ func toDAGRunDetails(s ir.DAGRunStatus, convertNode func(*ir.Node) api.Node) api
 		Status:                 api.Status(s.Status),
 		StatusLabel:            api.StatusLabel(s.Status.String()),
 		WorkerId:               ptrOf(s.WorkerID),
+		StepProgressSupported:  boolOrNil(s.StepProgressSupported),
 		Process:                toDAGRunProcess(s),
 		HumanTaskResumePending: humanTaskResumePending,
 		ApprovalResumePending:  approvalPending,
@@ -710,13 +712,6 @@ func toNode(node *ir.Node) api.Node {
 	}
 	if node.AgentSession != nil {
 		result.AgentSession = toAgentSession(node.AgentSession)
-	}
-	if chat := node.Chat; chat != nil {
-		result.Chat = &api.NodeChat{
-			MessagePending: ptrOf(chat.PendingMessage() != nil),
-			EndedAt:        ptrOf(chat.EndedAt),
-			EndedBy:        ptrOf(chat.EndedBy),
-		}
 	}
 	result.ModelUsage = toStepModelUsage(node.ModelUsage)
 	if conn := node.Connection; conn != nil {
@@ -1247,7 +1242,6 @@ func toChatMessage(msg ir.LLMMessage) api.ChatMessage {
 			PromptTokens:     ptrOf(msg.Metadata.PromptTokens),
 			CompletionTokens: ptrOf(msg.Metadata.CompletionTokens),
 			TotalTokens:      ptrOf(msg.Metadata.TotalTokens),
-			Step:             ptrOf(msg.Metadata.Step),
 		}
 		if msg.Metadata.SentBy != "" {
 			apiMsg.Metadata.SentBy = ptrOf(msg.Metadata.SentBy)

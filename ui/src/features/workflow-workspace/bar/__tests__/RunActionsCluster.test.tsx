@@ -435,7 +435,7 @@ describe('RunActionsCluster', () => {
       {
         params: {
           path: { name: 'etl', dagRunId: 'run-1', stepName: 'approve' },
-          query: { remoteNode: 'local' },
+          query: { remoteNode: 'local', expectedIteration: 0 },
         },
         body: { reason: 'not now' },
       }
@@ -471,6 +471,11 @@ describe('RunActionsCluster', () => {
     fireEvent.click(
       within(dialog).getByRole('checkbox', { name: 'Reschedule as a new run' })
     );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Reschedule' })
+      ).toBeEnabled()
+    );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
     await waitFor(() =>
       expect(screen.getByTestId('where')).toHaveTextContent(
@@ -488,6 +493,11 @@ describe('RunActionsCluster', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.click(
       within(dialog).getByRole('checkbox', { name: 'Reschedule as a new run' })
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Reschedule' })
+      ).toBeEnabled()
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
     await waitFor(() =>
@@ -510,6 +520,11 @@ describe('RunActionsCluster', () => {
     fireEvent.change(
       within(dialog).getByLabelText('DAG Name Override (optional)'),
       { target: { value: 'etl-copy' } }
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Reschedule' })
+      ).toBeEnabled()
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
     await waitFor(() =>

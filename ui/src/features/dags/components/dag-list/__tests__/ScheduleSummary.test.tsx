@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@/test/userEvent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RestartPolicy, ScheduleKind, type components } from '@/api/v1/schema';
@@ -154,6 +155,46 @@ describe('ScheduleLine', () => {
     await user.click(list!);
 
     expect(openRow).not.toHaveBeenCalled();
+  });
+
+  it('opens a keyboard-accessible schedule view and links to the same workspace', async () => {
+    const user = userEvent.setup();
+    const openRow = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/dags/?workspace=ops']}>
+        <UserPreferencesProvider>
+          <I18nProvider>
+            <div onClick={openRow}>
+              <ScheduleLine
+                dag={dagFile({
+                  fileName: 'release check.yaml',
+                  schedule: [
+                    { kind: ScheduleKind.cron, expression: '0 9 * * *' },
+                    { kind: ScheduleKind.cron, expression: '0 17 * * *' },
+                  ],
+                })}
+              />
+            </div>
+          </I18nProvider>
+        </UserPreferencesProvider>
+      </MemoryRouter>
+    );
+    const badge = screen.getByRole('button', { name: 'Show all 2 schedules' });
+    await user.click(badge);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('0 9 * * *');
+    expect(dialog).toHaveTextContent('0 17 * * *');
+    expect(dialog).toHaveTextContent('No upcoming run');
+    expect(
+      screen.getByRole('link', { name: 'Open schedule settings' })
+    ).toHaveAttribute(
+      'href',
+      '/dags/release%20check.yaml?remoteNode=local&workspace=ops&panel=cron'
+    );
+    expect(openRow).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(badge).toHaveFocus();
   });
 
   it('shows the schedule muted with Suspended instead of a time', () => {

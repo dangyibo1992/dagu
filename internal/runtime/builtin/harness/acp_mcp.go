@@ -33,13 +33,9 @@ type acpGateway struct {
 	close    func()
 }
 
-// mcpServers returns the mcp_servers of the step, or nil for none. A
-// correction of a typed reply of agent.run reaches none.
+// mcpServers returns the mcp_servers of the step, or nil for none.
 func (e *harnessExecutor) mcpServers() []ir.MCPServer {
 	if e.step.AgentRun != nil {
-		if e.correction != "" {
-			return nil
-		}
 		return e.step.AgentRun.MCPServers
 	}
 	return e.step.HarnessMCPServers

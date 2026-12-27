@@ -30,14 +30,15 @@ func (e *DAGRunNotQueuedError) Error() string {
 	return fmt.Sprintf("dag-run is not queued: %s", e.Status)
 }
 
-// AbortQueuedDAGRun marks the latest visible queued attempt as aborted, hides it,
-// and removes the dag-run record only when no visible attempts remain. A run
-// that a restart policy queued stays visible instead, with a stop request, so
-// the dequeue counts as an operator stop. A retry-disabled run stays visible
-// too, without a stop request. Each of aborted runs once the attempt is
-// aborted and before it is hidden, while the run can still be found, as the
-// coordinator needs to drop its hold on a run that waits for a worker; an
-// error from it ends the dequeue with the run aborted and visible.
+// AbortQueuedDAGRun undoes a retry queued on an existing attempt. The run
+// keeps its history. A pending wait or automatic retry ends in the same
+// write, so a scheduler cannot start it again between restoration and stop.
+//
+// For new attempts, the aborted callbacks release any coordinator hold
+// before hiding the attempt. A callback error leaves the attempt visible.
+// Only runs with no remaining visible attempts are removed. Restart-policy
+// runs stay visible with a stop request, and retry-disabled runs stay
+// visible without one.
 func AbortQueuedDAGRun(ctx context.Context, dagRunRepository *persis.DAGRunRepository, dagRun ir.DAGRunRef, aborted ...func(context.Context) error) error {
 	attempt, err := dagRunRepository.FindAttempt(ctx, dagRun)
 	if err != nil {
@@ -52,27 +53,20 @@ func AbortQueuedDAGRun(ctx context.Context, dagRunRepository *persis.DAGRunRepos
 		return newDAGRunNotQueuedError(status)
 	}
 
-	finishedAt := stringutil.FormatTime(time.Now().UTC())
-	currentStatus, swapped, err := dagRunRepository.CompareAndSwapLatestAttemptStatus(
-		ctx,
-		dagRun,
-		attempt.ID(),
-		ir.Queued,
-		func(latest *ir.DAGRunStatus) error {
-			latest.Status = ir.Aborted
-			latest.FinishedAt = finishedAt
-			latest.WorkerID = ""
-			latest.PID = 0
-			latest.PIDStartedAt = 0
-			latest.LeaseAt = 0
-			return nil
-		}, persis.DAGRunCompareAndSwapOptions{},
-	)
+	retry := queuedOnExistingAttempt(status)
+	currentStatus, swapped, err := CancelQueuedAttempt(ctx, dagRunRepository, dagRun, attempt.ID(), status, "")
 	if err != nil {
 		return err
 	}
 	if !swapped {
+		if currentStatus != nil && currentStatus.Status == ir.Queued {
+			return ErrRetryStaleLatest
+		}
 		return newDAGRunNotQueuedError(currentStatus)
+	}
+	if retry {
+		// The coordinator holds no worker reservation for a queued retry.
+		return nil
 	}
 	for _, fn := range aborted {
 		if err := fn(ctx); err != nil {
@@ -117,6 +111,72 @@ func AbortQueuedDAGRun(ctx context.Context, dagRunRepository *persis.DAGRunRepos
 	}
 
 	return nil
+}
+
+// CancelQueuedAttempt updates only the observed queue admission. The caller
+// handles queue removal and visibility. A suspension reason belongs only to
+// an unstarted run, since a retry has an execution result of its own.
+func CancelQueuedAttempt(
+	ctx context.Context, repository *persis.DAGRunRepository, ref ir.DAGRunRef,
+	attemptID string, status *ir.DAGRunStatus, reason string,
+) (*ir.DAGRunStatus, bool, error) {
+	retry := queuedOnExistingAttempt(status)
+	finishedAt := stringutil.FormatTime(time.Now().UTC())
+	return repository.CompareAndSwapLatestAttemptStatus(
+		ctx, ref, attemptID, ir.Queued,
+		func(latest *ir.DAGRunStatus) error {
+			if !sameRetryAdmission(latest, status) || queuedOnExistingAttempt(latest) != retry {
+				return ErrRetryStaleLatest
+			}
+			latest.PID = 0
+			latest.PIDStartedAt = 0
+			latest.LeaseAt = 0
+			if retry {
+				undoQueuedRetry(latest, finishedAt)
+				return nil
+			}
+			latest.Status = ir.Aborted
+			latest.FinishedAt = finishedAt
+			latest.WorkerID = ""
+			if reason != "" {
+				latest.Error = reason
+			}
+			return nil
+		}, persis.DAGRunCompareAndSwapOptions{ExpectedAttemptKey: status.AttemptKey, FromRetriedOutcome: retry},
+	)
+}
+
+func queuedOnExistingAttempt(status *ir.DAGRunStatus) bool {
+	return status.Retried != nil || (status.TriggerType == ir.TriggerTypeRetry && status.StartedAt != "")
+}
+
+func undoQueuedRetry(latest *ir.DAGRunStatus, finishedAt string) {
+	latest.Resume = false
+	latest.ResumeAdmission = nil
+	outcome := latest.Retried
+	if outcome == nil {
+		// Older versions queued retries without saving the displaced result.
+		// Keep the execution history visible without guessing the outcome.
+		if latest.FinishedAt != "" {
+			finishedAt = latest.FinishedAt
+		}
+		dagrun.AbortWaiting(latest, finishedAt)
+		return
+	}
+	latest.Retried = nil
+	latest.Status = outcome.Status
+	latest.Conditions = outcome.Conditions
+	latest.TriggerType = outcome.TriggerType
+	latest.TriggerActor = outcome.TriggerActor
+	latest.WorkerID = outcome.WorkerID
+	latest.QueuedAt = outcome.QueuedAt
+	latest.AutoRetryCount = outcome.AutoRetryCount
+	switch {
+	case latest.Status == ir.Waiting:
+		dagrun.AbortWaiting(latest, finishedAt)
+	case dagrun.CanCancelFailedAutoRetryPendingRun(latest):
+		latest.Status = ir.Aborted
+	}
 }
 
 func newDAGRunNotQueuedError(status *ir.DAGRunStatus) *DAGRunNotQueuedError {

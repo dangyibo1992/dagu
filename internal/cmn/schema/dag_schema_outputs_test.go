@@ -4,8 +4,11 @@
 package schema
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/dagucloud/dagu/v2/internal/spec"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,6 +29,39 @@ func TestDAGSchemaOutputs(t *testing.T) {
 		"  summary: ${a.outputs.s.t}",
 	} {
 		require.Error(t, resolved.Validate(mustParseYAMLDocument(t, "outputs:\n"+outputs+"\n"+steps)), outputs)
+	}
+}
+
+func TestDAGSchemaStepProgress(t *testing.T) {
+	t.Parallel()
+	resolved := mustResolveDAGSchema(t)
+	const step = "steps:\n  - run: echo ok\n    progress: "
+	for _, value := range []string{"true", "false"} {
+		require.NoError(t, resolved.Validate(mustParseYAMLDocument(t, step+value)), value)
+	}
+	for _, value := range []string{"null", "'true'", "1", "{enabled: true}"} {
+		require.Error(t, resolved.Validate(mustParseYAMLDocument(t, step+value)), value)
+	}
+	body := mustResolveDAGSchemaDefinition(t, "foreachBodyStep")
+	require.NoError(t, body.Validate(mustParseYAMLDocument(t, "run: echo ok\nprogress: false\n")))
+	require.Error(t, body.Validate(mustParseYAMLDocument(t, "run: echo ok\nprogress: true\n")))
+}
+
+func TestDAGSchemaStepProgressExamples(t *testing.T) {
+	t.Parallel()
+	resolved := mustResolveDAGSchema(t)
+	for _, name := range []string{"shell", "python", "parallel", "kubernetes"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "step-progress", name+".yaml"))
+			require.NoError(t, err)
+			doc := mustParseYAMLDocument(t, string(data))
+			require.NotContains(t, doc, "name", "an entrypoint takes its name from the file")
+			require.NoError(t, resolved.Validate(doc))
+			dag, err := spec.LoadYAML(t.Context(), data)
+			require.NoError(t, err)
+			require.Len(t, dag.Steps, 1)
+			require.True(t, dag.Steps[0].Progress)
+		})
 	}
 }
 

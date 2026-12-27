@@ -194,13 +194,7 @@ function runValue(d: Details | null): WorkspaceRunValue {
     overlay: {} as RunOverlay,
     nodeByStep: nodesByStep(d),
     handlers: [],
-    waiting: {
-      approvals: 0,
-      humanTasks: 0,
-      chats: 0,
-      agent: 0,
-      firstWaitingStep: null,
-    },
+    waiting: { approvals: 0, humanTasks: 0, agent: 0, firstWaitingStep: null },
     failedStep: null,
     select: vi.fn(),
     applyNodeStatus: vi.fn(),
@@ -526,7 +520,14 @@ describe('StepRunView facts', () => {
       facts({ step: 'process' })
     );
 
-    expect(screen.getByRole('alert').textContent).toBe(error);
+    const alert = within(screen.getByRole('alert'));
+    const summary = alert.getByText('line one');
+    const tail = alert.getByText(/line two/);
+    expect(summary).toBeVisible();
+    expect(tail).not.toBeVisible();
+    fireEvent.click(alert.getByText('Failure details'));
+    expect(tail).toBeVisible();
+    expect([summary.textContent, tail.textContent].join('\n')).toBe(error);
     expect(screen.getByText('Precondition unmet')).toBeVisible();
     expect(screen.getByText(/Condition: \$\{MODE\}/)).toBeVisible();
     expect(screen.getByText(/full \| minimal/)).toBeVisible();

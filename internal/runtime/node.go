@@ -54,12 +54,12 @@ type Node struct {
 	done         atomic.Bool
 	retryPolicy  RetryPolicy
 	cmdEvaluated atomic.Bool
+	// continueOnDecision caches ShouldContinue's answer for the current attempt,
+	// because matching continue_on.output reads the step's log. Guarded by mu.
+	continueOnDecision *bool
 	// bypassPreconditions skips step precondition evaluation for this node.
 	// Step-retry plans set it when the retry asks to bypass preconditions.
 	bypassPreconditions bool
-	// resumesRetry reports that the node runs a retry its policy scheduled in an
-	// earlier attempt of this run. Step-retry plans set it.
-	resumesRetry bool
 	// preconditionCancel interrupts the running precondition check.
 	preconditionCancel context.CancelFunc
 	// cmdReturned reports that the command of the latest attempt returned.
@@ -79,9 +79,6 @@ type Node struct {
 	// readsRepeatCheck reports whether the executor of the latest execution
 	// reads a failed check, so that only such a step keeps the check's output.
 	readsRepeatCheck atomic.Bool
-	// askedQuestion reports whether the latest turn of an ask_user step put
-	// a question to the person.
-	askedQuestion atomic.Bool
 }
 
 func NewNode(step ir.Step, state NodeState) *Node {
@@ -184,12 +181,8 @@ func (n *Node) ShouldContinue(ctx context.Context) bool {
 
 	}
 
-	if len(continueOn.ExitCode) == 0 && len(continueOn.Output) == 0 {
-		return false
-	}
-
-	if matched := n.State().ContinueOnMatched; matched != nil {
-		return *matched
+	if n.continueOnDecision != nil {
+		return *n.continueOnDecision
 	}
 
 	if n.MatchExitCode(continueOn.ExitCode) {
@@ -250,6 +243,13 @@ func (n *Node) failOnError(cmd executor.Executor, exitCode int) error {
 		return fmt.Errorf("%w: output matched fail_on.output", errFailOn)
 	}
 	return nil
+}
+
+// cacheContinueOnDecision records decision for the current attempt and returns
+// it. The caller holds mu.
+func (n *Node) cacheContinueOnDecision(decision bool) bool {
+	n.continueOnDecision = &decision
+	return decision
 }
 
 func (n *Node) Execute(ctx context.Context, onSetup ...func()) error {
@@ -952,10 +952,12 @@ func (n *Node) setupExecutor(ctx context.Context, override ExecutorOverride) (co
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
+	// A new attempt decides again.
+	n.continueOnDecision = nil
 	// Its command has not run yet, so a forced stop stops it.
 	n.cmdReturned = false
 
-	// Reset the state. A new attempt also decides again on continue_on.
+	// Reset the state
 	n.ResetError()
 
 	// Reset the done flag
@@ -1228,17 +1230,7 @@ func objectAsConfig(obj any) (map[string]any, error) {
 	return config, nil
 }
 
-// retriedByPolicy reports whether the step's retry policy runs the step again
-// after an attempt of the step failed, in this process or, for a retry that the
-// parent of the run schedules, in an earlier one.
-func (n *Node) retriedByPolicy() bool {
-	return n.resumesRetry || !n.State().RetriedAt.IsZero()
-}
-
 func (n *Node) configureSubDAGExecutor(cmd executor.Executor, runParams []executor.RunParams) error {
-	for i := range runParams {
-		runParams[i].Retried = n.retriedByPolicy()
-	}
 	if n.Step().Parallel == nil {
 		dagExecutor, ok := cmd.(executor.DAGExecutor)
 		if !ok {
@@ -1295,21 +1287,10 @@ func resolveStepCommandArgs(ctx context.Context, step ir.Step) (ir.Step, error) 
 			return ir.Step{}, err
 		}
 		field := cmnvalue.ShellCommandField("with.prompt_files", registry.CommandResolution(ctx, step))
-		if step.AgentRun != nil {
-			field = cmnvalue.WorkflowField("with.prompt_files")
-		}
 		if err := validateHarnessPromptDependencies(ctx, GetEnv(ctx), field, prompt); err != nil {
 			return ir.Step{}, err
 		}
-		if step.AgentRun != nil {
-			// The prompt of an agent.run step is a template that its
-			// executor resolves, with no command substitution.
-			run := *step.AgentRun
-			run.Prompt = prompt
-			step.AgentRun = &run
-		} else {
-			step.Commands = []ir.CommandEntry{{CmdWithArgs: prompt}}
-		}
+		step.Commands = []ir.CommandEntry{{CmdWithArgs: prompt}}
 		step.HarnessPromptFiles = nil
 	}
 	// Explicit jq arguments keep filter source literal; config values resolve separately.
@@ -2022,7 +2003,11 @@ func (n *Node) setupRetryPolicy(ctx context.Context) error {
 			return fmt.Errorf("failed to substitute retry interval %q: %w", step.RetryPolicy.IntervalSecStr, err)
 		}
 
-		interval = time.Duration(v) * time.Second
+		interval, err = ir.DurationFromSeconds(int64(v))
+		if err != nil {
+			// The resolved number can come from a secret. Name only the expression.
+			return fmt.Errorf("invalid retry interval %q: %w", step.RetryPolicy.IntervalSecStr, err)
+		}
 	}
 
 	n.retryPolicy = RetryPolicy{

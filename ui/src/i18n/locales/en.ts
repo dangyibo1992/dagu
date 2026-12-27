@@ -4,12 +4,13 @@
 import { backfillMessages } from '@/features/backfills/messages';
 import { addWorkerMessages } from '@/features/workers/add-worker/messages';
 import { mcpClientMessages } from '@/features/mcp-clients/messages';
+import { feishuMessages } from '@/pages/notifications/feishuMessages';
 import { workspaceMessages } from '@/features/workflow-workspace/messages';
 import { connectionMessages } from '@/pages/connections/messages';
 import { libraryMessages } from '@/pages/library/messages';
 import { skillMessages } from '@/pages/skills/messages';
 import { gitSyncMessages } from '@/pages/git-sync/messages';
-import { namespaceMessages } from '@/pages/namespaces/messages';
+import { projectMessages } from '@/pages/projects/messages';
 import { inventoryMessages } from '@/pages/nodes/inventories/messages';
 import { nodeTestMessages, workerNodeMessages } from '@/pages/nodes/messages';
 import { workerAdminMessages } from '@/features/workers/messages';
@@ -21,12 +22,10 @@ export const baseEnglish = {
   'License status unavailable': 'License status unavailable',
   Community: 'Community',
   Licensed: 'Licensed',
-  Trial: 'Trial',
   'Expires today': 'Expires today',
   'Ask your administrator to manage the license and available features.':
     'Ask your administrator to manage the license and available features.',
   'Manage license': 'Manage license',
-  'Start free trial': 'Start free trial',
   'View plans': 'View plans',
   'Renew license': 'Renew license',
   'Activate a key': 'Activate a key',
@@ -75,8 +74,8 @@ export const baseEnglish = {
     'Only admins can change or test local command channels.',
   'This server does not run local commands. Enable permissions.write_dags and permissions.run_dags to deliver to this channel.':
     'This server does not run local commands. Enable permissions.write_dags and permissions.run_dags to deliver to this channel.',
-  'Set the rules of the selected namespace.':
-    'Set the rules of the selected namespace.',
+  'Set the rules of the selected project.':
+    'Set the rules of the selected project.',
   'Set Global defaults and workspace overrides.':
     'Set Global defaults and workspace overrides.',
   'Manage Slack, email, webhook, Telegram, and local command destinations.':
@@ -158,7 +157,7 @@ export const baseEnglish = {
     'One rule per channel. Select multiple events for each destination.',
   'All changes saved': 'All changes saved',
   'Rules take effect after saving.': 'Rules take effect after saving.',
-  'Namespace rules saved': 'Namespace rules saved',
+  'Project rules saved': 'Project rules saved',
   'Global rules saved': 'Global rules saved',
   'Workspace rules saved': 'Workspace rules saved',
   'Workspace now inherits Global rules': 'Workspace now inherits Global rules',
@@ -321,8 +320,6 @@ export const baseEnglish = {
   Apply: 'Apply',
   Approval: 'Approval',
   Approve: 'Approve',
-  'Approve: {step}': 'Approve: {step}',
-  'Approving...': 'Approving...',
   'Approved by:': 'Approved by:',
   'Are you sure you want to': 'Are you sure you want to',
   'Are you sure you want to delete': 'Are you sure you want to delete',
@@ -481,8 +478,8 @@ export const baseEnglish = {
   Connection: 'Connection',
   'Connection disabled': 'Connection disabled',
   Connections: 'Connections',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    'Connections are configured once, then selected by namespace or workflow incident routing.',
+  'Connections are configured once, then selected by project or workflow incident routing.':
+    'Connections are configured once, then selected by project or workflow incident routing.',
   'Connections are configured once, then selected by Global, workspace, or workflow incident routing.':
     'Connections are configured once, then selected by Global, workspace, or workflow incident routing.',
   'console.dagu.sh': 'console.dagu.sh',
@@ -497,15 +494,14 @@ export const baseEnglish = {
   'Copy message': 'Copy message',
   'Copy URL': 'Copy URL',
   'Copy value': 'Copy value',
-  'Copy value for {name}': 'Copy value for {name}',
   'Copy YAML': 'Copy YAML',
   'Correlation ID': 'Correlation ID',
   'CPU Usage': 'CPU Usage',
   Create: 'Create',
   'Create a channel before adding notification routes.':
     'Create a channel before adding notification routes.',
-  'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then namespace.':
-    'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then namespace.',
+  'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then project.':
+    'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then project.',
   'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then workspace, then Global.':
     'Create a workflow override only when this workflow needs different events or destinations. The effective order is workflow, then workspace, then Global.',
   'Create an incoming-webhook Workflow in Teams, select its destination, save it, and copy the generated URL. Dagu sends the compatible MessageCard format automatically.':
@@ -672,7 +668,6 @@ export const baseEnglish = {
     'Double-click: Navigate to sub dagRun',
   Download: 'Download',
   'Download full log': 'Download full log',
-  'Could not request download': 'Could not request download',
   'Downstream steps keep their current status.':
     'Downstream steps keep their current status.',
   'Due now': 'Due now',
@@ -693,8 +688,8 @@ export const baseEnglish = {
   'Edit workflow': 'Edit workflow',
   Edited: 'Edited',
   'Effective Inherited Routes': 'Effective Inherited Routes',
-  'Effective order is workflow, then namespace.':
-    'Effective order is workflow, then namespace.',
+  'Effective order is workflow, then project.':
+    'Effective order is workflow, then project.',
   'Effective order is workflow, workspace, then Global.':
     'Effective order is workflow, workspace, then Global.',
   'Eligible steps execute and replace their materializations only after success.':
@@ -719,10 +714,7 @@ export const baseEnglish = {
     'Enter a path for the new Wiki page. Use / for directories.',
   'Enter a search term and press Enter or click Search':
     'Enter a search term and press Enter or click Search',
-  'Enter {field}': 'Enter {field}',
   'Enter a custom run ID': 'Enter a custom run ID',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from':
-    'Enter your license or trial key to activate Dagu features. You can obtain a key from',
   'Enter: Confirm': 'Enter: Confirm',
   'Enter: select': 'Enter: select',
   entries: 'entries',
@@ -752,8 +744,6 @@ export const baseEnglish = {
   Examples: 'Examples',
   'Execute permission is required to answer or restart this session.':
     'Execute permission is required to answer or restart this session.',
-  'Execute permission is required to act on this approval.':
-    'Execute permission is required to act on this approval.',
   'Execute permission is required to complete this task.':
     'Execute permission is required to complete this task.',
   Execution: 'Execution',
@@ -777,9 +767,8 @@ export const baseEnglish = {
   failed: 'failed',
   Failed: 'Failed',
   'Failed audit entries': 'Failed audit entries',
-  'Failed to approve step': 'Failed to approve step',
-  'Failed to reject the run': 'Failed to reject the run',
-  'Failed to retry step': 'Failed to retry step',
+  'Failed to complete the human task.': 'Failed to complete the human task.',
+  'Failed to push back the human task.': 'Failed to push back the human task.',
   'Failed to load DAG run details': 'Failed to load DAG run details',
   'Failed to load DAG spec:': 'Failed to load DAG spec:',
   'Failed to load data': 'Failed to load data',
@@ -833,14 +822,14 @@ export const baseEnglish = {
   'Generate HMAC': 'Generate HMAC',
   'Git Sync': 'Git Sync',
   Global: 'Global',
-  '{namespace} namespace defaults inherited by its workflows':
-    '{namespace} namespace defaults inherited by its workflows',
-  'Choose where the {namespace} namespace sends workflow updates, and when.':
-    'Choose where the {namespace} namespace sends workflow updates, and when.',
-  'Manage the environment profiles and secret references that runs in the {namespace} namespace use.':
-    'Manage the environment profiles and secret references that runs in the {namespace} namespace use.',
-  'The secret ref belongs to namespace {namespace}.':
-    'The secret ref belongs to namespace {namespace}.',
+  '{project} project defaults inherited by its workflows':
+    '{project} project defaults inherited by its workflows',
+  'Choose where the {project} project sends workflow updates, and when.':
+    'Choose where the {project} project sends workflow updates, and when.',
+  'Manage the environment profiles and secret references that runs in the {project} project use.':
+    'Manage the environment profiles and secret references that runs in the {project} project use.',
+  'The secret ref belongs to project {project}.':
+    'The secret ref belongs to project {project}.',
   'Global defaults inherited by all workflows':
     'Global defaults inherited by all workflows',
   'Global rules apply by default. Workspace and workflow settings override them only when configured.':
@@ -913,8 +902,6 @@ export const baseEnglish = {
   'in:': 'in:',
   Inactive: 'Inactive',
   'Incident Connections': 'Incident Connections',
-  'Incident connections and routing require an active Dagu license or trial. Visit the':
-    'Incident connections and routing require an active Dagu license or trial. Visit the',
   'Incident Routing': 'Incident Routing',
   'Incident routing mode': 'Incident routing mode',
   Incidents: 'Incidents',
@@ -957,7 +944,6 @@ export const baseEnglish = {
   'Last Used': 'Last Used',
   License: 'License',
   'License key': 'License key',
-  'license or trial': 'license or trial',
   'License Required': 'License Required',
   lines: 'lines',
   'Linking to this DAG': 'Linking to this DAG',
@@ -1145,7 +1131,7 @@ export const baseEnglish = {
   'No path information available': 'No path information available',
   'No profile': 'No profile',
   'No profiles found.': 'No profiles found.',
-  'No namespace roles': 'No namespace roles',
+  'No project roles': 'No project roles',
   'No workspace roles': 'No workspace roles',
   'No queued items in this queue.': 'No queued items in this queue.',
   'No remote nodes configured': 'No remote nodes configured',
@@ -1216,7 +1202,7 @@ export const baseEnglish = {
   'No workers connected': 'No workers connected',
   'Version not reported': 'Version not reported',
   'older than the server': 'older than the server',
-  'gets only default-namespace runs': 'gets only default-namespace runs',
+  'gets only default-project runs': 'gets only default-project runs',
   'newer than the server': 'newer than the server',
   '{count} worker runs an older Dagu version than the server.':
     '{count} worker runs an older Dagu version than the server.',
@@ -1351,7 +1337,6 @@ export const baseEnglish = {
   'Lifecycle handlers': 'Lifecycle handlers',
   'Copy run ID': 'Copy run ID',
   'Run ID copied to clipboard': 'Run ID copied to clipboard',
-  'Please fill in all required fields': 'Please fill in all required fields',
   'Please check the following errors:': 'Please check the following errors:',
   pollers: 'pollers',
   Port: 'Port',
@@ -1429,7 +1414,6 @@ export const baseEnglish = {
   rejected: 'rejected',
   Rejected: 'Rejected',
   'Rejected by:': 'Rejected by:',
-  'Rejecting...': 'Rejecting...',
   'Rejection reason (optional)': 'Rejection reason (optional)',
   'Relative path without .md extension. Use / for directories.':
     'Relative path without .md extension. Use / for directories.',
@@ -1546,15 +1530,15 @@ export const baseEnglish = {
     '{name} was added but is not connected yet.',
   'Only a manager of this workspace adds or reconnects connections.':
     'Only a manager of this workspace adds or reconnects connections.',
-  'Only a manager of this namespace adds or reconnects connections.':
-    'Only a manager of this namespace adds or reconnects connections.',
+  'Only a manager of this project adds or reconnects connections.':
+    'Only a manager of this project adds or reconnects connections.',
   "Couldn't load the connections.": "Couldn't load the connections.",
   'Edit the other fields in YAML': 'Edit the other fields in YAML',
-  'Namespace default ({name})': 'Namespace default ({name})',
+  'Project default ({name})': 'Project default ({name})',
   "The CLI's own sign-in": "The CLI's own sign-in",
   "No connection: the step's provider settings":
     "No connection: the step's provider settings",
-  'Namespace default model ({model})': 'Namespace default model ({model})',
+  'Project default model ({model})': 'Project default model ({model})',
   'Choose a model': 'Choose a model',
   'Search models': 'Search models',
   'No matching models': 'No matching models',
@@ -1716,8 +1700,8 @@ export const baseEnglish = {
   'No error recorded': 'No error recorded',
   'Run of {time}': 'Run of {time}',
   'Backfill {id}': 'Backfill {id}',
-  'This run belongs to namespace {namespace}':
-    'This run belongs to namespace {namespace}',
+  'This run belongs to project {project}':
+    'This run belongs to project {project}',
   Slot: 'Slot',
   'the latest fire': 'the latest fire',
   'from the clock': 'from the clock',
@@ -1857,8 +1841,8 @@ export const baseEnglish = {
   'Remove incident connection': 'Remove incident connection',
   'Remove the license from this machine and return to community mode.':
     'Remove the license from this machine and return to community mode.',
-  'Remove this workflow override and inherit the namespace notification rules?':
-    'Remove this workflow override and inherit the namespace notification rules?',
+  'Remove this workflow override and inherit the project notification rules?':
+    'Remove this workflow override and inherit the project notification rules?',
   'Remove this workflow override and inherit workspace or Global notification rules?':
     'Remove this workflow override and inherit workspace or Global notification rules?',
   Rename: 'Rename',
@@ -1889,8 +1873,6 @@ export const baseEnglish = {
   'Resize step details': 'Resize step details',
   'Maximize panel': 'Maximize panel',
   'Restore panel': 'Restore panel',
-  'Full screen': 'Full screen',
-  'Exit full screen': 'Exit full screen',
   'Resize sub-run view': 'Resize sub-run view',
   'Resize workflow view': 'Resize workflow view',
   'Cmd/Ctrl+Click for new tab': 'Cmd/Ctrl+Click for new tab',
@@ -1941,7 +1923,6 @@ export const baseEnglish = {
   'Retry scope': 'Retry scope',
   'Retry selected': 'Retry selected',
   'Retry step': 'Retry step',
-  'Retry: {step}': 'Retry: {step}',
   'Retry this step?': 'Retry this step?',
   'Retry unavailable while the DAG run is running.':
     'Retry unavailable while the DAG run is running.',
@@ -2252,13 +2233,11 @@ export const baseEnglish = {
     'This workflow is not in the selected workspace.',
   'This workflow override has no destinations. Inherited rules are not used while the override exists.':
     'This workflow override has no destinations. Inherited rules are not used while the override exists.',
-  'This workflow override replaces the namespace rules for future runs. Send test verifies delivery now.':
-    'This workflow override replaces the namespace rules for future runs. Send test verifies delivery now.',
+  'This workflow override replaces the project rules for future runs. Send test verifies delivery now.':
+    'This workflow override replaces the project rules for future runs. Send test verifies delivery now.',
   'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.':
     'This workflow override replaces workspace and Global rules for future runs. Send test verifies delivery now.',
   'This DAG uses': 'This DAG uses',
-  'This feature requires an active Dagu license or trial. Visit the':
-    'This feature requires an active Dagu license or trial. Visit the',
   'This file can’t be rendered inline. Download it to inspect the contents.':
     'This file can’t be rendered inline. Download it to inspect the contents.',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
@@ -2272,10 +2251,6 @@ export const baseEnglish = {
     'This scope uses the next configured parent route.',
   'This starts a new conversation and retries this step with its original prompt. The previous conversation is retained until this DAG run is deleted. Files already changed in the workspace are not reverted.':
     'This starts a new conversation and retries this step with its original prompt. The previous conversation is retained until this DAG run is deleted. Files already changed in the workspace are not reverted.',
-  'Runs this step again, then waits for approval again.':
-    'Runs this step again, then waits for approval again.',
-  'Runs {step} and every step that depends on it again, then waits for approval again.':
-    'Runs {step} and every step that depends on it again, then waits for approval again.',
   'This step and all downstream steps': 'This step and all downstream steps',
   'This step only': 'This step only',
   'This webhook currently accepts the existing token only. HMAC signing is off until you enable it.':
@@ -2378,8 +2353,6 @@ export const baseEnglish = {
   'View artifacts': 'View artifacts',
   'View DAG': 'View DAG',
   'View workflow definition': 'View workflow definition',
-  'View license status and activate a Dagu license or trial key.':
-    'View license status and activate a Dagu license or trial key.',
   'View mode': 'View mode',
   'View raw': 'View raw',
   'Upgrade guide': 'Upgrade guide',
@@ -2605,7 +2578,7 @@ export const baseEnglish = {
   '{title} column': '{title} column',
   '{workspace} overrides layered on top of global defaults':
     '{workspace} overrides layered on top of global defaults',
-  '{namespace} namespace': '{namespace} namespace',
+  '{project} project': '{project} project',
   '{workspace} workspace': '{workspace} workspace',
   '{workspace} override': '{workspace} override',
   'Actions for {name}': 'Actions for {name}',
@@ -2670,7 +2643,7 @@ export const baseEnglish = {
   'Reschedule {count} Run': 'Reschedule {count} Run',
   'Reschedule {count} Runs': 'Reschedule {count} Runs',
   'Reset Password for {username}': 'Reset Password for {username}',
-  'May resolve during a run ({count})': 'May resolve during a run ({count})',
+  'Resolved during a run ({count})': 'Resolved during a run ({count})',
   'Retry {count} Run': 'Retry {count} Run',
   'Retry {count} Runs': 'Retry {count} Runs',
   'Reuse previous output for {step}': 'Reuse previous output for {step}',
@@ -2683,10 +2656,6 @@ export const baseEnglish = {
   'Step references its own output': 'Step references its own output',
   'Sibling Properties ({count})': 'Sibling Properties ({count})',
   'Step id does not exist': 'Step id does not exist',
-  'Step property does not exist': 'Step property does not exist',
-  'Param is not declared': 'Param is not declared',
-  'Step does not depend on the referenced step':
-    'Step does not depend on the referenced step',
   'Supporting files': 'Supporting files',
   'A2A publishing file': 'A2A publishing file',
   'A2A publishing files': 'A2A publishing files',
@@ -2783,7 +2752,6 @@ export const baseEnglish = {
     'Your Dagu {license} {expiry}! Please {action} to keep licensed features.',
   'Your Dagu {license} {expiry}. Please {action}.':
     'Your Dagu {license} {expiry}. Please {action}.',
-  trial: 'trial',
   license: 'license',
   upgrade: 'upgrade',
   renew: 'renew',
@@ -2813,8 +2781,6 @@ export const baseEnglish = {
   'Page {current} of {total}': 'Page {current} of {total}',
   'Discard local changes to {item}? This cannot be undone.':
     'Discard local changes to {item}? This cannot be undone.',
-  'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.':
-    'Enter your license or trial key to activate Dagu features. You can obtain a key from {console}.',
   'from {scope}': 'from {scope}',
   'send to {channel}': 'send to {channel}',
   'Searching {type}...': 'Searching {type}...',
@@ -2847,7 +2813,7 @@ export const baseEnglish = {
   'Retrying steps': 'Retrying steps',
   'Failed steps': 'Failed steps',
   'Partial Success': 'Partial Success',
-  '{namespace} namespace rules': '{namespace} namespace rules',
+  '{project} project rules': '{project} project rules',
   'Global rules': 'Global rules',
   '{workspace} workspace rules': '{workspace} workspace rules',
   'No events': 'No events',
@@ -3033,14 +2999,8 @@ export const baseEnglish = {
   'Off: MCP calls are refused': 'Off: MCP calls are refused',
   'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
     'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.',
-  'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    'Required for remote MCP. 14 days, no card needed. Also includes SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.',
-  '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.':
-    '14 days, no card needed. Includes remote MCP, SSO, RBAC, audit logs, incident routing, and CPU, memory, and disk monitoring.',
   'Dagu version, OS, uptime, and service status':
     'Dagu version, OS, uptime, and service status',
-  'CPU, memory, and disk use, on a paid plan or trial':
-    'CPU, memory, and disk use, on a paid plan or trial',
   'DAG and step names, run IDs, status, triggers, and times':
     'DAG and step names, run IDs, status, triggers, and times',
   'Queues, next scheduled runs, and workers':
@@ -3074,8 +3034,6 @@ export const baseEnglish = {
     'Email, Slack, Teams, PagerDuty, and webhooks',
   "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
     "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.",
-  "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.":
-    "A paid plan or a trial adds alerts when a scheduled run doesn't start or runs too long, and shows all your servers in one place.",
   'Health, run status, and error messages':
     'Health, run status, and error messages',
   'Not now': 'Not now',
@@ -3135,7 +3093,6 @@ export const baseEnglish = {
   'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
     'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.',
   'Connect for free': 'Connect for free',
-  'Connect and start trial': 'Connect and start trial',
   'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
     'Dagu Console stops monitoring this server, and its free slot becomes available to another server.',
   'Public URL': 'Public URL',
@@ -3197,6 +3154,7 @@ export const baseEnglish = {
   runs: 'runs',
   'In progress': 'In progress',
   'Up next': 'Up next',
+  upcoming: 'upcoming',
   Fit: 'Fit',
   '24h': '24h',
   'Open Executions': 'Open Executions',
@@ -3250,37 +3208,6 @@ export const baseEnglish = {
   '{count} more sub-runs are waiting': '{count} more sub-runs are waiting',
   'Action required': 'Action required',
   'An agent is waiting for an answer.': 'An agent is waiting for an answer.',
-  Send: 'Send',
-  'Message to {step}': 'Message to {step}',
-  'The chat has ended.': 'The chat has ended.',
-  'Continue to {step}': 'Continue to {step}',
-  Continue: 'Continue',
-  'Finish chat': 'Finish chat',
-  'Ask for a change': 'Ask for a change',
-  'Back to chat': 'Back to chat',
-  'Back to approval': 'Back to approval',
-  'You cannot come back to the chat after this.': 'You cannot come back to the chat after this.',
-  'The chat goes on with your message.': 'The chat goes on with your message.',
-  'Finish without answering': 'Finish without answering',
-  'The last reply is the result of this step.': 'The last reply is the result of this step.',
-  'The last reply becomes {output}.': 'The last reply becomes {output}.',
-  'You can send the next message after the reply.': 'You can send the next message after the reply.',
-  'The agent continues after your answer.': 'The agent continues after your answer.',
-  'Answer the question': 'Answer the question',
-  'Or ask for a change': 'Or ask for a change',
-  'Working on the reply': 'Working on the reply',
-  'Step prompt': 'Step prompt',
-  'System prompt': 'System prompt',
-  'Tool result': 'Tool result',
-  '{count} tokens': '{count} tokens',
-  '{step} continues the conversation': '{step} continues the conversation',
-  '{step} is waiting for your reply.': '{step} is waiting for your reply.',
-  'Chat: {step}': 'Chat: {step}',
-  Reply: 'Reply',
-  'Failed to send the message': 'Failed to send the message',
-  'Failed to end the chat': 'Failed to end the chat',
-  'Execute permission is required to chat with this step.':
-    'Execute permission is required to chat with this step.',
   'Queue wait': 'Queue wait',
   Manual: 'Manual',
   'Sub-DAG': 'Sub-DAG',
@@ -3334,7 +3261,6 @@ export const baseEnglish = {
   'Notification channel': 'Notification channel',
   'Local MCP': 'Local MCP',
   'Free for one server': 'Free for one server',
-  'Paid plan or trial': 'Paid plan or trial',
   'Watches this server from outside: alerts when it goes down or a workflow fails.':
     'Watches this server from outside: alerts when it goes down or a workflow fails.',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
@@ -3376,22 +3302,12 @@ export const baseEnglish = {
     'Then run /mcp in Claude Code to sign in.',
   'Other clients and connections in Dagu Cloud':
     'Other clients and connections in Dagu Cloud',
-  'Included in your trial until {date}. Choose a plan to keep MCP clients working.':
-    'Included in your trial until {date}. Choose a plan to keep MCP clients working.',
   'Use this server from Claude, ChatGPT, and other MCP clients':
     'Use this server from Claude, ChatGPT, and other MCP clients',
-  'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.':
-    'Included in your trial. Turn on remote MCP, then add the MCP URL to your client.',
   'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
     'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.',
-  'Needs a paid plan or a trial. No card needed for the 14-day free trial.':
-    'Needs a paid plan or a trial. No card needed for the 14-day free trial.',
   'Turn on remote MCP, then add the MCP URL to your client.':
     'Turn on remote MCP, then add the MCP URL to your client.',
-  'MCP calls need a paid plan or a trial':
-    'MCP calls need a paid plan or a trial',
-  'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.':
-    'Dagu Cloud refuses calls to this server until its workspace has one. No card needed for the 14-day free trial.',
   'Choose the remote MCP role': 'Choose the remote MCP role',
   'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
     'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.',
@@ -3617,8 +3533,8 @@ export const baseEnglish = {
     'A service account holds at most 10 keys. Delete one of its keys to create another.',
   'An API key with this name already exists.':
     'An API key with this name already exists.',
-  'Only an admin can give a service account a server-wide role, a workspace grant, or a grant on a namespace you do not manage.':
-    'Only an admin can give a service account a server-wide role, a workspace grant, or a grant on a namespace you do not manage.',
+  'Only an admin can give a service account a server-wide role, a workspace grant, or a grant on a project you do not manage.':
+    'Only an admin can give a service account a server-wide role, a workspace grant, or a grant on a project you do not manage.',
   'The request failed.': 'The request failed.',
   'Edit service account': 'Edit service account',
   'Create service account': 'Create service account',
@@ -3661,6 +3577,12 @@ export const baseEnglish = {
     "No answer came when setting the old key's expiry, so it may or may not expire. Check the old key, and delete it once the new key is in use.",
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.',
+  'Workflow README': 'Workflow README',
+  'Loading the workflow README...': 'Loading the workflow README...',
+  'No README.md next to this workflow.': 'No README.md next to this workflow.',
+  'You do not have permission to read this workflow README.':
+    'You do not have permission to read this workflow README.',
+  'Failed to load the workflow README.': 'Failed to load the workflow README.',
 } as const;
 
 export type BaseStaticMessage = keyof typeof baseEnglish;
@@ -3668,6 +3590,7 @@ export type BaseStaticMessage = keyof typeof baseEnglish;
 // Base entries are listed last: an existing translation always wins over a
 // workspace module entry with the same key.
 export const english = {
+  ...feishuMessages['en'],
   ...workspaceMessages.en,
   ...backfillMessages.en,
   ...addWorkerMessages.en,
@@ -3677,7 +3600,7 @@ export const english = {
   ...workerAdminMessages.en,
   ...inventoryMessages.en,
   ...connectionMessages.en,
-  ...namespaceMessages.en,
+  ...projectMessages.en,
   ...libraryMessages.en,
   ...skillMessages.en,
   ...gitSyncMessages.en,

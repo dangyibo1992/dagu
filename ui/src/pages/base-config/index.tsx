@@ -9,9 +9,9 @@ import DAGEditorWithDocs from '@/features/dags/components/dag-editor/DAGEditorWi
 import { useClient, useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
 import { useHoldUnsavedEdits } from '@/lib/unsavedEdits';
-import { useNamespaceSwitchGuard } from '@/components/namespace/useNamespaceSwitchGuard';
+import { useProjectSwitchGuard } from '@/components/project/useProjectSwitchGuard';
 import { workspaceNameForSelection } from '@/lib/workspace';
-import { useNamespaceLabel } from '@/contexts/NamespaceContext';
+import { useProjectLabel } from '@/contexts/ProjectContext';
 import { AppBarContext } from '../../contexts/AppBarContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { I18nText } from '@/i18n/I18nText';
@@ -40,7 +40,7 @@ function BaseConfigPage(): React.ReactNode {
   const [globalDirty, setGlobalDirty] = React.useState(false);
   const [workspaceDirty, setWorkspaceDirty] = React.useState(false);
   useHoldUnsavedEdits(globalDirty || workspaceDirty);
-  const switchGuard = useNamespaceSwitchGuard(globalDirty || workspaceDirty);
+  const switchGuard = useProjectSwitchGuard(globalDirty || workspaceDirty);
   const saveHandlerRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -130,13 +130,13 @@ function BaseConfigPage(): React.ReactNode {
     activeScope === 'workspace'
       ? `inmemory://dagu/base-config.workspace.${selectedWorkspace}.yaml`
       : 'inmemory://dagu/base-config.global.yaml';
-  // While namespaces are on, the page edits the selected namespace's base config.
-  const namespaceLabel = useNamespaceLabel();
+  // While projects are on, the page edits the selected project's base config.
+  const projectLabel = useProjectLabel();
   const activeLabel =
     activeScope === 'workspace'
       ? `${selectedWorkspace} Workspace`
-      : namespaceLabel
-        ? `${namespaceLabel} namespace`
+      : projectLabel
+        ? `${projectLabel} project`
         : 'Global';
 
   const handleChange = useCallback(
@@ -264,10 +264,10 @@ function BaseConfigPage(): React.ReactNode {
               text="{workspace} overrides layered on top of global defaults"
               values={{ workspace: selectedWorkspace ?? '' }}
             />
-          ) : namespaceLabel ? (
+          ) : projectLabel ? (
             <I18nText
-              text="{namespace} namespace defaults inherited by its workflows"
-              values={{ namespace: namespaceLabel }}
+              text="{project} project defaults inherited by its workflows"
+              values={{ project: projectLabel }}
             />
           ) : (
             <I18nText text={'Global defaults inherited by all workflows'} />

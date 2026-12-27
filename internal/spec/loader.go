@@ -973,18 +973,7 @@ func mergeBaseDefinitionData(base *baseDefinition, override *baseConfigSource) (
 	}, nil
 }
 
-// mergeDefinitionMaps merges the raw base config override over base. Maps
-// merge key by key, but for the few keys whose values belong together.
 func mergeDefinitionMaps(base, override map[string]any) (map[string]any, error) {
-	merged, err := mergeDefinitionValues(base, override)
-	if err != nil {
-		return nil, err
-	}
-	replaceMergedIdentities(merged, override)
-	return merged, nil
-}
-
-func mergeDefinitionValues(base, override map[string]any) (map[string]any, error) {
 	merged := cloneMap(base)
 	if merged == nil {
 		merged = make(map[string]any, len(override))
@@ -1016,7 +1005,7 @@ func mergeDefinitionValues(base, override map[string]any) (map[string]any, error
 			continue
 		}
 		if ok && baseIsMap && overrideIsMap {
-			mergedNested, err := mergeDefinitionValues(baseMap, overrideMap)
+			mergedNested, err := mergeDefinitionMaps(baseMap, overrideMap)
 			if err != nil {
 				return nil, err
 			}

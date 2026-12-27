@@ -31,7 +31,6 @@ const baseFacts: RunViewFacts = {
   waitingApprovals: 0,
   hasHumanTaskWork: false,
   humanTasksWaiting: 0,
-  chatsWaiting: 0,
   hasArtifacts: false,
 };
 
@@ -150,20 +149,6 @@ describe('runViewFacts', () => {
     }
   );
 
-  it('finds a chat step of any action', () => {
-    const f = runViewFacts(
-      run({
-        nodes: [
-          node({
-            step: { chat: true, executorConfig: { type: 'harness' } } as never,
-          }),
-        ],
-      }),
-      { artifactEnabled: false }
-    );
-    expect(visibleRunTabs(f)).toContain('chat');
-  });
-
   it('finds no chat steps for a command executor', () => {
     const f = runViewFacts(
       run({
@@ -246,12 +231,6 @@ describe('autoRunTab', () => {
     expect(
       autoRunTab({ ...all, agentWaiting: 0, hasHumanTaskWork: false })
     ).toBe('approval');
-  });
-
-  it('opens the chat of a chat step that waits for a message', () => {
-    expect(autoRunTab(facts({ hasChatSteps: true, chatsWaiting: 1 }))).toBe(
-      'chat'
-    );
   });
 
   it('does not pick agent for a session that does not wait', () => {

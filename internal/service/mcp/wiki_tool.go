@@ -153,7 +153,7 @@ func (svc *Service) searchWikiPages(
 
 	items := make([]map[string]any, 0, len(data.Results))
 	for _, item := range data.Results {
-		itemSpace, path := space.address(item.Workspace, item.Namespace, item.Id)
+		itemSpace, path := space.address(item.Workspace, item.Project, item.Id)
 		entry := map[string]any{
 			"id":             item.Id,
 			"title":          item.Title,
@@ -185,17 +185,17 @@ func (svc *Service) searchWikiPages(
 }
 
 // wikiSpace is the part of the wiki a call addresses. Its name is the first
-// segment of the wiki URIs: a workspace while namespaces are off, and a
-// namespace while they are on, where the call's context addresses the namespace
+// segment of the wiki URIs: a workspace while projects are off, and a
+// project while they are on, where the call's context addresses the project
 // and no workspace narrows its wiki.
 type wikiSpace struct {
-	name      string
-	namespace bool
+	name    string
+	project bool
 }
 
 // workspaceParam returns the workspace parameter of the wiki API calls.
 func (s wikiSpace) workspaceParam() *daguapi.Workspace {
-	if s.namespace {
+	if s.project {
 		return nil
 	}
 	return wikiWorkspaceParam(s.name)
@@ -203,7 +203,7 @@ func (s wikiSpace) workspaceParam() *daguapi.Workspace {
 
 // collectionURI returns the URI of the pages of s.
 func (s wikiSpace) collectionURI() string {
-	if s.namespace {
+	if s.project {
 		return readResourceWikiCollectionURI + "/" + pathEscape(s.name)
 	}
 	return wikiCollectionURI(s.name)
@@ -212,30 +212,30 @@ func (s wikiSpace) collectionURI() string {
 // pageURI returns the URI of the page at path in the space called name, a
 // space of the kind of s.
 func (s wikiSpace) pageURI(name, path string) string {
-	if s.namespace {
+	if s.project {
 		return readResourceWikiCollectionURI + "/" + pathEscape(name) + "/" + pathEscape(path)
 	}
 	return wikiPageURI(name, path)
 }
 
 // address returns the URI segment and page path of a page the API reports
-// with workspace, namespace, and id. A search of every namespace names each
-// page's namespace.
-func (s wikiSpace) address(workspace, namespace *string, id string) (string, string) {
-	if !s.namespace {
+// with workspace, project, and id. A search of every project names each
+// page's project.
+func (s wikiSpace) address(workspace, project *string, id string) (string, string) {
+	if !s.project {
 		return addressableWikiPagePath(s.name, workspace, id)
 	}
-	if s.name == "" && namespace != nil && *namespace != "" {
-		return *namespace, id
+	if s.name == "" && project != nil && *project != "" {
+		return *project, id
 	}
 	return s.name, id
 }
 
-// annotate records in entry the workspace or namespace of a page addressed
+// annotate records in entry the workspace or project of a page addressed
 // in space name.
 func (s wikiSpace) annotate(entry map[string]any, workspace *string, name string) {
-	if s.namespace {
-		entry[fieldNamespace] = name
+	if s.project {
+		entry[fieldProject] = name
 		return
 	}
 	if workspace != nil {
@@ -291,7 +291,7 @@ func normalizeWikiPageTreeNode(node daguapi.WikiPageTreeNodeResponse, space wiki
 	if node.ModifiedAt != nil {
 		entry["modifiedAt"] = node.ModifiedAt
 	}
-	if node.Workspace != nil && !space.namespace {
+	if node.Workspace != nil && !space.project {
 		entry["workspace"] = *node.Workspace
 	}
 	if string(node.Type) == "file" {

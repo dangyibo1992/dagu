@@ -96,9 +96,6 @@ type NodeState struct {
 	// ExitCode is the exit code that the command exited with.
 	// It only makes sense when the node is a command executor.
 	ExitCode int
-	// ContinueOnMatched records whether the failed step matched the exit_code
-	// or output conditions of its continue_on. It is nil until that is decided.
-	ContinueOnMatched *bool
 	// Parallel contains the evaluated parallel execution state for the node.
 	// This is populated when a step has parallel configuration and tracks
 	// all the items that need to be executed in parallel.
@@ -244,7 +241,6 @@ func (d *Data) ResetError() {
 	d.inner.State.Error = nil
 	d.inner.State.Unsettled = false
 	d.inner.State.ExitCode = 0
-	d.inner.State.ContinueOnMatched = nil
 }
 
 func (d *Data) SetExecutorConfig(cfg ir.ExecutorConfig) {
@@ -910,16 +906,6 @@ func (d *Data) GetExitCode() int {
 	return d.inner.State.ExitCode
 }
 
-// cacheContinueOnDecision records decision for the current attempt and returns
-// it.
-func (d *Data) cacheContinueOnDecision(decision bool) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	d.inner.State.ContinueOnMatched = &decision
-	return decision
-}
-
 func (d *Data) SetExitCode(exitCode int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -984,14 +970,6 @@ func (d *Data) finishChatTurn() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.inner.State.Chat = nil
-}
-
-// endConversation records that the agent of an ask_user step ended its
-// conversation at at, with a turn that asked nothing.
-func (d *Data) endConversation(at time.Time) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.inner.State.Chat = &ir.NodeChat{EndedAt: stringutil.FormatTime(at)}
 }
 
 func (d *Data) MarkError(err error) {

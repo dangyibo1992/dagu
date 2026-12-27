@@ -33,9 +33,9 @@ func newMemoryIncidentStore(t *testing.T) (*store.IncidentStore, persis.Collecti
 	return s, providers
 }
 
-// Two namespaces' stores share the server's providers and keep their own
+// Two projects' stores share the server's providers and keep their own
 // policies and incident states.
-func TestIncidentStoreSharesProvidersAcrossNamespaces(t *testing.T) {
+func TestIncidentStoreSharesProvidersAcrossProjects(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	providers, err := store.NewIncidentProviderStore(
@@ -43,12 +43,12 @@ func TestIncidentStoreSharesProvidersAcrossNamespaces(t *testing.T) {
 		newTestEncryptor(t),
 	)
 	require.NoError(t, err)
-	newNamespaceStore := func() *store.IncidentStore {
+	newProjectStore := func() *store.IncidentStore {
 		s, err := store.NewIncidentStore(testutil.NewMemoryBackend().Collection(persis.CollectionIncidents), providers)
 		require.NoError(t, err)
 		return s
 	}
-	weather, billing := newNamespaceStore(), newNamespaceStore()
+	weather, billing := newProjectStore(), newProjectStore()
 
 	provider, err := incident.NormalizeProvider(&incident.Provider{
 		Name: "PagerDuty", Type: incident.ProviderPagerDuty, Enabled: true,

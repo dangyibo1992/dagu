@@ -17,7 +17,7 @@ import (
 	notificationservice "github.com/dagucloud/dagu/v2/internal/service/notification"
 )
 
-func newNotificationMonitor(cfg *config.Config, deps Dependencies, namespaceName string, displayName func() string) *chatbridge.NotificationMonitor {
+func newNotificationMonitor(cfg *config.Config, deps Dependencies, projectID, projectName string, displayName func() string) *chatbridge.NotificationMonitor {
 	if deps.NotificationStore == nil || deps.NotificationState == nil {
 		return nil
 	}
@@ -27,8 +27,9 @@ func newNotificationMonitor(cfg *config.Config, deps Dependencies, namespaceName
 	}
 	service := newNotificationService(cfg, deps.NotificationStore, deps.DAGRepository, deps.DAGRunRepository,
 		notificationservice.WithConnections(deps.NotificationConnections),
-		notificationservice.WithNamespace(namespaceName),
-		notificationservice.WithNamespaceDisplayName(displayName))
+		notificationservice.WithProject(projectName),
+		notificationservice.WithProjectID(projectID),
+		notificationservice.WithProjectDisplayName(displayName))
 	return chatbridge.NewNotificationMonitor(
 		deps.EventService,
 		deps.NotificationState,
@@ -48,7 +49,8 @@ func newNotificationService(
 ) *notificationservice.Service {
 	base := []notificationservice.Option{
 		notificationservice.WithPublicURL(cfg.Server.PublicURL),
-		notificationservice.WithNamespacesEnabled(cfg.NamespacesEnabled),
+		notificationservice.WithCardRuns(dagRunRepository),
+		notificationservice.WithProjectsEnabled(cfg.ProjectsEnabled),
 	}
 	// Command channels run shell commands, so they need the same server
 	// permissions as writing and running DAGs.
@@ -58,7 +60,7 @@ func newNotificationService(
 	return notificationservice.New(store, dagRepository, append(base, opts...)...)
 }
 
-func newIncidentMonitor(cfg *config.Config, deps Dependencies, namespaceID, namespaceName string) *chatbridge.NotificationMonitor {
+func newIncidentMonitor(cfg *config.Config, deps Dependencies, projectID, projectName string) *chatbridge.NotificationMonitor {
 	if deps.IncidentStore == nil || deps.IncidentState == nil {
 		return nil
 	}
@@ -76,8 +78,8 @@ func newIncidentMonitor(cfg *config.Config, deps Dependencies, namespaceID, name
 			return license.HasActiveLicense(checker)
 		}),
 		incidentservice.WithPublicURL(cfg.Server.PublicURL),
-		incidentservice.WithNamespacesEnabled(cfg.NamespacesEnabled),
-		incidentservice.WithNamespace(namespaceID, namespaceName),
+		incidentservice.WithProjectsEnabled(cfg.ProjectsEnabled),
+		incidentservice.WithProject(projectID, projectName),
 	)
 	monitorConfig := chatbridge.DefaultNotificationMonitorConfig()
 	monitorConfig.UrgentWindow = time.Second

@@ -30,10 +30,7 @@ func inferHarnessSkillTools(dag *ir.DAG) error {
 		if run := step.AgentRun; run != nil {
 			// A provider that agent.run does not drive gets the skills of
 			// the step in the working directory too (Spec 091 "Skills").
-			workDir := slices.ContainsFunc(run.Providers(), func(provider string) bool {
-				_, ok := agentcli.Resolve(provider, dag.Harnesses).Skills().(agentcli.SkillWorkDir)
-				return ok
-			})
+			_, workDir := agentcli.Resolve(run.Provider, dag.Harnesses).Skills().(agentcli.SkillWorkDir)
 			if workDir && run.CLI != nil {
 				declared := make([]ir.HarnessSkill, 0, len(run.CLI.Skills))
 				for _, entry := range run.CLI.Skills {

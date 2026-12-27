@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dagucloud/dagu/v2/internal/cmn/stringutil"
 	cmnvalue "github.com/dagucloud/dagu/v2/internal/cmn/value"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 )
@@ -213,7 +212,7 @@ func parseFromAI(raw any, path string) (ir.ToolParam, error) {
 // never the value.
 func unknownEntryKey(path, key string, known []string) error {
 	message := fmt.Sprintf("%s: unknown field %q.", path, key)
-	if field := stringutil.Closest(key, known); field != "" {
+	if field := closestKey(key, known); field != "" {
 		message += fmt.Sprintf(" Did you mean %q?", field)
 	}
 	return &ir.ValidationError{Field: path, Err: errors.New(message), Located: true}

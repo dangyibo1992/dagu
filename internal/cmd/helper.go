@@ -229,11 +229,11 @@ func boundStartSchedules(ctx *Context, dag *ir.DAG) []ir.Schedule {
 	return schedules
 }
 
-// restoreRunDAG restores a DAG of the addressed namespace from a previous run's
+// restoreRunDAG restores a DAG of the addressed project from a previous run's
 // status and YAML, as restoreDAGFromStatus does, with SMTP from the
-// namespace's base config.
+// project's base config.
 func (c *Context) restoreRunDAG(dag *ir.DAG, status *ir.DAGRunStatus) (*ir.DAG, error) {
-	return restoreDAGFromStatus(c.Context, dag, status, c.Persistence.DAGRunRepository, c.namespaceBaseConfigOptions())
+	return restoreDAGFromStatus(c.Context, dag, status, c.Persistence.DAGRunRepository, c.projectBaseConfigOptions())
 }
 
 // restoreDAGFromStatus restores a DAG from a previous run's status and YAML.
@@ -241,6 +241,9 @@ func (c *Context) restoreRunDAG(dag *ir.DAG, status *ir.DAGRunStatus) (*ir.DAG, 
 // from JSON serialization (env, params JSON, registryAuths, etc.). SMTP is
 // refreshed from the base config that baseOpts apply.
 func restoreDAGFromStatus(ctx context.Context, dag *ir.DAG, status *ir.DAGRunStatus, repository *persis.DAGRunRepository, baseOpts []spec.LoadOption) (*ir.DAG, error) {
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		return nil, err
+	}
 	dag, err := refreshRunBaseSMTP(ctx, dag, status, repository, baseOpts)
 	if err != nil {
 		return nil, err
@@ -323,7 +326,7 @@ func extractDAGName(ctx *Context, name string) (string, error) {
 }
 
 // loadDAGArg loads the DAG that arg names, by DAG name or by the path of its
-// file, with the addressed namespace's load options and then opts. Every
+// file, with the addressed project's load options and then opts. Every
 // command given a DAG loads it so, so each finds the file that dagu start
 // runs and gives it the name its runs are stored under.
 func (c *Context) loadDAGArg(arg string, opts ...spec.LoadOption) (*ir.DAG, error) {
@@ -331,13 +334,7 @@ func (c *Context) loadDAGArg(arg string, opts ...spec.LoadOption) (*ir.DAG, erro
 	if err != nil {
 		return nil, err
 	}
-	dag, err := spec.Load(c, target, append(c.namespaceLoadOptions(), opts...)...)
-	if err != nil {
-		if missing := c.dagNotFound(target); missing != nil {
-			return nil, missing
-		}
-	}
-	return dag, err
+	return spec.Load(c, target, append(c.projectLoadOptions(), opts...)...)
 }
 
 // localOSSubject returns the local OS account running the command as an actor

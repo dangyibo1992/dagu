@@ -34,8 +34,10 @@ import {
   ReusedSection,
   RunProgressSection,
   RunStatusSection,
+  RunVitals,
   TestRunNote,
 } from './RunDetailsParts';
+import { RunProvenance } from './RunProvenance';
 import { useWorkflowShare } from './useWorkflowShare';
 
 const PANEL_WIDTH = 384;
@@ -76,7 +78,16 @@ export function RunDetailsContent({
         }}
       />
       {showProgress && <RunProgressSection details={details} />}
+      <RunVitals
+        key={details.dagRunId}
+        details={details}
+        onStep={(step) => {
+          dock.openStep(step);
+          onClose?.();
+        }}
+      />
       <TestRunNote details={details} />
+      <RunProvenance details={details} />
       <ReusedSection
         details={details}
         onShowRun={(runId) => {

@@ -160,12 +160,6 @@ func (a *API) CreateConnection(ctx context.Context, request api.CreateConnection
 	if body == nil {
 		return nil, badConnectionRequest("Request body is required")
 	}
-	if connection.Provider(valueOf(body.Provider)).WorkloadIdentity() {
-		return a.createIdentity(ctx, ws, body)
-	}
-	if body.Identity != nil {
-		return nil, badConnectionRequest("identity is taken only with provider aws, gcp, azure, vault, or oidc")
-	}
 	if body.Grant != nil && *body.Grant == api.CreateConnectionRequestGrantStatic {
 		return a.createStatic(ctx, ws, body)
 	}
@@ -398,9 +392,6 @@ func (a *API) UpdateConnection(ctx context.Context, request api.UpdateConnection
 	if body == nil {
 		return nil, badConnectionRequest("Request body is required")
 	}
-	if body.Identity != nil && !conn.Provider.WorkloadIdentity() {
-		return nil, badConnectionRequest("identity is taken only for an identity connection")
-	}
 	if conn.Grant == connection.GrantStatic {
 		resp, err := a.updateStaticConnection(ctx, conn, body)
 		if err != nil {
@@ -413,13 +404,6 @@ func (a *API) UpdateConnection(ctx context.Context, request api.UpdateConnection
 	}
 	if conn.Provider.HoldsModelKey() {
 		resp, err := a.updateModelConnection(ctx, conn, body)
-		if err != nil {
-			return nil, err
-		}
-		return api.UpdateConnection200JSONResponse(resp), nil
-	}
-	if conn.Provider.WorkloadIdentity() {
-		resp, err := a.updateIdentityConnection(ctx, conn, body)
 		if err != nil {
 			return nil, err
 		}
@@ -509,9 +493,6 @@ func (a *API) FetchConnectionToken(ctx context.Context, request api.FetchConnect
 // fetchToken fetches a new token of the client_credentials connection conn
 // with the client's credentials.
 func (a *API) fetchToken(ctx context.Context, conn *connection.Connection) (api.Connection, error) {
-	if err := requireSignIn(conn); err != nil {
-		return api.Connection{}, err
-	}
 	if conn.Grant != connection.GrantClientCredentials {
 		return api.Connection{}, badConnectionRequest(fmt.Sprintf("Connection %q uses the %s grant, whose reconnect signs in through /authorization", conn.Name, conn.Grant))
 	}
@@ -584,8 +565,8 @@ func (a *API) AuditRevocation(ctx context.Context, r connect.Revocation) {
 // owns connections. Either would orphan them, and a workspace created later
 // under the old name would inherit them.
 func (a *API) requireNoConnections(ctx context.Context, workspaceName string) error {
-	// While namespaces are on, a workspace owns no connection.
-	if a.connectionNamespace() != "" {
+	// While projects are on, a workspace owns no connection.
+	if a.connectionProject() != "" {
 		return nil
 	}
 	store := a.connectionStore
@@ -619,7 +600,7 @@ func (a *API) requireNoConnections(ctx context.Context, workspaceName string) er
 // requireWorkspaceExists refuses a connection in a workspace that does not
 // exist, which a workspace created later under that name would inherit.
 func (a *API) requireWorkspaceExists(ctx context.Context, workspaceName string) error {
-	if workspaceName == secretpkg.GlobalWorkspace || a.workspaceStore == nil || a.connectionNamespace() != "" {
+	if workspaceName == secretpkg.GlobalWorkspace || a.workspaceStore == nil || a.connectionProject() != "" {
 		return nil
 	}
 	_, err := a.workspaceStore.GetByName(ctx, workspaceName)
@@ -638,7 +619,7 @@ func (a *API) requireWorkspaceExists(ctx context.Context, workspaceName string) 
 
 // connectionWorkspace returns the owner of the connections that raw names,
 // once the caller is found to have a role there that allowed accepts: the
-// workspace raw names, or, while namespaces are on, the namespace the API
+// workspace raw names, or, while projects are on, the project the API
 // serves, whose connections take no workspace. A caller without access to
 // the owner finds no connection.
 func (a *API) connectionWorkspace(ctx context.Context, raw *string, allowed func(auth.Role) bool) (string, error) {
@@ -649,11 +630,11 @@ func (a *API) connectionWorkspace(ctx context.Context, raw *string, allowed func
 	if err != nil {
 		return "", err
 	}
-	if namespace := a.connectionNamespace(); namespace != "" {
+	if project := a.connectionProject(); project != "" {
 		if ws != secretpkg.GlobalWorkspace {
-			return "", badConnectionRequest("a namespace's connection takes no workspace")
+			return "", badConnectionRequest("a project's connection takes no workspace")
 		}
-		ws = namespace
+		ws = project
 	}
 	role, ok, err := a.effectiveRoleForWorkspace(ctx, ws)
 	if err != nil {
@@ -701,17 +682,17 @@ func (a *API) connectionResponseState(ctx context.Context, conn *connection.Conn
 		state = nil
 	}
 	resp := toConnectionResponse(conn, state)
-	if conn.Workspace != "" && conn.Workspace == a.connectionNamespace() {
+	if conn.Workspace != "" && conn.Workspace == a.connectionProject() {
 		resp.Workspace = globalConnectionWorkspace
 	}
 	return resp, state, nil
 }
 
-// connectionNamespace returns the namespace whose connections the API serves
-// while namespaces are on, or "" while they are off, when workspaces own
+// connectionProject returns the project whose connections the API serves
+// while projects are on, or "" while they are off, when workspaces own
 // connections.
-func (a *API) connectionNamespace() string {
-	return a.dagRunMgr.Namespace()
+func (a *API) connectionProject() string {
+	return a.dagRunMgr.Project()
 }
 
 // storedTokenState returns conn's own token state, or nil when it has none:
@@ -719,12 +700,8 @@ func (a *API) connectionNamespace() string {
 // earlier connection with the same key, as after a create that stopped
 // halfway. Any other read failure is returned. The store's TokenState reads
 // such a state as pending, so this reads it through UpdateTokenState, whose
-// function copies it and writes nothing. An identity connection has no
-// state to lose, so its fixed one is returned.
+// function copies it and writes nothing.
 func storedTokenState(ctx context.Context, store connection.Store, conn *connection.Connection) (*connection.TokenState, error) {
-	if conn.Provider.WorkloadIdentity() {
-		return store.TokenState(ctx, conn)
-	}
 	var state connection.TokenState
 	_, err := store.UpdateTokenState(ctx, conn, func(st *connection.TokenState) error {
 		state = *st
@@ -753,7 +730,6 @@ func toConnectionResponse(conn *connection.Connection, state *connection.TokenSt
 		Scopes:           nonNil(conn.Scopes),
 		BoundHosts:       nonNil(conn.BoundHosts),
 		Resource:         ptrOf(conn.Resource),
-		Identity:         toConnectionIdentity(conn.Identity),
 		AllowTokenExport: conn.AllowTokenExport,
 		Status:           api.ConnectionStatusBroken,
 		StatusReason:     ptrOf(brokenConnectionReason),
@@ -855,8 +831,6 @@ func connectableApp(app *connection.App, grant connection.Grant) error {
 		return badConnectionRequest(fmt.Sprintf("The %s grant is only for a model connection, which takes provider model and no app", grant))
 	case connection.GrantStatic:
 		return badConnectionRequest(fmt.Sprintf("The %s grant is only for an mcp connection, which takes resource and no app", grant))
-	case connection.GrantWorkloadIdentity:
-		return badConnectionRequest(fmt.Sprintf("The %s grant is only for an identity connection, which takes provider aws, gcp, azure, vault, or oidc and no app", grant))
 	default:
 		return badConnectionRequest(fmt.Sprintf("Unknown grant %q", grant))
 	}
@@ -960,9 +934,6 @@ func connectionAuditDetails(conn *connection.Connection) map[string]any {
 		details["preset"] = m.Preset
 		details["origins"] = modelOrigins(conn)
 		details["allowed_models"] = nonNil(m.AllowedModels)
-	}
-	if conn.Identity != nil {
-		details["identity"] = toConnectionIdentity(conn.Identity)
 	}
 	return details
 }

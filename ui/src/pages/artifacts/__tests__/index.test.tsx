@@ -22,7 +22,8 @@ import Artifacts from '..';
 import { useClient } from '@/hooks/api';
 import { ArtifactFilePreview } from '@/features/dags/components/artifacts/ArtifactFilePreview';
 
-vi.mock('@/hooks/api', () => ({ useClient: vi.fn() }));
+const outputQuery = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/api', () => ({ useClient: vi.fn(), useQuery: outputQuery }));
 
 const {
   createArtifactViewMock,
@@ -127,6 +128,7 @@ beforeEach(() => {
     refresh: vi.fn(),
     loadMore: vi.fn(),
   };
+  outputQuery.mockReset();
   usePaginatedArtifactsMock.mockReset();
   usePaginatedArtifactsMock.mockImplementation(
     () => usePaginatedArtifactsResult.current
@@ -314,6 +316,162 @@ describe('Artifacts page', () => {
     expect(
       screen.getByRole('link', { name: 'Open DAG run ingest' })
     ).toHaveAttribute('href', '/dags/ingest?remoteNode=local&run=run-2');
+  });
+
+  it('finds a run without files through the workspace listing before reading outputs', async () => {
+    outputQuery.mockImplementation((path: string) =>
+      path === '/dag-runs'
+        ? {
+            data: {
+              dagRuns: [
+                {
+                  name: 'weekly',
+                  dagRunId: 'abc123',
+                  artifactsAvailable: false,
+                },
+              ],
+            },
+          }
+        : {
+            data: {
+              metadata: {
+                dagName: 'weekly',
+                dagRunId: 'abc123',
+                status: 'succeeded',
+                completedAt: '2026-09-15T14:40:00Z',
+              },
+              outputs: { out: 'saved output' },
+            },
+          }
+    );
+    const user = userEvent.setup();
+    const view = renderPage(vi.fn(), {}, '/artifacts', 'node-b');
+    await user.click(screen.getByTestId('result-lookup'));
+    await user.type(screen.getByRole('searchbox', { name: 'Run ID' }), 'abc');
+    expect(outputQuery).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(outputQuery).toHaveBeenCalledWith(
+      '/dag-runs',
+      {
+        params: {
+          query: {
+            remoteNode: 'node-b',
+            workspace: 'all',
+            dagRunId: 'abc',
+            limit: 25,
+          },
+        },
+      },
+      { revalidateOnFocus: false }
+    );
+    expect(screen.queryByText('saved output')).toBeNull();
+    await user.click(
+      await screen.findByRole('button', { name: 'weekly abc123' })
+    );
+    expect(screen.getByText('saved output')).toBeVisible();
+    expect(outputQuery).toHaveBeenCalledWith(
+      '/dag-runs/{name}/{dagRunId}/outputs',
+      {
+        params: {
+          path: { name: 'weekly', dagRunId: 'abc123' },
+          query: { remoteNode: 'node-b' },
+        },
+      },
+      { revalidateOnFocus: false }
+    );
+    view.rerenderPage('other');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('saved output')).toBeNull();
+  });
+
+  it('requests outputs on demand for one selected run and forgets the choice on a scope change', () => {
+    usePaginatedArtifactsResult.current.items = [
+      makeItem(),
+      makeItem({ dagRunId: 'run-2' }),
+    ];
+    outputQuery.mockReturnValue({
+      data: {
+        metadata: {
+          dagName: 'reporter',
+          dagRunId: 'run-2',
+          status: 'succeeded',
+          completedAt: '2026-09-15T14:40:00Z',
+        },
+        outputs: { testResult: 'finished' },
+      },
+    });
+    const view = renderPage();
+    fireEvent.change(screen.getByTestId('result-run-filter'), {
+      target: { value: 'RUN-2' },
+    });
+    expect(screen.getByTestId('preview-pane')).toHaveTextContent(
+      'reporter/run-2'
+    );
+    expect(outputQuery).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('result-outputs'));
+    expect(outputQuery).toHaveBeenCalledWith(
+      '/dag-runs/{name}/{dagRunId}/outputs',
+      {
+        params: {
+          path: { name: 'reporter', dagRunId: 'run-2' },
+          query: { remoteNode: 'local' },
+        },
+      },
+      { revalidateOnFocus: false }
+    );
+    expect(screen.getByText('finished')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Run files' })).toHaveAttribute(
+      'href',
+      '/dags/reporter?remoteNode=local&run=run-2&dock=artifacts'
+    );
+    outputQuery.mockClear();
+    view.rerenderPage('edge');
+    expect(screen.queryByText('finished')).toBeNull();
+    expect(outputQuery).not.toHaveBeenCalled();
+    expect(screen.getByTestId('result-run-filter')).toHaveValue('');
+  });
+
+  it('filters report paths locally and leaves a way to load the next page', () => {
+    usePaginatedArtifactsResult.current.items = [
+      makeItem({
+        files: [
+          { path: 'plot.jpg', size: 2 },
+          { path: 'stats.CSV', size: 1 },
+        ],
+      }),
+      makeItem({
+        dagRunId: 'run-2',
+        files: [{ path: 'index.html.txt', size: 4 }],
+      }),
+    ];
+    usePaginatedArtifactsResult.current.hasMore = true;
+    renderPage();
+    fireEvent.click(screen.getByTestId('result-reports'));
+    expect(screen.getByTestId('preview-pane')).toHaveTextContent('stats.CSV');
+    expect(screen.queryByRole('treeitem', { name: 'plot.jpg' })).toBeNull();
+    fireEvent.change(screen.getByTestId('result-run-filter'), {
+      target: { value: 'run-2' },
+    });
+    expect(screen.queryByTestId('preview-pane')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(usePaginatedArtifactsResult.current.loadMore).toHaveBeenCalledOnce();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear result filters' })
+    );
+    expect(screen.getByTestId('preview-pane')).toHaveTextContent('plot.jpg');
+  });
+
+  it('removes stale files and outputs after a denied list refresh', () => {
+    usePaginatedArtifactsResult.current.items = [makeItem()];
+    outputQuery.mockReturnValue({ error: { message: 'private error' } });
+    const view = renderPage();
+    fireEvent.click(screen.getByTestId('result-outputs'));
+    expect(screen.getByText('No outputs available')).toBeVisible();
+    usePaginatedArtifactsResult.current.error = new Error('private error');
+    view.rerenderPage();
+    expect(screen.queryByTestId('run-results')).toBeNull();
+    expect(screen.queryByText(/private error/)).toBeNull();
+    expect(screen.queryByText('reporter')).toBeNull();
   });
 
   it('previews a file after it is selected', () => {

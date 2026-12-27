@@ -1,3 +1,5 @@
+import { ReviewScope } from '../approval/ReviewScope';
+import { ReviewUnconfirmed } from '../approval/reviewDecision';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,10 +10,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Check, RotateCcw, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useI18n } from '@/i18n/I18nProvider';
+import { useEffect, useId, useState } from 'react';
 import { components } from '../../../../api/v1/schema';
 import PushBackHistory from '../common/PushBackHistory';
-import { useI18n } from '@/i18n/I18nProvider';
 import { I18nProps } from '@/i18n/I18nProps';
 import { I18nText } from '@/i18n/I18nText';
 
@@ -21,6 +23,10 @@ type PushBackHistoryEntry = components['schemas']['PushBackHistoryEntry'];
 type Props = {
   visible: boolean;
   dismissModal: () => void;
+  dagName: string;
+  dagRunId: string;
+  run: components['schemas']['DAGRunDetails'];
+  iteration: number;
   step: Step;
   pushBackHistory?: PushBackHistoryEntry[];
   onApprove?: (inputs: Record<string, string>) => Promise<void>;
@@ -31,29 +37,34 @@ export function StepReviewModal({
   visible,
   dismissModal,
   step,
+  dagName,
+  dagRunId,
+  run,
+  iteration,
   pushBackHistory,
   onApprove,
   onPushBack,
 }: Props) {
   const { ts } = useI18n();
+  const id = useId();
   const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [uncertain, setUncertain] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const requiredFields = step.approval?.required || [];
-  // The server refuses an approval without its required inputs, so Approve
-  // shows the fields when some are required.
-  const showInputs = !onApprove || requiredFields.length > 0;
-  const inputFields = [
-    ...(step.approval?.input || []),
-    ...requiredFields.filter(
-      (field) => !(step.approval?.input || []).includes(field)
-    ),
-  ];
-
-  const isValid = requiredFields.every(
-    (field) => inputs[field] && inputs[field].trim() !== ''
+  const requiredFields = new Set(step.approval?.required);
+  const inputFields = Array.from(
+    new Set([...(step.approval?.input ?? []), ...requiredFields])
   );
+  const valueOf = (field: string) =>
+    Object.prototype.hasOwnProperty.call(inputs, field)
+      ? (inputs[field] ?? '')
+      : '';
+  const filled = Array.from(requiredFields).filter((field) =>
+    valueOf(field).trim()
+  ).length;
+  const isValid = filled === requiredFields.size;
+  const prompt = step.approval?.prompt || step.description;
 
   useEffect(() => {
     if (visible) {
@@ -63,53 +74,27 @@ export function StepReviewModal({
     }
   }, [visible]);
 
-  const handleAction = async (
-    action: (inputs: Record<string, string>) => Promise<void>,
-    failure: string
-  ) => {
-    if (!isValid) {
-      setError(ts('Please fill in all required fields'));
-      return;
-    }
+  const handleSubmit = async () => {
+    const action = onApprove ?? onPushBack;
+    if (!action || !isValid || loading || uncertain) return;
     setLoading(true);
     setError(null);
     try {
       await action(inputs);
       dismissModal();
-    } catch (e) {
-      const err = e as { message?: string };
-      setError(err.message || failure);
+    } catch (err) {
+      if (err instanceof ReviewUnconfirmed) setUncertain(true);
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : ts(onApprove ? 'Failed to approve step' : 'Failed to retry step')
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmit = () => {
-    if (onApprove) {
-      handleAction(onApprove, ts('Failed to approve step'));
-    } else if (onPushBack) {
-      handleAction(onPushBack, ts('Failed to retry step'));
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    // Enter also confirms the text of an input method.
-    if (
-      e.key !== 'Enter' ||
-      e.shiftKey ||
-      e.nativeEvent.isComposing ||
-      e.keyCode === 229 ||
-      loading
-    )
-      return;
-    e.preventDefault();
-    handleSubmit();
-  };
-
-  const title = onApprove ? 'Approve: {step}' : 'Retry: {step}';
-  const actionLabel = onApprove ? 'Approve' : 'Retry';
-  const loadingLabel = onApprove ? 'Approving...' : 'Retrying...';
-  const rewindTo = step.approval?.rewindTo;
+  const actionLabel = ts(onApprove ? 'Approve' : 'Retry');
   const actionIcon = onApprove ? (
     <Check className="h-4 w-4" />
   ) : (
@@ -118,43 +103,62 @@ export function StepReviewModal({
   const actionVariant = onApprove ? ('primary' as const) : ('outline' as const);
 
   return (
-    <Dialog open={visible} onOpenChange={dismissModal}>
-      <DialogContent className="sm:max-w-[450px]">
+    <Dialog open={visible} onOpenChange={() => !loading && dismissModal()}>
+      <DialogContent
+        hideCloseButton={loading}
+        data-testid="approval-review-dialog"
+        className="max-h-[90dvh] w-[calc(100%-1rem)] gap-3 overflow-y-auto rounded-lg p-4 sm:max-w-[480px] [overflow-wrap:anywhere]"
+      >
         <DialogHeader>
-          <DialogTitle className="text-base">
-            <I18nText text={title} values={{ step: step.name }} />
+          <DialogTitle className="pr-7 text-base">
+            {actionLabel}: {step.name}
           </DialogTitle>
-          {onPushBack && (
-            <DialogDescription>
-              {rewindTo && rewindTo !== step.name ? (
-                <I18nText
-                  text={
-                    'Runs {step} and every step that depends on it again, then waits for approval again.'
-                  }
-                  values={{ step: rewindTo }}
-                />
-              ) : (
-                <I18nText
-                  text={'Runs this step again, then waits for approval again.'}
-                />
-              )}
-            </DialogDescription>
-          )}
+          <DialogDescription className="text-xs">
+            {ts(
+              onApprove
+                ? 'Approving saves this decision and allows the workflow to continue.'
+                : 'Retry runs this step again for a new review.'
+            )}
+          </DialogDescription>
         </DialogHeader>
+        <div className="min-w-0 space-y-1.5 rounded-md border bg-muted/40 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <span className="font-medium">{dagName}</span>
+            <code className="text-muted-foreground">{dagRunId}</code>
+          </div>
+          <ReviewScope run={run} iteration={iteration} />
+          {prompt && <p className="whitespace-pre-wrap text-sm">{prompt}</p>}
+        </div>
 
-        <div className="py-2 space-y-3" onKeyDown={handleKeyDown}>
+        <div className="min-w-0 space-y-3">
           {onPushBack && pushBackHistory && pushBackHistory.length > 0 && (
-            <I18nProps><PushBackHistory
-              history={pushBackHistory}
-              title="Previous Push-backs"
-            /></I18nProps>
+            <I18nProps>
+              <PushBackHistory
+                history={pushBackHistory}
+                title="Previous Push-backs"
+              />
+            </I18nProps>
           )}
 
-          {inputFields.length > 0 && showInputs && (
+          {inputFields.length > 0 && (
             <div className="space-y-3">
-              {inputFields.map((field) => {
-                const isRequired = requiredFields.includes(field);
-                const fieldId = `review-input-${field}`;
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold">{ts('Review inputs')}</span>
+                {requiredFields.size > 0 && (
+                  <span
+                    role="status"
+                    className="rounded bg-muted px-2 py-1 text-muted-foreground tabular-nums"
+                  >
+                    {ts('Required fields {filled}/{total}', {
+                      filled,
+                      total: requiredFields.size,
+                    })}
+                  </span>
+                )}
+              </div>
+              {inputFields.map((field, index) => {
+                const isRequired = requiredFields.has(field);
+                const fieldId = id + index;
                 return (
                   <div key={field}>
                     <label
@@ -162,12 +166,19 @@ export function StepReviewModal({
                       className="block text-sm font-medium mb-1"
                     >
                       {field}
-                      {isRequired && <span className="text-error ml-1">*</span>}
+                      {isRequired && (
+                        <span aria-hidden className="ml-1">
+                          *
+                        </span>
+                      )}
                     </label>
                     <input
                       id={fieldId}
                       type="text"
-                      value={inputs[field] || ''}
+                      required={isRequired}
+                      autoComplete="off"
+                      disabled={loading}
+                      value={valueOf(field)}
                       onChange={(e) =>
                         setInputs((prev) => ({
                           ...prev,
@@ -184,7 +195,10 @@ export function StepReviewModal({
           )}
 
           {error && (
-            <div className="text-sm text-error bg-error-muted p-2 rounded">
+            <div
+              role="alert"
+              className="text-sm text-error bg-error-muted p-2 rounded"
+            >
               {error}
             </div>
           )}
@@ -198,16 +212,17 @@ export function StepReviewModal({
             disabled={loading}
           >
             <X className="h-4 w-4" />
-            <I18nText text={"Cancel"} />
+            <I18nText text={'Cancel'} />
           </Button>
           <Button
             size="sm"
             variant={actionVariant}
             onClick={handleSubmit}
-            disabled={loading || (!isValid && requiredFields.length > 0)}
+            className="border-foreground bg-foreground text-background hover:bg-foreground/90"
+            disabled={loading || !isValid || uncertain}
           >
             {actionIcon}
-            <I18nText text={loading ? loadingLabel : actionLabel} />
+            {loading ? ts('Submitting decision…') : actionLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

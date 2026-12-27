@@ -208,11 +208,8 @@ func runRetry(ctx *Context, args []string) error {
 		if len(retryPath.Hops) > 0 {
 			stepName = retryPath.RootStep()
 		}
-		// A resume along a path leaves the human tasks of the run waiting.
-		if !retryPath.ContinuesRuns() {
-			if err := humantask.ValidateRetry(status, stepName); err != nil {
-				return err
-			}
+		if err := humantask.ValidateRetry(status, stepName); err != nil {
+			return err
 		}
 	}
 
@@ -460,7 +457,7 @@ func storedDAGHasNonDefaultWorkingDir(dag *ir.DAG) bool {
 // DAG, when the run records no file or the file cannot be read. A run of a
 // local DAG follows that DAG's own document of the file.
 func runDefinition(ctx *Context, snapshot *ir.DAG) *ir.DAG {
-	current, err := spec.LoadRunMetadata(ctx, snapshot, ctx.namespaceLoadOptions()...)
+	current, err := spec.LoadRunMetadata(ctx, snapshot, ctx.projectLoadOptions()...)
 	if err != nil {
 		return snapshot
 	}
@@ -792,7 +789,6 @@ func withRetryAgent(ctx *Context, dag *ir.DAG, status *ir.DAGRunStatus, opts run
 			AttemptID:                agentAttemptID(opts.attemptID, opts.preparedAttempt),
 			RunStateStore:            runState,
 			StateStore:               ctx.Persistence.StateStore,
-			Conversations:            ctx.Persistence.DAGRunRepository.Conversations(),
 			MaterializationStore:     as.MaterializationStore,
 			NoReuse:                  opts.noReuse,
 			SecretStore:              as.SecretStore,
@@ -810,11 +806,12 @@ func withRetryAgent(ctx *Context, dag *ir.DAG, status *ir.DAGRunStatus, opts run
 			PeerConfig:               ctx.Config.Core.Peer,
 			TriggerType:              triggerType,
 			TriggerActor:             opts.triggerActor,
+			ParallelItem:             opts.parallelItem,
 			DefaultExecMode:          ctx.Config.DefaultExecMode,
 			ArtifactDir:              artifactDir,
-			SkillsDir:                ctx.namespaceSkillsDir(),
-			DAGRunLogDir:             ctx.namespacePaths().LogDir,
-			DAGRunArtifactDir:        ctx.namespacePaths().ArtifactDir,
+			SkillsDir:                ctx.projectSkillsDir(),
+			DAGRunLogDir:             ctx.projectPaths().LogDir,
+			DAGRunArtifactDir:        ctx.projectPaths().ArtifactDir,
 		}),
 	)
 

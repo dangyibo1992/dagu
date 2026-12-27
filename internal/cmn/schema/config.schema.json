@@ -36,22 +36,17 @@
     },
     "check_updates": {
       "type": "boolean",
-      "description": "Enable automatic update checks for web UI notifications. Manual 'dagu upgrade' checks are unaffected.",
-      "default": true
+      "description": "Accepted for compatibility and ignored. This fork never checks upstream releases.",
+      "default": false
     },
     "experimental_connections": {
       "type": "boolean",
       "description": "Serve connections: named OAuth sign-ins, MCP servers, and model keys that DAGs use by name. Set false to turn them off; a run that declares a connection then fails before its first step.",
       "default": true
     },
-    "experimental_namespaces": {
-      "type": "boolean",
-      "description": "Experimental. Group DAGs with their runs and settings into namespaces, each with its own DAG directory in paths.namespaces_dir. The first start with it on moves workspaces and state into namespaces.",
-      "default": false
-    },
     "allow_web_upgrade": {
       "type": "boolean",
-      "description": "Let administrators upgrade Dagu to the latest release from the web UI. Offered only for a binary install run by the service the installer set up, which restarts Dagu after the upgrade.",
+      "description": "Accepted for compatibility and ignored. Deploy a reviewed build of this fork manually.",
       "default": false
     },
     "tls": {
@@ -298,9 +293,6 @@
     },
     "cloud": {
       "$ref": "#/definitions/CloudDef"
-    },
-    "identity": {
-      "$ref": "#/definitions/IdentityDef"
     }
   },
   "definitions": {
@@ -322,12 +314,12 @@
     },
     "IPAccessDef": {
       "type": "object",
-      "description": "Server-wide HTTP client IP filtering.",
+      "description": "Client IP filtering of HTTP requests.",
       "additionalProperties": false,
       "properties": {
         "allowed_ips": {
           "type": "array",
-          "description": "IPv4 or IPv6 addresses and CIDR ranges allowed to access the HTTP server. Empty disables filtering.",
+          "description": "IPv4 or IPv6 addresses and CIDR ranges allowed to reach the HTTP server. Empty disables filtering. For clients of the tunnel, a tunnel.allowed_ips that is not empty replaces this list.",
           "uniqueItems": true,
           "items": {
             "type": "string",
@@ -488,22 +480,6 @@
           "then": {
             "required": ["default_workspace_access"]
           }
-        },
-        {
-          "if": {
-            "required": ["namespace_mappings"],
-            "properties": {
-              "namespace_mappings": {
-                "minProperties": 1
-              }
-            }
-          },
-          "then": {
-            "anyOf": [
-              {"required": ["default_namespace_access"]},
-              {"required": ["default_workspace_access"]}
-            ]
-          }
         }
       ],
       "properties": {
@@ -553,25 +529,6 @@
         "skip_org_role_sync": {
           "type": "boolean",
           "description": "Keep first-login role and workspace access assignments instead of synchronizing subsequent logins."
-        },
-        "namespace_mappings": {
-          "type": "object",
-          "description": "Mapping of IdP group names to namespace role grants, read while experimental_namespaces is on.",
-          "propertyNames": {
-            "pattern": ".*\\S.*"
-          },
-          "additionalProperties": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "$ref": "#/definitions/NamespaceMappingGrantDef"
-            }
-          }
-        },
-        "default_namespace_access": {
-          "type": "string",
-          "description": "Namespace access assigned when no global or namespace mapping matches, read while experimental_namespaces is on. Required with non-empty namespace_mappings; otherwise defaults to 'all'.",
-          "enum": ["all", "none"]
         }
       }
     },
@@ -592,24 +549,6 @@
         "role": {
           "type": "string",
           "description": "Role assigned in the workspace.",
-          "enum": ["manager", "developer", "operator", "viewer"]
-        }
-      }
-    },
-    "NamespaceMappingGrantDef": {
-      "type": "object",
-      "description": "Assigns a group member a role in one namespace.",
-      "additionalProperties": false,
-      "required": ["namespace", "role"],
-      "properties": {
-        "namespace": {
-          "type": "string",
-          "description": "Namespace name, or default for the default namespace.",
-          "pattern": "^[A-Za-z0-9_-]+$"
-        },
-        "role": {
-          "type": "string",
-          "description": "Role assigned in the namespace.",
           "enum": ["manager", "developer", "operator", "viewer"]
         }
       }
@@ -669,17 +608,6 @@
                     }
                   }
                 }
-              },
-              {
-                "required": ["role_mapping"],
-                "properties": {
-                  "role_mapping": {
-                    "required": ["namespace_mappings"],
-                    "properties": {
-                      "namespace_mappings": {"minProperties": 1}
-                    }
-                  }
-                }
               }
             ]
           }
@@ -711,25 +639,6 @@
                 "required": ["workspace_mappings"],
                 "properties": {
                   "workspace_mappings": {"minProperties": 1}
-                }
-              }
-            }
-          },
-          "then": {
-            "required": ["headers"],
-            "properties": {
-              "headers": {"required": ["groups"]}
-            }
-          }
-        },
-        {
-          "if": {
-            "required": ["role_mapping"],
-            "properties": {
-              "role_mapping": {
-                "required": ["namespace_mappings"],
-                "properties": {
-                  "namespace_mappings": {"minProperties": 1}
                 }
               }
             }
@@ -832,25 +741,6 @@
           "type": "boolean",
           "description": "Preserve existing role and workspace access instead of synchronizing subsequent logins.",
           "default": false
-        },
-        "namespace_mappings": {
-          "type": "object",
-          "description": "Mapping of proxy group names to namespace role grants, read while experimental_namespaces is on.",
-          "propertyNames": {
-            "pattern": ".*\\S.*"
-          },
-          "additionalProperties": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "$ref": "#/definitions/NamespaceMappingGrantDef"
-            }
-          }
-        },
-        "default_namespace_access": {
-          "type": "string",
-          "description": "Namespace access assigned when no group or namespace mapping matches, read while experimental_namespaces is on.",
-          "enum": ["all", "none"]
         }
       }
     },
@@ -969,7 +859,7 @@
     },
     "ServiceAccountDef": {
       "type": "object",
-      "description": "Service account with the API key in api_key_file as its only key. Its role applies to every workspace and namespace.",
+      "description": "Service account with the API key in api_key_file as its only key. Its role applies to every workspace and project.",
       "additionalProperties": false,
       "required": ["name", "role", "allowed_surfaces", "api_key_file"],
       "properties": {
@@ -987,7 +877,7 @@
         "role": {
           "type": "string",
           "enum": ["admin", "manager", "developer", "operator", "viewer"],
-          "description": "Role of the service account in every workspace and namespace."
+          "description": "Role of the service account in every workspace and project."
         },
         "allowed_surfaces": {
           "type": "array",
@@ -1068,10 +958,6 @@
         "dags_dir": {
           "type": "string",
           "description": "Directory containing DAG YAML files."
-        },
-        "namespaces_dir": {
-          "type": "string",
-          "description": "Directory holding the DAG directory of each namespace other than the default one, while experimental_namespaces is on. Default: namespaces in the config directory."
         },
         "executable": {
           "type": "string",
@@ -2157,13 +2043,15 @@
         },
         "allow_terminal": {
           "type": "boolean",
-          "description": "Allow terminal access through tunnel. Default: false."
+          "description": "Let an admin open a shell on the server's host in the web terminal through the tunnel, when terminal.enabled is also true. Requires built-in authentication. Disabled by default."
         },
         "allowed_ips": {
           "type": "array",
-          "description": "IP addresses allowed through the tunnel. Empty allows all.",
+          "description": "IPv4 or IPv6 addresses and CIDR ranges, as in ip_access.allowed_ips, of the clients allowed through the tunnel, in place of ip_access.allowed_ips. Others get 403. The address is the one the tunnel tells: the peer's tailnet address, or the visitor's under Funnel; forwarding headers are ignored. A client whose address the tunnel cannot tell is refused while a list applies. Empty leaves the tunnel to ip_access.allowed_ips.",
+          "uniqueItems": true,
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "rate_limiting": {
@@ -2200,24 +2088,24 @@
     },
     "TunnelRateLimitDef": {
       "type": "object",
-      "description": "Rate limiting for tunnel authentication endpoints.",
+      "description": "Limit of failed sign-ins at the built-in login of each client of the tunnel, by the address that tunnel.allowed_ips uses. Requires auth.mode builtin. While off, the server's own limit applies to each client of the tunnel: five failed sign-ins in 15 minutes.",
       "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Enable rate limiting."
+          "description": "Use this limit in place of the server's own for clients of the tunnel."
         },
         "login_attempts": {
           "type": "integer",
-          "description": "Maximum login attempts within the window. Default: 5."
+          "description": "Failed sign-ins within window_seconds that block a client. Default: 5."
         },
         "window_seconds": {
           "type": "integer",
-          "description": "Rate limit window duration in seconds. Default: 300."
+          "description": "Seconds over which failed sign-ins count. Default: 300."
         },
         "block_duration_seconds": {
           "type": "integer",
-          "description": "Duration to block after exceeding limit in seconds. Default: 900."
+          "description": "Seconds a client stays refused, at least, after the failed sign-in that reached login_attempts. It also stays refused while login_attempts of its failures fall within window_seconds. Default: 900."
         }
       }
     },
@@ -2238,18 +2126,6 @@
           "type": "string",
           "minLength": 1,
           "description": "Name that identifies this server in Dagu Console. Default: the hostname."
-        }
-      }
-    },
-    "IdentityDef": {
-      "type": "object",
-      "description": "Workload identities of runs, the key identity of DAGs and steps.",
-      "additionalProperties": false,
-      "properties": {
-        "issuer": {
-          "type": "string",
-          "pattern": "^(cloud|server|https://[^/?#@\\s]+(/[^?#\\s]*)?)?$",
-          "description": "Issuer of the tokens that runs show to cloud providers, which every trust policy names: cloud (Dagu Cloud, which needs a license), server (this server at public_url), or the HTTPS URL that publishes the server's exported keys. Default: cloud with a license, else server with public_url."
         }
       }
     },
@@ -2279,7 +2155,7 @@
         },
         "remote_approvals": {
           "type": "boolean",
-          "description": "Whether calls from Dagu Cloud may approve, reject, or push back steps waiting for a person, and send messages to waiting chat steps or end their chats, at operator or above. Omit it to choose in the UI, where it starts off."
+          "description": "Whether calls from Dagu Cloud may approve, reject, or push back steps waiting for a person, at operator or above. Omit it to choose in the UI, where it starts off."
         },
         "run_key": {
           "type": "string",

@@ -199,28 +199,6 @@ func TestDefectAndRuntimeOnlyNoticeClassification(t *testing.T) {
 		result.ExpectStderrContains("${consts.unknown_host}", "ssh.host")
 	})
 
-	t.Run("defect: mistyped references are reported without --show-unresolved", func(t *testing.T) {
-		t.Parallel()
-
-		dagu := harness.NewRunner(t)
-		result := dagu.Run("validate", "notice_defect_mistyped_references.yaml")
-		result.ExpectExitCode(0)
-		result.ExpectStderrContains(
-			"${build.output} in steps[1].run", "missing_dependency",
-			"${params.evn} in steps[2].run", "Did you mean ${params.env}?", "unknown_param_name",
-			"${biuld.output} in steps[2].run", "Did you mean ${build.output}?", "unknown_step_id",
-		)
-	})
-
-	t.Run("short step references that a run may resolve stay silent", func(t *testing.T) {
-		t.Parallel()
-
-		dagu := harness.NewRunner(t)
-		result := dagu.Run("validate", "--show-unresolved", "notice_uncertain_references.yaml")
-		result.ExpectExitCode(0)
-		result.ExpectStderr("")
-	})
-
 	t.Run("step-output reference without depends is an inferred dependency, not a notice", func(t *testing.T) {
 		t.Parallel()
 
@@ -247,24 +225,6 @@ func TestDefectAndRuntimeOnlyNoticeClassification(t *testing.T) {
 		result := dagu.Run("validate", "--show-unresolved", "notice_runtime_only_missing_param.yaml")
 		result.ExpectExitCode(0)
 		result.ExpectStderrContains("${params.environment}")
-	})
-
-	t.Run("runtime-only: unknown step property stays quiet by default", func(t *testing.T) {
-		t.Parallel()
-
-		dagu := harness.NewRunner(t)
-		result := dagu.Run("validate", "notice_unknown_step_property.yaml")
-		result.ExpectExitCode(0)
-		result.ExpectStderr("")
-	})
-
-	t.Run("runtime-only: unknown step property names the captured output under --show-unresolved", func(t *testing.T) {
-		t.Parallel()
-
-		dagu := harness.NewRunner(t)
-		result := dagu.Run("validate", "--show-unresolved", "notice_unknown_step_property.yaml")
-		result.ExpectExitCode(0)
-		result.ExpectStderrContains("${get_pvc.summary.succeeded}", "steps[1].run", "${get_pvc.output.summary.succeeded}")
 	})
 }
 

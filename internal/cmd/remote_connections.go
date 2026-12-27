@@ -23,17 +23,15 @@ func connectionPath(name string, suffix string) string {
 }
 
 // connectionOwner names the owner of the connections a request addresses:
-// the namespace while the server's namespaces are on, else the workspace.
+// the project while the server's projects are on, else the workspace.
 // Empty fields name the server's default.
 type connectionOwner struct {
 	workspace string
-	namespace string
+	project   string
 }
 
-// query names the namespace under project too, which a server of a release
-// with projects reads.
 func (o connectionOwner) query() map[string]string {
-	return map[string]string{"workspace": o.workspace, "namespace": o.namespace, "project": o.namespace}
+	return map[string]string{"workspace": o.workspace, "project": o.project}
 }
 
 func (c *remoteClient) connectionProviders(ctx context.Context) (*api.ConnectionProviderListResponse, error) {

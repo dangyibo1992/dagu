@@ -13,26 +13,28 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NamespaceState, UserRole } from '@/api/v1/schema';
+import { ProjectState, UserRole } from '@/api/v1/schema';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import {
   useFullBleed,
   useHideBreadcrumb,
 } from '@/contexts/LayoutChromeContext';
 import {
-  NamespaceProvider,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
+  ProjectProvider,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import { I18nProvider } from '@/i18n/I18nProvider';
-import type { Namespace } from '@/lib/namespace';
+import type { Project } from '@/lib/project';
 import { dispatchHandledEscape } from '@/test/keyboard';
 import Layout from '../Layout';
 import { preloadStaticCatalogs } from '@/test/catalogs';
 
 preloadStaticCatalogs();
 
-vi.mock('@/components/LicenseBadge', () => ({ LicenseBadge: () => null }));
+vi.mock('@/components/LicenseBadge', () => ({
+  LicenseBadge: () => <div data-testid="license-badge" />,
+}));
 
 vi.mock('@/components/LicenseBanner', () => ({
   LicenseBanner: () => <div data-testid="license-banner" />,
@@ -50,9 +52,19 @@ vi.mock('@/components/SchedulerPauseBanner', () => ({
   SchedulerPauseBanner: () => <div data-testid="scheduler-pause-banner" />,
 }));
 
-vi.mock('@/components/namespace/MissingNamespaceBanner', () => ({
-  MissingNamespaceBanner: () => null,
+vi.mock('@/components/project/MissingProjectBanner', () => ({
+  MissingProjectBanner: () => <div data-testid="missing-project-banner" />,
 }));
+
+// This fork keeps operational notices in the shell and omits cloud prompts.
+function expectShellNotices() {
+  expect(screen.getByTestId('update-banner')).toBeVisible();
+  expect(screen.getByTestId('scheduler-pause-banner')).toBeVisible();
+  expect(screen.getByTestId('missing-project-banner')).toBeVisible();
+  expect(screen.queryByTestId('license-badge')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('license-banner')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('monitoring-notice')).not.toBeInTheDocument();
+}
 
 const isAdmin = vi.hoisted(() => vi.fn());
 
@@ -80,24 +92,24 @@ function HideBreadcrumbPage({ on }: { on: boolean }) {
   return <div>Page Content</div>;
 }
 
-function namespace(name: string, displayName: string): Namespace {
+function project(name: string, displayName: string): Project {
   return {
     name,
     displayName,
     createdAt: '2026-01-01T00:00:00Z',
-    state: NamespaceState.active,
+    state: ProjectState.active,
     role: UserRole.developer,
   };
 }
 
-const OPS = namespace('ops', 'Operations');
-const INFRA = namespace('infra', 'Infrastructure Team');
+const OPS = project('ops', 'Operations');
+const INFRA = project('infra', 'Infrastructure Team');
 
 function renderLayout(
   path: string,
   configOverride?: Partial<Config>,
   page: React.ReactElement = <div>Page Content</div>,
-  namespaces?: Partial<NamespaceContextValue>
+  projects?: Partial<ProjectContextValue>
 ) {
   const layout = <Layout>{page}</Layout>;
   return render(
@@ -105,21 +117,21 @@ function renderLayout(
       <I18nProvider>
         <MemoryRouter initialEntries={[path]}>
           <ConfigContext.Provider value={{ ...config, ...configOverride }}>
-            {namespaces ? (
-              <NamespaceProvider
+            {projects ? (
+              <ProjectProvider
                 value={{
                   enabled: true,
-                  namespaces: [OPS, INFRA],
+                  projects: [OPS, INFRA],
                   loaded: true,
                   error: null,
-                  namespace: 'ops',
-                  selectNamespace: vi.fn(),
+                  project: 'ops',
+                  selectProject: vi.fn(),
                   refresh: vi.fn(),
-                  ...namespaces,
+                  ...projects,
                 }}
               >
                 {layout}
-              </NamespaceProvider>
+              </ProjectProvider>
             ) : (
               layout
             )}
@@ -214,13 +226,13 @@ describe('Layout', () => {
   });
 
   // On a narrow window the menu, and the selector in it, is closed, so the
-  // top bar names the namespace of the page and switches it.
-  it('names the selected namespace in the top bar and switches it', async () => {
-    const selectNamespace = vi.fn();
-    renderLayout('/dags', undefined, undefined, { selectNamespace });
+  // top bar names the project of the page and switches it.
+  it('names the selected project in the top bar and switches it', async () => {
+    const selectProject = vi.fn();
+    renderLayout('/dags', undefined, undefined, { selectProject });
 
     const selector = within(screen.getByRole('banner')).getByRole('combobox', {
-      name: 'Namespace',
+      name: 'Project',
     });
     expect(selector).toHaveTextContent('Operations');
     const user = userEvent.setup();
@@ -228,14 +240,14 @@ describe('Layout', () => {
     await user.click(
       screen.getByRole('option', { name: 'Infrastructure Team' })
     );
-    await waitFor(() => expect(selectNamespace).toHaveBeenCalledWith('infra'));
+    await waitFor(() => expect(selectProject).toHaveBeenCalledWith('infra'));
   });
 
-  // As in the sidebar, a non-admin who sees one namespace has none to tell
+  // As in the sidebar, a non-admin who sees one project has none to tell
   // apart.
-  it('names no namespace in the top bar to a non-admin who sees one', () => {
+  it('names no project in the top bar to a non-admin who sees one', () => {
     isAdmin.mockReturnValue(false);
-    renderLayout('/dags', undefined, undefined, { namespaces: [OPS] });
+    renderLayout('/dags', undefined, undefined, { projects: [OPS] });
 
     expect(
       within(screen.getByRole('banner')).queryByRole('combobox')
@@ -353,9 +365,7 @@ describe('Layout', () => {
     expect(
       screen.getByRole('navigation', { name: 'breadcrumb' })
     ).toBeInTheDocument();
-    expect(screen.getByTestId('update-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('license-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('scheduler-pause-banner')).toBeInTheDocument();
+    expectShellNotices();
   });
 
   // The workflow workspace draws its own first row: the page asks the layout
@@ -379,9 +389,7 @@ describe('Layout', () => {
     expect(
       screen.queryByRole('link', { name: 'Content home' })
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId('update-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('license-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('scheduler-pause-banner')).toBeInTheDocument();
+    expectShellNotices();
   });
 
   // The workflow page owns its first row and its area: the frame takes that
@@ -410,14 +418,11 @@ describe('Layout', () => {
     ).toBeInTheDocument();
   });
 
-  it('leaves license and monitoring notices to the Settings page', () => {
-    const { unmount } = renderLayout('/home');
-    expect(screen.getByTestId('license-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('monitoring-notice')).toBeInTheDocument();
-    unmount();
-
-    renderLayout('/settings');
-    expect(screen.queryByTestId('license-banner')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('monitoring-notice')).not.toBeInTheDocument();
-  });
+  it.each(['/home', '/settings'])(
+    'keeps operational notices without cloud prompts on %s',
+    (path) => {
+      renderLayout(path);
+      expectShellNotices();
+    }
+  );
 });

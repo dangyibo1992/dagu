@@ -48,10 +48,6 @@ const (
 	// provider: agent.run.<cli> for a built-in CLI, and agent.run.harness
 	// for an entry of harnesses.
 	ConnectionConsumerAgentRun = "agent.run"
-	// ConnectionConsumerChat is a chat step, whose turns a worker reads and
-	// keeps through the coordinator (Spec 114, "Chat steps on workers"). A
-	// DAG uses it with or without a connection.
-	ConnectionConsumerChat = "chat"
 )
 
 // agentRunHarnessConsumer is the consumer of an agent.run step whose
@@ -73,12 +69,10 @@ var connectionStepConsumers = map[string]string{
 // and the consumer of each provider, and serves the MCP gateway through the
 // coordinator, to chat.completion steps and to each CLI that reaches it, so
 // it runs ConnectionConsumerMCPServers and the consumer of each such CLI.
-// It runs the turns of chat steps through the coordinator, so it runs
-// ConnectionConsumerChat.
 func SupportedConnectionConsumers() []string {
 	consumers := []string{
 		ConnectionConsumerAgentRun, agentRunHarnessConsumer, ConnectionConsumerHTTP, ConnectionConsumerMail, ConnectionConsumerMCP,
-		ConnectionConsumerModel, ConnectionConsumerSecret, ConnectionConsumerMCPServers, ConnectionConsumerChat,
+		ConnectionConsumerModel, ConnectionConsumerSecret, ConnectionConsumerMCPServers,
 	}
 	for _, cli := range agentcli.All() {
 		consumers = append(consumers, agentRunConsumer(agentcli.Provider{Name: cli.Name, CLI: cli}))
@@ -200,8 +194,7 @@ func ChatConnections(step ir.Step) []ChatModelConnection {
 
 // ConnectionConsumers returns the connection consumers that dag and its
 // local DAGs use, sorted and each once. A DAG that declares no connection
-// uses none but the consumers of its agent.run and chat steps, and that of an
-// identity, which it can also write inline.
+// uses none but the consumers of its agent.run steps.
 func ConnectionConsumers(dag *ir.DAG) []string {
 	var consumers []string
 	add := func(consumer string) {
@@ -221,9 +214,7 @@ func ConnectionConsumers(dag *ir.DAG) []string {
 			}
 			if step.AgentRun != nil {
 				add(ConnectionConsumerAgentRun)
-				for _, provider := range step.AgentRun.Providers() {
-					add(agentRunConsumer(agentcli.Resolve(provider, dag.Harnesses)))
-				}
+				add(agentRunConsumer(agentcli.Resolve(step.AgentRun.Provider, dag.Harnesses)))
 			}
 			if step.MCPServers() != nil {
 				add(ConnectionConsumerMCPServers)
@@ -248,12 +239,6 @@ func ConnectionConsumers(dag *ir.DAG) []string {
 				add(consumer)
 			}
 		})
-		if dag.HasChatSteps() {
-			add(ConnectionConsumerChat)
-		}
-		if dag.NamesIdentity() {
-			add(connection.ConsumerIdentity)
-		}
 		if slices.ContainsFunc(dag.Secrets, func(sec secretref.Ref) bool { return sec.Provider == secretref.ProviderConnection }) {
 			add(ConnectionConsumerSecret)
 		}
@@ -295,14 +280,13 @@ func mcpServerCLIs(step ir.Step) []string {
 // collectConnections records the connections that steps name in
 // with.connection, including foreach bodies and handlers, that
 // chat.completion steps and the attempts of harness.run steps use as model
-// connections, each with its step's consumer, that the key identity of the
-// DAG and its steps names, that secrets name in options.identity, that
-// secrets of the connection provider name in key, and that mail accounts and
-// smtp name. The connections of mcp_servers join them as
-// declareMCPConnections states. Each connection is listed once, with the
-// consumers that name it, the servers that steps name beside it, and the
-// origins of the literal http.request URLs that receive its token. The CLIs
-// of the attempts that name no connection and can take llm.connection go to
+// connections, each with its step's consumer, that secrets of
+// the connection provider name in key, and that mail accounts and smtp
+// name. The connections of mcp_servers join them as
+// declareMCPConnections states. Each connection is listed once, with the consumers that name it,
+// the servers that steps name beside it, and the origins of the literal
+// http.request URLs that receive its token. The CLIs of the attempts that
+// name no connection and can take llm.connection go to
 // DAG.InheritedConnections apart.
 // Names and servers must be literals, so that a run checks them before any
 // value is evaluated and building a DAG reads no connection record. A
@@ -323,17 +307,7 @@ func (s *dagBuildState) collectConnections() {
 		}
 		return i
 	}
-	// The parsers of the key identity and of the secrets have checked the names.
-	addIdentities := func(identities []ir.Identity) {
-		for _, identity := range identities {
-			if identity.Connection != "" {
-				indexOf(identity.Connection, connection.ConsumerIdentity)
-			}
-		}
-	}
-	addIdentities(s.result.SecretIdentities())
 	walkSteps(s.result, func(step ir.Step, path string) {
-		addIdentities(step.Identities)
 		// The llm parser has checked the names.
 		for _, use := range ChatConnections(step) {
 			indexOf(use.Name, connection.ChatCompletion.Name)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/collections"
 	"github.com/dagucloud/dagu/v2/internal/ir"
+	"github.com/dagucloud/dagu/v2/internal/runtime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,6 +56,73 @@ func TestMaskNodeSecretsMasksStatusDetailLabels(t *testing.T) {
 	assert.Contains(t, node.StatusDetails[0].Label, "customer")
 	assert.NotContains(t, node.StatusDetails[0].Label, "very-secret-token")
 	assert.Equal(t, ir.NodeFailed, node.StatusDetails[0].Status)
+}
+
+func TestChildParamsMaskedBeforeStartup(t *testing.T) {
+	t.Parallel()
+	dag := &ir.DAG{Name: "child", Params: []string{"PW=startup-secret"}}
+	a := New("child-1", dag, "", "", runtime.Manager{}, nil, Options{
+		ParentDAGRun:  ir.DAGRunRef{Name: "parent", ID: "parent-1"},
+		ParentSecrets: []string{"startup-secret"},
+	})
+	status := a.Status(t.Context())
+	require.True(t, status.MaskedParams)
+	require.Equal(t, []string{"PW=*******"}, status.ParamsList)
+	require.Equal(t, "PW=startup-secret", dag.Params[0])
+}
+
+func TestChildParamsAreDisplayOnly(t *testing.T) {
+	t.Parallel()
+	const token = "token$" + `"<&`
+	inputs := []string{"TOKEN=" + token, "REGION=west"}
+	a := &Agent{secretMasker: newStatusSecretMasker([]string{"KEY=" + token})}
+	status := ir.DAGRunStatus{
+		Parent:     ir.DAGRunRef{Name: "parent", ID: "run-1"},
+		Params:     fmt.Sprintf("TOKEN=%q REGION=west", token),
+		ParamsList: inputs, ParallelItem: token,
+	}
+	a.maskStatusSecrets(&status)
+	a.maskStatusSecrets(&status)
+	assert.True(t, status.MaskedParams)
+	assert.NotContains(t, status.Params, "token$")
+	assert.Equal(t, []string{"TOKEN=*******", "REGION=west"}, status.ParamsList)
+	assert.Equal(t, status.ParamsList, a.displayParams(inputs))
+	assert.Equal(t, "*******", status.ParallelItem)
+	assert.Equal(t, "TOKEN="+token, inputs[0])
+
+	// A parallel item is supplied separately, even on retry.
+	item := ir.DAGRunStatus{Parent: status.Parent, Params: "REGION=west", ParallelItem: token}
+	a.maskStatusSecrets(&item)
+	assert.False(t, item.MaskedParams)
+	assert.True(t, item.MaskedParallelItem)
+	assert.Equal(t, "*******", item.ParallelItem)
+	root := ir.DAGRunStatus{ParamsList: inputs, Params: inputs[0]}
+	a.maskStatusSecrets(&root)
+	assert.False(t, root.MaskedParams)
+	assert.Equal(t, "TOKEN="+token, root.Params)
+}
+
+// The masked records are copies: the run keeps the ones it passed in.
+func TestMaskNodeSecretsMasksChildParams(t *testing.T) {
+	t.Parallel()
+
+	masker := newStatusSecretMasker([]string{`TOKEN=very"secret`})
+	require.NotNil(t, masker)
+	children := []ir.SubDAGRun{
+		{DAGRunID: "child-1", DAGName: "child", Params: `TOKEN="very\"secret" REGION="eu"`, ParallelItem: `very"secret`},
+		{DAGRunID: "child-2", DAGName: "child", Params: `REGION="us"`, ParallelItem: "us"},
+	}
+	node := &ir.Node{SubRuns: children, SubRunsRepeated: children}
+
+	maskNodeSecrets(masker, node)
+
+	want := []ir.SubDAGRun{
+		{DAGRunID: "child-1", DAGName: "child", Params: `TOKEN="*******" REGION="eu"`, ParallelItem: "*******"},
+		{DAGRunID: "child-2", DAGName: "child", Params: `REGION="us"`, ParallelItem: "us"},
+	}
+	assert.Equal(t, want, node.SubRuns)
+	assert.Equal(t, want, node.SubRunsRepeated)
+	assert.Contains(t, children[0].Params, "secret")
 }
 
 func TestMaskNodeSecretsMasksAgentSession(t *testing.T) {

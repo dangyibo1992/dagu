@@ -31,7 +31,6 @@ const BASE: WorkspaceUrlState = {
   subRun: null,
   def: null,
   step: null,
-  focus: null,
   ndv: null,
   dock: null,
   stream: null,

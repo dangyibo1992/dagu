@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useState,
   type ContextType,
   type ReactNode,
 } from 'react';
@@ -16,12 +17,11 @@ import { RightPanelProvider } from '@/contexts/RightPanelContext';
 import { startRequestBody } from '@/features/dags/components/dag-execution/startRequest';
 import { DAGContext } from '@/features/dags/contexts/DAGContext';
 import { useClient } from '@/hooks/api';
-import { useAttentionLink } from './attention/useAttentionLink';
+import { useI18n } from '@/i18n/I18nProvider';
 import { WorkflowBar } from './bar/WorkflowBar';
 import { RunStartProvider } from './bar/RunStartContext';
 import { useShowRun } from './bar/useShowRun';
 import { WorkspaceCanvas } from './canvas/WorkspaceCanvas';
-import { ChatPanelProvider } from './canvas/ChatPanelContext';
 import { WorkspaceEditorProvider } from './canvas/WorkspaceEditorContext';
 import { WorkflowCommands } from './commands/WorkflowCommands';
 import type { WorkflowWorkspaceProps } from './contracts';
@@ -54,6 +54,7 @@ function useStartThenShow(
   parentEnqueue: Enqueue | undefined
 ): Enqueue {
   const client = useClient();
+  const { ts } = useI18n();
   const remoteNode = useRemoteNode();
   const showRun = useShowRun();
   const { noteUserRun } = useDockCommands();
@@ -78,7 +79,7 @@ function useStartThenShow(
         ? client.POST('/dags/{fileName}/start', init)
         : client.POST('/dags/{fileName}/enqueue', init));
       if (error) {
-        throw new Error(error.message || 'Failed to start DAG execution.');
+        throw new Error(error.message || ts('Failed to start DAG execution.'));
       }
       if (data?.dagRunId) {
         noteUserRun?.(data.dagRunId);
@@ -98,6 +99,7 @@ function useStartThenShow(
       showRun,
       noteUserRun,
       showToast,
+      ts,
     ]
   );
 }
@@ -140,11 +142,6 @@ function WorkspaceDAGContext({
   return <DAGContext.Provider value={value}>{children}</DAGContext.Provider>;
 }
 
-function AttentionLink() {
-  useAttentionLink();
-  return null;
-}
-
 function WorkspaceKeys() {
   useWorkspaceKeys();
   return null;
@@ -175,6 +172,7 @@ export const WorkflowWorkspace = memo(function WorkflowWorkspace({
   standaloneRun = null,
 }: WorkflowWorkspaceProps) {
   const dag = dagData.dag;
+  const [layoutSlot, setLayoutSlot] = useState<HTMLDivElement | null>(null);
 
   if (!dag) return null;
 
@@ -194,44 +192,41 @@ export const WorkflowWorkspace = memo(function WorkflowWorkspace({
               <WorkspaceRunHosts>
                 <RunLinksHost>
                   <WorkspaceEditorProvider>
-                    <ChatPanelProvider>
-                      <SettingsLeaveGuardProvider>
-                        <EditorLeaveGuard />
-                        <RunStartProvider>
-                          <WorkspaceLayout
-                            bar={
-                              <WorkflowBar
-                                fileName={fileName}
-                                dagData={dagData}
-                                workspaceName={workspaceName}
-                              />
-                            }
-                            main={
-                              <div
-                                data-testid="ww-pane"
-                                className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col"
-                              >
-                                <StepLinksHost>
-                                  <WorkspaceCanvas
-                                    fileName={fileName}
-                                    dagData={dagData}
-                                    workspaceName={workspaceName}
-                                  />
-                                </StepLinksHost>
-                              </div>
-                            }
-                            // The dock is always mounted and shows the selected run.
-                            dock={<LogsDock fileName={fileName} dag={dag} />}
-                          />
-                          <WorkflowCommands fileName={fileName} dag={dag} />
-                          <WorkspaceKeys />
-                          <AttentionLink />
-                          {legacyHistoryIdx !== null && (
-                            <LegacyHistoryRedirect />
-                          )}
-                        </RunStartProvider>
-                      </SettingsLeaveGuardProvider>
-                    </ChatPanelProvider>
+                    <SettingsLeaveGuardProvider>
+                      <EditorLeaveGuard />
+                      <RunStartProvider>
+                        <WorkspaceLayout
+                          bar={
+                            <WorkflowBar
+                              layoutSlotRef={setLayoutSlot}
+                              fileName={fileName}
+                              dagData={dagData}
+                              workspaceName={workspaceName}
+                            />
+                          }
+                          main={
+                            <div
+                              data-testid="ww-pane"
+                              className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col"
+                            >
+                              <StepLinksHost>
+                                <WorkspaceCanvas
+                                  layoutSlot={layoutSlot}
+                                  fileName={fileName}
+                                  dagData={dagData}
+                                  workspaceName={workspaceName}
+                                />
+                              </StepLinksHost>
+                            </div>
+                          }
+                          // The dock is always mounted and shows the selected run.
+                          dock={<LogsDock fileName={fileName} dag={dag} />}
+                        />
+                        <WorkflowCommands fileName={fileName} dag={dag} />
+                        <WorkspaceKeys />
+                        {legacyHistoryIdx !== null && <LegacyHistoryRedirect />}
+                      </RunStartProvider>
+                    </SettingsLeaveGuardProvider>
                   </WorkspaceEditorProvider>
                 </RunLinksHost>
               </WorkspaceRunHosts>

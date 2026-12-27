@@ -17,6 +17,8 @@ import { I18nProps } from '@/i18n/I18nProps';
 import { useI18n } from '@/i18n/I18nProvider';
 
 export interface DAGNameInputModalProps {
+  children?: React.ReactNode;
+  submitDisabled?: boolean;
   /** Whether the modal is open */
   isOpen: boolean;
   /** Function to close the modal */
@@ -39,6 +41,8 @@ export interface DAGNameInputModalProps {
  */
 export function DAGNameInputModal({
   isOpen,
+  children,
+  submitDisabled = false,
   onClose,
   onSubmit,
   mode,
@@ -81,6 +85,7 @@ export function DAGNameInputModal({
   const handleSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
+      if (isLoading || submitDisabled) return;
 
       const validation = validateDAGName(name);
       if (!validation.isValid) {
@@ -90,7 +95,7 @@ export function DAGNameInputModal({
 
       onSubmit(name.trim());
     },
-    [name, onSubmit]
+    [name, onSubmit, isLoading, submitDisabled]
   );
 
   const handleKeyDown = useCallback(
@@ -135,7 +140,10 @@ export function DAGNameInputModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[425px]" onKeyDown={handleKeyDown}>
+      <DialogContent
+        className={children ? 'sm:max-w-lg' : 'sm:max-w-[425px]'}
+        onKeyDown={handleKeyDown}
+      >
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>
@@ -145,9 +153,9 @@ export function DAGNameInputModal({
               <I18nText text={modalContent.description} />
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="dag-name" className="text-right">
+          <div className="grid grid-cols-1 gap-4 py-4">
+            <div className="grid gap-1.5 sm:grid-cols-4 sm:items-center sm:gap-4">
+              <Label htmlFor="dag-name" className="sm:text-right">
                 <I18nText text={'Workflow name'} />
               </Label>
               <I18nProps>
@@ -155,13 +163,14 @@ export function DAGNameInputModal({
                   id="dag-name"
                   value={name}
                   onChange={handleNameChange}
-                  className="col-span-3"
+                  className="sm:col-span-3"
                   placeholder={modalContent.placeholder}
                   autoFocus
                   disabled={isLoading}
                 />
               </I18nProps>
             </div>
+            {children}
             {currentError && (
               <div className="text-destructive text-sm px-4">
                 {currentError}
@@ -178,7 +187,11 @@ export function DAGNameInputModal({
               <X className="h-4 w-4" />
               <I18nText text={'Cancel'} />
             </Button>
-            <Button type="submit" variant="primary" disabled={isLoading}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={isLoading || submitDisabled}
+            >
               {mode === 'create' ? (
                 <Plus className="h-4 w-4" />
               ) : (

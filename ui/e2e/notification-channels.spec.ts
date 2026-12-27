@@ -98,6 +98,9 @@ test('manages and tests notification channels on desktop and mobile', async ({
 
     let row = page.getByRole('listitem', { name, exact: true });
     await row.getByRole('button', { name: 'Test', exact: true }).click();
+    await expect(page.getByTestId('channel-test-preview')).toContainText(name);
+    expect(deliveries).toBe(0);
+    await page.getByRole('button', { name: 'Send test', exact: true }).click();
     await expect(row.getByRole('status')).toHaveText('Test delivered');
     expect(deliveries).toBe(1);
     await row.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -108,6 +111,10 @@ test('manages and tests notification channels on desktop and mobile', async ({
     await expect(editor).not.toBeVisible();
     row = page.getByRole('listitem', { name: `${name}-updated`, exact: true });
     await row.getByRole('button', { name: 'Test', exact: true }).click();
+    await expect(page.getByTestId('channel-test-preview')).toContainText(
+      `${name}-updated`
+    );
+    await page.getByRole('button', { name: 'Send test', exact: true }).click();
     await expect(row.getByRole('status')).toHaveText('Test delivered');
     expect(deliveries).toBe(2);
     await row.getByRole('switch').click();

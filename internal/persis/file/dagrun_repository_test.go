@@ -21,20 +21,20 @@ import (
 )
 
 // A run record stores its log path relative to paths.log_dir only while
-// namespaces are on, and reads back the same path either way.
+// projects are on, and reads back the same path either way.
 func TestDAGRunRepositoryRunPaths(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		namespaces bool
-		stored     string
+		name     string
+		projects bool
+		stored   string
 	}{
-		{name: "NamespacesOff", namespaces: false},
-		{name: "NamespacesOn", namespaces: true, stored: "./etl/dag-run_run-1/dag-run.log"},
+		{name: "ProjectsOff", projects: false},
+		{name: "ProjectsOn", projects: true, stored: "./etl/dag-run_run-1/dag-run.log"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			home := t.TempDir()
-			cfg := &config.Config{NamespacesEnabled: tc.namespaces}
+			cfg := &config.Config{ProjectsEnabled: tc.projects}
 			cfg.Paths.DataDir = filepath.Join(home, "data")
 			cfg.Paths.DAGRunsDir = filepath.Join(home, "data", "dag-runs")
 			cfg.Paths.LogDir = filepath.Join(home, "logs")

@@ -5,7 +5,6 @@ package upgrade
 
 import (
 	"context"
-	"fmt"
 	"time"
 )
 
@@ -30,62 +29,14 @@ func IsCacheValid(cache *UpgradeCheckCache) bool {
 	return time.Since(cache.LastCheck) < CacheTTL
 }
 
-// CheckAndUpdateCache checks for updates if cache is stale and updates the cache.
-// This function is designed to be called asynchronously.
-func CheckAndUpdateCache(ctx context.Context, store CacheStore, currentVersion string) (*UpgradeCheckCache, error) {
-	// Skip update check for dev builds
-	if currentVersion == "dev" || currentVersion == "0.0.0" {
-		return nil, nil
-	}
-
-	cache, _ := store.Load()
-
-	// If cache is valid and current version matches, return cached result
-	if cache != nil && IsCacheValid(cache) && cache.CurrentVersion == currentVersion {
-		return cache, nil
-	}
-
-	currentV, err := ParseVersion(currentVersion)
-	if err != nil {
-		return nil, err
-	}
-
-	client := NewGitHubClient()
-	release, err := client.GetLatestRelease(ctx, false)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check for updates: %w", err)
-	}
-
-	latestV, err := ParseVersion(release.TagName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse latest version: %w", err)
-	}
-
-	newCache := &UpgradeCheckCache{
-		LastCheck:       time.Now(),
-		LatestVersion:   release.TagName,
-		CurrentVersion:  currentVersion,
-		UpdateAvailable: IsNewer(currentV, latestV),
-	}
-
-	_ = store.Save(newCache)
-
-	return newCache, nil
+// CheckAndUpdateCache is retained for compatibility. A manual deployment
+// has no remote release feed to refresh.
+func CheckAndUpdateCache(context.Context, CacheStore, string) (*UpgradeCheckCache, error) {
+	return nil, nil
 }
 
-// GetCachedUpdateInfo returns cached update information if available.
-// Returns nil if no valid cache exists.
-func GetCachedUpdateInfo(store CacheStore) *UpgradeCheckCache {
-	cache, err := store.Load()
-	if err != nil || cache == nil {
-		return nil
-	}
-
-	// Only return if the cache is reasonably fresh (allow slightly stale cache for display)
-	// We use a longer TTL for reading than for refresh decisions
-	if time.Since(cache.LastCheck) > CacheTTL*2 {
-		return nil
-	}
-
-	return cache
+// GetCachedUpdateInfo ignores even fresh entries. Legacy caches do not
+// identify the release source, so an offer may belong to upstream.
+func GetCachedUpdateInfo(CacheStore) *UpgradeCheckCache {
+	return nil
 }

@@ -227,14 +227,15 @@ export function TemplateSelector({
   const hasGroups = groupedDags.some(([group]) => group !== '');
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0">
       {/* Trigger button */}
       <button
         type="button"
         onClick={handleOpen}
+        aria-expanded={isOpen}
         className={cn(
-          'flex items-center justify-between gap-2 h-7 px-3 text-xs rounded-md border border-border bg-background whitespace-nowrap transition-colors outline-none',
-          'hover:border-border-strong cursor-pointer w-48',
+          'flex items-center justify-between gap-2 h-8 px-3 text-xs rounded-md border border-input bg-card whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring outline-none',
+          'hover:border-border-strong cursor-pointer w-56 max-w-full',
           isOpen && 'border-ring'
         )}
       >
@@ -252,7 +253,7 @@ export function TemplateSelector({
 
       {/* Dropdown */}
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-80 max-h-[min(70vh,600px)] rounded-md border border-border bg-popover shadow-md flex flex-col">
+        <div className="absolute z-50 mt-1 w-80 max-w-[calc(100vw-2.5rem)] max-h-[min(70vh,600px)] rounded-md border border-border bg-popover shadow-md flex flex-col">
           {/* Search input */}
           <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border">
             <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
@@ -263,8 +264,9 @@ export function TemplateSelector({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 onKeyDown={handleKeyDown}
+                aria-label="Search workflows..."
                 placeholder="Search workflows..."
-                className="flex-1 bg-transparent border-none outline-none text-xs placeholder:text-muted-foreground"
+                className="min-w-0 flex-1 bg-transparent border-none outline-none text-xs placeholder:text-muted-foreground"
               />
             </I18nProps>
             {isLoading && debouncedTerm && (

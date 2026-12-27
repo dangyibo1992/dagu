@@ -52,7 +52,8 @@ type dag struct {
 	// Group is the group of the DAG for grouping DAGs on the UI.
 	Group string `yaml:"group,omitempty"`
 	// Description is the description of the DAG.
-	Description string `yaml:"description,omitempty"`
+	Description   string                `yaml:"description,omitempty"`
+	Notifications []ir.CardNotification `yaml:"notifications,omitempty"`
 	// Type is the execution type for steps (graph, chain, or agent).
 	// Default is "graph" which uses dependency-based parallel execution.
 	// "chain" executes steps in the order they are defined.
@@ -105,9 +106,6 @@ type dag struct {
 	// handlerOnRaw preserves raw handler maps so explicit zero-value call-site
 	// overrides remain distinguishable from omission during build.
 	handlerOnRaw map[string]map[string]any
-	// handlerOnAnyCase is the raw handler_on, whatever the letter case of its
-	// key and of the names in it.
-	handlerOnAnyCase map[string]any
 	// defaultsRaw preserves the authored defaults map so explicit zero/empty
 	// DAG-local overrides can replace inherited base defaults during merge.
 	defaultsRaw map[string]any
@@ -210,11 +208,6 @@ type dag struct {
 	Kubernetes map[string]any `yaml:"kubernetes,omitempty"`
 	// Secrets contains references to external secrets.
 	Secrets []secretRef `yaml:"secrets,omitempty"`
-	// Identity names the workload identities that the steps of the DAG get
-	// (Spec 116).
-	Identity any `yaml:"identity,omitempty"`
-	// identitySet reports that the DAG has the key identity, null included.
-	identitySet bool
 	// Tools contains DAG-level CLI tool dependencies.
 	Tools *toolsConfig `yaml:"tools,omitempty"`
 	// Defaults defines default values for step configuration fields.
@@ -592,7 +585,6 @@ var metadataParamsEnvStage = transformStage{
 	dagField("param_schema", buildParamSchema, func(out *ir.DAG, v json.RawMessage) { out.ParamSchema = v }),
 	dagField("params_json", buildParamsJSON, func(out *ir.DAG, v string) { out.ParamsJSON = v }),
 	dagField("deferred_params", buildDeferredParams, func(out *ir.DAG, v []string) { out.DeferredParams = v }),
-	dagField("accepted_params", buildAcceptedParams, func(out *ir.DAG, v []string) { out.AcceptedParams = v }),
 	dagField("env", buildEnvs, func(out *ir.DAG, v []string) { out.Env = v }),
 }
 
@@ -674,7 +666,6 @@ var fullExecutionDefaultsStage = transformStage{
 	dagField("harness", buildHarness, func(out *ir.DAG, v *ir.HarnessConfig) { out.Harness = v }),
 	dagField("kubernetes", buildKubernetes, func(out *ir.DAG, v ir.KubernetesConfig) { out.Kubernetes = v }),
 	dagField("secrets", buildSecrets, func(out *ir.DAG, v []secretref.Ref) { out.Secrets = v }),
-	dagField("identity", buildIdentity, func(out *ir.DAG, v []ir.Identity) { out.Identities = v }),
 	dagField("tools", buildTools, func(out *ir.DAG, v *ir.ToolConfig) { out.Tools = v }),
 	dagField("dotenv", buildDotenv, func(out *ir.DAG, v []string) { out.Dotenv = v }),
 }
@@ -743,9 +734,6 @@ type dagBuildState struct {
 	// ownEnv counts the DAG's own env entries before base-config entries are
 	// composed in front of them.
 	ownEnv int
-	// ownHandlers holds the DAG's own handlers before those of the base config
-	// are composed under them.
-	ownHandlers ir.HandlerOn
 	// calendarWarnings reports calendars whose holidays run out soon.
 	calendarWarnings []string
 	// datesWarnings reports dates that no run of the DAG on its own can
@@ -779,6 +767,7 @@ func (s *dagBuildState) prepareParamEnvStage() {
 	if len(buildEnv) > 0 {
 		baseScope = baseScope.WithEntries(buildEnv, cmnvalue.EnvSourceDotEnv)
 	}
+	baseScope = baseScope.WithMaskedSecrets(s.envSecretMasks(baseScope))
 	var consts map[string]any
 	if s.ctx.baseDAG != nil && len(s.ctx.baseDAG.Consts) > 0 {
 		consts = maps.Clone(s.ctx.baseDAG.Consts)
@@ -790,6 +779,25 @@ func (s *dagBuildState) prepareParamEnvStage() {
 		consts:   consts,
 	}
 	s.ctx.paramsState = &paramsState{}
+}
+
+// envSecretMasks labels the value of each variable that an env secret reads.
+func (s *dagBuildState) envSecretMasks(scope *cmnvalue.EnvScope) map[string]string {
+	masks := make(map[string]string)
+	add := func(provider, key string) {
+		if value, ok := scope.Get(key); ok && provider == "env" {
+			masks["env-secret:"+key] = value
+		}
+	}
+	for _, secret := range s.spec.Secrets {
+		add(secret.Provider, secret.Key)
+	}
+	if s.ctx.baseDAG != nil {
+		for _, secret := range s.ctx.baseDAG.Secrets {
+			add(secret.Provider, secret.Key)
+		}
+	}
+	return masks
 }
 
 func (s *dagBuildState) runFieldStages() {
@@ -977,7 +985,7 @@ func (s *dagBuildState) newPlacementResolver() (cmnvalue.Resolver, context.Conte
 			ParamsJSON: s.result.ParamsJSON,
 			Env:        scope,
 		},
-		cmnvalue.WithValueReferenceNotices(buildNoticeSink(s.ctx.valueReferenceNotices, s.result.AcceptedParams)),
+		cmnvalue.WithValueReferenceNotices(buildNoticeSink(s.ctx.valueReferenceNotices)),
 	)
 
 	evalCtx := s.ctx.ctx
@@ -1131,25 +1139,9 @@ func (s *dagBuildState) collectWarnings() {
 	s.result.BuildWarnings = append(s.result.BuildWarnings, s.datesWarnings...)
 	if !s.ctx.opts.Has(buildFlagOnlyMetadata) {
 		s.result.BuildWarnings = append(s.result.BuildWarnings, harnessWorkingDirWarnings(s.result)...)
-		effective := s.effectiveDAG()
-		s.result.BuildWarnings = append(s.result.BuildWarnings, repeatPolicyWarnings(effective)...)
-		s.result.BuildWarnings = append(s.result.BuildWarnings, executorConfigWarnings(effective)...)
-		if s.ctx.opts.namesBaseConfig() {
-			s.result.BuildWarnings = append(s.result.BuildWarnings, missingConfigWarnings(effective)...)
-		}
+		s.result.BuildWarnings = append(s.result.BuildWarnings, executorConfigWarnings(s.result)...)
 		s.result.BuildWarnings = append(s.result.BuildWarnings, modelOutputInRunWarnings(s.result)...)
 	}
-}
-
-// effectiveDAG returns the DAG as it runs. A local sub-DAG runs without the
-// handlers of the base config.
-func (s *dagBuildState) effectiveDAG() *ir.DAG {
-	if s.ctx.index == 0 {
-		return s.result
-	}
-	dag := *s.result
-	dag.HandlerOn = s.ownHandlers
-	return &dag
 }
 
 // harnessWorkingDirWarnings reports harness steps that leave the agent's
@@ -1202,9 +1194,7 @@ func validateHarnessMCPServers(dag *ir.DAG) ir.ErrorList {
 			if _, exists := attempt[ir.HarnessMCPServersKey]; exists {
 				add(prefix+ir.HarnessMCPServersKey, errors.New("declare mcp_servers on the harness.run step itself, not in harness defaults or a fallback entry"))
 			}
-			// The CLI gets its MCP servers from Dagu for mcp_servers and
-			// for ask_user.
-			if step.HarnessMCPServers == nil && !step.AskUser {
+			if step.HarnessMCPServers == nil {
 				continue
 			}
 			provider := harnessProviderName(attempt)
@@ -1244,48 +1234,6 @@ func harnessRunsRemotely(config map[string]any, defs ir.HarnessDefinitions) bool
 		}
 	}
 	return true
-}
-
-// repeatPolicyWarnings reports steps whose repeat policy never repeats them.
-// A handler can still get a repeat mode, or repeat: false, from the handler of
-// the base config.
-func repeatPolicyWarnings(dag *ir.DAG) []string {
-	var warnings []string
-	walkSteps(dag, func(step ir.Step, path string) {
-		if step.RepeatPolicyIgnored && !step.RepeatPolicyOff && step.RepeatPolicy.RepeatMode == "" {
-			warnings = append(warnings, fmt.Sprintf(
-				"DAG %q: step %q: repeat_policy has no repeat, condition, or exit_code, so the step does not repeat; "+
-					"set repeat to while or until", dag.Name, path))
-		}
-	})
-	return warnings
-}
-
-// missingConfigWarnings reports steps without the setting they cannot run
-// without: a SQL step has no DSN, or a docker step has no container and
-// neither it nor the DAG declares one.
-func missingConfigWarnings(dag *ir.DAG) []string {
-	var warnings []string
-	walkSteps(dag, func(step ir.Step, path string) {
-		if len(step.ExecutorConfig.Config) > 0 {
-			return // The config schema reports what is missing.
-		}
-		var missing string
-		switch step.ExecutorConfig.Type {
-		case "postgres", "sqlite":
-			missing = "with has no dsn"
-		case "docker", "container":
-			if step.Container != nil || dag.Container != nil {
-				return
-			}
-			missing = "with has no image or container_name, and neither the step nor the DAG has a container"
-		default:
-			return
-		}
-		warnings = append(warnings, fmt.Sprintf(
-			"DAG %q: step %q: %s, so the step fails when it runs", dag.Name, path, missing))
-	})
-	return warnings
 }
 
 // executorConfigWarnings returns the warnings each step's executor reports
@@ -1433,12 +1381,9 @@ func (s *dagBuildState) buildActionGraph() {
 // composes them with those inherited from base config.
 func (s *dagBuildState) buildHandlersAndSteps(defs *defaults) {
 	if handlerOn, err := buildHandlers(s.ctx, s.spec, s.result, defs); err != nil {
-		for _, e := range splitLocated(err) {
-			s.errs = append(s.errs, ir.NewValidationError("handlers", nil, e))
-		}
+		s.errs = append(s.errs, ir.NewValidationError("handlers", nil, err))
 	} else {
-		s.ownHandlers = handlerOn
-		composed, err := composeHandlerOn(s.result.HandlerOn, handlerOn, s.spec.handlerBringsCommand)
+		composed, err := composeHandlerOn(s.result.HandlerOn, handlerOn)
 		if err != nil {
 			s.errs = append(s.errs, ir.NewValidationError("handlers", nil, err))
 		} else {
@@ -1464,7 +1409,6 @@ func (s *dagBuildState) validateResult() {
 				s.errs = append(s.errs, err)
 			}
 			s.errs = append(s.errs, validateHarnessMCPServers(s.result)...)
-			s.errs = append(s.errs, validateChatSteps(s.result)...)
 			s.errs = append(s.errs, validateAgentRunConnections(s.result)...)
 		}
 		if err := ValidateSteps(s.result); err != nil {
@@ -1478,8 +1422,15 @@ func (s *dagBuildState) validateResult() {
 				fmt.Errorf("DAG with approval steps cannot be dispatched to workers"),
 			))
 		}
+		if len(s.result.WorkerSelector) > 0 && s.result.HasChatSteps() {
+			s.errs = append(s.errs, ir.NewValidationError("worker_selector", s.result.WorkerSelector, ir.ErrWorkerSelectorChat))
+		}
 
 		s.errs = append(s.errs, validateDAGOutputs(s.result)...)
+		s.result.Notifications = s.spec.Notifications
+		if err := s.result.ValidateCards(); err != nil {
+			s.errs = append(s.errs, err)
+		}
 
 		if err := validateAgent(s.result); err != nil {
 			s.errs = append(s.errs, err)
@@ -1487,7 +1438,6 @@ func (s *dagBuildState) validateResult() {
 		s.errs = append(s.errs, validateNodeRequired(s.result)...)
 		s.errs = append(s.errs, validateNodeCommandSteps(s.result)...)
 		s.errs = append(s.errs, validateStepTrust(s.result, s.spec.Env)...)
-		s.errs = append(s.errs, resolveStepIdentities(s.result)...)
 		s.errs = append(s.errs, validateToolInputSecrets(s.result)...)
 		s.errs = append(s.errs, validateCLIMCPSecrets(s.result)...)
 		s.errs = append(s.errs, validateWorkspaceNodes(s.result)...)
@@ -1581,7 +1531,6 @@ func composeBuildDAGContext(base, current *ir.DAG, currentSpec *dag) (*ir.DAG, e
 	}
 	inheritSSHAuth(effective, base, current)
 	effective.Params = mergeInheritedParams(base.Params, current.Params)
-	effective.AcceptedParams = current.AcceptedParams
 	applyHistoryRetentionOverride(effective, currentSpec.HistRetentionDays != nil, currentSpec.HistRetentionRuns != nil)
 	// Built-in defaults must not replace inherited values, while explicit
 	// false and empty values must be able to disable inherited behavior.
@@ -2602,8 +2551,6 @@ type paramsResult struct {
 	ParamsJSON    string // JSON representation of resolved params (original payload when provided as JSON)
 	// DeferredParams names the params whose eval waits for the run.
 	DeferredParams []string
-	// AcceptedParams holds the value of ir.DAG.AcceptedParams.
-	AcceptedParams []string
 }
 
 func buildParams(ctx buildContext, d *dag) ([]string, error) {
@@ -2616,7 +2563,6 @@ func buildParams(ctx buildContext, d *dag) ([]string, error) {
 		ctx.envScope.paramDeclarations = paramDeclarationsFromResult(result)
 		ctx.envScope.params = paramValuesFromResult(result)
 		ctx.envScope.paramsJSON = result.ParamsJSON
-		ctx.envScope.acceptedParams = result.AcceptedParams
 		if len(result.Params) > 0 {
 			paramVars := make(map[string]string, len(result.Params))
 			for _, p := range result.Params {
@@ -2695,14 +2641,6 @@ func buildDeferredParams(ctx buildContext, d *dag) ([]string, error) {
 	return result.DeferredParams, nil
 }
 
-func buildAcceptedParams(ctx buildContext, d *dag) ([]string, error) {
-	result, err := parseParamsInternal(ctx, d)
-	if err != nil {
-		return nil, err
-	}
-	return result.AcceptedParams, nil
-}
-
 func buildParamSchema(ctx buildContext, d *dag) (json.RawMessage, error) {
 	result, err := parseParamsInternal(ctx, d)
 	if err != nil {
@@ -2738,11 +2676,7 @@ func parseDAGRetryInterval(v any) (time.Duration, string, error) {
 	if v == nil {
 		return 60 * time.Second, "", nil
 	}
-	interval, intervalStr, err := parseConcreteDAGRetryInt("retry_policy.interval_sec", v, false)
-	if err != nil {
-		return 0, "", err
-	}
-	return time.Second * time.Duration(interval), intervalStr, nil
+	return parseDAGRetrySeconds("retry_policy.interval_sec", v)
 }
 
 func parseDAGRetryBackoff(v any) (float64, error) {
@@ -2757,11 +2691,22 @@ func parseDAGRetryMaxInterval(v any) (time.Duration, error) {
 	if v == nil {
 		return time.Hour, nil
 	}
-	seconds, _, err := parseConcreteDAGRetryInt("retry_policy.max_interval_sec", v, false)
+	maxInterval, _, err := parseDAGRetrySeconds("retry_policy.max_interval_sec", v)
+	return maxInterval, err
+}
+
+// parseDAGRetrySeconds parses a DAG retry policy field given in positive
+// seconds. The string it returns is the field's value when given as a string.
+func parseDAGRetrySeconds(fieldName string, v any) (time.Duration, string, error) {
+	seconds, raw, err := parseConcreteDAGRetryInt(fieldName, v, false)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return time.Second * time.Duration(seconds), nil
+	d, err := ir.DurationFromSeconds(int64(seconds))
+	if err != nil {
+		return 0, "", ir.NewValidationError(fieldName, v, err)
+	}
+	return d, raw, nil
 }
 
 func parseDAGRetryLimit(v any) (int, error) {
@@ -3530,10 +3475,6 @@ func buildLLM(ctx buildContext, d *dag) (*ir.LLMConfig, error) {
 		return nil, ir.NewValidationError("llm.chat", *cfg.Chat,
 			fmt.Errorf("chat is not valid in a DAG-level llm block; set it on a chat.completion step, under with"))
 	}
-	if cfg.AskUser != nil {
-		return nil, ir.NewValidationError("llm.ask_user", *cfg.AskUser,
-			fmt.Errorf("ask_user is not valid in a DAG-level llm block; set it on a chat.completion step, under with"))
-	}
 	if cfg.Conversation != nil {
 		return nil, ir.NewValidationError("llm.conversation", nil, errChatCompletionConversation)
 	}
@@ -3898,15 +3839,6 @@ func buildHarness(ctx buildContext, d *dag) (*ir.HarnessConfig, error) {
 	if _, ok := config["skills"]; ok {
 		return nil, ir.NewValidationError("harness.skills", nil, fmt.Errorf("declare skills on each harness.run step with with.skills"))
 	}
-	if _, ok := config[ir.HarnessChatKey]; ok {
-		return nil, ir.NewValidationError("harness."+ir.HarnessChatKey, nil, fmt.Errorf("chat is not valid in DAG-level harness defaults; set it on each chat step"))
-	}
-	if _, ok := config[ir.HarnessAskUserKey]; ok {
-		return nil, ir.NewValidationError("harness."+ir.HarnessAskUserKey, nil, fmt.Errorf("ask_user is not valid in DAG-level harness defaults; set it on each step that asks"))
-	}
-	if _, ok := config[ir.HarnessConversationKey]; ok {
-		return nil, ir.NewValidationError("harness."+ir.HarnessConversationKey, nil, fmt.Errorf("conversation is not valid in DAG-level harness defaults; set it on each step that continues the conversation"))
-	}
 	// ACP config option IDs belong to one agent, so no DAG-wide value fits every step.
 	if _, ok := config["session_config"]; ok {
 		return nil, ir.NewValidationError("harness.session_config", nil, fmt.Errorf("declare session_config on each harness.run step with with.session_config"))
@@ -3917,14 +3849,6 @@ func buildHarness(ctx buildContext, d *dag) (*ir.HarnessConfig, error) {
 	fallbacks, err := extractHarnessFallback(config)
 	if err != nil {
 		return nil, ir.NewValidationError("harness", d.Harness, err)
-	}
-	for i, fallback := range fallbacks {
-		for _, key := range []string{ir.HarnessChatKey, ir.HarnessAskUserKey, ir.HarnessConversationKey} {
-			if _, ok := fallback[key]; ok {
-				return nil, ir.NewValidationError(fmt.Sprintf("harness.fallback[%d].%s", i, key), nil,
-					fmt.Errorf("declare %s on the step itself, not in harness defaults or a fallback entry", key))
-			}
-		}
 	}
 
 	if err := registry.ValidateExecutorConfig("harness", config); err != nil {
@@ -4214,8 +4138,7 @@ func validateHarnessProviderConfig(defs ir.HarnessDefinitions, cfg map[string]an
 	}
 	provider := agentcli.Resolve(providerName, defs)
 	if provider.Definition == nil && provider.CLI == nil {
-		known := append(agentcli.Names(), sortedKeys(defs)...)
-		return suggest(fmt.Errorf("unknown provider %q", providerName), providerName, known)
+		return fmt.Errorf("harness: unknown provider %q", providerName)
 	}
 	return provider.ArgsError(cfg)
 }
@@ -4234,9 +4157,7 @@ func composeSteps(inherited, current []ir.Step) []ir.Step {
 	return current
 }
 
-// composeHandlerOn merges the handlers of a DAG over those of its base config.
-// hasCommand reports whether the DAG says what a handler runs.
-func composeHandlerOn(inherited, current ir.HandlerOn, hasCommand func(ir.HandlerType) bool) (ir.HandlerOn, error) {
+func composeHandlerOn(inherited, current ir.HandlerOn) (ir.HandlerOn, error) {
 	dest := &ir.DAG{
 		HandlerOn: cloneHandlerOn(inherited),
 	}
@@ -4249,25 +4170,17 @@ func composeHandlerOn(inherited, current ir.HandlerOn, hasCommand func(ir.Handle
 	// Unlike an omitted key, an explicitly empty skills or mcp_servers list
 	// clears the inherited one. Preserve this distinction across zero-value
 	// merges.
-	for _, handler := range []struct {
-		name                ir.HandlerType
-		authored, effective *ir.Step
-	}{
-		{ir.HandlerOnInit, current.Init, dest.HandlerOn.Init},
-		{ir.HandlerOnFailure, current.Failure, dest.HandlerOn.Failure},
-		{ir.HandlerOnSuccess, current.Success, dest.HandlerOn.Success},
-		{ir.HandlerOnAbort, current.Abort, dest.HandlerOn.Abort},
-		{ir.HandlerOnExit, current.Exit, dest.HandlerOn.Exit},
-		{ir.HandlerOnWait, current.Wait, dest.HandlerOn.Wait},
+	for _, pair := range [][2]*ir.Step{
+		{current.Init, dest.HandlerOn.Init},
+		{current.Failure, dest.HandlerOn.Failure},
+		{current.Success, dest.HandlerOn.Success},
+		{current.Abort, dest.HandlerOn.Abort},
+		{current.Exit, dest.HandlerOn.Exit},
+		{current.Wait, dest.HandlerOn.Wait},
 	} {
-		authored, effective := handler.authored, handler.effective
+		authored, effective := pair[0], pair[1]
 		if authored == nil || effective == nil {
 			continue
-		}
-		// An identity, false included, stays with the command it was written
-		// for.
-		if authored.Identities != nil || hasCommand(handler.name) {
-			effective.Identities = authored.Identities
 		}
 		// A handler of another action, agent.run included, which compiles
 		// to harness, names none of the skills of an inherited harness.run
@@ -4325,6 +4238,15 @@ func buildStepDefaults(ctx buildContext, d *dag) (*defaults, error) {
 	return mergeDefaults(ctx.baseDefaults, localDefs, d.defaultsRaw), nil
 }
 
+// hasChatStep reports whether step, or a step of its foreach bodies, is a
+// chat step.
+func hasChatStep(step ir.Step) bool {
+	if step.Chat {
+		return true
+	}
+	return step.Foreach != nil && slices.ContainsFunc(step.Foreach.Steps, hasChatStep)
+}
+
 // buildHandlers builds the handler_on steps of d with defs applied.
 func buildHandlers(ctx buildContext, d *dag, result *ir.DAG, defs *defaults) (ir.HandlerOn, error) {
 	buildCtx := stepBuildContext{buildContext: ctx, dag: result}
@@ -4337,19 +4259,18 @@ func buildHandlers(ctx buildContext, d *dag, result *ir.DAG, defs *defaults) (ir
 			return nil, nil
 		}
 		rawHandler := d.rawHandler(name)
-		location := builtStepLocation(rawHandler, 0, name.String())
 		if err := validateHarnessPromptCommand(buildCtx, rawHandler); err != nil {
-			return nil, locateStep(location, "handlers", rawHandler, err)
+			return nil, err
 		}
 		handler, err := buildStepFromSpec(buildCtx, 0, s, rawHandler, map[string]struct{}{}, defs, name.String())
 		if err != nil {
-			return nil, locateStep(location, "handlers", rawHandler, err)
+			return nil, err
 		}
 		if handler.HumanTask != nil {
 			return nil, fmt.Errorf("action human.task cannot be used in handler_on.%s", handlerFieldName(name))
 		}
-		if found, ok := conversationStepIn(*handler); ok {
-			return nil, fmt.Errorf("%s cannot be used in handler_on.%s", conversationSteps(found), handlerFieldName(name))
+		if hasChatStep(*handler) {
+			return nil, fmt.Errorf("chat steps cannot be used in handler_on.%s", handlerFieldName(name))
 		}
 		return handler, nil
 	}
@@ -4559,7 +4480,7 @@ func buildStepsFromArray(
 		for _, item := range group {
 			st, err := buildStepFromRaw(buildCtx, i, item, names, defs)
 			if err != nil {
-				return nil, locateStep(stepLocation(item, i), "steps", item, err)
+				return nil, err
 			}
 			if err := validateBuiltStepForDAG(result, st); err != nil {
 				return nil, err
@@ -4627,13 +4548,12 @@ func buildStepsFromMap(
 	var steps []ir.Step
 	for name, st := range stepsMap {
 		rawStep, _ := entries[name].(map[string]any)
-		location := builtStepLocation(rawStep, 0, name)
 		if err := validateHarnessPromptCommand(buildCtx, rawStep); err != nil {
-			return nil, locateStep(location, "steps", rawStep, err)
+			return nil, err
 		}
 		builtStep, err := buildStepFromSpec(buildCtx, 0, &st, rawStep, names, defs, name)
 		if err != nil {
-			return nil, locateStep(location, "steps", rawStep, err)
+			return nil, err
 		}
 		if err := validateBuiltStepForDAG(result, builtStep); err != nil {
 			return nil, err
@@ -4726,7 +4646,7 @@ func transformRouterSteps(steps []ir.Step) error {
 			for j, ref := range route.Targets {
 				target, ok := stepIndex[ref]
 				if !ok {
-					return unknownStepRef("routes", ref, steps, func(name string) bool { return name != routerName },
+					return ir.NewValidationError("routes", ref,
 						fmt.Errorf("router %q references non-existent step %q", routerName, ref))
 				}
 				route.Targets[j] = target.Name

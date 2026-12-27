@@ -3,7 +3,7 @@
 
 import type { FieldProps } from '@rjsf/utils';
 import { Plus, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ReferenceInput } from '@/features/visual-editor/references';
@@ -93,6 +93,16 @@ export function KeyValueEditor({
   const { ts } = useI18n();
   const [rows, setRows] = useState<Row[]>(() => toRows(value));
   const lastSent = useRef(value);
+  const notice = useId();
+  const newKey = useRef<HTMLInputElement>(null);
+  const focusNewRow = useRef(false);
+
+  useEffect(() => {
+    if (focusNewRow.current) {
+      focusNewRow.current = false;
+      newKey.current?.focus();
+    }
+  }, [rows.length]);
 
   useEffect(() => {
     if (!sameObject(value, lastSent.current)) {
@@ -102,6 +112,7 @@ export function KeyValueEditor({
   }, [value]);
 
   const duplicates = duplicateKeys(rows);
+  const incomplete = rows.some((row) => !row.key.trim() && row.value !== '');
 
   const commit = (next: Row[]) => {
     if (duplicateKeys(next).size > 0) {
@@ -120,20 +131,37 @@ export function KeyValueEditor({
     );
 
   return (
-    <div className="space-y-1" role="group" aria-label={label}>
+    <div
+      className="@container min-w-0 space-y-1.5"
+      role="group"
+      aria-label={label}
+    >
       {rows.map((row, index) => (
-        <div key={index} className="flex items-center gap-1">
+        <div
+          key={index}
+          role="group"
+          aria-label={ts('Entry {index}', { index: index + 1 })}
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 rounded-md border bg-muted/30 p-1 @[20rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
+        >
           <Input
-            className="h-7 flex-1 px-2 text-xs"
+            ref={index === rows.length - 1 ? newKey : undefined}
+            className="h-7 min-w-0 px-2 font-mono text-xs aria-invalid:border-destructive"
             value={row.key}
             placeholder={ts('Key')}
             aria-label={ts('Key')}
             aria-invalid={duplicates.has(row.key.trim()) || undefined}
+            aria-describedby={
+              duplicates.has(row.key.trim()) || (!row.key.trim() && row.value)
+                ? notice
+                : undefined
+            }
             disabled={readOnly}
+            autoComplete="off"
+            spellCheck={false}
             onChange={(event) => update(index, { key: event.target.value })}
             onBlur={() => commit(rows)}
           />
-          <div className="min-w-0 flex-[2]">
+          <div className="col-span-2 min-w-0 @[20rem]:col-span-1">
             <ReferenceInput
               value={row.value}
               placeholder={ts('Value')}
@@ -152,7 +180,9 @@ export function KeyValueEditor({
             type="button"
             variant="ghost"
             size="icon-sm"
+            className="col-start-2 row-start-1 text-muted-foreground @[20rem]:col-start-3"
             aria-label={ts('Remove')}
+            title={ts('Remove')}
             disabled={readOnly}
             onClick={() => {
               const next = rows.filter((_, i) => i !== index);
@@ -164,14 +194,22 @@ export function KeyValueEditor({
           </Button>
         </div>
       ))}
+      {(duplicates.size > 0 || incomplete) && (
+        <p id={notice} role="status" className="text-xs text-destructive">
+          {duplicates.size > 0 && ts('Use unique keys to apply these changes.')}
+          {duplicates.size > 0 && incomplete && ' '}
+          {incomplete && ts('Values without a key are not saved.')}
+        </p>
+      )}
       {!readOnly && (
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="xs"
-          onClick={() =>
-            setRows((current) => [...current, { key: '', value: '' }])
-          }
+          onClick={() => {
+            focusNewRow.current = true;
+            setRows((current) => [...current, { key: '', value: '' }]);
+          }}
         >
           <Plus />
           <I18nText text="Add entry" />

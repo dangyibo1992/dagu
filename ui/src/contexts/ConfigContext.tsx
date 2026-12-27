@@ -75,15 +75,21 @@ export type Config = {
   authMode: AuthMode;
   setupRequired: boolean;
   oidcEnabled: boolean;
+  personalLoginEnabled?: boolean;
   oidcButtonLabel: string;
   proxyEnabled: boolean;
   proxyButtonLabel: string;
   terminalEnabled: boolean;
+  /**
+   * Whether that shell, on at the server, is closed to this page because the
+   * page came through the tunnel without tunnel.allow_terminal.
+   */
+  tunnelBlocksTerminal?: boolean;
   gitSyncEnabled: boolean;
   /** Whether the server's experimental_connections switch is on. */
   connectionsEnabled?: boolean;
-  /** Whether the server's experimental_namespaces switch is on. */
-  namespacesEnabled?: boolean;
+  /** Whether the server's experimental_projects switch is on. */
+  projectsEnabled?: boolean;
   updateAvailable: boolean;
   latestVersion: string;
   upgradeCommand: string;

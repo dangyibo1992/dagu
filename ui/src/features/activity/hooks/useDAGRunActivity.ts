@@ -6,6 +6,7 @@ import type { components } from '@/api/v1/schema';
 import { useClient, useQuery } from '@/hooks/api';
 import { useDAGRunActivitySSE } from '@/hooks/useDAGRunActivitySSE';
 import { usePageVisible } from '@/hooks/usePageVisible';
+import { useI18n } from '@/i18n/I18nProvider';
 import { sseFallbackOptions, useSSECacheSync } from '@/hooks/useSSECacheSync';
 import {
   getQueryErrorMessage,
@@ -96,6 +97,7 @@ export function useDAGRunActivity(
   workspaceQuery: WorkspaceQuery,
   remoteNode: string
 ): DAGRunActivityState {
+  const { ts } = useI18n();
   const visible = usePageVisible();
   const live = window.kind === 'live';
   const [failedNode, setFailedNode] = useState<string | null>(null);
@@ -195,7 +197,7 @@ export function useDAGRunActivity(
       if (controller.signal.aborted) return;
       if (response.error || !response.data) {
         setLoadMoreError(
-          getQueryErrorMessage(response.error, 'Failed to load more runs')
+          getQueryErrorMessage(response.error, ts('Failed to load more runs'))
         );
         return;
       }
@@ -208,7 +210,9 @@ export function useDAGRunActivity(
     } catch (caught) {
       if (controller.signal.aborted && isAbortLikeError(caught)) return;
       setLoadMoreError(
-        caught instanceof Error ? caught.message : 'Failed to load more runs'
+        caught instanceof Error
+          ? caught.message
+          : ts('Failed to load more runs')
       );
     } finally {
       if (loadMoreController.current === controller) {
@@ -224,6 +228,7 @@ export function useDAGRunActivity(
     pagesKey,
     remoteNode,
     workspaceQuery,
+    ts,
   ]);
 
   const runs = useMemo(

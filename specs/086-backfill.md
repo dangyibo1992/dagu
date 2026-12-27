@@ -289,30 +289,6 @@ dagu backfill start <DAG> (--from <time> [--to <time>] [--by <dates entry>] | --
   `last`, the `reasons` of the periods that hold them, and `until`, when the
   newest such period ended. The runs of any other DAG all do the same work,
   so it has none. The DAG's details and their live feed do not carry them.
-- `GET /api/v1/dag-list-missed-slots?fileName=a&fileName=b` returns the DAGs
-  it names, at most 100, as `dags`, each with its `fileName` and the same
-  `missedSlots`, absent when it missed none. A name that names no DAG the user
-  can see is left out. A DAG whose missed slots cannot be read is left out
-  too, adds to `errors`, and leaves the others as they are. One request reads
-  the scheduler's outages, the operator's pauses, and the scheduler state
-  once, and a DAG's definition only when its listed schedule came due in one
-  of the periods.
-- The DAG list marks each DAG that missed slots with their count, which opens
-  the DAG's page. It reads them apart from the DAGs and their live feed, one
-  request at a time and none while its browser tab is hidden: for each DAG as
-  it is listed and again when its suspension changes, and for all when the
-  list is refreshed or its tab is shown again, at most once a minute for the
-  latter.
-- The DAG list offers one action that backfills the listed DAGs that missed
-  slots and that the user may run. It plans each DAG from its first to its
-  last missed slot with the default options, and shows how many slots each
-  DAG would run and what its plan warns of. It then starts one backfill for
-  each DAG the user kept, one DAG after another, with the revision of the plan
-  shown. A DAG with no slot to run, whose plan changed, or whose request fails
-  starts nothing and leaves the others as they are. Each backfill that starts
-  dismisses its DAG's missed slots, as one started from their notice does,
-  and so does an open backfill with the same options that the start returns
-  instead, which the panel says is already running.
 - The DAG's page reads them as it opens only, as no backfill changes them,
   and then says `12 slots passed from 2026-11-01 09:00 to 2026-11-01 20:00
   while this DAG was suspended` (or while the scheduler was paused or down,
@@ -324,8 +300,7 @@ dagu backfill start <DAG> (--from <time> [--to <time>] [--by <dates entry>] | --
   the panel's, so going back leads to the page the action was taken on.
   Once it starts, the page dismisses the notice as Dismiss does; a
   dismissal that fails then is logged in the browser and leaves the
-  backfill started. A backfill started anywhere but there or from the DAG
-  list dismisses nothing.
+  backfill started. A backfill started anywhere else dismisses nothing.
 - A user who may suspend the DAG may dismiss the notice: the server allows
   running DAGs, and the user has an operator role or above in the DAG's
   workspace. Others see the notice without a Dismiss button, and the server

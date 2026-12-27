@@ -355,9 +355,6 @@ Rules:
 #### Aggregate Outputs
 
 When a `parallel` step writes an aggregate output, the payload is JSON.
-A dependent step reads the payload through the string-form `output` variable or
-`${<id>.output}`. `${<id>.outputs}` holds the published array described below,
-not the payload.
 
 For `action: dag.run`, the payload object has these required fields:
 

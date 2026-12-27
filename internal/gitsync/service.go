@@ -56,8 +56,7 @@ type Service interface {
 	// Forget removes state entries for missing, untracked, or conflicting items.
 	Forget(ctx context.Context, itemIDs []string) ([]string, error)
 
-	// Cleanup removes all missing entries from state but deletions in
-	// conflict, which wait for a decision.
+	// Cleanup removes all missing entries from state.
 	Cleanup(ctx context.Context) ([]string, error)
 
 	// Delete removes an item from remote, local disk, and state.
@@ -71,26 +70,6 @@ type Service interface {
 
 	// Move renames a tracked item.
 	Move(ctx context.Context, oldID, newID, message string, force bool) error
-
-	// Items returns the items that selectors name, as their files on disk
-	// are now, with their revisions. It changes no state, and stops waiting
-	// for an operation in progress, such as a pull, when ctx ends.
-	Items(ctx context.Context, selectors []ItemSelector) ([]ItemView, error)
-
-	// PlanChanges returns what PublishChanges would do with changes,
-	// without committing anything.
-	PlanChanges(ctx context.Context, changes ChangeSet) (*ChangePlan, error)
-
-	// PublishChanges commits the items of changes, at their revisions, in
-	// one commit and pushes it, or changes nothing.
-	PublishChanges(ctx context.Context, changes ChangeSet) (*ChangeResult, error)
-
-	// DiscardItems restores items, at their revisions, from the branch.
-	DiscardItems(ctx context.Context, items []ItemRevision, dryRun bool) ([]PlannedItem, error)
-
-	// PreviewPull returns the items a pull would change, without changing
-	// any local file.
-	PreviewPull(ctx context.Context) (*PullPreview, error)
 
 	// GetConfig returns the current configuration.
 	GetConfig(ctx context.Context) (*Config, error)
@@ -194,6 +173,9 @@ type ConnectionResult struct {
 // SyncItemDiff represents the diff between local and remote versions of an item.
 // Binary items carry sizes instead of content.
 type SyncItemDiff struct {
+	LineHistory      *LineHistory `json:"lineHistory,omitempty"`
+	repoFile         string
+	LastChange       *FileChange  `json:"lastChange,omitempty"`
 	ItemID           string       `json:"dagId"`
 	Kind             SyncItemKind `json:"kind"`
 	FileExtension    string       `json:"fileExtension"`
@@ -209,16 +191,6 @@ type SyncItemDiff struct {
 	RemoteDeleted    bool         `json:"remoteDeleted,omitempty"`
 	LocalExecutable  *bool        `json:"localExecutable,omitempty"`
 	RemoteExecutable *bool        `json:"remoteExecutable,omitempty"`
-
-	// Revision is the local file's revision, as ItemView gives it.
-	Revision string `json:"revision,omitempty"`
-	// Conflict reports that the item conflicts with a remote change, also
-	// when its file was deleted here, which leaves Status missing.
-	Conflict bool `json:"conflict,omitempty"`
-	// BaseContent is a conflicting text item's content as last synced, the
-	// base of a merge of the local and remote versions. It is nil when the
-	// clone lacks that commit.
-	BaseContent *string `json:"baseContent,omitempty"`
 }
 
 const (
@@ -254,7 +226,7 @@ type serviceImpl struct {
 	dataDir      string
 	stateManager *StateManager
 	gitClient    *GitClient
-	mu           serviceLock
+	mu           sync.Mutex
 	// loopMu guards stopCh and running apart from mu, so Stop does not
 	// wait for an operation in flight to take them.
 	loopMu  sync.Mutex
@@ -273,6 +245,11 @@ type serviceImpl struct {
 
 	// tokens hands out the tokens of AuthTypeConnection, or is nil.
 	tokens TokenSource
+
+	// syncErr is the error of the last failed pull when it could not be
+	// saved in the state file, so GetStatus still reports it. Guarded by mu;
+	// a successful sync clears it.
+	syncErr error
 
 	// excluded returns the paths the service leaves out, or is nil.
 	excluded func(cfg *Config) ([]string, error)
@@ -410,7 +387,7 @@ func (s *serviceImpl) holdExcluded() (release func()) {
 	}
 	s.excludedNow, s.excludedErr = s.excluded(s.cfg)
 	if s.excludedErr != nil {
-		s.excludedErr = fmt.Errorf("cannot tell which paths namespaces sync: %w", s.excludedErr)
+		s.excludedErr = fmt.Errorf("cannot tell which paths projects sync: %w", s.excludedErr)
 		s.excludedNow = nil
 	}
 	return func() { s.excludedNow, s.excludedErr = nil, nil }
@@ -478,8 +455,9 @@ func (s *serviceImpl) Pull(ctx context.Context) (*SyncResult, error) {
 		return result, err
 	}
 
+	s.gitClient.backfillHistory(ctx)
 	// Fetch and pull
-	pullResult, err := s.gitClient.Pull(ctx)
+	pullResult, err := s.gitClient.pull(ctx, true)
 	if err != nil {
 		result.Success = false
 		result.Message = "Failed to pull changes"
@@ -497,11 +475,8 @@ func (s *serviceImpl) Pull(ctx context.Context) (*SyncResult, error) {
 		return result, err
 	}
 
-	// Get current commit
-	currentCommit, _ := s.gitClient.GetHeadCommit()
-
 	// Sync repository files to local storage and save their metadata.
-	syncResult, err := s.syncFilesToLocal(ctx, pullResult, currentCommit)
+	syncResult, err := s.syncFilesToLocal(ctx, pullResult, pullResult.CurrentCommit)
 	if err != nil {
 		result.Success = false
 		result.Message = "Failed to sync files"
@@ -580,7 +555,14 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 		items = append(items, item)
 	}
 
-	state, _ := s.stateManager.GetState()
+	saved, err := s.stateManager.GetState()
+	if err != nil {
+		return localSyncResult{}, err
+	}
+	// Never persist partially reconciled items when recording a pull error.
+	pending := *saved
+	pending.Items = cloneSyncItemStates(saved.Items)
+	state := &pending
 	s.ensureSyncItemFileExtensions(state)
 
 	// Reconcile: detect missing/reappeared files before processing
@@ -589,8 +571,10 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 	// Refresh hashes to detect local modifications before checking for conflicts
 	s.refreshLocalHashes(state, time.Now())
 
-	samePath := s.syncedAtConfiguredPath(state)
-	keepDeletions := s.keepsLocalDeletions(state)
+	// An item synced from the path the configuration named before may
+	// differ from the item of that ID in this path at the same commit. A
+	// state with no recorded path is compared as synced at the root.
+	samePath := cleanRepoPath(state.Path) == cleanRepoPath(s.cfg.Path)
 
 	repoFileSet := make(map[string]struct{}, len(items))
 	for _, item := range items {
@@ -701,30 +685,16 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 				if !os.IsNotExist(err) {
 					return false, fmt.Errorf("failed to write synced item %q: destination cannot be read: %w", item.id, err)
 				}
-				if keepsLocalDeletion(itemState, keepDeletions) {
-					// A local deletion is local work, as an edit is: it stays
-					// pending while the branch holds the version it removed,
-					// and conflicts with a newer one.
-					if repoHash != itemState.LastSyncedHash ||
-						(isFileKind(item.kind) && remoteExecutable != itemState.LastSyncedExecutable) {
-						if !s.keepsRemoteConflict(itemState, item.repoPath, pullResult.CurrentCommit) {
-							s.markDeletionConflict(itemState, pullResult.CurrentCommit, remoteExecutable)
-						}
-						conflicts = append(conflicts, item.id)
-					}
-					return false, nil
-				}
 				if !locked {
 					return true, nil
 				}
 				// Before creating a new local file, check if this content matches
 				// a missing item's hash (prevents duplicates after move+pull).
 				// Only same-kind entries qualify: identical bytes across kinds
-				// must not forget an unrelated item. A deletion the pull keeps
-				// pending is not a move either.
+				// must not forget an unrelated item.
 				for otherID, otherState := range state.Items {
 					if otherID != item.id &&
-						otherState.Status == StatusMissing && !keepsLocalDeletion(otherState, keepDeletions) &&
+						otherState.Status == StatusMissing &&
 						otherState.LastSyncedHash == repoHash &&
 						otherState.Kind == item.kind {
 						// Auto-forget the stale missing entry
@@ -774,12 +744,12 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 				return false, nil
 			}
 
-			remoteChanged := itemState == nil || itemState.RemoteDeleted || itemState.LastSyncedHash != repoHash ||
+			remoteChanged := itemState == nil || itemState.LastSyncedAt == nil || itemState.LastSyncedHash != repoHash ||
 				(isFileKind(item.kind) && itemState.LastSyncedExecutable != remoteExecutable)
 			// A local file of any kind that Git Sync never synced holds local
 			// work, also one that a status read recorded as untracked, so
 			// differing content is a conflict.
-			neverSynced := itemState == nil || itemState.Status == StatusUntracked
+			neverSynced := itemState == nil || itemState.Status == StatusUntracked || itemState.LastSyncedAt == nil
 			// The file was hashed just now, so an edit saved since the statuses
 			// were refreshed counts as local work too.
 			localChanged := neverSynced || itemState.Status == StatusModified || itemState.Status == StatusConflict ||
@@ -787,19 +757,14 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 				(isFileKind(item.kind) && localExecutable != itemState.LastSyncedExecutable)
 			if localChanged {
 				if remoteChanged {
-					remoteCommit := pullResult.CurrentCommit
 					var remoteAuthor, remoteMessage string
-					now := time.Now()
-					detectedAt := &now
-					if s.keepsRemoteConflict(itemState, item.repoPath, remoteCommit) {
-						remoteCommit = itemState.RemoteCommit
-						remoteAuthor, remoteMessage = itemState.RemoteAuthor, itemState.RemoteMessage
-						detectedAt = itemState.ConflictDetectedAt
-					} else if commitInfo, err := s.gitClient.GetCommitInfo(remoteCommit); err == nil && commitInfo != nil {
+					if commitInfo, err := s.gitClient.GetCommitInfo(pullResult.CurrentCommit); err == nil && commitInfo != nil {
 						remoteAuthor = commitInfo.Author
 						remoteMessage = commitInfo.Message
 					}
-					baseCommit := pullResult.PreviousCommit
+					now := time.Now()
+					// An item never synced shares no base with the remote.
+					baseCommit := ""
 					lastHash := repoHash
 					lastSyncedAt := (*time.Time)(nil)
 					lastExecutable := remoteExecutable
@@ -820,10 +785,10 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 						LastSyncedExecutable: lastExecutable,
 						LocalExecutable:      localExecutable,
 						RemoteExecutable:     remoteExecutable,
-						RemoteCommit:         remoteCommit,
+						RemoteCommit:         pullResult.CurrentCommit,
 						RemoteAuthor:         remoteAuthor,
 						RemoteMessage:        remoteMessage,
-						ConflictDetectedAt:   detectedAt,
+						ConflictDetectedAt:   &now,
 					}
 					if fi, err := os.Stat(localPath); err == nil {
 						updateStatCache(state.Items[item.id], fi, checkedAt)
@@ -834,6 +799,13 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 					// in the clone where an earlier one may not, as after a
 					// change of repository.
 					itemState.BaseCommit = pullResult.CurrentCommit
+					if itemState.Status == StatusConflict {
+						// The remote has returned to the edited file's base.
+						itemState.Status = StatusModified
+						itemState.ModifiedAt = new(time.Now())
+						itemState.RemoteCommit, itemState.RemoteAuthor, itemState.RemoteMessage = "", "", ""
+						itemState.RemoteExecutable, itemState.RemoteDeleted, itemState.ConflictDetectedAt = false, false, nil
+					}
 				}
 				return false, nil
 			}
@@ -875,7 +847,9 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 	// inventories come after, and one that fails to import does not hold
 	// up writes until it is fixed.
 	state.Path = cleanRepoPath(s.cfg.Path)
-	s.updateSuccessStateWithCommit(state, commitHash)
+	if err := s.updateSuccessStateWithCommit(state, commitHash); err != nil {
+		return localSyncResult{}, err
+	}
 
 	return localSyncResult{synced: synced, deleted: deleted, conflicts: conflicts}, nil
 }
@@ -1087,106 +1061,23 @@ func (s *serviceImpl) syncRemoteDeletes(ctx context.Context, state *State, repoF
 			deleted = append(deleted, itemID)
 			continue
 		}
-		if itemState.Status != StatusConflict || !itemState.RemoteDeleted {
-			// A conflict with the deletion keeps the commit that deleted the
-			// item, which a publish names in resolves.
-			s.markRemoteDeleteConflict(itemState, remoteCommit)
-		}
+		s.markRemoteDeleteConflict(itemState, remoteCommit)
 		conflicts = append(conflicts, itemID)
 	}
 	return deleted, conflicts, nil
 }
 
 func (s *serviceImpl) markRemoteDeleteConflict(itemState *SyncItemState, remoteCommit string) {
-	itemState.Status = StatusConflict
-	itemState.RemoteDeleted = true
-	s.recordRemoteConflict(itemState, remoteCommit)
-}
-
-// markDeletionConflict records that remoteCommit changed an item whose file
-// was deleted here. The item stays missing, and its deletion publishes only
-// as the resolution of the conflict.
-func (s *serviceImpl) markDeletionConflict(itemState *SyncItemState, remoteCommit string, remoteExecutable bool) {
-	itemState.PreviousStatus = string(StatusConflict)
-	itemState.RemoteDeleted = false
-	itemState.RemoteExecutable = remoteExecutable
-	s.recordRemoteConflict(itemState, remoteCommit)
-}
-
-// keepsRemoteConflict reports whether the conflict that itemState records
-// stays as it is through a pull of commit: commit holds the item's file at
-// repoPath as the conflict's remote commit does. The conflict then keeps
-// that commit, which a publish names in resolves, so a commit that left the
-// item alone does not refuse a resolution made before it.
-func (s *serviceImpl) keepsRemoteConflict(itemState *SyncItemState, repoPath, commit string) bool {
-	if itemState == nil || !itemState.inConflict() || itemState.RemoteDeleted || itemState.RemoteCommit == "" {
-		return false
-	}
-	recorded, err := s.gitClient.fileAtCommit(repoPath, itemState.RemoteCommit)
-	if err != nil {
-		return false
-	}
-	current, err := s.gitClient.fileAtCommit(repoPath, commit)
-	if err != nil {
-		return false
-	}
-	return recorded.Hash == current.Hash && recorded.Mode == current.Mode
-}
-
-// recordRemoteConflict records remoteCommit as the remote change that the
-// item conflicts with.
-func (s *serviceImpl) recordRemoteConflict(itemState *SyncItemState, remoteCommit string) {
 	info, _ := s.gitClient.GetCommitInfo(remoteCommit)
 	now := time.Now()
+	itemState.Status = StatusConflict
+	itemState.RemoteDeleted = true
 	itemState.RemoteCommit = remoteCommit
 	itemState.ConflictDetectedAt = &now
 	if info != nil {
 		itemState.RemoteAuthor = info.Author
 		itemState.RemoteMessage = info.Message
 	}
-}
-
-// keepsLocalDeletion reports whether a pull leaves the deletion of the item
-// that itemState records pending rather than write the branch's file: keep
-// says a pull keeps local deletions, and the item's file was deleted here.
-func keepsLocalDeletion(itemState *SyncItemState, keep bool) bool {
-	return keep && itemState != nil && itemState.Status == StatusMissing
-}
-
-// keepsLocalDeletions reports whether a pull keeps the local deletions of
-// the tracked items of state pending, as it keeps local edits: while they
-// were synced from the configured path, and a publish can push the
-// deletions. A server that cannot publish follows the branch instead, and
-// writing a deleted file back loses nothing.
-func (s *serviceImpl) keepsLocalDeletions(state *State) bool {
-	return s.cfg.PushEnabled && s.syncedAtConfiguredPath(state)
-}
-
-// syncedAtConfiguredPath reports whether the items of state were synced
-// from the configured path. An item synced from the path the configuration
-// named before may differ from the item of that ID in this path at the
-// same commit. A state with no recorded path is compared as synced at the
-// root.
-func (s *serviceImpl) syncedAtConfiguredPath(state *State) bool {
-	return cleanRepoPath(state.Path) == cleanRepoPath(s.cfg.Path)
-}
-
-// markReappeared records that the file of a missing item is back. An item
-// that went missing in conflict stays in conflict, so a publish still needs
-// its resolution; another is synced when the file matches its synced
-// content, and modified otherwise.
-func markReappeared(itemState *SyncItemState, matchesBase bool) {
-	switch {
-	case itemState.PreviousStatus == string(StatusConflict):
-		itemState.Status = StatusConflict
-	case matchesBase:
-		itemState.Status = StatusSynced
-	default:
-		itemState.Status = StatusModified
-		itemState.ModifiedAt = new(time.Now())
-	}
-	itemState.PreviousStatus = ""
-	itemState.MissingAt = nil
 }
 
 // localItemMatchesBase refreshes itemState and reports whether the local file matches its synced content.
@@ -1213,12 +1104,15 @@ func (s *serviceImpl) localItemMatchesBase(itemID string, itemState *SyncItemSta
 
 	matchesBase := localHash == itemState.LastSyncedHash &&
 		(!isFileKind(itemState.Kind) || localExecutable == itemState.LastSyncedExecutable)
-	switch {
-	case itemState.Status == StatusMissing:
-		markReappeared(itemState, matchesBase)
-	case !matchesBase && itemState.Status == StatusSynced:
+	if !matchesBase && (itemState.Status == StatusSynced || itemState.Status == StatusMissing) {
 		itemState.Status = StatusModified
 		itemState.ModifiedAt = new(time.Now())
+		itemState.PreviousStatus = ""
+		itemState.MissingAt = nil
+	} else if matchesBase && itemState.Status == StatusMissing {
+		itemState.Status = StatusSynced
+		itemState.PreviousStatus = ""
+		itemState.MissingAt = nil
 	}
 
 	return matchesBase, nil
@@ -1624,7 +1518,7 @@ func (s *serviceImpl) reconcile(ctx context.Context, state *State) bool {
 	}
 
 	for dagID, dagState := range state.Items {
-		// The item's file name counts too: a namespace may sync a directory
+		// The item's file name counts too: a project may sync a directory
 		// named like it, such as ops.yaml/.
 		if s.isRepoPathExcluded(path.Join(synced, dagID+s.syncItemFileExtension(dagID, dagState))) {
 			// Another sync owns the item now. Its file stays as it is,
@@ -1666,11 +1560,19 @@ func (s *serviceImpl) reconcile(ctx context.Context, state *State) bool {
 					continue
 				}
 				localExecutable := isFileKind(dagState.Kind) && executableMode(info.Mode(), dagState.LastSyncedExecutable)
-				markReappeared(dagState, currentHash == dagState.LastSyncedHash &&
-					(!isFileKind(dagState.Kind) || localExecutable == dagState.LastSyncedExecutable))
+				if currentHash == dagState.LastSyncedHash &&
+					(!isFileKind(dagState.Kind) || localExecutable == dagState.LastSyncedExecutable) {
+					dagState.Status = StatusSynced
+				} else {
+					dagState.Status = StatusModified
+					now := time.Now()
+					dagState.ModifiedAt = &now
+				}
 				dagState.LocalHash = currentHash
 				dagState.LocalExecutable = localExecutable
 				updateStatCache(dagState, info, checkedAt)
+				dagState.PreviousStatus = ""
+				dagState.MissingAt = nil
 				changed = true
 			}
 
@@ -1753,7 +1655,7 @@ func (s *serviceImpl) Publish(ctx context.Context, dagID, message string, force 
 	}
 	repoAbsPath := s.gitClient.GetFilePath(repoFilePath)
 
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return nil, err
 	}
 	var replacementPaths []string
@@ -1786,7 +1688,7 @@ func (s *serviceImpl) Publish(ctx context.Context, dagID, message string, force 
 	if message == "" {
 		message = fmt.Sprintf("Update %s", dagID)
 	}
-	commitHash, err := s.gitClient.commitAndPush(ctx, message, func() error {
+	commitHash, err := s.gitClient.commitAndPush(ctx, state.LastSyncCommit, message, func() error {
 		if err := safeWriteFileWithinBase(s.gitClient.repoPath, repoAbsPath, content, perm); err != nil {
 			return fmt.Errorf("failed to write to repo: %w", err)
 		}
@@ -1806,7 +1708,9 @@ func (s *serviceImpl) Publish(ctx context.Context, dagID, message string, force 
 		updateStatCache(newState, fi, checkedAt)
 	}
 	state.Items[dagID] = newState
-	s.updateSuccessStateWithCommit(state, commitHash)
+	if err := s.updateSuccessStateWithCommit(state, commitHash); err != nil {
+		return nil, err
+	}
 
 	result.Success = true
 	result.Message = fmt.Sprintf("Published %s", dagID)
@@ -1845,7 +1749,7 @@ func (s *serviceImpl) PublishAll(ctx context.Context, message string, dagIDs []s
 		return nil, err
 	}
 
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return nil, err
 	}
 
@@ -1853,7 +1757,7 @@ func (s *serviceImpl) PublishAll(ctx context.Context, message string, dagIDs []s
 	if message == "" {
 		message = "Update sync items"
 	}
-	commitHash, err := s.gitClient.commitAndPush(ctx, message, func() error {
+	commitHash, err := s.gitClient.commitAndPush(ctx, state.LastSyncCommit, message, func() error {
 		for _, dagID := range publishTargets {
 			dagState := state.Items[dagID]
 			fileExtension := s.syncItemFileExtension(dagID, dagState)
@@ -1924,7 +1828,9 @@ func (s *serviceImpl) PublishAll(ctx context.Context, message string, dagIDs []s
 		result.Synced = append(result.Synced, dagID)
 	}
 
-	s.updateSuccessStateWithCommit(state, commitHash)
+	if err := s.updateSuccessStateWithCommit(state, commitHash); err != nil {
+		return nil, err
+	}
 
 	result.Success = true
 	result.Message = fmt.Sprintf("Published %d sync item(s)", len(result.Synced))
@@ -1957,121 +1863,62 @@ func (s *serviceImpl) Discard(ctx context.Context, dagID string) error {
 	}
 
 	// Open repo
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return err
 	}
-	removed := dagState.RemoteDeleted
-	if err := s.discardItem(ctx, state, dagID); err != nil {
-		return err
-	}
-	if removed {
-		return s.stateManager.Save(state)
-	}
-	_ = s.stateManager.Save(state) // Best effort - discard was successful, state will sync on next operation
-
-	return nil
-}
-
-// discardItem restores the item dagID of state from the opened clone, or
-// removes its file when the remote deleted it, and updates its state
-// without saving it. The caller holds mu and the excluded paths.
-func (s *serviceImpl) discardItem(ctx context.Context, state *State, dagID string) error {
-	restore, err := s.planRestore(state, dagID)
-	if err != nil {
-		return err
-	}
-	checkedAt := time.Now()
-	if err := s.withDAGLocks(ctx, restore.itemState.Kind, func() error {
-		return s.writeRestore(restore)
-	}, dagID); err != nil {
-		return err
-	}
-	s.recordRestore(state, restore, checkedAt)
-	return nil
-}
-
-// itemRestore is what a discard writes for one item.
-type itemRestore struct {
-	id        string
-	itemState *SyncItemState
-	extension string
-	filePath  string
-	// remove reports that the remote deleted the item, whose file is then
-	// removed. Otherwise the clone's file at repoFile, the version at
-	// commit, replaces the file with executable, and hash is its content's
-	// once written.
-	remove     bool
-	repoFile   string
-	executable bool
-	commit     string
-	hash       string
-}
-
-// planRestore finds what a discard of the item id of state writes: the
-// remote version of a conflict, and the version synced last otherwise. It
-// checks that the clone holds that version without reading it. The caller
-// holds mu and the excluded paths, and has opened the clone.
-func (s *serviceImpl) planRestore(state *State, id string) (*itemRestore, error) {
-	itemState := state.Items[id]
-	restore := &itemRestore{id: id, itemState: itemState, extension: s.syncItemFileExtension(id, itemState)}
-	if itemState.RemoteDeleted {
-		restore.remove = true
-		return restore, nil
-	}
-	repoFilePath, err := s.safeItemRepoPath(id, itemState.Kind, restore.extension)
-	if err != nil {
-		return nil, err
-	}
-	if restore.filePath, err = s.safeItemFilePath(id, itemState.Kind, restore.extension); err != nil {
-		return nil, err
-	}
-	if restore.repoFile, err = s.safeRepoPathToFilePath(repoFilePath); err != nil {
-		return nil, err
-	}
-	if _, err := safeFileInfoWithinBase(s.gitClient.repoPath, restore.repoFile); err != nil {
-		return nil, fmt.Errorf("failed to read repo file: %w", err)
-	}
-	// The clone holds the remote version of a conflict, also of one whose
-	// file was deleted since.
-	restore.executable, restore.commit = itemState.LastSyncedExecutable, itemState.BaseCommit
-	if itemState.inConflict() {
-		restore.executable, restore.commit = itemState.RemoteExecutable, itemState.RemoteCommit
-	}
-	return restore, nil
-}
-
-// writeRestore writes the file that restore plans, or removes it. The
-// caller holds the item's file lock.
-func (s *serviceImpl) writeRestore(restore *itemRestore) error {
-	if restore.remove {
-		if err := s.removeItemFile(restore.id, restore.itemState); err != nil && !os.IsNotExist(err) {
+	if dagState.RemoteDeleted {
+		err := s.withDAGLocks(ctx, dagState.Kind, func() error {
+			return s.removeItemFile(dagID, dagState)
+		}, dagID)
+		if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("failed to remove remotely deleted sync item: %w", err)
 		}
-		return nil
+		delete(state.Items, dagID)
+		return s.stateManager.Save(state)
 	}
-	content, err := safeReadFileWithinBase(s.gitClient.repoPath, restore.repoFile)
+
+	fileExtension := s.syncItemFileExtension(dagID, dagState)
+	repoFilePath, err := s.safeItemRepoPath(dagID, dagState.Kind, fileExtension)
+	if err != nil {
+		return err
+	}
+	dagFilePath, err := s.safeItemFilePath(dagID, dagState.Kind, fileExtension)
+	if err != nil {
+		return err
+	}
+
+	// Discard restores only the last synced version. A process stopped
+	// during a publish may have left other content in the worktree.
+	repoContent, err := s.gitClient.GetFileContentAtCommit(repoFilePath, state.LastSyncCommit)
 	if err != nil {
 		return fmt.Errorf("failed to read repo file: %w", err)
 	}
-	if err := s.writeItemFile(restore.id, restore.itemState.Kind, restore.filePath, content, restore.executable); err != nil {
+
+	// Restore the local item from the repository.
+	executable := dagState.LastSyncedExecutable
+	commitHash := dagState.BaseCommit
+	if dagState.Status == StatusConflict {
+		executable = dagState.RemoteExecutable
+		commitHash = dagState.RemoteCommit
+	}
+	checkedAt := time.Now()
+	err = s.withDAGLocks(ctx, dagState.Kind, func() error {
+		return s.writeItemFile(dagID, dagState.Kind, dagFilePath, repoContent, executable)
+	}, dagID)
+	if err != nil {
 		return fmt.Errorf("failed to write sync item file: %w", err)
 	}
-	restore.hash = ComputeContentHash(content)
-	return nil
-}
 
-// recordRestore updates state, without saving it, for the restore that
-// writeRestore applied after checkedAt.
-func (s *serviceImpl) recordRestore(state *State, restore *itemRestore, checkedAt time.Time) {
-	if restore.remove {
-		delete(state.Items, restore.id)
-		return
-	}
-	newState := s.newSyncedItemState(restore.itemState.Kind, restore.extension, restore.commit, restore.hash, restore.executable)
-	if fi, err := os.Stat(restore.filePath); err == nil {
+	// Update state
+	contentHash := ComputeContentHash(repoContent)
+	newState := s.newSyncedItemState(dagState.Kind, fileExtension, commitHash, contentHash, executable)
+	if fi, err := os.Stat(dagFilePath); err == nil {
 		updateStatCache(newState, fi, checkedAt)
 	}
-	state.Items[restore.id] = newState
+	state.Items[dagID] = newState
+	_ = s.stateManager.Save(state) // Best effort - discard was successful, state will sync on next operation
+
+	return nil
 }
 
 // Forget removes state entries for missing, untracked, or conflicting items.
@@ -2123,8 +1970,7 @@ func (s *serviceImpl) Forget(_ context.Context, itemIDs []string) ([]string, err
 	return forgotten, nil
 }
 
-// Cleanup removes all missing entries from state but deletions in
-// conflict, which wait for a decision.
+// Cleanup removes all missing entries from state.
 func (s *serviceImpl) Cleanup(_ context.Context) ([]string, error) {
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
@@ -2141,7 +1987,7 @@ func (s *serviceImpl) Cleanup(_ context.Context) ([]string, error) {
 
 	var forgotten []string
 	for dagID, dagState := range state.Items {
-		if dagState.Status == StatusMissing && !dagState.inConflict() {
+		if dagState.Status == StatusMissing {
 			delete(state.Items, dagID)
 			forgotten = append(forgotten, dagID)
 		}
@@ -2201,7 +2047,7 @@ func (s *serviceImpl) Delete(ctx context.Context, itemID, message string, force 
 	}
 
 	// Reject local changes without force.
-	if (dagState.Status == StatusModified || dagState.inConflict()) && !force {
+	if (dagState.Status == StatusModified || dagState.Status == StatusConflict) && !force {
 		return &ValidationError{
 			Field:   itemID,
 			Message: "sync item has local modifications — use force to delete anyway",
@@ -2209,7 +2055,7 @@ func (s *serviceImpl) Delete(ctx context.Context, itemID, message string, force 
 	}
 
 	// Ensure repo is ready
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return err
 	}
 	fileExtension := s.syncItemFileExtension(itemID, dagState)
@@ -2236,7 +2082,7 @@ func (s *serviceImpl) Delete(ctx context.Context, itemID, message string, force 
 	if message == "" {
 		message = fmt.Sprintf("Delete %s", itemID)
 	}
-	commitHash, err := s.gitClient.commitAndPush(ctx, message, func() error {
+	commitHash, err := s.gitClient.commitAndPush(ctx, state.LastSyncCommit, message, func() error {
 		if dagState.RemoteDeleted {
 			if err := s.gitClient.RemoveFiles(replacementPaths); err != nil {
 				return fmt.Errorf("failed to stage removal of %q: %w", itemID, err)
@@ -2253,14 +2099,12 @@ func (s *serviceImpl) Delete(ctx context.Context, itemID, message string, force 
 	}
 	if err := s.removeDeletedItemFile(ctx, itemID, dagState, force); err != nil && !os.IsNotExist(err) {
 		s.markRemoteDeleteConflict(dagState, commitHash)
-		s.updateSuccessStateWithCommit(state, commitHash)
-		return fmt.Errorf("remote deletion committed but local file %q could not be removed: %w", itemID, err)
+		saveErr := s.updateSuccessStateWithCommit(state, commitHash)
+		return errors.Join(fmt.Errorf("remote deletion committed but local file %q could not be removed: %w", itemID, err), saveErr)
 	}
 
 	delete(state.Items, itemID)
-	s.updateSuccessStateWithCommit(state, commitHash)
-
-	return nil
+	return s.updateSuccessStateWithCommit(state, commitHash)
 }
 
 // errEditedBeforeRemoval reports a local file that a deletion keeps because
@@ -2347,7 +2191,7 @@ func (s *serviceImpl) DeleteBatch(ctx context.Context, itemIDs []string, message
 			}
 		}
 
-		if (dagState.Status == StatusModified || dagState.inConflict()) && !force {
+		if (dagState.Status == StatusModified || dagState.Status == StatusConflict) && !force {
 			return nil, &ValidationError{
 				Field:   itemID,
 				Message: "sync item has local modifications — use force to delete anyway",
@@ -2374,7 +2218,7 @@ func (s *serviceImpl) DeleteBatch(ctx context.Context, itemIDs []string, message
 	}
 
 	// Phase 2: execute deletion.
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return nil, err
 	}
 
@@ -2402,7 +2246,7 @@ func (s *serviceImpl) DeleteBatch(ctx context.Context, itemIDs []string, message
 		if message == "" {
 			message = fmt.Sprintf("Delete %d sync item(s)", len(targets))
 		}
-		commitHash, err = s.gitClient.commitAndPush(ctx, message, func() error {
+		commitHash, err = s.gitClient.commitAndPush(ctx, state.LastSyncCommit, message, func() error {
 			for _, t := range targets {
 				if t.remoteDeleted {
 					if len(t.replacementPaths) == 0 {
@@ -2440,7 +2284,7 @@ func (s *serviceImpl) DeleteBatch(ctx context.Context, itemIDs []string, message
 	}
 	sort.Strings(deleted)
 	if staged {
-		s.updateSuccessStateWithCommit(state, commitHash)
+		removeErr = errors.Join(removeErr, s.updateSuccessStateWithCommit(state, commitHash))
 	} else if err := s.stateManager.Save(state); err != nil {
 		return nil, err
 	}
@@ -2473,8 +2317,7 @@ func (s *serviceImpl) DeleteAllMissing(ctx context.Context, message string) ([]s
 	var missingIDs []string
 	var repoPaths []string
 	for dagID, dagState := range state.Items {
-		// A deletion in conflict needs a forced delete of its own.
-		if dagState.Status != StatusMissing || dagState.inConflict() {
+		if dagState.Status != StatusMissing {
 			continue
 		}
 		repoPath, err := s.safeItemRepoPath(dagID, dagState.Kind, s.syncItemFileExtension(dagID, dagState))
@@ -2490,14 +2333,14 @@ func (s *serviceImpl) DeleteAllMissing(ctx context.Context, message string) ([]s
 	}
 	sort.Strings(missingIDs)
 
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return nil, err
 	}
 
 	if message == "" {
 		message = fmt.Sprintf("Delete %d missing sync item(s)", len(missingIDs))
 	}
-	commitHash, err := s.gitClient.commitAndPush(ctx, message, func() error {
+	commitHash, err := s.gitClient.commitAndPush(ctx, state.LastSyncCommit, message, func() error {
 		// Missing items may already be absent from the repository.
 		_ = s.gitClient.RemoveFiles(repoPaths)
 		return nil
@@ -2510,9 +2353,7 @@ func (s *serviceImpl) DeleteAllMissing(ctx context.Context, message string) ([]s
 	for _, dagID := range missingIDs {
 		delete(state.Items, dagID)
 	}
-	s.updateSuccessStateWithCommit(state, commitHash)
-
-	return missingIDs, nil
+	return missingIDs, s.updateSuccessStateWithCommit(state, commitHash)
 }
 
 // Move renames a tracked item.
@@ -2604,7 +2445,7 @@ func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, fo
 	}
 
 	// Reject conflict without force
-	if oldState.inConflict() && !force {
+	if oldState.Status == StatusConflict && !force {
 		return &ConflictError{
 			DAGID:         oldID,
 			RemoteCommit:  oldState.RemoteCommit,
@@ -2681,7 +2522,7 @@ func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, fo
 		return fmt.Errorf("failed to inspect destination file: %w", err)
 	}
 
-	if err := s.gitClient.Open(); err != nil {
+	if err := s.openClone(state); err != nil {
 		return err
 	}
 
@@ -2694,7 +2535,7 @@ func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, fo
 	if message == "" {
 		message = fmt.Sprintf("Move %s to %s", oldID, newID)
 	}
-	commitHash, err := s.gitClient.commitAndPush(ctx, message, func() error {
+	commitHash, err := s.gitClient.commitAndPush(ctx, state.LastSyncCommit, message, func() error {
 		if err := safeWriteFileWithinBase(s.gitClient.repoPath, newRepoAbsPath, content, perm); err != nil {
 			return fmt.Errorf("failed to write to repo: %w", err)
 		}
@@ -2725,9 +2566,7 @@ func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, fo
 	// Remove old entry and add new
 	delete(state.Items, oldID)
 	state.Items[newID] = newItemState
-	s.updateSuccessStateWithCommit(state, commitHash)
-
-	return nil
+	return s.updateSuccessStateWithCommit(state, commitHash)
 }
 
 // GetStatus returns the overall sync status.
@@ -2740,9 +2579,7 @@ func (s *serviceImpl) GetStatus(ctx context.Context) (*OverallStatus, error) {
 		return status, nil
 	}
 
-	if err := s.mu.LockContext(ctx); err != nil {
-		return nil, err
-	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
@@ -2787,6 +2624,12 @@ func (s *serviceImpl) GetStatus(ctx context.Context) (*OverallStatus, error) {
 		// An error saved by an earlier version may repeat the URL whole.
 		status.LastError = new(redactCredentialText(*state.LastError, s.cfg))
 	}
+	if s.syncErr != nil {
+		// A pull failed while the state file could not be read, so the
+		// state above still shows the sync before it.
+		status.LastSyncStatus = "error"
+		status.LastError = new(redactCredentialText(s.syncErr.Error(), s.cfg))
+	}
 	status.Items = cloneSyncItemStates(state.Items)
 
 	status.Counts = computeStatusCounts(state.Items)
@@ -2805,7 +2648,7 @@ func (s *serviceImpl) GetStatus(ctx context.Context) (*OverallStatus, error) {
 		status.Summary = SummaryPending
 	}
 
-	if state.LastError != nil {
+	if state.LastError != nil || s.syncErr != nil {
 		status.Summary = SummaryError
 	}
 	if files := s.handedOffFiles(state); len(files) > 0 {
@@ -2857,10 +2700,18 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 		return nil, err
 	}
 
-	if err := s.mu.LockContext(ctx); err != nil {
-		return nil, err
+	s.mu.Lock()
+	client := s.gitClient
+	diff, err := s.itemDiffLocked(ctx, itemID)
+	s.mu.Unlock()
+	// Traverse immutable Git objects outside the sync and inventory locks.
+	if err == nil && diff.Status == StatusSynced && !diff.Binary && diff.repoFile != "" {
+		diff.LineHistory = client.lineHistory(ctx, diff.RemoteCommit, diff.repoFile, diff.LocalContent)
 	}
-	defer s.mu.Unlock()
+	return diff, err
+}
+
+func (s *serviceImpl) itemDiffLocked(ctx context.Context, itemID string) (*SyncItemDiff, error) {
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -2868,34 +2719,9 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 		return nil, err
 	}
 
-	if err := s.loadRepoWikiDir(); err != nil {
-		return nil, err
-	}
-	// The diff leaves a binary file's content out, so only a text file is
-	// read whole. A binary file's revision comes from the status scan's
-	// hash while the file is as that scan saw it, since the git sync page
-	// reads the diff on every poll.
-	local, err := s.readLocalItem(state, itemID, readText)
-	if err != nil {
-		return nil, err
-	}
 	itemState := state.Items[itemID]
 	if itemState == nil {
-		if local == nil {
-			return nil, &DAGNotFoundError{DAGID: itemID}
-		}
-		// A local file that no status scan has recorded yet.
-		itemState = &SyncItemState{Status: StatusUntracked, Kind: local.kind, FileExtension: local.extension}
-	} else if local != nil && local.status != itemState.Status {
-		// The recorded status can predate the file's last edit. A file
-		// deleted since then keeps what it was, as a status scan records,
-		// so a deleted conflict stays one.
-		current := *itemState
-		if local.status == StatusMissing {
-			current.PreviousStatus = string(itemState.Status)
-		}
-		current.Status = local.status
-		itemState = &current
+		return nil, &DAGNotFoundError{DAGID: itemID}
 	}
 
 	diff := &SyncItemDiff{
@@ -2904,26 +2730,20 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 		FileExtension: s.syncItemFileExtension(itemID, itemState),
 		Status:        itemState.Status,
 		RemoteDeleted: itemState.RemoteDeleted,
-		Revision:      RevisionDeleted,
-		Conflict:      itemState.inConflict(),
 	}
-	if local != nil {
-		diff.Revision = local.revision
+	localPath, err := s.safeItemFilePath(itemID, itemState.Kind, diff.FileExtension)
+	if err != nil {
+		return nil, err
 	}
 
-	// The revision, content, and mode come from one read of the file, so
-	// they agree when another writer saves it meanwhile.
 	knownBinary := itemState.Kind == SyncItemKindWikiPageAsset
-	localPresent := local != nil && local.status != StatusMissing
+	localPresent := itemState.Status != StatusMissing
 	var localInfo os.FileInfo
 	var localBinary bool
 	if localPresent {
-		localInfo = local.info
-		if !knownBinary {
-			localBinary = local.binary
-			if !localBinary {
-				localBinary, _ = isBinaryReader(bytes.NewReader(local.content))
-			}
+		localInfo, localBinary, err = s.inspectItemFile(itemID, itemState.Kind, localPath, !knownBinary)
+		if err != nil {
+			return nil, fmt.Errorf("failed to inspect local file: %w", err)
 		}
 	}
 
@@ -2944,21 +2764,25 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 		remotePresent = itemState.BaseCommit != ""
 
 	case StatusConflict:
-		remotePresent = setConflictRemote(diff, itemState)
+		diff.RemoteCommit = itemState.RemoteCommit
+		diff.RemoteAuthor = itemState.RemoteAuthor
+		diff.RemoteMessage = itemState.RemoteMessage
+		remotePresent = !itemState.RemoteDeleted && itemState.RemoteCommit != ""
 
 	case StatusUntracked:
 		// No remote version for untracked files
 
 	case StatusMissing:
-		if itemState.inConflict() {
-			// A deletion in conflict compares with the remote change.
-			remotePresent = setConflictRemote(diff, itemState)
-			break
-		}
 		diff.RemoteCommit = itemState.BaseCommit
 		remotePresent = itemState.BaseCommit != ""
 	}
 
+	if remotePresent && diff.RemoteCommit != "" {
+		if name, err := s.safeItemRepoPath(itemID, itemState.Kind, diff.FileExtension); err == nil && s.gitClient.Open() == nil {
+			diff.LastChange = s.gitClient.lastChange(ctx, diff.RemoteCommit, name)
+			diff.repoFile = name
+		}
+	}
 	if remotePresent && itemState.Status != StatusSynced {
 		remoteSize, remoteBinary, err = s.inspectRemoteItem(
 			itemID,
@@ -2979,7 +2803,7 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 		}
 		diff.LocalExecutable = &localExecutable
 		remoteExecutable := itemState.LastSyncedExecutable
-		if itemState.inConflict() {
+		if itemState.Status == StatusConflict {
 			remoteExecutable = itemState.RemoteExecutable
 		}
 		if !itemState.RemoteDeleted && itemState.Status != StatusUntracked {
@@ -3002,7 +2826,10 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 
 	var localContent []byte
 	if localPresent {
-		localContent = local.content
+		localContent, err = s.readItemFile(itemID, itemState.Kind, localPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read local file: %w", err)
+		}
 	}
 
 	var remoteContent []byte
@@ -3018,24 +2845,8 @@ func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*Sync
 	}
 	diff.LocalContent = string(localContent)
 	diff.RemoteContent = string(remoteContent)
-	if itemState.inConflict() && itemState.BaseCommit != "" {
-		// A shallow clone may lack the base commit; the diff then has none.
-		if base, err := s.fetchRemoteContent(itemID, itemState.Kind, diff.FileExtension, itemState.BaseCommit); err == nil {
-			diff.BaseContent = new(string(base))
-		}
-	}
 
 	return diff, nil
-}
-
-// setConflictRemote sets the remote side of diff to the remote change of the
-// conflict that itemState records, and reports whether that change has a
-// file.
-func setConflictRemote(diff *SyncItemDiff, itemState *SyncItemState) bool {
-	diff.RemoteCommit = itemState.RemoteCommit
-	diff.RemoteAuthor = itemState.RemoteAuthor
-	diff.RemoteMessage = itemState.RemoteMessage
-	return !itemState.RemoteDeleted && itemState.RemoteCommit != ""
 }
 
 func cloneSyncItemStates(states map[string]*SyncItemState) map[string]*SyncItemState {
@@ -3535,10 +3346,21 @@ func (s *serviceImpl) runAutoSync(ctx context.Context, stop <-chan struct{}, int
 // Helper methods
 
 func (s *serviceImpl) updateLastSyncError(err error) {
-	state, _ := s.stateManager.GetState()
-	state.LastError = new(err.Error())
-	state.LastSyncStatus = "error"
-	_ = s.stateManager.Save(state)
+	// Redact before caching as well as before persisting. A configuration
+	// change can replace the token before GetStatus reads this failure.
+	msg := redactCredentialText(err.Error(), s.cfg)
+	s.syncErr = errors.New(msg)
+	state, stateErr := s.stateManager.GetState()
+	if stateErr != nil {
+		return
+	}
+	// Don't mutate the cached record if the file cannot be replaced.
+	failed := *state
+	failed.LastError = &msg
+	failed.LastSyncStatus = "error"
+	if s.stateManager.Save(&failed) == nil {
+		s.syncErr = nil
+	}
 }
 
 func (s *serviceImpl) filePathToDAGID(filePath string) string {
@@ -4670,22 +4492,75 @@ func (s *serviceImpl) validatePublishable(itemState *SyncItemState, itemID strin
 	return nil
 }
 
-// ensureRepoReady ensures the repository is cloned and opened.
-func (s *serviceImpl) ensureRepoReady(ctx context.Context) error {
-	if !s.gitClient.IsCloned() {
-		if err := s.gitClient.Clone(ctx); err != nil {
+// checkClonePath confines resets and staging to the private clone. Never
+// follow a replacement link to a checkout or a directory of local items.
+func (s *serviceImpl) checkClonePath() error {
+	root := filepath.Join(s.dataDir, "gitsync")
+	clone := filepath.Join(root, "repo")
+	if s.gitClient.repoPath != clone {
+		return errors.New("unexpected Git sync clone path")
+	}
+	for _, dir := range []string{root, clone, filepath.Join(clone, ".git")} {
+		info, err := os.Lstat(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-	} else if err := s.gitClient.Open(); err != nil {
+		if info != nil && !info.IsDir() {
+			return errors.New("Git sync clone must use private directories without links")
+		}
+	}
+	for _, dir := range []string{s.dagsDir, s.wikiDir, s.calendarsDir, s.a2aDir} {
+		if dir != "" && (ensurePathWithinBase(clone, dir) == nil || ensurePathWithinBase(dir, clone) == nil) {
+			return errors.New("Git sync clone overlaps a local item directory")
+		}
+	}
+	return nil
+}
+
+// ensureRepoReady only opens or creates the clone. A previous pull could
+// have left an invalid Wiki layout that the next fetch corrects.
+func (s *serviceImpl) ensureRepoReady(ctx context.Context) error {
+	if err := s.checkClonePath(); err != nil {
 		return err
 	}
+	if !s.gitClient.IsCloned() {
+		return s.gitClient.Clone(ctx)
+	}
+	return s.gitClient.Open()
+}
 
-	repoWikiDir, err := s.selectRepoWikiDir()
+// openClone requires the exact baseline recorded by the last completed
+// sync. A clone can be ahead after a failed pull or interrupted publish.
+// Only Pull may replace that checkout with the current remote branch.
+func (s *serviceImpl) openClone(state *State) error {
+	if err := s.requirePulledPath(state); err != nil {
+		return err
+	}
+	if state.LastSyncCommit == "" || state.Repository != s.cfg.Repository || state.Branch != s.cfg.Branch {
+		return fmt.Errorf("%w: no completed sync of this branch; pull before retrying", ErrConflict)
+	}
+	if err := s.checkClonePath(); err != nil {
+		return err
+	}
+	err := s.gitClient.Open()
+	if errors.Is(err, ErrRepoNotCloned) {
+		return fmt.Errorf("%w: missing sync clone; pull before retrying", ErrConflict)
+	}
 	if err != nil {
 		return err
 	}
-	s.repoWikiDir = repoWikiDir
-	return nil
+	if err := s.gitClient.checkOrigin(); err != nil {
+		return err
+	}
+	head, err := s.gitClient.branchHead()
+	if err != nil {
+		return err
+	}
+	if head.Hash().String() != state.LastSyncCommit {
+		return fmt.Errorf("%w: sync clone differs from the last completed sync; pull before retrying", ErrConflict)
+	}
+	s.repoWikiDir, err = s.selectRepoWikiDir()
+	return err
 }
 
 func (s *serviceImpl) selectRepoWikiDir() (string, error) {
@@ -4731,10 +4606,9 @@ func (s *serviceImpl) newSyncedItemState(
 }
 
 // updateSuccessStateWithCommit updates and saves the state after a successful sync.
-func (s *serviceImpl) updateSuccessStateWithCommit(state *State, commitHash string) {
+func (s *serviceImpl) updateSuccessStateWithCommit(state *State, commitHash string) error {
 	if state.Path == "" {
-		// A write before any pull synced its items at the configured
-		// path, which a later change of path must see.
+		// Legacy state did not explicitly store the configured path.
 		state.Path = cleanRepoPath(s.cfg.Path)
 	}
 	state.LastSyncAt = new(time.Now())
@@ -4743,7 +4617,12 @@ func (s *serviceImpl) updateSuccessStateWithCommit(state *State, commitHash stri
 	state.LastError = nil
 	state.Repository = s.cfg.Repository
 	state.Branch = s.cfg.Branch
-	_ = s.stateManager.Save(state) // Best effort - state will be recovered on next load
+	if err := s.stateManager.Save(state); err != nil {
+		s.syncErr = fmt.Errorf("commit %s was applied but sync state could not be saved; pull before retrying: %w", commitHash, err)
+		return s.syncErr
+	}
+	s.syncErr = nil
+	return nil
 }
 
 // buildPullMessage constructs the result message for a pull operation.
@@ -4757,16 +4636,11 @@ func (s *serviceImpl) buildPullMessage(alreadyUpToDate bool, synced, deleted, co
 	return fmt.Sprintf("Synced %d and deleted %d sync item(s)", len(synced), len(deleted))
 }
 
-// computeStatusCounts computes the counts for each item status. A deletion
-// in conflict counts as a conflict, which it needs the decision of.
+// computeStatusCounts computes the counts for each item status.
 func computeStatusCounts(items map[string]*SyncItemState) StatusCounts {
 	var counts StatusCounts
 	for _, itemState := range items {
-		status := itemState.Status
-		if itemState.inConflict() {
-			status = StatusConflict
-		}
-		switch status {
+		switch itemState.Status {
 		case StatusSynced:
 			counts.Synced++
 		case StatusModified:

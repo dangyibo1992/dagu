@@ -33,9 +33,8 @@ func TestClaudeFlags(t *testing.T) {
 
 	argv := p.argv(1)
 	mcpConfig := flagValue(t, argv, "--mcp-config")
-	require.Equal(t, "typed p-42", p.file("stdin.1.txt"), "the prompt is the whole stdin")
 	require.Equal(t, []string{
-		"-p",
+		"-p", "typed p-42",
 		"--output-format", "stream-json", "--verbose",
 		"--no-session-persistence",
 		"--permission-mode", "dontAsk",
@@ -84,7 +83,7 @@ func TestClaudeFlagsMinimal(t *testing.T) {
 
 	argv := p.argv(1)
 	require.Equal(t, []string{
-		"-p",
+		"-p", "quiet",
 		"--output-format", "stream-json", "--verbose",
 		"--no-session-persistence",
 		"--permission-mode", "dontAsk",
@@ -109,7 +108,7 @@ func TestClaudeTextResult(t *testing.T) {
 
 	argv := p.argv(1)
 	require.Equal(t, []string{
-		"-p",
+		"-p", "text",
 		"--output-format", "stream-json", "--verbose",
 		"--no-session-persistence",
 		"--permission-mode", "dontAsk",
@@ -291,7 +290,7 @@ func TestClaudeSkills(t *testing.T) {
 	argv := p.argv(1)
 	agentDir := p.file("skills_dir.txt")
 	require.Equal(t, []string{
-		"-p",
+		"-p", "quiet",
 		"--output-format", "stream-json", "--verbose",
 		"--no-session-persistence",
 		"--permission-mode", "dontAsk",

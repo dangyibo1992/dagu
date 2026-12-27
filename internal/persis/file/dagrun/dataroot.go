@@ -40,8 +40,7 @@ const LockStaleThreshold = 30 * time.Second
 // lockRetryInterval is how often a waiter tries to take that lock.
 const lockRetryInterval = 50 * time.Millisecond
 
-// lockTimeout is how long a waiter tries to take that lock before it fails.
-const lockTimeout = 10 * time.Second
+const dagRunDirsPattern = "*/*/*/" + DAGRunDirPrefix + "*"
 
 // DataRoot manages the directory structure for run history data.
 // It handles the organization of run data in a hierarchical structure
@@ -54,7 +53,6 @@ type DataRoot struct {
 	paths       runpath.Mapper // How run records store their paths
 	prefix      string         // Sanitized prefix for directory names
 	dagRunsDir  string         // Path to the dag-runs directory
-	globPattern string         // Pattern for finding run directories
 }
 
 // NewDataRoot creates a new DataRoot instance for managing a DAG's run history.
@@ -79,7 +77,6 @@ func NewDataRootWithArtifactDir(baseDir, dagName, artifactDir string) DataRoot {
 func newDataRoot(baseDir, dirName, artifactDir string) DataRoot {
 	root := DataRoot{baseDir: baseDir, artifactDir: artifactDir, prefix: dirName}
 	root.dagRunsDir = filepath.Join(baseDir, root.prefix, "dag-runs")
-	root.globPattern = filepath.Join(root.dagRunsDir, "*", "*", "*", DAGRunDirPrefix+"*")
 	root.DirLock = dirlock.New(root.dagRunsDir, &dirlock.LockOptions{
 		StaleThreshold: LockStaleThreshold,
 		RetryInterval:  lockRetryInterval,
@@ -313,7 +310,7 @@ func (dr DataRoot) IsEmpty() bool {
 	if err != nil && os.IsNotExist(err) {
 		return true
 	}
-	matches, err := filepath.Glob(dr.globPattern)
+	matches, err := fileutil.GlobIn(dr.dagRunsDir, dagRunDirsPattern)
 	if err != nil {
 		return false
 	}
@@ -592,10 +589,12 @@ SCAN:
 						}
 					}
 				} else {
-					// Fallback: direct filesystem scan.
-					files, err := filepath.Glob(filepath.Join(dayPath, DAGRunDirPrefix+"*"))
-					if err != nil {
-						continue
+					// Reuse the literal day's entries when the index is incomplete.
+					files := make([]string, 0, dagRunDirCount)
+					for _, entry := range dayEntries {
+						if entry.IsDir() && strings.HasPrefix(entry.Name(), DAGRunDirPrefix) {
+							files = append(files, filepath.Join(dayPath, entry.Name()))
+						}
 					}
 
 					// Build optional summary map from rebuild entries.

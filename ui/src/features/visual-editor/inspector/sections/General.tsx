@@ -32,36 +32,41 @@ export function GeneralSection({
 
   return (
     <>
-      <div data-field-path="name">
-        <TextField
-          label={<I18nText text="Name" />}
-          value={name}
-          placeholder={eventName ?? derivedName ?? step.key}
-          readOnly={readOnly || (eventName !== null && name === '')}
-          issues={fieldIssues.name}
-          onCommit={(text) => {
-            const newName = text.trim();
-            if (newName && newName !== name) {
-              onEdit({ kind: 'renameStep', step: step.key, newName });
-            }
-          }}
-        />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
+        <div data-field-path="name" className="min-w-0">
+          <TextField
+            label={<I18nText text="Name" />}
+            value={name}
+            placeholder={eventName ?? derivedName ?? step.key}
+            readOnly={readOnly || (eventName !== null && name === '')}
+            issues={fieldIssues.name}
+            onCommit={(text) => {
+              const newName = text.trim();
+              if (newName && newName !== name) {
+                onEdit({ kind: 'renameStep', step: step.key, newName });
+              }
+            }}
+          />
+        </div>
+        <div data-field-path="id" className="min-w-0">
+          <TextField
+            label={<I18nText text="ID" />}
+            value={step.id ?? ''}
+            readOnly={readOnly}
+            issues={fieldIssues.id}
+            onCommit={(text) => {
+              const id = text.trim();
+              if (id !== (step.id ?? '')) {
+                onEdit({ kind: 'setStepId', step: step.key, id: id || null });
+              }
+            }}
+          />
+        </div>
       </div>
-      <div data-field-path="id">
-        <TextField
-          label={<I18nText text="ID" />}
-          value={step.id ?? ''}
-          readOnly={readOnly}
-          issues={fieldIssues.id}
-          onCommit={(text) => {
-            const id = text.trim();
-            if (id !== (step.id ?? '')) {
-              onEdit({ kind: 'setStepId', step: step.key, id: id || null });
-            }
-          }}
-        />
-      </div>
-      <div data-field-path="description">
+      <div
+        data-field-path="description"
+        className="[&_textarea]:overflow-y-auto"
+      >
         <TextField
           label={<I18nText text="Description" />}
           value={description}

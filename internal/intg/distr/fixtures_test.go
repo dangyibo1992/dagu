@@ -453,7 +453,7 @@ func (f *testFixture) startSchedulerWithOptions(
 		WorkerHeartbeatStore: f.coord.WorkerHeartbeatStore,
 		WorkerStaleAfter:     f.coord.StaleHeartbeatThreshold,
 		LeaseStaleAfter:      f.coord.StaleLeaseThreshold,
-		Nodes:                f.namespaceNodes(),
+		Nodes:                f.projectNodes(),
 	})
 	require.NoError(f.t, err)
 	if clock != nil {
@@ -526,16 +526,16 @@ func (f *testFixture) startSchedulerWithOptions(
 	require.NoError(f.t, startErr)
 }
 
-// namespaceNodes returns the nodes of the installation: those of its
+// projectNodes returns the nodes of the installation: those of its
 // inventories and its worker nodes.
-func (f *testFixture) namespaceNodes() inventory.NamespaceNodes {
+func (f *testFixture) projectNodes() inventory.ProjectNodes {
 	f.t.Helper()
 	inventories, err := persiststore.NewInventoryStore(f.coord.Backend.Collection(persis.CollectionInventories),
 		f.coord.Backend.Lock(persis.CollectionInventories), nil)
 	require.NoError(f.t, err)
 	workers, err := persiststore.NewWorkerNodeStore(f.coord.Backend.Collection(persis.CollectionWorkerNodes), f.coord.WorkerHeartbeatStore)
 	require.NoError(f.t, err)
-	return inventory.NewNamespaceNodes(inventories, workers)
+	return inventory.NewProjectNodes(inventories, workers)
 }
 
 func (f *testFixture) enqueue() error {

@@ -1,5 +1,8 @@
-import { LicenseFeaturePrompt } from '@/components/LicenseFeaturePrompt';
+// Copyright The Dagu Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import { components, UserAuthProvider } from '@/api/v1/schema';
+import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -18,14 +21,14 @@ import {
 } from '@/components/ui/table';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useAuth, useIsAdmin } from '@/contexts/AuthContext';
-import { RoleBadge } from '@/components/namespace/RoleBadge';
+import { RoleBadge } from '@/components/project/RoleBadge';
 import { getSessionHeaders } from '@/lib/authHeaders';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useHasFeature } from '@/hooks/useLicense';
-import dayjs from '@/lib/dayjs';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import {
   Ban,
+  RefreshCw,
+  Search,
   Key,
   MoreHorizontal,
   Pencil,
@@ -33,11 +36,17 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { UserFormModal } from './UserFormModal';
 import { I18nText } from '@/i18n/I18nText';
-import { I18nProps } from '@/i18n/I18nProps';
 import { useI18n } from '@/i18n/I18nProvider';
 
 type User = components['schemas']['User'];
@@ -55,9 +64,10 @@ function AuthProviderBadge({
   const { ts } = useI18n();
   const provider = user.authProvider ?? UserAuthProvider.builtin;
   if (provider === UserAuthProvider.builtin) {
-    return 'Local';
+    return ts('Local');
   }
-  const providerLabel = provider === UserAuthProvider.oidc ? 'SSO' : 'Proxy';
+  const providerLabel =
+    provider === UserAuthProvider.oidc ? 'SSO' : ts('Proxy');
   const roleManaged = managedRoleProviders.includes(provider);
   const workspaceAccessManaged =
     managedWorkspaceAccessProviders.includes(provider);
@@ -66,15 +76,19 @@ function AuthProviderBadge({
   }
   if (roleManaged && workspaceAccessManaged) {
     return (
-      <Badge variant="info">
+      <Badge variant="outline" className="h-auto whitespace-normal py-0.5">
         {ts('Managed by {provider}', { provider: providerLabel })}
       </Badge>
     );
   }
-  const scope = ts(roleManaged ? 'Role' : 'Workspace access');
   return (
-    <Badge variant="info">
-      {ts('{scope} managed by {provider}', { scope, provider: providerLabel })}
+    <Badge variant="outline" className="h-auto whitespace-normal py-0.5">
+      {ts(
+        roleManaged
+          ? 'Role managed by {provider}'
+          : 'Workspace access managed by {provider}',
+        { provider: providerLabel }
+      )}
     </Badge>
   );
 }
@@ -83,19 +97,32 @@ function canUsePassword(user: User): boolean {
   return !user.authProvider || user.authProvider === UserAuthProvider.builtin;
 }
 
-/**
- * Render the Users management page with a table of accounts and controls for creating, editing, resetting passwords, and deleting users.
- *
- * This component sets the application bar title to "User Management", fetches the user list from the configured API using a stored token, and manages loading and error states. It highlights the current user, formats created/updated timestamps, and exposes per-user actions that open the appropriate modals (create, edit, reset password, delete). Deletion performs an API DELETE request and refreshes the list on success.
- *
- * @returns The Users page component as a JSX.Element
- */
 export default function UsersPage() {
-  const { ts } = useI18n();
+  const { selectedRemoteNode } = useContext(AppBarContext);
+  const { user } = useAuth();
+  // Discard local filters and pending decisions when the target changes.
+  return <UserList key={JSON.stringify([selectedRemoteNode, user?.id])} />;
+}
+
+function UserList() {
+  const { ts, t, locale } = useI18n();
+  const [filter, setFilter] = useState<'all' | 'active' | 'disabled'>('all');
+  const [query, setQuery] = useState('');
+  const date = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    [locale]
+  );
+  const format = (value: string) => {
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? date.format(timestamp) : '—';
+  };
   const config = useConfig();
   const { user: currentUser } = useAuth();
   const isAdmin = useIsAdmin();
-  const hasRbac = useHasFeature('rbac');
   const appBarContext = useContext(AppBarContext);
   const [users, setUsers] = useState<User[]>([]);
   const [managedRoleProviders, setManagedRoleProviders] = useState<
@@ -111,12 +138,25 @@ export default function UsersPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
-  const [deletingUser, setDeletingUser] = useState<User | null>(null);
+  const [pending, setPending] = useState<{
+    user: User;
+    action: 'Delete' | 'Disable' | 'Enable';
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [changeError, setChangeError] = useState(false);
+  const confirmChange = (
+    user: User,
+    action: 'Delete' | 'Disable' | 'Enable'
+  ) => {
+    if (!isAdmin || user.id === currentUser?.id) return;
+    setChangeError(false);
+    setPending({ user, action });
+  };
 
   // Set page title
   useEffect(() => {
-    appBarContext.setTitle('User Management');
-  }, [appBarContext]);
+    appBarContext.setTitle(t('navigation.users'));
+  }, [appBarContext, t]);
 
   const fetchUsers = useCallback(async () => {
     const sequence = ++fetchSequence.current;
@@ -128,7 +168,7 @@ export default function UsersPage() {
     setShowCreateModal(false);
     setEditingUser(null);
     setResetPasswordUser(null);
-    setDeletingUser(null);
+    setPending(null);
     try {
       const remoteNode = encodeURIComponent(
         appBarContext.selectedRemoteNode || 'local'
@@ -157,11 +197,11 @@ export default function UsersPage() {
         data.managedWorkspaceAccessProviders ?? roleProviders
       );
       setError(null);
-    } catch (err) {
+    } catch {
       if (sequence !== fetchSequence.current) {
         return;
       }
-      setError(err instanceof Error ? err.message : 'Failed to load users');
+      setError('Failed to fetch users');
     } finally {
       if (sequence === fetchSequence.current) {
         setIsLoading(false);
@@ -173,254 +213,344 @@ export default function UsersPage() {
     fetchUsers();
   }, [fetchUsers]);
 
-  const handleDeleteUser = async () => {
-    if (!deletingUser) return;
-
+  const applyChange = async () => {
+    if (
+      !pending ||
+      !isAdmin ||
+      pending.user.id === currentUser?.id ||
+      saving ||
+      changeError
+    )
+      return;
+    const { user, action } = pending;
+    const remove = action === 'Delete';
+    setSaving(true);
+    setChangeError(false);
     try {
-      const remoteNode = encodeURIComponent(
+      const node = encodeURIComponent(
         appBarContext.selectedRemoteNode || 'local'
       );
       const response = await fetch(
-        `${config.apiURL}/users/${deletingUser.id}?remoteNode=${remoteNode}`,
+        `${config.apiURL}/users/${encodeURIComponent(user.id)}?remoteNode=${node}`,
         {
-          method: 'DELETE',
-          headers: getSessionHeaders(),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || 'Failed to delete user');
-      }
-
-      setError(null); // Clear any previous error on success
-      setDeletingUser(null);
-      fetchUsers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete user');
-    }
-  };
-
-  const handleToggleDisabled = async (user: User) => {
-    try {
-      const remoteNode = encodeURIComponent(
-        appBarContext.selectedRemoteNode || 'local'
-      );
-      const response = await fetch(
-        `${config.apiURL}/users/${user.id}?remoteNode=${remoteNode}`,
-        {
-          method: 'PATCH',
+          method: remove ? 'DELETE' : 'PATCH',
           headers: {
-            'Content-Type': 'application/json',
             ...getSessionHeaders(),
+            ...(!remove && { 'Content-Type': 'application/json' }),
           },
-          body: JSON.stringify({ isDisabled: !user.isDisabled }),
+          ...(!remove && {
+            body: JSON.stringify({ isDisabled: action === 'Disable' }),
+          }),
         }
       );
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || 'Failed to update user');
-      }
-
-      setError(null);
-      fetchUsers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update user');
+      if (!response.ok) throw new Error();
+      await fetchUsers();
+    } catch {
+      setChangeError(true);
+    } finally {
+      setSaving(false);
     }
   };
-
+  const username = query.trim().toLowerCase();
+  const matches = users.filter((u) =>
+    u.username.toLowerCase().includes(username)
+  );
+  const disabled = matches.filter((u) => u.isDisabled).length;
+  const visible =
+    filter === 'all'
+      ? matches
+      : matches.filter((u) => !!u.isDisabled === (filter === 'disabled'));
+  const filters = [
+    ['all', 'All', matches.length],
+    ['active', 'Active', matches.length - disabled],
+    ['disabled', 'Disabled', disabled],
+  ] as const;
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+    <div className="@container flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-            <I18nText text={'Users'} />
+          <h1 className="text-xl font-semibold tracking-tight">
+            {ts('Users')}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            <I18nText text={'Manage user accounts and their roles'} />
-          </p>
-        </div>
-        <Button
-          onClick={() => setShowCreateModal(true)}
-          size="sm"
-          variant="primary"
-          className="h-8"
-        >
-          <UserPlus className="h-4 w-4 mr-1.5" />
-          <I18nText text={'Add user'} />
-        </Button>
-      </div>
-
-      {error && (
-        <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          {error}
-        </div>
-      )}
-
-      {!hasRbac && (
-        <div className="space-y-2">
-          <LicenseFeaturePrompt feature="rbac" inline />
           <p className="text-xs text-muted-foreground">
-            <I18nText text="Without a license, every user you add is an admin." />
+            {ts('Manage user accounts and their roles')}
           </p>
         </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={ts('Refresh')}
+            title={ts('Refresh')}
+            disabled={isLoading || saving}
+            onClick={fetchUsers}
+          >
+            <RefreshCw aria-hidden className="size-4" />
+          </Button>
+          <Button
+            onClick={() => setShowCreateModal(true)}
+            size="sm"
+            variant="primary"
+            disabled={!isAdmin}
+          >
+            <UserPlus className="size-4" aria-hidden />
+            {ts('Add user')}
+          </Button>
+        </div>
+      </div>
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-md border p-3 text-sm"
+        >
+          {ts(error)}
+          <Button size="sm" variant="outline" onClick={fetchUsers}>
+            {ts('Retry')}
+          </Button>
+        </div>
       )}
-
-      <div className="card-obsidian overflow-auto min-h-0">
-        <Table className="text-xs">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-[200px]">
-                <I18nText text={'Username'} />
-              </TableHead>
-              <TableHead className="w-[100px]">
-                <I18nText text={'Role'} />
-              </TableHead>
-              <TableHead className="w-[80px]">
-                <I18nText text={'Auth'} />
-              </TableHead>
-              <TableHead className="w-[80px]">
-                <I18nText text={'Status'} />
-              </TableHead>
-              <TableHead className="w-[150px]">
-                <I18nText text={'Created'} />
-              </TableHead>
-              <TableHead className="w-[150px]">
-                <I18nText text={'Updated'} />
-              </TableHead>
-              <TableHead className="w-[80px]">
-                <span className="sr-only">
-                  <I18nText text={'Actions'} />
-                </span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
+      {!error && (
+        <div className="card-obsidian min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+            <div className="relative min-w-0 grow basis-52 @2xl:max-w-sm">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                data-testid="user-search"
+                type="search"
+                className="h-8 pl-8 text-xs"
+                aria-label={ts('Search by username')}
+                placeholder={ts('Search by username')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label={ts('Status')}
+            >
+              {filters.map(([id, label, count]) => (
+                <Button
+                  key={id}
+                  data-testid={'user-filter-' + id}
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2 text-xs text-muted-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+                  aria-pressed={id === filter}
+                  onClick={() => setFilter(id)}
+                >
+                  {ts(label)}{' '}
+                  <span className="tabular-nums">
+                    {isLoading ? '—' : count}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </div>
+          <Table className="text-xs @max-4xl:block [&_td]:text-xs">
+            <TableHeader className="@max-4xl:sr-only">
               <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  <I18nText text={'Loading users...'} />
-                </TableCell>
+                <TableHead className="w-[200px]">
+                  <I18nText text={'Username'} />
+                </TableHead>
+                <TableHead>
+                  <I18nText text={'Role'} />
+                </TableHead>
+                <TableHead>
+                  <I18nText text={'Auth'} />
+                </TableHead>
+                <TableHead>
+                  <I18nText text={'Status'} />
+                </TableHead>
+                <TableHead className="w-[150px]">
+                  <I18nText text={'Created'} />
+                </TableHead>
+                <TableHead className="w-[150px]">
+                  <I18nText text={'Updated'} />
+                </TableHead>
+                <TableHead>
+                  <span className="sr-only">
+                    <I18nText text={'Actions'} />
+                  </span>
+                </TableHead>
               </TableRow>
-            ) : users.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  <I18nText text={'No users found'} />
-                </TableCell>
-              </TableRow>
-            ) : (
-              users.map((user) => (
-                <TableRow
-                  key={user.id}
-                  className={user.isDisabled ? 'opacity-60' : ''}
-                >
-                  <TableCell className="font-medium">
-                    <div className="flex items-center gap-2">
-                      {user.username}
-                      {user.id === currentUser?.id && (
-                        <span className="text-xs text-muted-foreground">
-                          <I18nText text={'(you)'} />
-                        </span>
+            </TableHeader>
+            <TableBody className="@max-4xl:block">
+              {isLoading ? (
+                <TableRow className="@max-4xl:block">
+                  <TableCell
+                    colSpan={7}
+                    className="py-8 text-center text-muted-foreground @max-4xl:block"
+                  >
+                    <I18nText text={'Loading users...'} />
+                  </TableCell>
+                </TableRow>
+              ) : visible.length === 0 ? (
+                <TableRow className="@max-4xl:block">
+                  <TableCell
+                    colSpan={7}
+                    className="py-8 text-center text-muted-foreground @max-4xl:block"
+                  >
+                    <div
+                      className="flex flex-col items-center gap-2"
+                      role="status"
+                    >
+                      {ts('No users found')}
+                      {(query || filter !== 'all') && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setQuery('');
+                            setFilter('all');
+                          }}
+                        >
+                          {ts('Clear filters')}
+                        </Button>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <RoleBadge
-                      role={user.role}
-                      workspaceAccess={user.workspaceAccess}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    <AuthProviderBadge
-                      user={user}
-                      managedRoleProviders={managedRoleProviders}
-                      managedWorkspaceAccessProviders={
-                        managedWorkspaceAccessProviders
-                      }
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {user.isDisabled ? (
-                      <span className="text-red-600 dark:text-red-400">
-                        <I18nText text={'Disabled'} />
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        <I18nText text={'Active'} />
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {dayjs(user.createdAt).format('MMM D, YYYY HH:mm')}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {dayjs(user.updatedAt).format('MMM D, YYYY HH:mm')}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Actions for ${user.username}`}
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => setEditingUser(user)}>
-                          <Pencil className="h-4 w-4 mr-2" />
-                          <I18nText text={'Edit'} />
-                        </DropdownMenuItem>
-                        {isAdmin && canUsePassword(user) && (
-                          <DropdownMenuItem
-                            onClick={() => setResetPasswordUser(user)}
-                          >
-                            <Key className="h-4 w-4 mr-2" />
-                            <I18nText text={'Reset password'} />
-                          </DropdownMenuItem>
-                        )}
-                        {isAdmin && user.id !== currentUser?.id && (
-                          <DropdownMenuItem
-                            onClick={() => handleToggleDisabled(user)}
-                          >
-                            {user.isDisabled ? (
-                              <>
-                                <UserCheck className="h-4 w-4 mr-2" />
-                                <I18nText text={'Enable'} />
-                              </>
-                            ) : (
-                              <>
-                                <Ban className="h-4 w-4 mr-2" />
-                                <I18nText text={'Disable'} />
-                              </>
-                            )}
-                          </DropdownMenuItem>
-                        )}
-                        <DropdownMenuItem
-                          onClick={() => setDeletingUser(user)}
-                          className="text-destructive"
-                          disabled={user.id === currentUser?.id}
-                        >
-                          <Trash2 className="h-4 w-4 mr-2" />
-                          <I18nText text={'Delete'} />
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              ) : (
+                visible.map((user) => (
+                  <TableRow
+                    key={user.id}
+                    className="@max-4xl:grid @max-4xl:grid-cols-[minmax(0,1fr)_auto] @max-4xl:items-center @max-4xl:gap-x-2 @max-4xl:gap-y-1.5 @max-4xl:p-3 @max-4xl:[&_td]:p-0"
+                  >
+                    <TableCell className="font-medium">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <bdi className="[overflow-wrap:anywhere]">
+                          {user.username}
+                        </bdi>
+                        {user.id === currentUser?.id && (
+                          <Badge>{ts('(you)')}</Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="@max-4xl:col-start-1 @max-4xl:row-start-2">
+                      <RoleBadge
+                        role={user.role}
+                        workspaceAccess={user.workspaceAccess}
+                      />
+                    </TableCell>
+                    <TableCell className="text-muted-foreground @max-4xl:col-span-2">
+                      <span className="mr-2 @4xl:hidden">{ts('Auth')}</span>
+                      <AuthProviderBadge
+                        user={user}
+                        managedRoleProviders={managedRoleProviders}
+                        managedWorkspaceAccessProviders={
+                          managedWorkspaceAccessProviders
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="@max-4xl:col-start-2 @max-4xl:row-start-2 @max-4xl:text-right">
+                      <Badge
+                        variant="outline"
+                        className={
+                          user.isDisabled
+                            ? 'border-foreground bg-foreground text-background'
+                            : ''
+                        }
+                      >
+                        {user.isDisabled ? (
+                          <Ban aria-hidden />
+                        ) : (
+                          <UserCheck aria-hidden />
+                        )}
+                        {ts(user.isDisabled ? 'Disabled' : 'Active')}
+                      </Badge>
+                    </TableCell>
+                    {(['createdAt', 'updatedAt'] as const).map((field) => (
+                      <TableCell
+                        key={field}
+                        className="tabular-nums text-muted-foreground @max-4xl:col-span-2"
+                      >
+                        <span className="mr-2 @4xl:hidden">
+                          {ts(field === 'createdAt' ? 'Created' : 'Updated')}
+                        </span>
+                        {format(user[field])}
+                      </TableCell>
+                    ))}
+                    <TableCell className="text-right @max-4xl:col-start-2 @max-4xl:row-start-1">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={!isAdmin}
+                            data-testid={'user-actions-' + user.id}
+                            aria-label={ts('Actions for {name}', {
+                              name: user.username,
+                            })}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {user.id === currentUser?.id && (
+                            <p className="max-w-56 border-b px-2 py-2 text-xs text-muted-foreground">
+                              {ts(
+                                'You cannot disable or delete your own account.'
+                              )}
+                            </p>
+                          )}
+                          <DropdownMenuItem
+                            onClick={() => setEditingUser(user)}
+                          >
+                            <Pencil className="h-4 w-4 mr-2" />
+                            <I18nText text={'Edit'} />
+                          </DropdownMenuItem>
+                          {isAdmin && canUsePassword(user) && (
+                            <DropdownMenuItem
+                              onClick={() => setResetPasswordUser(user)}
+                            >
+                              <Key className="h-4 w-4 mr-2" />
+                              <I18nText text={'Reset password'} />
+                            </DropdownMenuItem>
+                          )}
+                          {isAdmin && user.id !== currentUser?.id && (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                confirmChange(
+                                  user,
+                                  user.isDisabled ? 'Enable' : 'Disable'
+                                )
+                              }
+                            >
+                              {user.isDisabled ? (
+                                <>
+                                  <UserCheck className="h-4 w-4 mr-2" />
+                                  <I18nText text={'Enable'} />
+                                </>
+                              ) : (
+                                <>
+                                  <Ban className="h-4 w-4 mr-2" />
+                                  <I18nText text={'Disable'} />
+                                </>
+                              )}
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem
+                            onClick={() => confirmChange(user, 'Delete')}
+                            className="text-destructive"
+                            disabled={user.id === currentUser?.id}
+                          >
+                            <Trash2 className="h-4 w-4 mr-2" />
+                            <I18nText text={'Delete'} />
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {/* Create User Modal */}
       <UserFormModal
@@ -452,23 +582,54 @@ export default function UsersPage() {
         onClose={() => setResetPasswordUser(null)}
       />
 
-      {/* Delete Confirmation */}
-      <I18nProps>
+      {pending && (
         <ConfirmModal
-          title="Delete user"
-          buttonText="Delete"
-          visible={!!deletingUser}
-          dismissModal={() => setDeletingUser(null)}
-          onSubmit={handleDeleteUser}
+          title={ts(
+            pending.action === 'Delete'
+              ? 'Delete user'
+              : pending.action === 'Disable'
+                ? 'Disable user'
+                : 'Enable user'
+          )}
+          buttonText={ts(pending.action)}
+          visible
+          dismissModal={() => {
+            if (!saving) setPending(null);
+          }}
+          onSubmit={applyChange}
+          cancelDisabled={saving}
+          submitDisabled={
+            saving ||
+            changeError ||
+            !isAdmin ||
+            pending.user.id === currentUser?.id
+          }
+          initialFocus="cancel"
+          submitOnEnter={false}
         >
-          <p>
+          <p className="mb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {ts('Node')} ·{' '}
+            <bdi>{appBarContext.selectedRemoteNode || 'local'}</bdi>
+          </p>
+          <p className="text-sm [overflow-wrap:anywhere]">
             {ts(
-              'Are you sure you want to delete user "{username}"? This action cannot be undone.',
-              { username: deletingUser?.username ?? '' }
+              pending.action === 'Delete'
+                ? 'Are you sure you want to delete user "{username}"? This action cannot be undone.'
+                : pending.action === 'Disable'
+                  ? '{username} will no longer be able to sign in.'
+                  : '{username} will be able to sign in again.',
+              { username: pending.user.username }
             )}
           </p>
+          {changeError && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {ts(
+                'Could not change this account. Refresh the list and check its status.'
+              )}
+            </p>
+          )}
         </ConfirmModal>
-      </I18nProps>
+      )}
     </div>
   );
 }

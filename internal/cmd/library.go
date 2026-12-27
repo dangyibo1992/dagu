@@ -11,39 +11,39 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	"github.com/dagucloud/dagu/v2/internal/spec"
 )
 
 // errLibraryEnqueue refuses to queue a library DAG's run: no scheduler
-// reads a namespace's library queues, so the run would never start.
-var errLibraryEnqueue = errors.New("library DAGs cannot be queued; no scheduler reads a namespace's library queues")
+// reads a project's library queues, so the run would never start.
+var errLibraryEnqueue = errors.New("library DAGs cannot be queued; no scheduler reads a project's library queues")
 
-// inLibraryOf returns c, or a copy of c that records runs in its namespace's
+// inLibraryOf returns c, or a copy of c that records runs in its project's
 // library stores when the DAG file that args name is a library DAG. A
 // sub-DAG run stays in the stores of its root's run.
 func (c *Context) inLibraryOf(args []string) (*Context, error) {
-	if !c.Config.NamespacesEnabled || c.namespaceStores == nil || len(args) == 0 ||
+	if !c.Config.ProjectsEnabled || c.projectStores == nil || len(args) == 0 ||
 		!takesDAGFile(commandFamilyName(c.Command)) || c.isSubDAGRunCommand() {
 		return c, nil
 	}
-	path, err := spec.ResolveDAGFile(args[0], c.namespacePaths().DAGsDir)
+	path, err := spec.ResolveDAGFile(args[0], c.projectPaths().DAGsDir)
 	if err != nil || !fileutil.FileExists(path) {
 		return c, nil
 	}
-	stores, err := c.namespaceStores.RunStores(c, path)
-	if err != nil || stores == c.namespaceStores {
+	stores, err := c.projectStores.RunStores(c, path)
+	if err != nil || stores == c.projectStores {
 		return c, err
 	}
-	managerOpts, err := namespaceManagerOptions(c.Config, c.namespace)
+	managerOpts, err := projectManagerOptions(c.Config, c.project)
 	if err != nil {
 		return nil, err
 	}
 	persistence := c.desktopCoordinator.persistence(newPersistence(c.serverStores, stores))
 	clone := *c
-	clone.namespaceStores = stores
+	clone.projectStores = stores
 	clone.Persistence = persistence
 	clone.DAGRunMgr = runtime.NewManager(persistence.DAGRunRepository, persistence.ProcRepository, c.Config,
 		append(managerOpts, runtime.WithManagerLibrary())...)
@@ -59,52 +59,52 @@ func (c *Context) isSubDAGRunCommand() bool {
 
 // inLibrary reports whether the command records runs in a library's stores.
 func (c *Context) inLibrary() bool {
-	return c.namespaceStores != nil && c.namespaceStores.InLibrary()
+	return c.projectStores != nil && c.projectStores.InLibrary()
 }
 
 // libraryDAGFile reports whether the DAG file at path is a library DAG of
-// the addressed namespace. It is false while namespaces are off.
+// the addressed project. It is false while projects are off.
 func (c *Context) libraryDAGFile(path string) (bool, error) {
-	if !c.Config.NamespacesEnabled || c.namespaceStores == nil {
+	if !c.Config.ProjectsEnabled || c.projectStores == nil {
 		return false, nil
 	}
-	stores, err := c.namespaceStores.RunStores(c, path)
+	stores, err := c.projectStores.RunStores(c, path)
 	if err != nil {
 		return false, err
 	}
 	return stores.InLibrary(), nil
 }
 
-// dispatchNamespace returns the scope in which the coordinator records the
-// runs the command sends to workers: those of the addressed namespace's own
-// DAGs, or of its library DAGs. It is the zero scope while namespaces are off.
-func (c *Context) dispatchNamespace() dispatch.NamespaceScope {
-	if !c.Config.NamespacesEnabled {
-		return dispatch.NamespaceScope{}
+// dispatchProject returns the scope in which the coordinator records the
+// runs the command sends to workers: those of the addressed project's own
+// DAGs, or of its library DAGs. It is the zero scope while projects are off.
+func (c *Context) dispatchProject() dispatch.ProjectScope {
+	if !c.Config.ProjectsEnabled {
+		return dispatch.ProjectScope{}
 	}
-	scope := dispatch.NamespaceScope{Library: c.inLibrary()}
-	if !strings.EqualFold(c.namespace.Name, namespace.DefaultName) {
-		scope.ID = c.namespace.ID
+	scope := dispatch.ProjectScope{Library: c.inLibrary()}
+	if !strings.EqualFold(c.project.Name, project.DefaultName) {
+		scope.ID = c.project.ID
 	}
 	return scope
 }
 
 // subDAGStateStore returns how a child run finds its state store, or nil
-// while namespaces are off.
+// while projects are off.
 func (c *Context) subDAGStateStore() func(ctx context.Context, path string) (dagrun.StateStore, error) {
-	if c.namespaceStores == nil || !c.Config.NamespacesEnabled {
+	if c.projectStores == nil || !c.Config.ProjectsEnabled {
 		return nil
 	}
-	return c.namespaceStores.StateStoreFor
+	return c.projectStores.StateStoreFor
 }
 
 // enqueueStores returns how dag.enqueue finds the stores that record the run
-// it admits, or nil while namespaces are off. A library DAG's run is refused.
+// it admits, or nil while projects are off. A library DAG's run is refused.
 func (c *Context) enqueueStores() func(ctx context.Context, path string) (coordinator.EnqueueStores, error) {
-	if c.namespaceStores == nil || !c.Config.NamespacesEnabled {
+	if c.projectStores == nil || !c.Config.ProjectsEnabled {
 		return nil
 	}
-	stores := c.namespaceStores
+	stores := c.projectStores
 	return func(ctx context.Context, path string) (coordinator.EnqueueStores, error) {
 		runs, err := stores.RunStores(ctx, path)
 		if err != nil {

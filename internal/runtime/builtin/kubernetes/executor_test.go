@@ -9,10 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
+	"github.com/dagucloud/dagu/v2/internal/spec"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/tools/clientcmd"
@@ -81,6 +85,86 @@ func (s *stubJobClient) DeleteJob(ctx context.Context) error {
 
 func (s *stubJobClient) GetJobName() string {
 	return s.jobName
+}
+
+// The local runner owns progress. Only the Kubernetes transport is simulated.
+func TestStepProgress(t *testing.T) {
+	dag, err := spec.Load(t.Context(), "../../../../examples/step-progress/kubernetes.yaml")
+	require.NoError(t, err)
+	require.Len(t, dag.Steps, 1)
+	step := dag.Steps[0]
+	step.Output = "RESULT"
+	ctx := runtime.NewContext(t.Context(), dag, "run-1", "")
+	ctx = runtime.WithEnv(ctx, runtime.NewEnv(ctx, step))
+	node := runtime.NewNode(step, runtime.NodeState{})
+	require.NoError(t, node.Prepare(ctx, t.TempDir(), "run-1"))
+	t.Cleanup(func() { assert.NoError(t, node.Teardown()) })
+
+	chunks := []string{
+		"pull complete\n::da",
+		`gu::{"event":"phase_start","name":"patch"}` + "\r",
+		"\n" + `::dagu::{"version":2,"event":"phase_start","id":"a","name":"work"}` + "\n",
+		`::dagu::{"version":2,"event":"phase_start","id":"b","name":"work"}` + "\n",
+		`::dagu::{"version":2,"event":"progress","id":"a","current":1,"total":2}` + "\n",
+		`::dagu::{"version":2,"event":"phase_end","id":"b","status":"skipped"}` + "\n",
+		`::dagu::{"event":"progress","current":2`,
+		`6,"total":40,"message":"Applying updates"}` + "\n",
+	}
+	final := `::dagu::{"event":"phase_end","name":"patch","status":"success"}`
+	client := &stubJobClient{
+		createJob: func(_ context.Context, _ string, command []string) error {
+			require.Len(t, command, 4)
+			assert.Equal(t, []string{"python3", "-u", "-c"}, command[:3])
+			assert.Contains(t, command[3], `event="phase_start"`)
+			return nil
+		},
+		streamLogs: func(_ context.Context, _ string, combined io.Writer) error {
+			for _, chunk := range chunks {
+				_, err := io.WriteString(combined, chunk)
+				require.NoError(t, err)
+			}
+			require.Eventually(t, func() bool {
+				h, err := stepprogress.Read(node.GetStdout(), 0)
+				if err != nil || len(h.Phases) != 3 {
+					return false
+				}
+				if h.Phases[1].Status != "running" || h.Phases[2].Status != "skipped" {
+					return false
+				}
+				p := h.Phases[0]
+				return p.Status == "running" && p.Current != nil && *p.Current == 26 && p.Total != nil && *p.Total == 40
+			}, 5*time.Second, 25*time.Millisecond)
+			_, err := io.WriteString(combined, final)
+			return err
+		},
+		// Even a successful final phase cannot override a failed Job.
+		getExitCode: func(context.Context, string) (int, error) { return 7, nil },
+		waitForCompletion: func(context.Context) error {
+			return errors.New("job failed after patch")
+		},
+	}
+	originalFactory := newJobClient
+	t.Cleanup(func() { newJobClient = originalFactory })
+	newJobClient = func(*Config) (jobClient, error) { return client, nil }
+
+	require.ErrorContains(t, node.Execute(ctx), "job failed after patch")
+	require.Equal(t, 7, node.GetExitCode())
+	history, err := stepprogress.Read(node.GetStdout(), 0)
+	require.NoError(t, err)
+	require.Len(t, history.Phases, 3)
+	assert.Equal(t, "a", history.Phases[1].ID)
+	assert.Equal(t, "interrupted", history.Phases[1].Status)
+	require.NotNil(t, history.Phases[1].Current)
+	assert.Equal(t, int64(1), *history.Phases[1].Current)
+	assert.Equal(t, "skipped", history.Phases[2].Status)
+	assert.Equal(t, "success", history.Phases[0].Status)
+	assert.Equal(t, "patch", history.Phases[0].Name)
+	assert.NotNil(t, history.Phases[0].FinishedAt)
+	expected := strings.Join(chunks, "") + final
+	content, err := os.ReadFile(node.GetStdout())
+	require.NoError(t, err)
+	assert.Equal(t, expected, string(content))
+	assert.Equal(t, expected, node.OutputVariablesMap()["RESULT"])
 }
 
 func TestKubernetesExecutorRunCancellationUsesBackgroundCleanupContext(t *testing.T) {

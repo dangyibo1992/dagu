@@ -12,24 +12,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	filedagrun "github.com/dagucloud/dagu/v2/internal/persis/file/dagrun"
-	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// A DAG name that DAGs of two namespaces share splits its runs by the
+// A DAG name that DAGs of two projects share splits its runs by the
 // workspace each run's labels name, as v2 showed them. Each run takes every
 // attempt's logs and its queue item along, while a log kept directly in the
 // name's directory moves on its own. The rest of the name's state stays in
-// the default namespace, which the migration records for the report. The
-// state v2 keeps by file name follows each file's namespace, and two files of
+// the default project, which the migration records for the report. The
+// state v2 keeps by file name follows each file's project, and two files of
 // one workspace with one name move that name's state once.
 func TestRunSplitsSharedDAGName(t *testing.T) {
 	t.Parallel()
-	in := newWorkspaceInstall(t)
+	root := t.TempDir()
+	in := newWorkspaceInstallAt(t, filepath.Join(root, "proj[1]"))
+	other := newWorkspaceInstallAt(t, filepath.Join(root, "proj1"))
+	otherRuns := filepath.Join(other.root, "data", "dag-runs")
+	otherRun := other.writeRun(t, otherRuns, "report", "run_other", []string{"workspace=billing"}, 1)
 	in.writeFile(t, "dags/report.yaml", "labels:\n  - workspace: billing\nsteps:\n  - run: echo billing\n")
 	in.writeFile(t, "dags/report-default.yaml", "name: report\nsteps:\n  - run: echo default\n")
 	in.writeFile(t, "dags/dup-a.yaml", "name: dup\nlabels:\n  - workspace: billing\nsteps:\n  - run: echo a\n")
@@ -55,11 +60,13 @@ func TestRunSplitsSharedDAGName(t *testing.T) {
 
 	require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
 
-	state := filepath.Join(in.cfg.Paths.DataDir, "namespaces")
-	runDir := func(namespace, run string) string {
-		return filepath.Join(state, namespace, "runs", "report", "dag-runs", "2026", "01", "02", run)
+	state := filepath.Join(in.cfg.Paths.DataDir, "projects")
+	runDir := func(project, run string) string {
+		return filepath.Join(state, project, "runs", "report", "dag-runs", "2026", "01", "02", run)
 	}
 	assert.DirExists(t, runDir("billing", billingRun))
+	assert.NoDirExists(t, runDir("billing", otherRun))
+	assert.DirExists(t, filepath.Join(otherRuns, "report", "dag-runs", "2026", "01", "02", otherRun))
 	assert.NoDirExists(t, runDir("default", billingRun))
 	assert.DirExists(t, runDir("default", defaultRun))
 	for _, attempt := range []string{"1", "2"} {
@@ -78,7 +85,7 @@ func TestRunSplitsSharedDAGName(t *testing.T) {
 	assert.FileExists(t, filepath.Join(state, "default", "state", "suspend", "report-default.suspend"))
 	assert.DirExists(t, filepath.Join(state, "billing", "runs", "dup"))
 
-	assert.Equal(t, []string{"report (namespaces billing, default)"}, readAttention(t, in, attentionSharedName))
+	assert.Equal(t, []string{"report (projects billing, default)"}, readAttention(t, in, attentionSharedName))
 }
 
 // A workspace DAG takes only the runs labelled with its workspace from a
@@ -115,9 +122,9 @@ func TestRunSplitsRunsSharedWithDefault(t *testing.T) {
 
 			require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
 
-			state := filepath.Join(in.cfg.Paths.DataDir, "namespaces")
-			runDir := func(namespace, run string) string {
-				return filepath.Join(state, namespace, "runs", "report", "dag-runs", "2026", "01", "02", run)
+			state := filepath.Join(in.cfg.Paths.DataDir, "projects")
+			runDir := func(project, run string) string {
+				return filepath.Join(state, project, "runs", "report", "dag-runs", "2026", "01", "02", run)
 			}
 			assert.DirExists(t, runDir("billing", billingRun))
 			assert.DirExists(t, runDir("default", defaultRun))
@@ -133,8 +140,8 @@ func TestRunSplitsRunsSharedWithDefault(t *testing.T) {
 
 // A file that does not build, or whose label placed it in no workspace,
 // may not be the file its name's runs ran from, so it claims none of them:
-// each run moves to the namespace of the workspace its labels name, or stays
-// in the default namespace. The rest of the name's state goes with the name's
+// each run moves to the project of the workspace its labels name, or stays
+// in the default project. The rest of the name's state goes with the name's
 // only file.
 func TestRunSplitsRunsOfUnsureFiles(t *testing.T) {
 	t.Parallel()
@@ -151,9 +158,9 @@ func TestRunSplitsRunsOfUnsureFiles(t *testing.T) {
 
 	require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
 
-	state := filepath.Join(in.cfg.Paths.DataDir, "namespaces")
-	runDir := func(namespace, name, run string) string {
-		return filepath.Join(state, namespace, "runs", name, "dag-runs", "2026", "01", "02", run)
+	state := filepath.Join(in.cfg.Paths.DataDir, "projects")
+	runDir := func(project, name, run string) string {
+		return filepath.Join(state, project, "runs", name, "dag-runs", "2026", "01", "02", run)
 	}
 	assert.DirExists(t, runDir("billing", "report", billingRun))
 	assert.DirExists(t, runDir("con-2", "report", conRun))
@@ -165,8 +172,8 @@ func TestRunSplitsRunsOfUnsureFiles(t *testing.T) {
 	assert.Empty(t, readAttention(t, in, attentionSharedFileName))
 }
 
-// Files of one name in two namespaces, which recursive discovery finds, keep
-// the state v2 keeps by that name in the default namespace, where v2's
+// Files of one name in two projects, which recursive discovery finds, keep
+// the state v2 keeps by that name in the default project, where v2's
 // webhook URL of the name keeps reaching a DAG. The suspend flag is copied,
 // so the workspace's DAG stays suspended too.
 func TestRunKeepsSharedFileNameState(t *testing.T) {
@@ -180,18 +187,18 @@ func TestRunKeepsSharedFileNameState(t *testing.T) {
 
 	require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
 
-	state := filepath.Join(in.cfg.Paths.DataDir, "namespaces")
+	state := filepath.Join(in.cfg.Paths.DataDir, "projects")
 	assert.FileExists(t, filepath.Join(state, "default", "state", "suspend", "job.suspend"))
 	assert.FileExists(t, filepath.Join(state, "billing", "state", "suspend", "job.suspend"))
 	assert.FileExists(t, filepath.Join(state, "default", "state", "dag-settings", "job.json"))
-	billing, err := namespaceregistry.New(in.cfg.Paths.DataDir).Get(context.Background(), "billing")
+	billing, err := projectregistry.New(in.cfg.Paths.DataDir).Get(context.Background(), "billing")
 	require.NoError(t, err)
 	assert.NotContains(t, billing.MigratedDAGs, "job")
-	assert.Contains(t, readAttention(t, in, attentionSharedFileName), "job (namespaces billing, default)")
+	assert.Contains(t, readAttention(t, in, attentionSharedFileName), "job (projects billing, default)")
 }
 
 // A directory that a released version named for two DAGs, or that holds the
-// artifacts kept by date, stays with the default namespace.
+// artifacts kept by date, stays with the default project.
 func TestRunLeavesDirectoriesOfOtherDAGs(t *testing.T) {
 	t.Parallel()
 	in := newWorkspaceInstall(t)
@@ -205,14 +212,14 @@ func TestRunLeavesDirectoriesOfOtherDAGs(t *testing.T) {
 
 	require.NoError(t, newStateMigrator(t, in.cfg).Run(context.Background()))
 
-	state := filepath.Join(in.cfg.Paths.DataDir, "namespaces", "default")
+	state := filepath.Join(in.cfg.Paths.DataDir, "projects", "default")
 	assert.FileExists(t, filepath.Join(state, "logs", "my_dag", "dag-run_1", "run.log"))
 	assert.FileExists(t, filepath.Join(state, "artifacts", "2026", "01", "02", "120000_other_0000000000000000", "a.md"))
 }
 
 // The logs of a workspace DAG that v2 kept on another file system through a
-// link stay there: the namespace's directory of logs links beside the default
-// namespace's. A link that a killed attempt left leading nowhere is completed
+// link stay there: the project's directory of logs links beside the default
+// project's. A link that a killed attempt left leading nowhere is completed
 // or made again.
 func TestRunKeepsWorkspaceLogsOnLinkedDisk(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -222,12 +229,12 @@ func TestRunKeepsWorkspaceLogsOnLinkedDisk(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// left returns the target of the link that a killed attempt left as
-		// the namespace's directory of logs, or "" for none, from the real
+		// the project's directory of logs, or "" for none, from the real
 		// path of the disk.
 		left func(disk string) string
 	}{
 		{name: "First", left: func(string) string { return "" }},
-		{name: "KilledBeforeTarget", left: func(disk string) string { return filepath.Join(disk, ".namespaces", "billing") }},
+		{name: "KilledBeforeTarget", left: func(disk string) string { return filepath.Join(disk, ".projects", "billing") }},
 		{name: "LeadingNowhere", left: func(disk string) string { return filepath.Join(disk, "gone") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,7 +246,7 @@ func TestRunKeepsWorkspaceLogsOnLinkedDisk(t *testing.T) {
 			require.NoError(t, os.Rename(logs, disk))
 			writeFile(t, filepath.Join(disk, "admin", "audit", "a.jsonl"))
 			require.NoError(t, os.Symlink(disk, logs))
-			billing := filepath.Join(in.cfg.Paths.DataDir, "namespaces", "billing", "logs")
+			billing := filepath.Join(in.cfg.Paths.DataDir, "projects", "billing", "logs")
 			real, err := filepath.EvalSymlinks(disk)
 			require.NoError(t, err)
 			if target := tc.left(real); target != "" {
@@ -252,7 +259,7 @@ func TestRunKeepsWorkspaceLogsOnLinkedDisk(t *testing.T) {
 			require.NoError(t, m.Run(context.Background()))
 
 			assert.FileExists(t, filepath.Join(billing, "invoices", "dag-run_1", "run.log"))
-			assert.FileExists(t, filepath.Join(disk, ".namespaces", "billing", "invoices", "dag-run_1", "run.log"),
+			assert.FileExists(t, filepath.Join(disk, ".projects", "billing", "invoices", "dag-run_1", "run.log"),
 				"the logs stay on their disk")
 		})
 	}
@@ -292,7 +299,8 @@ func (in *workspaceInstall) writeRun(t *testing.T, runs, name, runID string, lab
 	root := filedagrun.NewDataRoot(runs, name)
 	run, err := root.CreateDAGRun(at, runID)
 	require.NoError(t, err)
-	matches, err := filepath.Glob(filepath.Join(runs, filedagrun.DAGDirName(runs, name), "dag-runs", "2026", "01", "02", filedagrun.DAGRunDirPrefix+"*_"+runID))
+	day := filepath.Join(runs, filedagrun.DAGDirName(runs, name), "dag-runs", "2026", "01", "02")
+	matches, err := fileutil.GlobIn(day, filedagrun.DAGRunDirPrefix+"*_"+runID)
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
 	runDir := filepath.Base(matches[0])

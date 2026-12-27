@@ -19,7 +19,6 @@ func TestRepeatMode_UnmarshalYAML(t *testing.T) {
 		wantMode string
 		wantSet  bool
 		wantBool bool
-		wantOff  bool
 		wantErr  bool
 	}{
 		{
@@ -33,7 +32,6 @@ func TestRepeatMode_UnmarshalYAML(t *testing.T) {
 			name:    "bool false",
 			yaml:    "false",
 			wantSet: false,
-			wantOff: true,
 		},
 		{
 			name:     "string while",
@@ -77,7 +75,6 @@ func TestRepeatMode_UnmarshalYAML(t *testing.T) {
 			assert.Equal(t, tt.wantSet, v.IsSet())
 			assert.Equal(t, tt.wantMode, v.String())
 			assert.Equal(t, tt.wantBool, v.IsBool())
-			assert.Equal(t, tt.wantOff, v.IsOff())
 		})
 	}
 }

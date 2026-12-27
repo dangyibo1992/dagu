@@ -16,14 +16,15 @@ const refusalDomain = "coordinator.dagu"
 
 // The reasons of the refusals that a caller acts on.
 const (
-	reasonOwnCertificates    = "own_certificates"
-	reasonCAUnavailable      = "ca_unavailable"
-	reasonPeerAuthMissing    = "peer_token_missing"
-	reasonPeerAuthMismatch   = "peer_token_mismatch"
-	reasonRequireTLS         = "require_tls"
-	reasonPeerAuthWorker     = "peer_token_worker"
-	reasonCertificateChanged = "certificate_changed"
-	reasonRetryLater         = "retry_later"
+	reasonOwnCertificates      = "own_certificates"
+	reasonCAUnavailable        = "ca_unavailable"
+	reasonPeerAuthMissing      = "peer_token_missing"
+	reasonPeerAuthMismatch     = "peer_token_mismatch"
+	reasonRequireTLS           = "require_tls"
+	reasonPeerAuthWorker       = "peer_token_worker"
+	reasonCertificateChanged   = "certificate_changed"
+	reasonRetryLater           = "retry_later"
+	reasonMissingWaitingBundle = "missing_waiting_bundle"
 )
 
 // legacyPeerTokenMissing is how coordinators of an earlier release refuse

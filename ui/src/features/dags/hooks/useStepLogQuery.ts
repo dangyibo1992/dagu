@@ -42,7 +42,9 @@ type SWROptions = {
   dedupingInterval?: number;
 };
 
-export function isSubDAGRun(dagRun?: DAGRunDetails): boolean {
+export function isSubDAGRun(
+  dagRun?: Pick<DAGRunDetails, 'dagRunId' | 'rootDAGRunId' | 'rootDAGRunName'>
+): boolean {
   return (
     !!dagRun &&
     !!dagRun.rootDAGRunId &&

@@ -104,7 +104,7 @@ func NewUpstream(rawURL string, auth UpstreamAuth, key string) (*Upstream, error
 	}
 	return &Upstream{
 		target:    target,
-		host:      normalizeHost(target.Hostname()),
+		host:      strings.ToLower(strings.TrimSuffix(target.Hostname(), ".")),
 		port:      port,
 		auth:      auth,
 		key:       key,
@@ -130,8 +130,7 @@ func describeURL(raw string) string {
 	return strconv.Quote(raw)
 }
 
-// Host returns the host name or address of the upstream in the form of
-// Rule.Host.
+// Host returns the host name or address of the upstream, in lower case.
 func (u *Upstream) Host() string { return u.host }
 
 // Port returns the port of the upstream.

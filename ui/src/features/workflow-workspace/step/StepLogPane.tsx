@@ -5,14 +5,14 @@ import { ExternalLink } from 'lucide-react';
 import { Stream } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useRequestNamespace } from '@/contexts/NamespaceContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import ForeachBodyStepLog from '@/features/dags/components/dag-execution/ForeachBodyStepLog';
 import StepLog from '@/features/dags/components/dag-execution/StepLog';
 import { isSubDAGRun } from '@/features/dags/hooks/useStepLogQuery';
 import { useI18n } from '@/i18n/I18nProvider';
-import { namespaceLink } from '@/lib/namespace';
+import { projectLink } from '@/lib/project';
 import type { ApiDAGRunDetails, ApiNode } from '../contracts';
 import { useWorkspaceData } from '../data/context';
 import { withCarry } from '../popout/PopoutBar';
@@ -88,13 +88,13 @@ export function LogPageLink({ to }: { to: string }) {
   const { ts } = useI18n();
   const { basePath } = useConfig();
   const [url] = useWorkspaceUrl();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   // A server at the root has the base path '/': the link starts with the path.
   const prefix = basePath === '/' ? '' : (basePath ?? '');
   return (
-    <Button asChild size="icon-sm" variant="outline">
+    <Button asChild size="icon-sm" variant="ghost">
       <a
-        href={`${prefix}${namespaceLink(withCarry(to, url.carry), namespace)}`}
+        href={`${prefix}${projectLink(withCarry(to, url.carry), project)}`}
         target="_blank"
         rel="noopener noreferrer"
         title={ts('Open in new tab')}
@@ -129,10 +129,10 @@ export function StepLogPane({ target, holder, node }: StepLogPaneProps) {
   const { foreach } = target;
   return (
     <div
-      className="flex h-full min-h-0 flex-col gap-1"
+      className="flex h-full min-h-0 min-w-0 flex-col"
       data-testid="ww-step-log"
     >
-      <div className="min-h-0 flex-1 px-3 pb-2 pt-1.5">
+      <div className="min-h-0 min-w-0 flex-1 px-3 pb-2 pt-1.5">
         {foreach ? (
           <ForeachBodyStepLog
             dagName={holder.name}

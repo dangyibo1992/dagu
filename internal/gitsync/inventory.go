@@ -17,7 +17,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/inventory"
 )
 
-// InventoryStore is the part of a namespace's node inventories that a pull
+// InventoryStore is the part of a project's node inventories that a pull
 // changes to match the repository's inventory file.
 type InventoryStore interface {
 	List(ctx context.Context) ([]inventory.Stored, error)
@@ -41,30 +41,15 @@ var errNoInventories = errors.New("inventory_path is set, but node inventories a
 // and replaces the inventories the file holds and deletes the others. It
 // reports whether it changed them. Without an inventory path it does nothing.
 func (s *serviceImpl) syncInventories(ctx context.Context) (bool, error) {
-	return s.matchInventories(ctx, s.readInventoryFile, false)
-}
-
-// matchInventories makes the inventories match the inventory file that read
-// returns, as syncInventories describes, or with dryRun checks that it
-// could and changes nothing. It reports whether they differ. read returns
-// an error that wraps fs.ErrNotExist when the repository lacks the file.
-func (s *serviceImpl) matchInventories(ctx context.Context, read func() ([]byte, error), dryRun bool) (bool, error) {
 	if s.cfg.InventoryPath == "" || s.inventoryExcluded() {
 		return false, nil
 	}
 	if s.inventories == nil {
 		return false, errNoInventories
 	}
-	data, err := read()
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, fmt.Errorf("inventory file %s is not in the repository", s.cfg.InventoryPath)
-	}
+	want, err := s.readInventoryFile()
 	if err != nil {
 		return false, err
-	}
-	want, err := inventory.DecodeList(data)
-	if err != nil {
-		return false, fmt.Errorf("inventory file %s: %w", s.cfg.InventoryPath, err)
 	}
 	stored, err := s.inventories.List(ctx)
 	if err != nil {
@@ -74,24 +59,30 @@ func (s *serviceImpl) matchInventories(ctx context.Context, read func() ([]byte,
 	if err != nil || same {
 		return false, err
 	}
-	if _, err := s.inventories.Import(ctx, want, inventory.ImportOptions{Prune: true, DryRun: dryRun}); err != nil {
+	if _, err := s.inventories.Import(ctx, want, inventory.ImportOptions{Prune: true}); err != nil {
 		return false, fmt.Errorf("inventory file %s: %w", s.cfg.InventoryPath, err)
 	}
 	return true, nil
 }
 
-// readInventoryFile reads the inventory file of the clone's worktree.
-func (s *serviceImpl) readInventoryFile() ([]byte, error) {
+func (s *serviceImpl) readInventoryFile() ([]inventory.Inventory, error) {
 	root := s.gitClient.repoPath
 	filePath, err := safeJoinWithinBase(root, filepath.FromSlash(s.cfg.InventoryPath))
 	if err != nil {
 		return nil, fmt.Errorf("inventory_path %q: %w", s.cfg.InventoryPath, err)
 	}
 	data, err := safeReadFileWithinBase(root, filePath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("inventory file %s is not in the repository", s.cfg.InventoryPath)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("reading inventory file %s: %w", s.cfg.InventoryPath, err)
 	}
-	return data, err
+	invs, err := inventory.DecodeList(data)
+	if err != nil {
+		return nil, fmt.Errorf("inventory file %s: %w", s.cfg.InventoryPath, err)
+	}
+	return invs, nil
 }
 
 // isInventoryFile reports whether repoPath, a slash-separated path from the

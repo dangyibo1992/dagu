@@ -22,8 +22,10 @@ const testProxyPort = 4567
 // testNow is a Wednesday afternoon.
 var testNow = time.Date(2026, time.October, 14, 15, 30, 45, 0, time.UTC)
 
-// loopWait is how long a test waits on a script that never answers.
-const loopWait = 200 * time.Millisecond
+// testPACTimeout outlasts the test binary's own timeout, so a loaded runner
+// never cuts off a script that returns, and the binary timeout still reports
+// a script that hangs.
+const testPACTimeout = time.Hour
 
 // testPACEnv resolves a few names and reads a fixed clock.
 func testPACEnv() pacEnv {
@@ -42,20 +44,29 @@ func testPACEnv() pacEnv {
 		localAddrs: func() []netip.Addr {
 			return []netip.Addr{netip.MustParseAddr("fd00::10"), netip.MustParseAddr("192.168.1.10")}
 		},
-		now:           func() time.Time { return testNow },
-		lookupTimeout: pacLookupTimeout,
+		now:     func() time.Time { return testNow },
+		timeout: testPACTimeout,
 	}
+}
+
+// loopPACEnv is testPACEnv with a short timeout, for scripts that never
+// return. The interrupt is the only way out of them, so load can delay it
+// but not change the result.
+func loopPACEnv() pacEnv {
+	env := testPACEnv()
+	env.timeout = 200 * time.Millisecond
+	return env
 }
 
 func newTestEvaluator(t *testing.T, script string) *pacEvaluator {
 	t.Helper()
-	evaluator, err := newPACEvaluator(context.Background(), script, testPACEnv())
+	evaluator, err := newPACEvaluator(script, testPACEnv())
 	require.NoError(t, err)
 	return evaluator
 }
 
-// requireInterrupted asserts that err is the caller's deadline stopping the
-// script.
+// requireInterrupted asserts that err is the evaluation timeout stopping
+// the script.
 func requireInterrupted(t *testing.T, err error) {
 	t.Helper()
 	var interrupted *goja.InterruptedError
@@ -309,58 +320,25 @@ function FindProxyForURLEx(url, host) { return "PROXY ex:1"; }`)
 
 	t.Run("RejectsInvalid", func(t *testing.T) {
 		t.Parallel()
-		_, err := newPACEvaluator(context.Background(), `function FindProxyForURL(url, host) {`, testPACEnv())
+		_, err := newPACEvaluator(`function FindProxyForURL(url, host) {`, testPACEnv())
 		assert.Error(t, err)
-		_, err = newPACEvaluator(context.Background(), `var x = 1;`, testPACEnv())
+		_, err = newPACEvaluator(`var x = 1;`, testPACEnv())
 		assert.ErrorIs(t, err, errNoFindProxy)
-		ctx, cancel := context.WithTimeout(context.Background(), loopWait)
-		defer cancel()
-		_, err = newPACEvaluator(ctx, `while (true) {}`, testPACEnv())
+		_, err = newPACEvaluator(`while (true) {}`, loopPACEnv())
 		requireInterrupted(t, err)
 	})
 
 	t.Run("InterruptsLoop", func(t *testing.T) {
 		t.Parallel()
-		evaluator := newTestEvaluator(t, `function FindProxyForURL(url, host) { if (host === "loop.test") while (true) {} return "PROXY corp:8080"; }`)
-		ctx, cancel := context.WithTimeout(context.Background(), loopWait)
-		defer cancel()
-		_, err := evaluator.evaluate(ctx, "https://loop.test/", "loop.test")
+		evaluator := newTestEvaluator(t, `function FindProxyForURL(url, host) { while (true) {} }`)
+		// Loading returns, so only the calls that loop get the short timeout.
+		evaluator.env = loopPACEnv()
+		_, err := evaluator.evaluate(context.Background(), "https://portal.example.com/", "portal.example.com")
 		requireInterrupted(t, err)
-		// Later calls still run.
-		assert.Equal(t, "PROXY corp:8080", findProxy(t, evaluator, "https://portal.example.com/"))
-	})
-
-	// A pause of the host, while the script loads or answers, never costs
-	// its answer: only DNS lookups run against a clock.
-	t.Run("AnswersThroughPause", func(t *testing.T) {
-		t.Parallel()
-		env := testPACEnv()
-		env.lookupTimeout = time.Millisecond
-		addrs := env.localAddrs
-		env.localAddrs = func() []netip.Addr {
-			time.Sleep(50 * time.Millisecond)
-			return addrs()
-		}
-		evaluator, err := newPACEvaluator(context.Background(), `myIpAddress(); function FindProxyForURL(url, host) { myIpAddress(); return "PROXY corp:8080"; }`, env)
-		require.NoError(t, err)
+		// A script that does not answer routes directly, and later calls
+		// still run.
 		result := evaluator.routes(context.Background(), "https://portal.example.com/", "portal.example.com")
-		assert.Equal(t, []route{{kind: routeProxy, addr: "corp:8080"}}, result.routes)
-	})
-
-	// A name that does not resolve in time is unresolvable, and the script
-	// still chooses the route.
-	t.Run("SlowLookupIsUnresolvable", func(t *testing.T) {
-		t.Parallel()
-		env := testPACEnv()
-		env.lookupTimeout = time.Millisecond
-		env.lookup = func(ctx context.Context, _ string) ([]netip.Addr, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
-		evaluator, err := newPACEvaluator(context.Background(), `function FindProxyForURL(url, host) { return isResolvable(host) ? "DIRECT" : "PROXY corp:8080"; }`, env)
-		require.NoError(t, err)
-		result := evaluator.routes(context.Background(), "https://portal.example.com/", "portal.example.com")
-		assert.Equal(t, []route{{kind: routeProxy, addr: "corp:8080"}}, result.routes)
+		assert.Equal(t, []route{{kind: routeDirect}}, result.routes)
 	})
 
 	t.Run("CachesPerURL", func(t *testing.T) {
@@ -398,7 +376,7 @@ function FindProxyForURLEx(url, host) { return "PROXY ex:1"; }`)
 			}
 			return resolve(ctx, host)
 		}
-		evaluator, err := newPACEvaluator(context.Background(), `function FindProxyForURL(url, host) { return isInNet(dnsResolve("portal.corp"), "10.0.0.0", "255.0.0.0") ? "PROXY corp:8080" : "DIRECT"; }`, env)
+		evaluator, err := newPACEvaluator(`function FindProxyForURL(url, host) { return isInNet(dnsResolve("portal.corp"), "10.0.0.0", "255.0.0.0") ? "PROXY corp:8080" : "DIRECT"; }`, env)
 		require.NoError(t, err)
 
 		_ = evaluator.routes(canceled, "https://portal.example.com/", "portal.example.com")
@@ -411,7 +389,7 @@ function FindProxyForURLEx(url, host) { return "PROXY ex:1"; }`)
 		now := testNow
 		env := testPACEnv()
 		env.now = func() time.Time { return now }
-		evaluator, err := newPACEvaluator(context.Background(), `var calls = 0; function FindProxyForURL(url, host) { calls++; return "PROXY p" + calls + ":1"; }`, env)
+		evaluator, err := newPACEvaluator(`var calls = 0; function FindProxyForURL(url, host) { calls++; return "PROXY p" + calls + ":1"; }`, env)
 		require.NoError(t, err)
 
 		first := evaluator.routes(context.Background(), "https://portal.example.com/", "portal.example.com")

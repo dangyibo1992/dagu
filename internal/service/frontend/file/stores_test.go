@@ -21,10 +21,10 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
 	fileeventstore "github.com/dagucloud/dagu/v2/internal/persis/file/eventstore"
 	persiststore "github.com/dagucloud/dagu/v2/internal/persis/store"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend"
 )
 
@@ -51,11 +51,11 @@ func storesTestConfig(tmpDir string, ia config.InitialAdmin) *config.Config {
 	}
 }
 
-// newTestBuiltinAuth sets up builtin auth for the default namespace.
+// newTestBuiltinAuth sets up builtin auth for the default project.
 func newTestBuiltinAuth(t *testing.T, cfg *config.Config) (builtinAuth, error) {
 	t.Helper()
 	server := persisfile.NewServerStores(cfg)
-	settings, err := persisfile.NewNamespaceSettings(cfg, server, namespace.DefaultName)
+	settings, err := persisfile.NewProjectSettings(cfg, server, project.DefaultName)
 	require.NoError(t, err)
 	return newBuiltinAuth(t.Context(), cfg, server, settings)
 }
@@ -316,22 +316,22 @@ func TestNewStoresReportConnectionChanges(t *testing.T) {
 	assert.Equal(t, int32(2), changes.Load())
 }
 
-// While namespaces are on, the server records the status change of a
-// namespace's connection in that namespace's event store, where the namespace's
+// While projects are on, the server records the status change of a
+// project's connection in that project's event store, where the project's
 // notification monitor reads it, and the notification connection's in the
-// default namespace's.
-func TestNewStoresRecordConnectionEventsInNamespace(t *testing.T) {
+// default project's.
+func TestNewStoresRecordConnectionEventsInProject(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
 	cfg := &config.Config{
 		Paths: config.PathsConfig{
-			DAGsDir:       filepath.Join(root, "dags"),
-			NamespacesDir: filepath.Join(root, "namespaces"),
-			DataDir:       filepath.Join(root, "data"),
+			DAGsDir:     filepath.Join(root, "dags"),
+			ProjectsDir: filepath.Join(root, "projects"),
+			DataDir:     filepath.Join(root, "data"),
 		},
 		Server:             config.Server{Auth: config.Auth{Mode: config.AuthModeNone}},
-		NamespacesEnabled:  true,
+		ProjectsEnabled:    true,
 		ConnectionsEnabled: true,
 	}
 	cfg.EventStore.Enabled = true
@@ -344,7 +344,7 @@ func TestNewStoresRecordConnectionEventsInNamespace(t *testing.T) {
 	}
 
 	recorded := func(name string) []string {
-		paths, err := persisfile.NamespaceStorePaths(cfg, name)
+		paths, err := persisfile.ProjectStorePaths(cfg, name)
 		require.NoError(t, err)
 		collector, err := fileeventstore.NewCollector(paths.EventStoreDir, 0)
 		require.NoError(t, err)
@@ -362,7 +362,7 @@ func TestNewStoresRecordConnectionEventsInNamespace(t *testing.T) {
 		return keys
 	}
 	assert.Equal(t, []string{"ops/mail"}, recorded("ops"))
-	assert.Equal(t, []string{".notification/notify"}, recorded(namespace.DefaultName))
+	assert.Equal(t, []string{".notification/notify"}, recorded(project.DefaultName))
 }
 
 // A server whose secret store failed to start cannot mask the stored secret
@@ -523,16 +523,16 @@ func TestStoresBumpDAGChangeMarker(t *testing.T) {
 	}
 }
 
-// newStores opens the stores of a server that serves the default namespace.
+// newStores opens the stores of a server that serves the default project.
 func newStores(t *testing.T, cfg *config.Config) (frontend.Stores, error) {
 	t.Helper()
 	server := persisfile.NewServerStores(cfg)
 	return NewStores(t.Context(), cfg, server, defaultSettings(t, cfg, server))
 }
 
-func defaultSettings(t *testing.T, cfg *config.Config, server *persisfile.ServerStores) *persisfile.NamespaceSettings {
+func defaultSettings(t *testing.T, cfg *config.Config, server *persisfile.ServerStores) *persisfile.ProjectSettings {
 	t.Helper()
-	settings, err := persisfile.NewNamespaceSettings(cfg, server, namespace.DefaultName)
+	settings, err := persisfile.NewProjectSettings(cfg, server, project.DefaultName)
 	require.NoError(t, err)
 	return settings
 }
@@ -554,7 +554,7 @@ func TestNewBuiltinAuthAppliesConfiguredServiceAccounts(t *testing.T) {
 	}
 
 	servers := make([]*persisfile.ServerStores, 3)
-	settings := make([]*persisfile.NamespaceSettings, len(servers))
+	settings := make([]*persisfile.ProjectSettings, len(servers))
 	for i := range servers {
 		servers[i] = persisfile.NewServerStores(cfg)
 		settings[i] = defaultSettings(t, cfg, servers[i])

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Yota Hamada
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useContext } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { useContext, useState } from 'react';
+import { Check, Copy, Eye, EyeOff } from 'lucide-react';
 import { APIKeyAllowedSurfaces, components, UserRole } from '@/api/v1/schema';
 import {
   defaultWorkspaceAccess,
@@ -10,12 +10,12 @@ import {
   WorkspaceAccessEditor,
 } from '@/components/WorkspaceAccessEditor';
 import {
-  hasNamespaceAccess,
-  NamespaceAccessEditor,
-  namespaceAccessOf,
-  namespaceAccessPayload,
-  type NamespaceAccess,
-} from '@/components/namespace/NamespaceAccessEditor';
+  hasProjectAccess,
+  ProjectAccessEditor,
+  projectAccessOf,
+  projectAccessPayload,
+  type ProjectAccess,
+} from '@/components/project/ProjectAccessEditor';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -36,7 +36,7 @@ import {
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useIsAdmin } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjects } from '@/contexts/ProjectContext';
 import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { I18nProps } from '@/i18n/I18nProps';
 import { I18nText } from '@/i18n/I18nText';
@@ -47,20 +47,20 @@ import {
 } from '@/features/mcp-clients/mcpSetupPrompt';
 
 type WorkspaceAccess = components['schemas']['WorkspaceAccess'];
-type NamespaceGrant = components['schemas']['NamespaceGrant'];
+type ProjectGrant = components['schemas']['ProjectGrant'];
 
 /** Access as the API returns it for a key or a service account. */
 type SavedAccess = {
   role: UserRole;
   workspaceAccess: WorkspaceAccess;
-  namespaceGrants?: NamespaceGrant[];
+  projectGrants?: ProjectGrant[];
 };
 
-/** The access a form edits, in both of its shapes: namespaces on and off. */
+/** The access a form edits, in both of its shapes: projects on and off. */
 export type AccessDraft = {
   role: UserRole;
   workspaceAccess: WorkspaceAccess;
-  namespaceAccess: NamespaceAccess;
+  projectAccess: ProjectAccess;
 };
 
 export const DEFAULT_SURFACES: APIKeyAllowedSurfaces[] = [
@@ -70,7 +70,7 @@ export const DEFAULT_SURFACES: APIKeyAllowedSurfaces[] = [
 
 /**
  * The draft of saved access, or of new access. A manager who is not an admin
- * gives roles only in the namespaces they manage, and no server-wide role, as
+ * gives roles only in the projects they manage, and no server-wide role, as
  * the server allows.
  */
 export function accessDraftOf(
@@ -81,58 +81,56 @@ export function accessDraftOf(
     return {
       role: saved.role,
       workspaceAccess: normalizeWorkspaceAccess(saved.workspaceAccess),
-      namespaceAccess: namespaceAccessOf(
+      projectAccess: projectAccessOf(
         saved.role,
         saved.workspaceAccess,
-        saved.namespaceGrants
+        saved.projectGrants
       ),
     };
   }
   return {
     role: UserRole.viewer,
     workspaceAccess: defaultWorkspaceAccess(),
-    namespaceAccess: { role: isAdmin ? UserRole.viewer : null, grants: [] },
+    projectAccess: { role: isAdmin ? UserRole.viewer : null, grants: [] },
   };
 }
 
 /**
- * The fields of a create or update request that carry access. While namespaces
+ * The fields of a create or update request that carry access. While projects
  * are on, an update leaves out what the edit left as saved.
  */
 export function accessPayload(
   draft: AccessDraft,
-  namespacesOn: boolean,
+  projectsOn: boolean,
   saved?: SavedAccess
 ) {
-  if (namespacesOn) {
-    return namespaceAccessPayload(draft.namespaceAccess, saved);
+  if (projectsOn) {
+    return projectAccessPayload(draft.projectAccess, saved);
   }
   return {
     role: draft.workspaceAccess.all ? draft.role : UserRole.viewer,
     workspaceAccess: draft.workspaceAccess,
-    namespaceGrants: undefined,
+    projectGrants: undefined,
   };
 }
 
 /** Why the draft cannot be sent, or null when it can. */
 export function accessError(
   draft: AccessDraft,
-  namespacesOn: boolean,
+  projectsOn: boolean,
   needRole: string,
   saved?: SavedAccess
 ): string | null {
-  if (namespacesOn) {
+  if (projectsOn) {
     // An edit that leaves access as saved sends none, so needs no check.
     // Workspace grants the editor does not show stay unless the edit sends
     // workspace access, and they still give a role.
-    const payload = namespaceAccessPayload(draft.namespaceAccess, saved);
+    const payload = projectAccessPayload(draft.projectAccess, saved);
     const keepsWorkspaces =
       !payload.workspaceAccess &&
       (saved?.workspaceAccess.grants.length ?? 0) > 0;
     const changed = Object.keys(payload).length > 0;
-    return changed &&
-      !hasNamespaceAccess(draft.namespaceAccess) &&
-      !keepsWorkspaces
+    return changed && !hasProjectAccess(draft.projectAccess) && !keepsWorkspaces
       ? needRole
       : null;
   }
@@ -142,7 +140,7 @@ export function accessError(
   return null;
 }
 
-/** Edits a role with workspace access, or namespace roles while namespaces are on. */
+/** Edits a role with workspace access, or project roles while projects are on. */
 export function AccessFields({
   value,
   onChange,
@@ -150,21 +148,19 @@ export function AccessFields({
   value: AccessDraft;
   onChange: (next: AccessDraft) => void;
 }) {
-  const namespaces = useNamespaces();
+  const projects = useProjects();
   const isAdmin = useIsAdmin();
   const appBarContext = useContext(AppBarContext);
   const grantable = isAdmin
-    ? namespaces.namespaces
-    : namespaces.namespaces.filter(
-        (namespace) => namespace.role === UserRole.manager
-      );
+    ? projects.projects
+    : projects.projects.filter((project) => project.role === UserRole.manager);
 
-  if (namespaces.enabled) {
+  if (projects.enabled) {
     return (
-      <NamespaceAccessEditor
-        value={value.namespaceAccess}
-        onChange={(namespaceAccess) => onChange({ ...value, namespaceAccess })}
-        namespaces={grantable}
+      <ProjectAccessEditor
+        value={value.projectAccess}
+        onChange={(projectAccess) => onChange({ ...value, projectAccess })}
+        projects={grantable}
         roleDisabled={!isAdmin}
       />
     );
@@ -257,11 +253,11 @@ export function SurfaceFields({
       <Label>
         <I18nText text={'Accepted Surfaces'} />
       </Label>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-3 gap-1.5">
         {SURFACE_OPTIONS.map((option) => (
           <label
             key={option.value}
-            className="flex items-center gap-2 rounded-md border border-border p-2 text-sm"
+            className="flex min-w-0 cursor-pointer flex-wrap items-center gap-1.5 rounded-md border border-border p-2 text-xs has-[[data-state=checked]]:border-foreground/50 has-[[data-state=checked]]:bg-muted/50"
           >
             <Checkbox
               checked={value.includes(option.value)}
@@ -298,6 +294,7 @@ export function CreatedKeyDialog({
   const config = useConfig();
   const { ts } = useI18n();
   const appBarContext = useContext(AppBarContext);
+  const [revealed, setRevealed] = useState(false);
   const keyCopy = useCopyFeedback();
   const promptCopy = useCopyFeedback();
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
@@ -306,7 +303,12 @@ export function CreatedKeyDialog({
 
   return (
     <Dialog open onOpenChange={() => onDone()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl p-4 sm:max-w-md sm:p-6"
+        hideCloseButton
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>
             <I18nText text={'API Key Created'} />
@@ -321,7 +323,7 @@ export function CreatedKeyDialog({
               <I18nText text={warning} />
             </div>
           )}
-          <div className="p-3 bg-warning/10 border border-warning/20 rounded-md">
+          <div className="p-3 bg-muted/50 border border-border rounded-md">
             <p className="text-sm text-foreground">
               <I18nText
                 text={"Copy this key now. You won't be able to see it again!"}
@@ -329,13 +331,26 @@ export function CreatedKeyDialog({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <code className="flex-1 p-2 text-sm bg-muted rounded-md break-all font-mono">
-              {secret}
+            <code className="min-w-0 flex-1 p-2 text-xs bg-muted rounded-md break-all font-mono">
+              {revealed ? secret : '••••••••••••••••'}
             </code>
             <Button
               variant="outline"
               size="icon"
-              aria-label={ts('Copy')}
+              data-testid="key-reveal"
+              aria-label={ts(revealed ? 'Hide API key' : 'Show API key')}
+              onClick={() => setRevealed(!revealed)}
+            >
+              {revealed ? (
+                <EyeOff className="size-4" />
+              ) : (
+                <Eye className="size-4" />
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={ts(keyCopy.copied ? 'Copied' : 'Copy')}
               onClick={() => void keyCopy.copy(secret)}
             >
               {keyCopy.copied ? (
@@ -346,30 +361,37 @@ export function CreatedKeyDialog({
             </Button>
           </div>
           {canSetUpMCP && (
-            <Button
-              variant="outline"
-              className="w-full"
-              aria-live="polite"
-              onClick={() =>
-                void promptCopy.copy(
-                  buildMCPSetupPrompt(
-                    buildMCPServerURL(config.basePath),
-                    secret
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">
+                {ts(
+                  'The MCP setup prompt contains this key. Share it only with a trusted client.'
+                )}
+              </p>
+              <Button
+                variant="outline"
+                className="w-full h-auto whitespace-normal"
+                aria-live="polite"
+                onClick={() =>
+                  void promptCopy.copy(
+                    buildMCPSetupPrompt(
+                      buildMCPServerURL(config.basePath),
+                      secret
+                    )
                   )
-                )
-              }
-            >
-              {promptCopy.copied ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
-              {promptCopy.copied ? (
-                <I18nText text={'Copied'} />
-              ) : (
-                <I18nText text={'Copy MCP setup prompt'} />
-              )}
-            </Button>
+                }
+              >
+                {promptCopy.copied ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                {promptCopy.copied ? (
+                  <I18nText text={'Copied'} />
+                ) : (
+                  <I18nText text={'Copy MCP setup prompt'} />
+                )}
+              </Button>
+            </div>
           )}
         </div>
         <DialogFooter>

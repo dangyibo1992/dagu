@@ -35,10 +35,10 @@ import {
 } from '@/components/ui/select';
 import { useIsAdmin } from '@/contexts/AuthContext';
 import {
-  useNamespaceLabel,
-  useNamespaces,
-  useRequestNamespace,
-} from '@/contexts/NamespaceContext';
+  useProjectLabel,
+  useProjects,
+  useRequestProject,
+} from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -77,6 +77,7 @@ import {
 import { fitsOAuth2, splitList, splitScopes } from './oauth2';
 import { SharePicker, shareable, useShareKey } from './SharedKeys';
 import { useStaticCredential } from './StaticCredential';
+import { WIZARD_STARTS, type WizardStep as Step } from './wizard';
 import {
   type Connection,
   CopyableValue,
@@ -95,16 +96,6 @@ type ProviderList = components['schemas']['ConnectionProviderListResponse'];
 type OAuthApp = components['schemas']['OAuthApp'];
 type CreateConnectionRequest = components['schemas']['CreateConnectionRequest'];
 
-type Step =
-  | 'gallery'
-  | 'services'
-  | 'agents'
-  | 'app'
-  | 'oauth2-app'
-  | 'oauth2-connection'
-  | 'mcp'
-  | 'model';
-
 // The rule of Spec 107, Names.
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -122,20 +113,6 @@ const SERVICE_LABELS: Record<string, string> = {
   people: 'People',
   search: 'Search',
 };
-
-// The step at which each provider's wizard starts. A provider without a
-// wizard, or one the server cannot connect, shows as not available yet.
-const WIZARD_STARTS: Partial<Record<ConnectionProviderName, Step>> = {
-  [ConnectionProviderName.google]: 'services',
-  [ConnectionProviderName.mcp]: 'mcp',
-  [ConnectionProviderName.oauth2]: 'oauth2-app',
-  [ConnectionProviderName.model]: 'model',
-};
-
-/** Whether the dialog has a wizard that adds connections of provider. */
-export function hasWizard(provider: ConnectionProviderName): boolean {
-  return WIZARD_STARTS[provider] !== undefined;
-}
 
 const EVERY_PROVIDER = () => true;
 
@@ -248,7 +225,7 @@ export function NewConnectionDialog({
   onShared?: (shared: { name: string; here: boolean }) => void;
 }): React.ReactElement {
   const { ts } = useI18n();
-  const namespaceLabel = useNamespaceLabel();
+  const projectLabel = useProjectLabel();
   const client = useClient();
   const [step, setStep] = useState<Step>('gallery');
   const [name, setName] = useState('');
@@ -265,15 +242,15 @@ export function NewConnectionDialog({
   // The model key stays in its field, out of any state, until it is sent.
   const keyRef = useRef<HTMLInputElement>(null);
   const [keyEntered, setKeyEntered] = useState(false);
-  const { enabled: namespacesEnabled } = useNamespaces();
-  const requestNamespace = useRequestNamespace();
+  const { enabled: projectsEnabled } = useProjects();
+  const requestProject = useRequestProject();
   // The owner of the connections that the dialog adds, as Share names it.
-  const here = namespacesEnabled ? requestNamespace : workspace;
+  const here = projectsEnabled ? requestProject : workspace;
   // Until the person picks, a shared key goes to this owner alone.
   const [pickedTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const shareTarget = pickedTarget ?? {
     all: false,
-    namespaces: shareable(here, namespacesEnabled) ? [here] : [],
+    projects: shareable(here, projectsEnabled) ? [here] : [],
   };
   // A shared key that the dialog created and has not yet shared, which a
   // retry shares rather than creating it again.
@@ -569,9 +546,9 @@ export function NewConnectionDialog({
                     : ts('Connect Google Workspace')}
           </DialogTitle>
           <DialogDescription>
-            {namespaceLabel
-              ? ts('The connection belongs to namespace {namespace}.', {
-                  namespace: namespaceLabel,
+            {projectLabel
+              ? ts('The connection belongs to project {project}.', {
+                  project: projectLabel,
                 })
               : ts('The connection belongs to workspace {workspace}.', {
                   workspace:

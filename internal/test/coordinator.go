@@ -14,10 +14,10 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/persis/file"
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/runtime/workspacebundle"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	"github.com/dagucloud/dagu/v2/internal/service/healthcheck"
@@ -73,7 +73,7 @@ func SetupCoordinator(t *testing.T, opts ...HelperOption) *Coordinator {
 	if options.WithStatusPersistence {
 		cfg.DAGRunRepository = helper.DAGRunRepository
 	}
-	paths, err := file.NamespaceStorePaths(helper.Config, namespace.DefaultName)
+	paths, err := file.ProjectStorePaths(helper.Config, project.DefaultName)
 	require.NoError(t, err)
 	if options.WithLogPersistence {
 		cfg.LogDir = paths.LogDir
@@ -111,10 +111,10 @@ func SetupCoordinator(t *testing.T, opts ...HelperOption) *Coordinator {
 	cfg.WorkerHeartbeatStore = helper.WorkerHeartbeatStore
 	cfg.DAGRunLeaseStore = helper.DAGRunLeaseStore
 	cfg.ActiveDistributedRunStore = helper.ActiveDistributedRunStore
-	if helper.Config.NamespacesEnabled {
-		// A coordinator with namespaces on serves every namespace, as the
-		// command's does; this one has no namespace other than the default.
-		cfg.Namespaces = defaultNamespaceOnly{}
+	if helper.Config.ProjectsEnabled {
+		// A coordinator with projects on serves every project, as the
+		// command's does; this one has no project other than the default.
+		cfg.Projects = defaultProjectOnly{}
 	}
 
 	coord := &Coordinator{
@@ -137,11 +137,7 @@ func SetupCoordinator(t *testing.T, opts ...HelperOption) *Coordinator {
 func (c *Coordinator) start(t *testing.T, listener net.Listener) {
 	t.Helper()
 
-	var serverOpts []grpc.ServerOption
-	if c.Config.WorkloadIdentityEnabled {
-		serverOpts = append(serverOpts, grpc.ChainUnaryInterceptor(coordinator.WorkloadIdentityUnaryInterceptor()))
-	}
-	grpcServer := grpc.NewServer(serverOpts...)
+	grpcServer := grpc.NewServer()
 	healthServer := health.NewServer()
 	grpc_health_v1.RegisterHealthServer(grpcServer, healthServer)
 
@@ -332,12 +328,12 @@ func waitForCoordinatorStart(t *testing.T, addr string) {
 	t.Fatalf("coordinator failed to start within %v", maxRetries*retryDelay)
 }
 
-// defaultNamespaceOnly is the namespace source of a coordinator whose registry
-// holds no namespace other than the default one.
-type defaultNamespaceOnly struct{}
+// defaultProjectOnly is the project source of a coordinator whose registry
+// holds no project other than the default one.
+type defaultProjectOnly struct{}
 
-func (defaultNamespaceOnly) Stores(context.Context, dispatch.NamespaceScope) (*coordinator.NamespaceStores, error) {
-	return nil, errors.New("no namespace other than the default one is registered")
+func (defaultProjectOnly) Stores(context.Context, dispatch.ProjectScope) (*coordinator.ProjectStores, error) {
+	return nil, errors.New("no project other than the default one is registered")
 }
 
-func (defaultNamespaceOnly) Namespaces() []dispatch.NamespaceScope { return nil }
+func (defaultProjectOnly) Projects() []dispatch.ProjectScope { return nil }

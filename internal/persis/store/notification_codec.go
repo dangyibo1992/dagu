@@ -38,6 +38,7 @@ type channelRecord struct {
 	Name      string                      `json:"name"`
 	Type      notification.ProviderType   `json:"type"`
 	Enabled   bool                        `json:"enabled"`
+	Feishu    *feishuTargetRecord         `json:"feishu,omitempty"`
 	Email     *notification.EmailTarget   `json:"email,omitempty"`
 	Webhook   *webhookTargetRecord        `json:"webhook,omitempty"`
 	Slack     *slackTargetRecord          `json:"slack,omitempty"`
@@ -95,10 +96,11 @@ type smtpOAuthRecord struct {
 }
 
 type subscriptionRecord struct {
-	ID        string   `json:"id"`
-	ChannelID string   `json:"channelId"`
-	Enabled   bool     `json:"enabled"`
-	Events    []string `json:"events,omitempty"`
+	ApprovalStep string   `json:"approvalStep,omitempty"`
+	ID           string   `json:"id"`
+	ChannelID    string   `json:"channelId"`
+	Enabled      bool     `json:"enabled"`
+	Events       []string `json:"events,omitempty"`
 }
 
 type targetRecord struct {
@@ -107,12 +109,25 @@ type targetRecord struct {
 	Type     notification.ProviderType   `json:"type"`
 	Enabled  bool                        `json:"enabled"`
 	Events   []string                    `json:"events,omitempty"`
+	Feishu   *feishuTargetRecord         `json:"feishu,omitempty"`
 	Email    *notification.EmailTarget   `json:"email,omitempty"`
 	Webhook  *webhookTargetRecord        `json:"webhook,omitempty"`
 	Slack    *slackTargetRecord          `json:"slack,omitempty"`
 	Telegram *telegramTargetRecord       `json:"telegram,omitempty"`
 	Teams    *teamsTargetRecord          `json:"teams,omitempty"`
 	Command  *notification.CommandTarget `json:"command,omitempty"`
+}
+
+type feishuTargetRecord struct {
+	Mode             string `json:"mode"`
+	Format           string `json:"format"`
+	AppID            string `json:"appId,omitempty"`
+	TenantKey        string `json:"tenantKey,omitempty"`
+	RecipientType    string `json:"recipientType,omitempty"`
+	RecipientID      string `json:"recipientId,omitempty"`
+	Template         string `json:"template,omitempty"`
+	WebhookURLEnc    string `json:"webhookUrlEnc,omitempty"`
+	SigningSecretEnc string `json:"signingSecretEnc,omitempty"`
 }
 
 type webhookTargetRecord struct {
@@ -158,10 +173,11 @@ func (c notificationCodec) settingsToRecord(settings *notification.Settings) (*s
 	subscriptions := make([]subscriptionRecord, 0, len(settings.Subscriptions))
 	for _, subscription := range settings.Subscriptions {
 		subscriptions = append(subscriptions, subscriptionRecord{
-			ID:        subscription.ID,
-			ChannelID: subscription.ChannelID,
-			Enabled:   subscription.Enabled,
-			Events:    eventStrings(subscription.Events),
+			ID:           subscription.ID,
+			ChannelID:    subscription.ChannelID,
+			ApprovalStep: subscription.ApprovalStep,
+			Enabled:      subscription.Enabled,
+			Events:       eventStrings(subscription.Events),
 		})
 	}
 	return &settingsRecord{
@@ -192,6 +208,7 @@ func (c notificationCodec) channelToRecord(channel *notification.Channel) (*chan
 		Slack:     target.Slack,
 		Telegram:  target.Telegram,
 		Teams:     target.Teams,
+		Feishu:    target.Feishu,
 		Command:   target.Command,
 		CreatedAt: channel.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt: channel.UpdatedAt.Format(time.RFC3339Nano),
@@ -278,6 +295,25 @@ func (c notificationCodec) targetToRecord(target notification.Target) (targetRec
 		Email:   target.Email,
 	}
 	var err error
+	if f := target.Feishu; f != nil {
+		stored.Feishu = &feishuTargetRecord{
+			Mode:          f.Mode,
+			Format:        f.Format,
+			AppID:         f.AppID,
+			TenantKey:     f.TenantKey,
+			RecipientType: f.RecipientType,
+			RecipientID:   f.RecipientID,
+			Template:      f.Template,
+		}
+		stored.Feishu.WebhookURLEnc, err = c.encryptSecret(f.WebhookURL)
+		if err != nil {
+			return stored, err
+		}
+		stored.Feishu.SigningSecretEnc, err = c.encryptSecret(f.SigningSecret)
+		if err != nil {
+			return stored, err
+		}
+	}
 	if target.Webhook != nil {
 		stored.Webhook = &webhookTargetRecord{
 			AllowInsecureHTTP:   target.Webhook.AllowInsecureHTTP,
@@ -350,10 +386,11 @@ func (c notificationCodec) settingsFromRecord(rec *persis.Record) (*notification
 	subscriptions := make([]notification.Subscription, 0, len(stored.Subscriptions))
 	for _, subscription := range stored.Subscriptions {
 		subscriptions = append(subscriptions, notification.Subscription{
-			ID:        subscription.ID,
-			ChannelID: subscription.ChannelID,
-			Enabled:   subscription.Enabled,
-			Events:    eventTypes(subscription.Events),
+			ID:           subscription.ID,
+			ChannelID:    subscription.ChannelID,
+			ApprovalStep: subscription.ApprovalStep,
+			Enabled:      subscription.Enabled,
+			Events:       eventTypes(subscription.Events),
 		})
 	}
 	return &notification.Settings{
@@ -384,6 +421,7 @@ func (c notificationCodec) channelFromRecord(rec *persis.Record) (*notification.
 		Slack:    stored.Slack,
 		Telegram: stored.Telegram,
 		Teams:    stored.Teams,
+		Feishu:   stored.Feishu,
 		Command:  stored.Command,
 	})
 	if err != nil {
@@ -401,6 +439,7 @@ func (c notificationCodec) channelFromRecord(rec *persis.Record) (*notification.
 		Slack:     target.Slack,
 		Telegram:  target.Telegram,
 		Teams:     target.Teams,
+		Feishu:    target.Feishu,
 		Command:   target.Command,
 		CreatedAt: createdAt,
 		UpdatedAt: updatedAt,
@@ -500,6 +539,25 @@ func (c notificationCodec) targetFromRecord(stored targetRecord) (notification.T
 		Email:   stored.Email,
 	}
 	var err error
+	if f := stored.Feishu; f != nil {
+		target.Feishu = &notification.FeishuTarget{
+			Mode:          f.Mode,
+			Format:        f.Format,
+			AppID:         f.AppID,
+			TenantKey:     f.TenantKey,
+			RecipientType: f.RecipientType,
+			RecipientID:   f.RecipientID,
+			Template:      f.Template,
+		}
+		target.Feishu.WebhookURL, err = c.decryptSecret(f.WebhookURLEnc)
+		if err != nil {
+			return target, err
+		}
+		target.Feishu.SigningSecret, err = c.decryptSecret(f.SigningSecretEnc)
+		if err != nil {
+			return target, err
+		}
+	}
 	if stored.Webhook != nil {
 		target.Webhook = &notification.WebhookTarget{
 			AllowInsecureHTTP:   stored.Webhook.AllowInsecureHTTP,

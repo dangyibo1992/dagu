@@ -35,8 +35,8 @@ const (
 	// ServiceNameScheduler is the name of the scheduler service
 	ServiceNameScheduler ServiceName = "scheduler"
 	// ServiceNameServer is the name of the web server, which registers
-	// while namespaces are on so that a namespace delete waits for it to
-	// release the namespace.
+	// while projects are on so that a project delete waits for it to
+	// release the project.
 	ServiceNameServer ServiceName = "server"
 )
 
@@ -78,9 +78,9 @@ type HostInfo struct {
 	Status ServiceStatus
 	// StartedAt is when the service instance was started
 	StartedAt time.Time
-	// ReleasedNamespaces lists the delete marks (namespace.Namespace.DeleteMark)
-	// of the namespaces whose stores the instance has released.
-	ReleasedNamespaces []string
+	// ReleasedProjects lists the delete marks (project.Project.DeleteMark)
+	// of the projects whose stores the instance has released.
+	ReleasedProjects []string
 	// TLS is TLSBuiltin for a coordinator that serves built-in TLS, and empty
 	// otherwise.
 	TLS string
@@ -97,12 +97,12 @@ type RefreshObserver interface {
 	OnRefresh(serviceName ServiceName, fn func(context.Context))
 }
 
-// NamespaceReleaseRecorder records which namespaces' stores a process has
+// ProjectReleaseRecorder records which projects' stores a process has
 // released.
-type NamespaceReleaseRecorder interface {
-	// SetReleasedNamespaces records marks, the delete marks of the namespaces
+type ProjectReleaseRecorder interface {
+	// SetReleasedProjects records marks, the delete marks of the projects
 	// whose stores this process has released, in the entry of each service
 	// it registers, now or later. Each call replaces the marks the last one
 	// recorded.
-	SetReleasedNamespaces(ctx context.Context, marks []string) error
+	SetReleasedProjects(ctx context.Context, marks []string) error
 }

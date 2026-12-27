@@ -194,7 +194,7 @@ func TestLoad_Env(t *testing.T) {
 		"DAGU_KEY_FILE":  filepath.Join(testPaths, "key.pem"),
 
 		"DAGU_DAGS_DIR":             filepath.Join(testPaths, "dags"),
-		"DAGU_NAMESPACES_DIR":       filepath.Join(testPaths, "namespaces"),
+		"DAGU_PROJECTS_DIR":         filepath.Join(testPaths, "projects"),
 		"DAGU_WIKI_DIR":             filepath.Join(testPaths, "wiki"),
 		"DAGU_EXECUTABLE":           filepath.Join(testPaths, "bin", "dagu"),
 		"DAGU_LOG_DIR":              filepath.Join(testPaths, "logs"),
@@ -253,7 +253,6 @@ func TestLoad_Env(t *testing.T) {
 		"DAGU_TUNNEL_TAILSCALE_FUNNEL":                     "false",
 		"DAGU_TUNNEL_TAILSCALE_HTTPS":                      "true",
 		"DAGU_TUNNEL_ALLOW_TERMINAL":                       "true",
-		"DAGU_TUNNEL_RATE_LIMITING_ENABLED":                "true",
 		"DAGU_TUNNEL_RATE_LIMITING_LOGIN_ATTEMPTS":         "10",
 		"DAGU_TUNNEL_RATE_LIMITING_WINDOW_SECONDS":         "600",
 		"DAGU_TUNNEL_RATE_LIMITING_BLOCK_DURATION_SECONDS": "1800",
@@ -369,7 +368,7 @@ func TestLoad_Env(t *testing.T) {
 		},
 		Paths: PathsConfig{
 			DAGsDir:            filepath.Join(testPaths, "dags"),
-			NamespacesDir:      filepath.Join(testPaths, "namespaces"),
+			ProjectsDir:        filepath.Join(testPaths, "projects"),
 			WikiDir:            filepath.Join(testPaths, "wiki"),
 			AltDAGsDir:         filepath.Join(testPaths, "alt-dags"),
 			Executable:         filepath.Join(testPaths, "bin", "dagu"),
@@ -397,7 +396,6 @@ func TestLoad_Env(t *testing.T) {
 			WorkspacesDir:      filepath.Join(testPaths, "data", "workspaces"),   // Derived from DataDir
 			ViewsDir:           filepath.Join(testPaths, "data", "views"),        // Derived from DataDir
 			Explicit: ExplicitPaths{
-				NamespacesDir:   true,
 				LogDir:          true,
 				ArtifactDir:     true,
 				DAGRunsDir:      true,
@@ -477,8 +475,8 @@ func TestLoad_Env(t *testing.T) {
 				Funnel:   false,
 				HTTPS:    true,
 			},
+			// Off: the limit needs built-in authentication, and this test uses basic.
 			RateLimiting: TunnelRateLimitConfig{
-				Enabled:              true,
 				LoginAttempts:        10,
 				WindowSeconds:        600,
 				BlockDurationSeconds: 1800,
@@ -620,7 +618,7 @@ func TestLoad_WithAppHomeDir(t *testing.T) {
 	cfg := testLoad(t, WithAppHomeDir(tempDir))
 
 	assert.Equal(t, filepath.Join(tempDir, "dags"), cfg.Paths.DAGsDir)
-	assert.Equal(t, filepath.Join(tempDir, "namespaces"), cfg.Paths.NamespacesDir)
+	assert.Equal(t, filepath.Join(tempDir, "projects"), cfg.Paths.ProjectsDir)
 	assert.Equal(t, filepath.Join(tempDir, "data"), cfg.Paths.DataDir)
 	assert.Equal(t, filepath.Join(tempDir, "logs"), cfg.Paths.LogDir)
 	assert.Equal(t, filepath.Join(tempDir, "data", "artifacts"), cfg.Paths.ArtifactDir)
@@ -1168,7 +1166,7 @@ default_shell: "/bin/bash"
 skip_examples: true
 paths:
   dags_dir: "/var/dagu/dags"
-  namespaces_dir: "/var/dagu/namespaces"
+  projects_dir: "/var/dagu/projects"
   log_dir: "/var/dagu/logs"
   data_dir: "/var/dagu/data"
   tools_dir: "/var/dagu/tools"
@@ -1370,7 +1368,7 @@ scheduler:
 		},
 		Paths: PathsConfig{
 			DAGsDir:            resolvedTestPath(t, "/var/dagu/dags"),
-			NamespacesDir:      resolvedTestPath(t, "/var/dagu/namespaces"),
+			ProjectsDir:        resolvedTestPath(t, "/var/dagu/projects"),
 			LogDir:             resolvedTestPath(t, "/var/dagu/logs"),
 			WikiDir:            resolvedTestPath(t, "/var/dagu/dags/wiki"),
 			DataDir:            resolvedTestPath(t, "/var/dagu/data"),
@@ -1396,7 +1394,7 @@ scheduler:
 			RemoteNodesDir:     resolvedTestPath(t, "/var/dagu/data/remote-nodes"),
 			WorkspacesDir:      resolvedTestPath(t, "/var/dagu/data/workspaces"),
 			ViewsDir:           resolvedTestPath(t, "/var/dagu/data/views"),
-			Explicit:           ExplicitPaths{NamespacesDir: true, LogDir: true, SuspendFlagsDir: true},
+			Explicit:           ExplicitPaths{LogDir: true, SuspendFlagsDir: true},
 		},
 		UI: UI{
 			LogEncodingCharset:    "iso-8859-1",
@@ -1464,7 +1462,6 @@ scheduler:
 		Cache:              CacheModeNormal,
 		Sources:            cfg.Sources, // TestLoadSources covers it
 		ConnectionsEnabled: true,
-		Identity:           IdentityConfig{PublicURL: "https://dagu.example.com/workflows/"},
 	}
 
 	assert.Equal(t, expected, cfg)
@@ -1582,84 +1579,19 @@ paths:
 	})
 }
 
-func TestLoad_NamespacesSwitch(t *testing.T) {
+func TestLoad_ProjectsSwitch(t *testing.T) {
 	t.Run("OffByDefault", func(t *testing.T) {
-		assert.False(t, loadFromYAML(t, "# empty").NamespacesEnabled)
+		assert.False(t, loadFromYAML(t, "# empty").ProjectsEnabled)
 	})
 
 	t.Run("Config", func(t *testing.T) {
-		assert.True(t, loadFromYAML(t, "experimental_namespaces: true\n").NamespacesEnabled)
+		assert.True(t, loadFromYAML(t, "experimental_projects: true\n").ProjectsEnabled)
 	})
 
 	t.Run("Environment", func(t *testing.T) {
-		cfg := loadWithEnv(t, "# empty", map[string]string{"DAGU_EXPERIMENTAL_NAMESPACES": "true"})
-		assert.True(t, cfg.NamespacesEnabled)
+		cfg := loadWithEnv(t, "# empty", map[string]string{"DAGU_EXPERIMENTAL_PROJECTS": "true"})
+		assert.True(t, cfg.ProjectsEnabled)
 	})
-}
-
-func TestLoad_WorkloadIdentitySwitch(t *testing.T) {
-	t.Run("OffByDefault", func(t *testing.T) {
-		assert.False(t, loadFromYAML(t, "# empty").WorkloadIdentityEnabled)
-	})
-
-	t.Run("Config", func(t *testing.T) {
-		assert.True(t, loadFromYAML(t, "experimental_workload_identity: true\n").WorkloadIdentityEnabled)
-	})
-
-	t.Run("Environment", func(t *testing.T) {
-		cfg := loadWithEnv(t, "# empty", map[string]string{"DAGU_EXPERIMENTAL_WORKLOAD_IDENTITY": "true"})
-		assert.True(t, cfg.WorkloadIdentityEnabled)
-	})
-}
-
-func TestLoad_IdentityIssuer(t *testing.T) {
-	assert.Empty(t, loadFromYAML(t, "# empty").Identity.Issuer)
-	for _, issuer := range []string{"cloud", "server", "https://keys", "https://keys.example.com/", "https://example-keys.s3.amazonaws.com/dagu/osaka"} {
-		assert.Equal(t, issuer, loadFromYAML(t, "identity:\n  issuer: "+issuer+"\n").Identity.Issuer)
-	}
-	for _, issuer := range []string{
-		"Cloud", "http://keys.example.com", "keys.example.com", "https://",
-		"https://keys.example.com?a=b", "'https://keys.example.com#a'", "https://user@keys.example.com", "https://keys.example.com/%zz",
-	} {
-		assert.ErrorContains(t, loadWithErrorFromYAML(t, "identity:\n  issuer: "+issuer+"\n"), "identity.issuer must be", issuer)
-	}
-
-	t.Run("Environment", func(t *testing.T) {
-		cfg := loadWithEnv(t, "identity:\n  issuer: server\n", map[string]string{"DAGU_IDENTITY_ISSUER": "cloud"})
-		assert.Equal(t, "cloud", cfg.Identity.Issuer)
-	})
-}
-
-// Every process of a server signs with one issuer, so each reads the settings
-// that give it.
-func TestLoad_IssuerURLsForEveryService(t *testing.T) {
-	configFile := filepath.Join(t.TempDir(), "config.yaml")
-	require.NoError(t, os.WriteFile(configFile, []byte(`
-public_url: https://dagu.example.com/ops
-license:
-  cloud_url: https://console.example.com
-`), 0600))
-	for service := range serviceRequirements {
-		cfg := testLoad(t, WithConfigFile(configFile), WithService(service))
-		assert.Equal(t, "https://dagu.example.com/ops", cfg.Identity.PublicURL, "service %v", service)
-		assert.Equal(t, "https://console.example.com", cfg.Identity.CloudURL, "service %v", service)
-	}
-}
-
-// A service that serves no link and holds no license starts with URLs that it
-// does not use, also when no issuer can follow from them.
-func TestLoad_UnusedIssuerURLs(t *testing.T) {
-	for content, services := range map[string][]Service{
-		"public_url: dagu.example.com\n":                      {ServiceWorker, ServiceCoordinator, ServiceAgent},
-		"license:\n  cloud_url: http://console.example.com\n": {ServiceScheduler, ServiceWorker, ServiceCoordinator},
-	} {
-		configFile := filepath.Join(t.TempDir(), "config.yaml")
-		require.NoError(t, os.WriteFile(configFile, []byte("experimental_workload_identity: true\n"+content), 0600))
-		for _, service := range services {
-			assert.NoError(t, testLoadWithError(t, WithConfigFile(configFile), WithService(service)), "service %v: %s", service, content)
-		}
-		assert.Error(t, testLoadWithError(t, WithConfigFile(configFile), WithService(ServiceServer)), content)
-	}
 }
 
 func TestLoad_ConnectionsSwitch(t *testing.T) {
@@ -2153,7 +2085,7 @@ func TestLoad_LoadLegacyFields(t *testing.T) {
 	})
 }
 
-// git_sync sets the default namespace's git sync when it turns it on or names
+// git_sync sets the default project's git sync when it turns it on or names
 // a repository, so a repository with git sync off keeps the UI's settings
 // from applying.
 func TestLoad_GitSyncIsSet(t *testing.T) {
@@ -3628,7 +3560,7 @@ server:
 func TestLoad_CheckUpdates(t *testing.T) {
 	t.Run("CheckUpdatesDefault", func(t *testing.T) {
 		cfg := loadFromYAML(t, "# empty")
-		assert.True(t, cfg.Server.CheckUpdates)
+		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
 	t.Run("CheckUpdatesDisabled", func(t *testing.T) {
@@ -3638,11 +3570,11 @@ check_updates: false
 		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
-	t.Run("CheckUpdatesEnabled", func(t *testing.T) {
+	t.Run("CheckUpdatesEnabledIsIgnored", func(t *testing.T) {
 		cfg := loadFromYAML(t, `
 check_updates: true
 `)
-		assert.True(t, cfg.Server.CheckUpdates)
+		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
 	t.Run("CheckUpdatesDisabledFromEnv", func(t *testing.T) {
@@ -3652,11 +3584,11 @@ check_updates: true
 		assert.False(t, cfg.Server.CheckUpdates)
 	})
 
-	t.Run("CheckUpdatesEnvOverridesYAML", func(t *testing.T) {
+	t.Run("CheckUpdatesEnabledFromEnvIsIgnored", func(t *testing.T) {
 		cfg := loadWithEnv(t, `
-check_updates: true
+check_updates: false
 `, map[string]string{
-			"DAGU_CHECK_UPDATES": "false",
+			"DAGU_CHECK_UPDATES": "true",
 		})
 		assert.False(t, cfg.Server.CheckUpdates)
 	})
@@ -3668,16 +3600,16 @@ func TestLoad_AllowWebUpgrade(t *testing.T) {
 		assert.False(t, cfg.Server.AllowWebUpgrade)
 	})
 
-	t.Run("Enabled", func(t *testing.T) {
+	t.Run("EnabledIsIgnored", func(t *testing.T) {
 		cfg := loadFromYAML(t, "allow_web_upgrade: true\n")
-		assert.True(t, cfg.Server.AllowWebUpgrade)
+		assert.False(t, cfg.Server.AllowWebUpgrade)
 	})
 
-	t.Run("EnabledFromEnv", func(t *testing.T) {
+	t.Run("EnabledFromEnvIsIgnored", func(t *testing.T) {
 		cfg := loadWithEnv(t, "# empty", map[string]string{
 			"DAGU_ALLOW_WEB_UPGRADE": "true",
 		})
-		assert.True(t, cfg.Server.AllowWebUpgrade)
+		assert.False(t, cfg.Server.AllowWebUpgrade)
 	})
 }
 
@@ -3900,6 +3832,17 @@ tunnel:
 `)
 		assert.False(t, cfg.Tunnel.Enabled)
 		assert.Empty(t, cfg.Tunnel.Tailscale.Hostname)
+	})
+
+	t.Run("TunnelInvalidAllowedIP", func(t *testing.T) {
+		err := loadWithErrorFromYAML(t, `
+tunnel:
+  enabled: true
+  allowed_ips:
+    - 100.64.0.0/10
+    - 10.0.0.0/33
+`)
+		require.ErrorContains(t, err, `tunnel.allowed_ips[1] "10.0.0.0/33"`)
 	})
 }
 

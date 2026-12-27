@@ -9,6 +9,7 @@ export type CanvasKeyAction =
   | 'open'
   | 'clear'
   | 'palette'
+  | 'find'
   | 'fit'
   | 'menu'
   | 'rename'
@@ -73,6 +74,12 @@ export const CANVAS_KEY_TABLE: readonly CanvasKeyBinding[] = [
     chords: [{ key: 'n' }, { key: 'N' }],
     keys: ['N'],
     label: 'Add a step',
+  },
+  {
+    action: 'find',
+    chords: [{ key: '/' }],
+    keys: ['/'],
+    label: 'Find a step',
   },
   {
     action: 'fit',

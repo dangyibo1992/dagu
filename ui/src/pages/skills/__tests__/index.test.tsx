@@ -14,7 +14,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SkillIssueSeverity, type components } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { WithNamespacesOn } from '@/test/namespaces';
+import { WithProjectsOn } from '@/test/projects';
 import SkillsPage from '..';
 
 type SkillSummary = components['schemas']['SkillSummary'];
@@ -25,21 +25,21 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   downloadBlob: vi.fn(),
-  /** The namespace that the list read and the client address. */
-  namespaces: [] as string[],
+  /** The project that the list read and the client address. */
+  projects: [] as string[],
 }));
 
-// The real hooks name the namespace of useRequestNamespace in each request; the
+// The real hooks name the project of useRequestProject in each request; the
 // fakes record it.
 vi.mock('@/hooks/api', async () => {
-  const { useRequestNamespace } = await import('@/contexts/NamespaceContext');
+  const { useRequestProject } = await import('@/contexts/ProjectContext');
   return {
     useQuery: () => {
-      h.namespaces.push(useRequestNamespace());
+      h.projects.push(useRequestProject());
       return { data: h.list, mutate: vi.fn() };
     },
     useClient: () => {
-      h.namespaces.push(useRequestNamespace());
+      h.projects.push(useRequestProject());
       return { GET: h.get, POST: h.post };
     },
   };
@@ -70,7 +70,7 @@ function summary(
 
 function renderPage(path = '/skills') {
   render(
-    <WithNamespacesOn>
+    <WithProjectsOn>
       <MemoryRouter initialEntries={[path]}>
         <AppBarContext.Provider
           value={{ setTitle: vi.fn(), selectedRemoteNode: 'local' } as never}
@@ -78,7 +78,7 @@ function renderPage(path = '/skills') {
           <SkillsPage />
         </AppBarContext.Provider>
       </MemoryRouter>
-    </WithNamespacesOn>
+    </WithProjectsOn>
   );
 }
 
@@ -88,7 +88,7 @@ describe('SkillsPage', () => {
     h.get.mockReset();
     h.post.mockReset();
     h.downloadBlob.mockReset();
-    h.namespaces = [];
+    h.projects = [];
     h.list = {
       truncated: false,
       skills: [
@@ -121,7 +121,7 @@ describe('SkillsPage', () => {
 
     expect(screen.getByRole('link', { name: 'pdf' })).toHaveAttribute(
       'href',
-      '/skills/pdf?namespace=payments'
+      '/skills/pdf?project=payments'
     );
     expect(screen.getByText('Reads PDF files')).toBeInTheDocument();
     expect(screen.getByText('Refused')).toBeInTheDocument();
@@ -131,16 +131,16 @@ describe('SkillsPage', () => {
     expect(screen.getByText(/description is short/)).toBeInTheDocument();
   });
 
-  // A copied row link opens the skill of this namespace, never one of the
-  // same name in the reader's namespace.
+  // A copied row link opens the skill of this project, never one of the
+  // same name in the reader's project.
   // The address decides from the first render, before the selection
-  // follows it; a copied row link opens the skill of that namespace.
-  it('reads and links in the namespace that the address names', () => {
-    renderPage('/skills?namespace=team');
-    expect(new Set(h.namespaces)).toEqual(new Set(['team']));
+  // follows it; a copied row link opens the skill of that project.
+  it('reads and links in the project that the address names', () => {
+    renderPage('/skills?project=team');
+    expect(new Set(h.projects)).toEqual(new Set(['team']));
     expect(screen.getByRole('link', { name: 'pdf' })).toHaveAttribute(
       'href',
-      '/skills/pdf?namespace=team'
+      '/skills/pdf?project=team'
     );
   });
 
@@ -185,10 +185,10 @@ describe('SkillsPage', () => {
     response: new Response(null, { status: 200 }),
   };
 
-  it('reviews the file before importing it into the linked namespace', async () => {
+  it('reviews the file before importing it into the linked project', async () => {
     h.canWrite = true;
     h.post.mockResolvedValue(ok);
-    renderPage('/skills?namespace=team');
+    renderPage('/skills?project=team');
     const file = definition('receipt');
     fireEvent.change(screen.getByLabelText('Choose SKILL.md or ZIP…'), {
       target: { files: [file] },
@@ -223,7 +223,7 @@ describe('SkillsPage', () => {
         })
       );
     }
-    expect(new Set(h.namespaces)).toEqual(new Set(['team']));
+    expect(new Set(h.projects)).toEqual(new Set(['team']));
   });
 
   it('requires a replacement choice and shows removed files before saving', async () => {

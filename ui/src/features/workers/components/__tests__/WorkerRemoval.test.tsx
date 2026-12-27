@@ -870,6 +870,28 @@ describe('Remove', () => {
     expect(removals()[0]?.body?.runs).toBe('finish');
   });
 
+  it('distinguishes shared runs by project and closes the review on loss of admin rights', async () => {
+    const fleet = [
+      worker('worker-a1', {
+        runningTasks: ['ops', 'cloud'].map((project) => ({
+          ...task('etl', 'run-1'),
+          project,
+        })),
+      }),
+    ];
+    const { update } = renderPage(fleet);
+    const dialog = await openRemove('worker-a1');
+    expect(within(dialog).getByTestId('worker-impact')).toHaveTextContent(
+      'Visible runs2'
+    );
+    expect(within(dialog).getByText('ops')).toBeVisible();
+    expect(within(dialog).getByText('cloud')).toBeVisible();
+    vi.mocked(useIsAdmin).mockReturnValue(false);
+    update(fleet);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(removals()).toHaveLength(0);
+  });
+
   it('stops the runs when the admin chooses so', async () => {
     renderPage([worker('worker-a1', { runningTasks: [task('etl', 'run-1')] })]);
 
@@ -897,6 +919,9 @@ describe('Remove', () => {
     );
 
     update([worker('worker-a1', { runningTasks: [task('backup', 'run-9')] })]);
+    expect(within(dialog).getByTestId('worker-impact')).toHaveTextContent(
+      'The list has changed'
+    );
 
     expect(
       within(dialog)

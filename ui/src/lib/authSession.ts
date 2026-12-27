@@ -192,3 +192,17 @@ export function addAuthSessionListener(
   window.addEventListener(AUTH_SESSION_CHANGED_EVENT, handler);
   return () => window.removeEventListener(AUTH_SESSION_CHANGED_EVENT, handler);
 }
+
+// Presentation only. The server verifies the signed token and current policy.
+export function opsPermissions(): string[] | undefined {
+  try {
+    const payload = getAuthToken()?.split('.')[1];
+    if (!payload) return;
+    const claims = JSON.parse(base64URLDecode(payload));
+    return Array.isArray(claims.ops_permissions)
+      ? claims.ops_permissions
+      : undefined;
+  } catch {
+    return;
+  }
+}

@@ -85,7 +85,6 @@ func ToNodeWithStep(n *ir.Node, step ir.Step) *runtime.Node {
 		RetryNodeRunsDir:       n.RetryNodeRunsDir,
 		Error:                  err,
 		Unsettled:              n.Unsettled,
-		ContinueOnMatched:      n.ContinueOnMatched,
 		PreconditionResults:    slices.Clone(n.PreconditionResults),
 		StatusDetails:          append([]ir.NodeStatusDetail(nil), n.StatusDetails...),
 		Build:                  n.Build,
@@ -162,7 +161,6 @@ func newNode(node runtime.NodeData) *ir.Node {
 		RetryNodeRunsDir:       node.State.RetryNodeRunsDir,
 		Error:                  errText,
 		Unsettled:              node.State.Unsettled || executor.IsUnsettled(node.State.Error),
-		ContinueOnMatched:      node.State.ContinueOnMatched,
 		StatusDetails:          append([]ir.NodeStatusDetail(nil), node.State.StatusDetails...),
 		ToolProgress:           slices.Clone(node.State.ToolProgress),
 		Build:                  node.State.Build,
@@ -204,11 +202,11 @@ func newNode(node runtime.NodeData) *ir.Node {
 }
 
 // statusChatMessages returns the messages that a status record of node holds.
-// A step that talks with a person leaves it out of its records, since it
-// grows with every turn: the run's messages store keeps it, and a run on a
-// worker sends it with the status that it pushes.
+// A chat step runs on the server's host, whose messages store already keeps
+// its conversation, so its records leave out the conversation that grows with
+// every turn.
 func statusChatMessages(node runtime.NodeData) []ir.LLMMessage {
-	if node.Step.TalksWithPerson() {
+	if node.Step.Chat {
 		return nil
 	}
 	return node.State.ChatMessages

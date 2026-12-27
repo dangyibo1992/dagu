@@ -36,9 +36,6 @@ const (
 	// allInterfacesHost is the coordinator.host that accepts workers from
 	// other hosts.
 	allInterfacesHost = "0.0.0.0"
-	// workerImageRepository is the repository of the published images. Each
-	// release is tagged with its version.
-	workerImageRepository = "ghcr.io/dagucloud/dagu"
 	// workerInviteEnv carries the invite into a worker container.
 	workerInviteEnv = "DAGU_WORKER_INVITE"
 	// workerDataDir is the data directory of the image, where a worker keeps
@@ -53,16 +50,6 @@ const (
 	// maxManifestSuffix is the longest invite ID part of a manifest's names,
 	// so that each fits a Kubernetes name's 63 characters. A UUID fits whole.
 	maxManifestSuffix = 63 - len(manifestInviteName)
-	// maxImageTag is the longest tag an image registry accepts.
-	maxImageTag = 128
-	// publishedVersionPattern matches a version, without its leading v, of
-	// a vX.Y.Z or vX.Y.Z-* tag, which the image workflow publishes as that
-	// image tag, in the characters an image tag may hold.
-	publishedVersionPattern = `^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9_.-]*)?$`
-	// devBuildPattern matches the version of a development build, which no
-	// release is tagged with: the default 0.0.0, git describe's commit count
-	// and hash after the last tag, or a snapshot's -next.
-	devBuildPattern = `^0\.0\.0$|-[0-9]+-g[0-9a-f]+$|-next$`
 	// workerLabelRule is the rule a worker applies to its labels at start.
 	workerLabelRule = "a label is key or key=value; a key holds only letters, digits, -, _, and ., " +
 		"at most 63, and a value only those and /, at most 255, each starting with a letter or digit"
@@ -89,8 +76,6 @@ var builtinLabelKeys = []string{"os", "arch"}
 var addWorkerFields = []string{executeFieldAddress, executeFieldReusable, executeFieldExpiresIn, executeFieldLabels}
 
 var (
-	publishedVersion = regexp.MustCompile(publishedVersionPattern)
-	devBuild         = regexp.MustCompile(devBuildPattern)
 	// containerID matches a short or full container ID used as a host name.
 	containerID = regexp.MustCompile(`^[0-9a-f]{12}([0-9a-f]{52})?$`)
 	// portNumber matches a port written without a sign or leading zero.
@@ -244,14 +229,10 @@ func dialAddressProblem(addr string) string {
 	return ""
 }
 
-// workerImage returns the published image of the server version, and false
-// for a build that has no published image.
-func workerImage(version string) (string, bool) {
-	tag := strings.TrimPrefix(version, "v")
-	if !publishedVersion.MatchString(tag) || devBuild.MatchString(tag) || len(tag) > maxImageTag {
-		return "", false
-	}
-	return workerImageRepository + ":" + tag, true
+// A version cannot identify a reviewed image. Until the fork supplies a
+// verified digest for this build, no tag can enable container commands.
+func workerImage(_ string) (string, bool) {
+	return "", false
 }
 
 // addWorker returns the join readiness and, once every coordinator is ready
@@ -313,18 +294,11 @@ func (svc *Service) addWorker(ctx context.Context, input executeInput) (*mcpsdk.
 	}
 	image, published := workerImage(config.Version)
 	output["commands"] = workerCommands(in.Address, commandLabels(input.Labels), invite.Id, invite.Invite, image, in.Reusable)
-	message := "Invite " + invite.Id + " created. Show the user one of commands; no other result contains the invite. " +
+	message := "Invite " + invite.Id + " created. Show the Linux command once. Run it with the same reviewed fork build on the worker host. " +
 		"A worker that joins with it lists inviteId " + invite.Id + "."
-	switch {
-	case !published:
-		output["imageUnavailable"] = "This server runs build " + config.Version + ", which has no published image, " +
-			"so commands has no container command. A worker container needs an image built from the same source."
+	if !published {
+		output["imageUnavailable"] = "No verified container image is configured. Use commands.linux or ask the administrator for an approved fork image pinned by digest."
 		message += " " + output["imageUnavailable"].(string)
-	case !in.Reusable:
-		message += " The kubernetes command needs reusable=true, since a new pod has no certificate."
-	}
-	if published {
-		message += " A second worker on the same host needs its own volume: change dagu-worker in the docker command."
 	}
 	return resultWithLinks(message), output, nil
 }

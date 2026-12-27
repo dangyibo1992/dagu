@@ -47,7 +47,7 @@ import {
   useIsAdmin,
 } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useNamespaceRole, useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjectRole, useProjects } from '@/contexts/ProjectContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import { roleAtLeast } from '@/lib/workspaceAccess';
@@ -86,20 +86,20 @@ export function useNavigationSections(): {
   const config = useConfig();
   const isAdmin = useIsAdmin();
   const { user } = useAuth();
-  const namespaceRole = useNamespaceRole();
-  const { enabled: namespacesOn } = useNamespaces();
+  const projectRole = useProjectRole();
+  const { enabled: projectsOn } = useProjects();
   const remoteNode = useRemoteNode();
-  // While namespaces are on, these pages work on the selected namespace.
-  const namespaceScopedRole =
-    namespaceRole !== undefined ? namespaceRole : (user?.role ?? null);
+  // While projects are on, these pages work on the selected project.
+  const projectScopedRole =
+    projectRole !== undefined ? projectRole : (user?.role ?? null);
   const canWrite =
     config.authMode !== 'builtin'
       ? config.permissions.writeDags
-      : roleAtLeast(namespaceScopedRole, UserRole.developer);
+      : roleAtLeast(projectScopedRole, UserRole.developer);
   const canManageNotifications =
     config.authMode !== 'builtin'
       ? config.permissions.writeDags
-      : roleAtLeast(namespaceScopedRole, UserRole.developer);
+      : roleAtLeast(projectScopedRole, UserRole.developer);
   const canAccessSystemStatus = useCanAccessSystemStatus();
   const canAccessGitSync = useCanAccessGitSync();
   const canManageWebhooks = useCanManageWebhooks();
@@ -150,7 +150,7 @@ export function useNavigationSections(): {
           icon: <BookOpen size={16} />,
         },
         // The server reads the library on this node alone.
-        namespacesOn &&
+        projectsOn &&
           remoteNode === 'local' && {
             to: '/library',
             text: t('navigation.library'),
@@ -281,9 +281,9 @@ export function useNavigationSections(): {
             icon: <Settings size={16} />,
           },
           [
-            namespacesOn && {
-              to: '/namespaces',
-              text: t('navigation.namespaces'),
+            projectsOn && {
+              to: '/projects',
+              text: t('navigation.projects'),
               icon: <Folders size={16} />,
             },
             config.authMode === 'builtin' && {

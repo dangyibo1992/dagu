@@ -7,12 +7,13 @@ import { RejectDAGRunDialog } from '../RejectDAGRunDialog';
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
+  get: vi.fn(),
   showError: vi.fn(),
   showToast: vi.fn(),
 }));
 
 vi.mock('@/hooks/api', () => ({
-  useClient: () => ({ POST: mocks.post }),
+  useClient: () => ({ POST: mocks.post, GET: mocks.get }),
 }));
 
 vi.mock('@/contexts/RemoteNodeContext', () => ({
@@ -30,17 +31,18 @@ vi.mock('@/components/ui/simple-toast', () => ({
 function renderDialog() {
   const onOpenChange = vi.fn();
   const onSettled = vi.fn();
-  const { unmount } = render(
+  render(
     <RejectDAGRunDialog
       open
       onOpenChange={onOpenChange}
       dagName="deploy"
       dagRunId="run-1"
       stepName="review"
+      iteration={1}
       onSettled={onSettled}
     />
   );
-  return { onOpenChange, onSettled, unmount };
+  return { onOpenChange, onSettled };
 }
 
 describe('RejectDAGRunDialog', () => {
@@ -65,86 +67,60 @@ describe('RejectDAGRunDialog', () => {
       {
         params: {
           path: { name: 'deploy', dagRunId: 'run-1', stepName: 'review' },
-          query: { remoteNode: 'worker-a' },
+          query: { remoteNode: 'worker-a', expectedIteration: 1 },
         },
         body: { reason: 'Needs revision' },
       }
     );
     expect(mocks.showToast).toHaveBeenCalledWith('DAG run rejected');
-  });
-
-  it.each([
-    [
-      'a refused request',
-      () => Promise.resolve({ error: { message: 'Run is locked' } }),
-      'Run is locked',
-    ],
-    [
-      'a transport failure',
-      () => Promise.reject(new Error('Network unavailable')),
-      'Network unavailable',
-    ],
-  ])('stays open with the reason after %s', async (_name, answer, message) => {
-    mocks.post.mockImplementationOnce(answer);
-    const { onOpenChange, onSettled } = renderDialog();
-    const reason = screen.getByLabelText('Rejection reason (optional)');
-    fireEvent.change(reason, { target: { value: 'Needs revision' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(reason).toHaveValue('Needs revision');
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(mocks.showToast).not.toHaveBeenCalled();
     expect(mocks.showError).not.toHaveBeenCalled();
-
-    // The run may have moved on: the page reads it again once the dialog
-    // closes. A refresh before that could take the dialog and its error away.
-    expect(onSettled).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
-    expect(onSettled).toHaveBeenCalledOnce();
   });
 
-  it('stays open and sends one request while it waits for the answer', async () => {
-    let answer = () => {};
-    mocks.post.mockReturnValueOnce(
-      new Promise((resolve) => {
-        answer = () => resolve({ error: undefined });
-      })
+  it('keeps the original target when the next approval arrives', async () => {
+    mocks.post.mockResolvedValueOnce({ error: { message: 'Review changed' } });
+    const dialog = (stepName: string, iteration: number) => (
+      <RejectDAGRunDialog
+        open
+        onOpenChange={vi.fn()}
+        dagName="deploy"
+        dagRunId="run-1"
+        stepName={stepName}
+        iteration={iteration}
+        onSettled={vi.fn()}
+      />
     );
-    const { onOpenChange } = renderDialog();
-
+    const { rerender } = render(dialog('review', 1));
+    rerender(dialog('publish', 0));
+    expect(screen.getByRole('dialog')).toHaveTextContent('review');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('publish');
+    expect(screen.getByRole('dialog')).toHaveTextContent('run-1');
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Rejecting...' }));
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(mocks.post).toHaveBeenCalledOnce();
-    expect(onOpenChange).not.toHaveBeenCalled();
-
-    answer();
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  });
-
-  // Another person decides the approval while the request runs: the host
-  // takes the dialog away, and the person still learns that it failed.
-  it('reports a failure in the error modal once the dialog is gone', async () => {
-    let refuse = () => {};
-    mocks.post.mockReturnValueOnce(
-      new Promise((resolve) => {
-        refuse = () => resolve({ error: { message: 'Step is not waiting' } });
-      })
-    );
-    const { unmount } = renderDialog();
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-
-    unmount();
-    refuse();
 
     await waitFor(() =>
-      expect(mocks.showError).toHaveBeenCalledExactlyOnceWith(
-        'Failed to reject the run',
-        'Step is not waiting'
+      expect(mocks.showError).toHaveBeenCalledWith(
+        'Failed to reject DAG run',
+        'Review changed'
       )
     );
+    expect(mocks.post.mock.calls[0]?.[1].params).toEqual({
+      path: { name: 'deploy', dagRunId: 'run-1', stepName: 'review' },
+      query: { remoteNode: 'worker-a', expectedIteration: 1 },
+    });
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
+  it('reports transport failures and refreshes the run', async () => {
+    mocks.post.mockRejectedValueOnce(new Error('Network unavailable'));
+    const { onSettled } = renderDialog();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(mocks.showError).toHaveBeenCalledWith(
+      'Failed to reject DAG run',
+      'Decision not confirmed. Reload the run before taking any further action.'
+    );
+    expect(mocks.get).toHaveBeenCalledOnce();
+    expect(mocks.showToast).not.toHaveBeenCalled();
   });
 });

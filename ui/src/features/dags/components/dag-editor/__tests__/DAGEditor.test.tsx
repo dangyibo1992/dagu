@@ -32,6 +32,8 @@ vi.mock('@monaco-editor/react', async () => {
   };
 });
 vi.mock('monaco-editor', () => ({
+  KeyMod: { CtrlCmd: 2048, WinCtrl: 256 },
+  KeyCode: { Space: 10 },
   editor: { setTheme: vi.fn(), getModel: () => null },
   Uri: { parse: (uri: string) => uri },
   Emitter: class {
@@ -118,12 +120,35 @@ describe('DAGEditor skeleton', () => {
     mountedEditor.current = {
       getDomNode: () => null,
       getModel: () => null,
+      getPosition: () => null,
+      getRawOptions: () => ({ wordWrap: 'on' }),
+      onDidChangeCursorPosition: () => ({ dispose: vi.fn() }),
+      onDidChangeModel: () => ({ dispose: vi.fn() }),
+      onDidChangeConfiguration: () => ({ dispose: vi.fn() }),
       onKeyDown: vi.fn(),
       addCommand: vi.fn(() => 'cmd-1'),
     };
   });
   afterEach(() => {
     mountedEditor.current = null;
+  });
+
+  it('registers completion only while the mounted editor is writable', () => {
+    const dispose = vi.fn();
+    const addAction = vi.fn(() => ({ dispose }));
+    mountedEditor.current = { ...mountedEditor.current, addAction };
+    const { rerender, unmount } = render(<DAGEditor value="" readOnly />);
+    expect(addAction).not.toHaveBeenCalled();
+    rerender(<DAGEditor value="" />);
+    expect(addAction).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'Show suggestions' })
+    );
+    rerender(<DAGEditor value="steps:" />);
+    expect(addAction).toHaveBeenCalledTimes(1);
+    rerender(<DAGEditor value="steps:" readOnly />);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   // The steps come from a parse of the text. Once the editor has taken the

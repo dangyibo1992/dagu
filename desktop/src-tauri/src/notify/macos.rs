@@ -336,6 +336,7 @@ mod tests {
         let run = Target::Run {
             name: "etl".to_owned(),
             dag_run_id: "0193a".to_owned(),
+            approval: true,
         };
         for target in [run, Target::Dagu] {
             let notice = Notice {

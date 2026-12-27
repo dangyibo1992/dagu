@@ -45,8 +45,7 @@ Examples:
   dagu ls -t -r
   dagu ls -H my-workflow
 `,
-			Args:       cobra.MaximumNArgs(1),
-			SuggestFor: []string{"list"},
+			Args: cobra.MaximumNArgs(1),
 		},
 		lsFlags,
 		runLs,

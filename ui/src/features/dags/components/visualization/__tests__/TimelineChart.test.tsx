@@ -1003,9 +1003,9 @@ describe('TimelineChart ghost rows', () => {
         {
           step: 'slow',
           runId: '034mroF1udXVyvPz00bn5a',
-          startedAt: '2026-01-01T00:00:00Z',
-          finishedAt: '2026-01-01T00:00:20Z',
-          capturedAt: '2026-01-01T00:00:20Z',
+          startedAt: new Date(2026, 0, 1).toISOString(),
+          finishedAt: new Date(2026, 0, 1, 0, 0, 20).toISOString(),
+          capturedAt: new Date(2026, 0, 1, 0, 0, 20).toISOString(),
           via: ReusedInputVia.run,
         },
       ],
@@ -1013,8 +1013,8 @@ describe('TimelineChart ghost rows', () => {
         node({
           step: { name: 'slow' },
           status: NodeStatus.Skipped,
-          startedAt: '2026-01-01T00:00:00Z',
-          finishedAt: '2026-01-01T00:00:20Z',
+          startedAt: new Date(2026, 0, 1).toISOString(),
+          finishedAt: new Date(2026, 0, 1, 0, 0, 20).toISOString(),
         }),
         node({
           step: { name: 'use', depends: ['slow'] },

@@ -82,6 +82,10 @@ type DAG struct {
 	// Unlike Location, it is provenance-only and is preserved even when queued
 	// execution clears or rewrites runtime locations.
 	SourceFile string `json:"sourceFile,omitempty"`
+	// DefinitionHash identifies the captured YAML. GitCommit is present
+	// only when this project's Git snapshot verified those exact bytes.
+	DefinitionHash string `json:"definitionHash,omitempty"`
+	GitCommit      string `json:"gitCommit,omitempty"`
 	// Group is the group name of the DAG. This is optional.
 	Group string `json:"group,omitempty"`
 	// Name is the name of the DAG. The default is the filename without the extension.
@@ -106,7 +110,8 @@ type DAG struct {
 	// Labels contains the list of labels for the DAG. This is optional.
 	Labels Labels `json:"labels,omitempty"`
 	// Description is the description of the DAG. This is optional.
-	Description string `json:"description,omitempty"`
+	Description   string             `json:"description,omitempty"`
+	Notifications []CardNotification `json:"notifications,omitempty"`
 	// Schedule configuration for starting, stopping, and restarting the DAG.
 	Schedule []Schedule `json:"schedule,omitempty"`
 	// Calendar is the calendar of start schedules that name none.
@@ -180,11 +185,6 @@ type DAG struct {
 	// eval of a DAG the scheduler queued. A load without the run's values
 	// leaves them unset, and so the env built with it may lack them.
 	DeferredParams []string `json:"deferredParams,omitempty"`
-	// AcceptedParams lists the named params that the DAG and its base config
-	// declare, sorted, when a run can pass no other name but those Dagu passes
-	// itself. It is nil when the DAG declares no named param or leaves the set
-	// of names open.
-	AcceptedParams []string `json:"-"`
 	// Steps contains the list of steps in the DAG.
 	Steps []Step `json:"steps,omitempty"`
 	// HandlerOn contains the steps to be executed on different events.
@@ -316,7 +316,7 @@ type DAG struct {
 	// agent DAG. In a DAG with step scope they resolve when the run starts,
 	// also on a worker (Spec 103).
 	RunStartSecrets []string `json:"runStartSecrets,omitempty"`
-	// Connections lists the connections that the DAG, its steps, and its mail
+	// Connections lists the connections that the DAG's steps and mail
 	// accounts name, each once. A run checks each before its first step,
 	// except those marked CheckAtUse.
 	Connections []ConnectionRef `json:"connections,omitempty"`
@@ -331,9 +331,6 @@ type DAG struct {
 	// which they do only under ai.require_connections (Spec 093 "Keys").
 	// Admission and the model relay accept it; no token request does.
 	InheritedConnections []ConnectionRef `json:"inheritedConnections,omitempty"`
-	// Identities are the workload identities of the DAG (Spec 116), which
-	// every step with InheritsIdentity gets. See IdentitiesOf.
-	Identities []Identity `json:"identities,omitempty"`
 	// Tools declares external CLI tools that must be installed before the DAG runs.
 	Tools *ToolConfig `json:"tools,omitempty"`
 }
@@ -505,6 +502,10 @@ func (d *DAG) HasTag(tag string) bool {
 // Clone returns a DAG copy suitable for modifying top-level runtime state.
 func (d *DAG) Clone() *DAG {
 	clone := *d
+	clone.Notifications = slices.Clone(d.Notifications)
+	for i := range clone.Notifications {
+		clone.Notifications[i].Template.Fields = slices.Clone(d.Notifications[i].Template.Fields)
+	}
 	if d.PresolvedBuildEnv != nil {
 		clone.PresolvedBuildEnv = maps.Clone(d.PresolvedBuildEnv)
 	}
@@ -566,15 +567,18 @@ func (d *DAG) HasApprovalSteps() bool {
 	return false
 }
 
-// HasChatSteps reports whether Dagu keeps the conversation of any step of
-// the DAG.
+// HasChatSteps reports whether any step of the DAG is a chat step.
 func (d *DAG) HasChatSteps() bool {
-	return slices.ContainsFunc(d.Steps, Step.HoldsConversation)
+	return slices.ContainsFunc(d.Steps, func(step Step) bool { return step.Chat })
 }
 
 // ErrWorkerSelectorApproval is returned when a worker selector is set on a DAG
 // with approval steps, which must run locally.
 var ErrWorkerSelectorApproval = errors.New("DAG with approval steps cannot be dispatched to workers")
+
+// ErrWorkerSelectorChat is returned when a worker selector is set on a DAG
+// with chat steps, which run on the server's host.
+var ErrWorkerSelectorChat = errors.New("DAG with chat steps cannot be dispatched to workers")
 
 // errWorkerSelectorNodeRequired is returned when a worker selector is set on
 // a node: required DAG, whose bound node decides where it runs.
@@ -599,7 +603,7 @@ func ValidateWorkerSelector(selector map[string]string) error {
 
 // ApplyWorkerSelector replaces the DAG's worker selector for one run, also
 // clearing worker_selector: local, under the same rule as the YAML key: a DAG
-// with approval steps keeps running locally.
+// with approval or chat steps keeps running locally.
 func (d *DAG) ApplyWorkerSelector(selector map[string]string) error {
 	if len(selector) == 0 {
 		return nil
@@ -609,6 +613,9 @@ func (d *DAG) ApplyWorkerSelector(selector map[string]string) error {
 	}
 	if d.HasApprovalSteps() {
 		return NewValidationError("worker_selector", selector, ErrWorkerSelectorApproval)
+	}
+	if d.HasChatSteps() {
+		return NewValidationError("worker_selector", selector, ErrWorkerSelectorChat)
 	}
 	if d.NodeRequired {
 		return NewValidationError("worker_selector", selector, errWorkerSelectorNodeRequired)

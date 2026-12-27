@@ -77,22 +77,13 @@ export const TOOLBAR_ROW_CLASS =
 export const TOOLBAR_ROW_OVER_PANEL_CLASS = 'z-[65]';
 
 /**
- * Classes of a group of toolbar controls in the row: it takes the pointer, has
- * no background, border or shadow of its own, and each of its buttons floats
- * with its own border and a translucent card background. There is no blur:
- * the canvas moves under the row, and a blur would repaint at each frame. A
- * button with a fill of its own (Save, a pressed toggle) keeps it. Literal
- * strings, so that Tailwind finds them.
+ * Each toolbar has a single opaque surface. Avoid backdrop blur here:
+ * the canvas moves underneath it on every pan.
  */
 export const TOOLBAR_GROUP_CLASS = [
-  'pointer-events-auto',
-  '[&_button:not([class*=primary-fill]):not([class*=bg-destructive]):not([aria-pressed=true])]:border',
-  '[&_button:not([class*=primary-fill]):not([class*=bg-destructive]):not([aria-pressed=true])]:border-border',
-  '[&_button:not([class*=primary-fill]):not([class*=bg-destructive]):not([aria-pressed=true])]:bg-card/90',
-  '[&_button:not([class*=primary-fill]):not([class*=bg-destructive]):not([aria-pressed=true]):hover]:bg-muted',
-  '[&_button[aria-pressed=true]]:border',
-  '[&_button[aria-pressed=true]]:border-border',
-  '[&_[aria-hidden=true].w-px]:hidden',
+  'pointer-events-auto rounded-lg border border-border bg-card p-0.5 shadow-sm',
+  '[&_button[aria-pressed=true]]:bg-accent [&_button[aria-pressed=true]]:text-foreground',
+  '[&_[aria-hidden=true].w-px]:h-4',
 ].join(' ');
 
 /** The width of the host row, kept current; null while unknown. */

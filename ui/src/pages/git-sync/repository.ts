@@ -26,6 +26,29 @@ function webPage(host: string, path: string): string | undefined {
 }
 
 /**
+ * Removes credentials from text that may be shown to a user, such as a
+ * repository URL or a Git error. The server redacts these too; this keeps
+ * older servers and cached responses from exposing them in the page.
+ */
+export function redactGitText(text: string): string {
+  return text
+    .replace(
+      /\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s"'<>]*@)/g,
+      '$1REDACTED@'
+    )
+    .replace(/\b([^\s:/@]+:[^\s/@]+)@([^\s/@]+)/g, 'REDACTED@$2')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 REDACTED')
+    .replace(
+      /\b((?:access[_-]?token|token|password|passwd|secret|api[_-]?key|authorization)\s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?[^\s,;'"&]+/gi,
+      '$1REDACTED'
+    )
+    .replace(
+      /\b(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|glpat-[A-Za-z0-9_-]{10,})\b/g,
+      'REDACTED'
+    );
+}
+
+/**
  * Names a repository URL for reading: github.com/acme/dags for
  * https://github.com/acme/dags.git or git@github.com:acme/dags.git.
  */
@@ -50,6 +73,6 @@ export function repositoryLabel(url: string): RepositoryLabel {
     }
     return { name, href: webPage(parsed.hostname, path) };
   } catch {
-    return { name: trimmed };
+    return { name: redactGitText(trimmed) };
   }
 }

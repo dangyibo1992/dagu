@@ -90,7 +90,7 @@ steps:
 	require.Equal(t, []agent.Notification{
 		{Kind: agent.NotificationMailOnError, Step: "check", To: []string{"ops@example.com"}},
 		{Kind: agent.NotificationMailOnFailure, To: []string{"ops@example.com"}},
-	}, dagAgent.Notifications())
+	}, dagAgent.Agent.Notifications())
 }
 
 // A test run creates the explicit working directory and the DAG-level SSH

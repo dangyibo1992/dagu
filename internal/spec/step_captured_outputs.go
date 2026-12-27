@@ -82,17 +82,11 @@ func capturedOutputs(step *ir.Step) capturedOutputContract {
 func capturedOutputsOf(step *ir.Step) capturedOutputContract {
 	switch {
 	case step.HasStdoutOutputs():
-		cfg := step.StdoutOutputs
-		names, ok := stdoutOutputNames(cfg)
+		names, ok := stdoutOutputNames(step.StdoutOutputs)
 		if !ok {
 			return capturedOutputContract{dynamic: true}
 		}
-		decls := capturedNames(names)
-		// A single field with decode omitted or text publishes stdout as a string.
-		if cfg.Field != "" && len(decls) == 1 && (cfg.Decode == "" || cfg.Decode == ir.StepOutputDecodeText) {
-			decls[0].Type = ir.StepDeclaredOutputTypeString
-		}
-		return capturedOutputContract{declarations: decls}
+		return capturedOutputContract{declarations: capturedNames(names)}
 	case step.HasStructuredOutput():
 		return capturedOutputContract{declarations: capturedNames(sortedKeys(step.StructuredOutput))}
 	case step.HasOutputSchema():

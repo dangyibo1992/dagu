@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   FileCode,
   GanttChart,
+  Gauge,
   History,
   ListChecks,
   MessageSquare,
@@ -32,6 +33,7 @@ export const DOCK_TAB_LABELS: Record<DockTab, string> = {
   tasks: 'Tasks',
   chat: 'Chat',
   continuous: 'Continuous',
+  progress: 'Progress',
   nodes: 'Nodes',
   definition: 'Definition',
 };
@@ -47,6 +49,7 @@ const DOCK_TAB_ICONS: Record<DockTab, LucideIcon> = {
   tasks: ListChecks,
   chat: MessageSquare,
   continuous: Activity,
+  progress: Gauge,
   nodes: Network,
   definition: FileCode,
 };

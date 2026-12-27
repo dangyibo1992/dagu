@@ -23,9 +23,9 @@ import {
 } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import ConnectionsPage from '..';
 import ConnectionPage from '../ConnectionPage';
 
@@ -128,7 +128,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
   };
 }
 
-function renderAt(path: string, namespaces?: NamespaceContextValue) {
+function renderAt(path: string, projects?: ProjectContextValue) {
   const routes = (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -148,10 +148,10 @@ function renderAt(path: string, namespaces?: NamespaceContextValue) {
           } as never
         }
       >
-        {namespaces ? (
-          <NamespaceContext.Provider value={namespaces}>
+        {projects ? (
+          <ProjectContext.Provider value={projects}>
             {routes}
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         ) : (
           routes
         )}
@@ -266,6 +266,82 @@ describe('ConnectionsPage', () => {
     expect(within(other).getByText('Needs reconnect')).toBeVisible();
   });
 
+  it('combines local account and provider searches with status, and clears both filters', async () => {
+    const user = userEvent.setup();
+    mocks.routes['GET /connections'] = () => ({
+      connections: [
+        connection(),
+        connection({
+          name: 'mail',
+          account: 'MAIL@example.com',
+          status: ConnectionStatus.pending,
+        }),
+        connection({
+          name: 'source',
+          provider: ConnectionProviderName.github,
+          status: ConnectionStatus.broken,
+        }),
+      ],
+    });
+
+    renderAt('/connections?workspace=ops');
+    const field = await screen.findByRole('textbox', {
+      name: 'Search connections',
+    });
+    await user.type(field, ' google ');
+    expect(screen.getByRole('button', { name: 'All 2' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Needs attention 1' }));
+    expect(screen.getByRole('link', { name: 'mail' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'work' })).toBeNull();
+    await user.click(field);
+    await user.keyboard('{Escape}');
+    expect(field).toHaveValue('');
+    expect(screen.getByRole('link', { name: 'source' })).toBeVisible();
+    await user.type(field, 'mail@');
+    expect(screen.queryByRole('link', { name: 'source' })).toBeNull();
+    await user.type(field, 'invalid');
+    expect(screen.getByText('No matching connections')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('link', { name: 'work' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'All 3' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(
+      mocks.events.filter((event) => event === 'GET /connections')
+    ).toHaveLength(1);
+  });
+
+  it('includes failed tool listings and the two-day sign-in warning in attention', async () => {
+    const user = userEvent.setup();
+    const twoDays = Date.now() + 48 * 60 * 60_000;
+    mocks.routes['GET /connections'] = () => ({
+      connections: [
+        connection({
+          name: 'soon',
+          refreshTokenExpiresAt: new Date(twoDays).toISOString(),
+        }),
+        connection({
+          name: 'later',
+          refreshTokenExpiresAt: new Date(twoDays + 60_000).toISOString(),
+        }),
+        connection({
+          name: 'tools',
+          grant: ConnectionGrant.static,
+          provider: ConnectionProviderName.mcp,
+          catalog: { toolCount: 2, error: 'The server is unavailable.' },
+        }),
+      ],
+    });
+    renderAt('/connections?workspace=ops');
+    await user.click(
+      await screen.findByRole('button', { name: 'Needs attention 2' })
+    );
+    expect(screen.getByRole('link', { name: 'soon' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'tools' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'later' })).toBeNull();
+  });
+
   // The time left is computed at render from the expiry the list carries,
   // with the boundary of the badge: a warning from two days before. Only a
   // connected connection counts down.
@@ -307,30 +383,28 @@ describe('ConnectionsPage', () => {
   });
 });
 
-/** Namespaces on, with the user a manager of the selected namespace. */
-const NAMESPACES_ON = {
+/** Projects on, with the user a manager of the selected project. */
+const PROJECTS_ON = {
   enabled: true,
-  namespaces: [
-    { name: 'default', displayName: 'Main', role: UserRole.manager },
-  ],
+  projects: [{ name: 'default', displayName: 'Main', role: UserRole.manager }],
   loaded: true,
   error: null,
-  namespace: 'default',
-  selectNamespace: vi.fn(),
+  project: 'default',
+  selectProject: vi.fn(),
   refresh: vi.fn(),
-} as unknown as NamespaceContextValue;
+} as unknown as ProjectContextValue;
 
-// While namespaces are on, the page's namespace owns its connections: the
+// While projects are on, the page's project owns its connections: the
 // workspace an older link names is ignored rather than refused by the API.
-describe('Connections in a namespace', () => {
-  it('lists the namespace connections from an older link', async () => {
+describe('Connections in a project', () => {
+  it('lists the project connections from an older link', async () => {
     const queries: unknown[] = [];
     mocks.routes['GET /connections'] = ({ params }) => {
       queries.push((params as { query: unknown }).query);
       return { connections: [connection({ workspace: 'global' })] };
     };
 
-    renderAt('/connections?workspace=ops', NAMESPACES_ON);
+    renderAt('/connections?workspace=ops', PROJECTS_ON);
 
     expect(await screen.findByRole('link', { name: 'work' })).toBeVisible();
     expect(queries).toEqual([{ workspace: 'global', remoteNode: 'local' }]);
@@ -340,11 +414,11 @@ describe('Connections in a namespace', () => {
       .setup()
       .click(screen.getByRole('button', { name: 'New connection' }));
     expect(
-      await screen.findByText('The connection belongs to namespace Main.')
+      await screen.findByText('The connection belongs to project Main.')
     ).toBeVisible();
   });
 
-  it('opens a namespace connection from an older link', async () => {
+  it('opens a project connection from an older link', async () => {
     const queries: unknown[] = [];
     mocks.routes['GET /connections/{name}'] = ({ params }) => {
       queries.push((params as { query: unknown }).query);
@@ -352,13 +426,13 @@ describe('Connections in a namespace', () => {
     };
     mocks.routes['GET /connections/{name}/tools'] = () => ({ servers: [] });
 
-    renderAt('/connections/work?workspace=ops', NAMESPACES_ON);
+    renderAt('/connections/work?workspace=ops', PROJECTS_ON);
 
     expect(await screen.findByText('ops@example.com')).toBeVisible();
     expect(queries[0]).toEqual({ workspace: 'global', remoteNode: 'local' });
     expect(screen.queryByText('Workspace')).toBeNull();
-    // The details name the namespace by its display name.
-    expect(screen.getByText('Namespace').nextElementSibling).toHaveTextContent(
+    // The details name the project by its display name.
+    expect(screen.getByText('Project').nextElementSibling).toHaveTextContent(
       'Main'
     );
   });

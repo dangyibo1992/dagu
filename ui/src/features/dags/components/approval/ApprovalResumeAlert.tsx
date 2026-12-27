@@ -1,6 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { AlertCircle } from 'lucide-react';
+import { useI18n } from '@/i18n/I18nProvider';
 import { useState } from 'react';
 
 import { components } from '@/api/v1/schema';
@@ -16,6 +18,7 @@ export function ApprovalResumeAlert({
 }: {
   dagRun: components['schemas']['DAGRunDetails'];
 }) {
+  const { ts } = useI18n();
   const client = useClient();
   const remoteNode = useRemoteNode();
   const config = useConfig();
@@ -23,7 +26,9 @@ export function ApprovalResumeAlert({
   const [resuming, setResuming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const allowed = config.permissions.runDags && canExecute;
   const resume = async () => {
+    if (!allowed || resuming) return;
     setResuming(true);
     setError(null);
     try {
@@ -36,9 +41,12 @@ export function ApprovalResumeAlert({
           },
         }
       );
-      if (error) throw new Error(error.message || 'Failed to resume DAG-run');
+      if (error)
+        throw new Error(error.message || ts('Failed to resume DAG-run'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to resume DAG-run');
+      setError(
+        err instanceof Error ? err.message : ts('Failed to resume DAG-run')
+      );
     } finally {
       setResuming(false);
     }
@@ -47,16 +55,26 @@ export function ApprovalResumeAlert({
   return (
     <div
       role="alert"
-      className="rounded border border-warning/40 bg-warning/5 p-3 space-y-2"
+      className="rounded-md border border-border bg-muted/40 p-3 space-y-2 [overflow-wrap:anywhere]"
     >
-      <div className="flex items-center justify-between gap-3">
-        <span>
-          <I18nText text="Approval saved; resume failed." />
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-52 space-y-1">
+          <span className="flex items-center gap-1.5 text-sm font-semibold">
+            <AlertCircle aria-hidden className="size-4 shrink-0" />
+            <I18nText text="Approval saved; resume failed." />
+          </span>
+          <p className="text-xs text-muted-foreground">
+            {ts(
+              allowed
+                ? 'Retrying resumes the run without submitting the approval again.'
+                : 'Run permission is required to resume.'
+            )}
+          </p>
+        </div>
         <Button
           size="sm"
           variant="outline"
-          disabled={!config.permissions.runDags || !canExecute || resuming}
+          disabled={!allowed || resuming}
           onClick={resume}
         >
           <I18nText text={resuming ? 'Resuming...' : 'Retry resume'} />

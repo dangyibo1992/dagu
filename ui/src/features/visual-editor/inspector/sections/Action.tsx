@@ -109,7 +109,9 @@ export function planActionChange(
 export function ActionSection(props: ActionSectionProps): ReactElement {
   const { step, readOnly, onEdit, catalog, fieldIssues } = props;
   const { ts } = useI18n();
-  const [pending, setPending] = useState<Plan | null>(null);
+  const [pending, setPending] = useState<(Plan & { target: string }) | null>(
+    null
+  );
   const runStep = isRunStep(step);
   const current = runStep
     ? 'run'
@@ -126,7 +128,7 @@ export function ActionSection(props: ActionSectionProps): ReactElement {
     // A sub-DAG call, a parallel group or a legacy step: a change of kind
     // here would leave the old fields in place.
     return (
-      <p className="text-xs text-muted-foreground">
+      <p className="rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground">
         <I18nText text="Edit the kind of this step in the YAML section." />
       </p>
     );
@@ -145,7 +147,7 @@ export function ActionSection(props: ActionSectionProps): ReactElement {
               return;
             }
             if (plan.confirm) {
-              setPending(plan);
+              setPending({ ...plan, target: entry.name });
             } else {
               apply(plan.ops);
             }
@@ -157,26 +159,48 @@ export function ActionSection(props: ActionSectionProps): ReactElement {
         <div
           role="alertdialog"
           aria-label={ts('Remove the current parameters?')}
-          className="flex flex-wrap items-center gap-2 rounded border border-border bg-muted/40 p-2 text-xs"
+          className="space-y-2 rounded-md border bg-muted/40 p-2 text-xs"
         >
-          <span className="flex-1">
-            <I18nText text="Remove the current parameters?" />
-          </span>
-          <Button
-            type="button"
-            size="xs"
-            variant="destructive"
-            onClick={() => apply(pending.ops)}
-          >
-            <I18nText text="Remove" />
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            onClick={() => apply(pending.keepOps)}
-          >
-            <I18nText text="Keep" />
-          </Button>
+          <p className="font-medium [overflow-wrap:anywhere]">
+            {ts('Switch to {action}', { action: pending.target })}
+          </p>
+          <p>
+            {ts('Remove the current parameters?')}
+            {runStep && <> {ts('The current command will also be removed.')}</>}
+            {!pending.keepOps && (
+              <> {ts('Keeping the parameters cancels this change.')}</>
+            )}
+          </p>
+          <div className="flex flex-wrap justify-end gap-1.5">
+            {pending.keepOps && (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => setPending(null)}
+              >
+                {ts('Cancel')}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={readOnly}
+              onClick={() => apply(pending.ops)}
+            >
+              <I18nText text="Remove" />
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="primary"
+              disabled={readOnly && !!pending.keepOps}
+              onClick={() => apply(pending.keepOps)}
+            >
+              <I18nText text="Keep" />
+            </Button>
+          </div>
         </div>
       )}
       {runStep && <RunEditor {...props} />}

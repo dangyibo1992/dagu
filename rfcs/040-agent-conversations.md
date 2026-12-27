@@ -5,8 +5,8 @@
 - **Builds on:** Spec 091 (`agent.run`), Spec 067 (`harness.run`), Spec 059
   (`chat.completion`), Spec 093 (model connections and adapters), and
   Spec 031 (human tasks)
-- **Used by:** [RFC 039](039-sandboxed-dag-runs.md) (sandboxed DAG
-  runs)
+- **Used by:** [RFC 039](039-sandboxed-agent-sessions.md) (sandboxed agent
+  sessions)
 - **Affected areas:** `spec` (`with.chat` and `with.conversation`), `ir`
   (conversation records), `persis` (conversation storage), `runtime` (turns,
   waiting, retry), `agentcli` (provider conversations),
@@ -63,7 +63,7 @@ next turn.
 3. Waiting for a person holds no process and no worker slot.
 4. A conversation lives and dies with its root DAG-run, on the server, and
    no host keeps it between turns.
-5. Conversations work in the sandboxed runs of RFC 039.
+5. RFC 039 builds isolation on conversations.
 
 ## Non-goals
 
@@ -374,7 +374,7 @@ changed. The fourth phase keeps those changes: with the turn's files, the
 host sends the diff of what the turn changed in the dispatch's workspace,
 and a later dispatch that continues the conversation applies the diffs in
 order to its new workspace.
-A sandboxed run of RFC 039 keeps its files on its own disk while it waits.
+RFC 039 keeps a sandboxed session's files on its session disk.
 
 ### Retry
 
@@ -392,9 +392,8 @@ A retry continues the conversation from its head.
 ### Masking
 
 `files/` is unmasked, since a masked conversation cannot be continued. The
-API never serves it. `turns.jsonl` holds prompts and replies masked when
-the turn is kept, as a log is masked when it is written, so the API never
-needs the run's secrets to serve them.
+API never serves it. `turns.jsonl` holds prompts and replies as they were,
+and the API and the UI mask them when they read them, as they mask a log.
 
 ### API and CLI
 
@@ -498,7 +497,7 @@ Phases:
    dispatches on workers.
 5. `codex` in `harness.run`, once Dagu can learn the ID of its new
    conversation.
-6. Conversations in sandboxed runs, in RFC 039.
+6. Sandbox hosts, in RFC 039.
 
 ## Security
 
@@ -557,7 +556,7 @@ Phases:
   `with.args` or as a key, where refused, fails validation. `-r` fails with
   an error that asks for the long form.
 - A `harness.run` chat step passes its `with.args` on every turn.
-- Prompts and replies are stored masked, and reading them needs the
+- Prompts and replies are masked in the API, and reading them needs the
   permission to read logs.
 
 ## Alternatives considered

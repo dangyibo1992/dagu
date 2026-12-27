@@ -46,7 +46,7 @@ type connectionField struct {
 // declares and its owner lacks, for each that fails the admission checks,
 // and for each field that names a connection of a provider the field
 // cannot use, located in doc, the DAG's first YAML document. The owner is
-// the API's namespace while namespaces are on, and otherwise the DAG's
+// the API's project while projects are on, and otherwise the DAG's
 // workspace. It reads the record of each connection dag declares once, and
 // no token state. It reports nothing while connections are off, when dag
 // declares none, or when the caller has no role in the owner.
@@ -113,12 +113,8 @@ func (a *API) connectionIssues(ctx context.Context, dag *ir.DAG, doc map[string]
 				field.ref.Name, connection.ProviderMCP, connection.ProviderOAuth2)))
 		}
 		// Each step is checked with its own server and URL, so a failure
-		// names the step that caused it. Mail accounts are checked at use,
-		// where a connection without a token fails.
+		// names the step that caused it. Mail accounts are checked at use.
 		if field.consumer == spec.ConnectionConsumerMail {
-			if err := conn.Provider.NoToken(); err != nil {
-				issues = append(issues, connectionIssue(&field, fmt.Sprintf("connection %q: %v", field.ref.Name, err)))
-			}
 			continue
 		}
 		if err := conn.Admit(ctx, a.connectionStore, []connection.Consumer{spec.RefConsumer(field.consumer)}, field.ref.Servers, field.ref.Origins); err != nil {
@@ -162,13 +158,13 @@ func (a *API) requiredConnectionIssues(dag *ir.DAG) []api.ValidationIssue {
 }
 
 // dagConnectionOwner returns the owner of the connections that a run of dag
-// uses: the API's namespace while namespaces are on, and otherwise the DAG's
+// uses: the API's project while projects are on, and otherwise the DAG's
 // workspace, secretpkg.GlobalWorkspace for a DAG without the label. It
 // reports false when the DAG's workspace labels name no single valid
 // workspace.
 func (a *API) dagConnectionOwner(dag *ir.DAG) (string, bool) {
-	if namespace := a.connectionNamespace(); namespace != "" {
-		return namespace, true
+	if project := a.connectionProject(); project != "" {
+		return project, true
 	}
 	label, state := workspace.WorkspaceLabelFromLabels(dag.Labels)
 	return secretpkg.NormalizeWorkspace(label), state != workspace.WorkspaceLabelInvalid
@@ -264,13 +260,13 @@ func connectionFits(consumer string, provider connection.Provider) bool {
 	}
 }
 
-// missingConnectionMessage says that ws, a workspace or the API's namespace,
+// missingConnectionMessage says that ws, a workspace or the API's project,
 // lacks ref's connection and what fails because of it.
 func (a *API) missingConnectionMessage(ref ir.ConnectionRef, ws string) string {
 	where := fmt.Sprintf("workspace %q", ws)
 	switch {
-	case ws == a.connectionNamespace():
-		where = fmt.Sprintf("namespace %q", ws)
+	case ws == a.connectionProject():
+		where = fmt.Sprintf("project %q", ws)
 	case ws == secretpkg.GlobalWorkspace:
 		where = "the connections of DAGs without a workspace label"
 	}

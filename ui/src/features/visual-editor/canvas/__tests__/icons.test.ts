@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  Bot,
   Box,
+  Cable,
+  FileCheck2,
   Boxes,
   Braces,
   Cloud,
@@ -57,6 +60,10 @@ describe('actionIcon', () => {
     ['router.route', Split],
     ['dag.run', Workflow],
     ['chat.completion', MessageSquare],
+    ['mcp.call', Cable],
+    ['agent.run', Bot],
+    ['approval', FileCheck2],
+    ['exec', Terminal],
     ['jq.filter', Braces],
     ['my-action', Box],
   ])('maps %s', (action, icon) => {

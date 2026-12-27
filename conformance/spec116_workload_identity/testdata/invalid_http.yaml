@@ -1,7 +1,0 @@
-steps:
-  - id: fetch
-    identity: backup-s3
-    action: http.request
-    with:
-      method: GET
-      url: https://api.example.com

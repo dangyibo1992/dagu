@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { memo } from 'react';
+import { NodeStatus } from '@/api/v1/schema';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
 import { useCanvasAffordances } from '../affordances';
@@ -19,10 +20,18 @@ import { conditionLabel, conditionTitle } from './conditionLabel';
 import { EdgeButtons } from './EdgeButtons';
 import { useEdgeCurve } from './useEdgeCurve';
 
-// An edge that a run tints is thicker than a plain one, so that the path of
-// the run reads at any zoom.
-const PLAIN_WIDTH = 1.5;
-const RUN_WIDTH = 2;
+// Retain the source hue and use line weight to distinguish a live branch
+// from a completed dependency, including on a monochrome display.
+function lineWeight(status?: NodeStatus, target?: NodeStatus) {
+  if (status === NodeStatus.Skipped || status === NodeStatus.NotStarted) {
+    return { strokeWidth: 1.25, strokeOpacity: 0.65 };
+  }
+  if (status === undefined) return { strokeWidth: 1.5, strokeOpacity: 0.8 };
+  if (target === NodeStatus.Running || status === NodeStatus.Running) {
+    return { strokeWidth: 2.25, strokeOpacity: 1 };
+  }
+  return { strokeWidth: 1.75, strokeOpacity: 0.9 };
+}
 
 const INTERACTION_WIDTH = 20;
 const LABEL_GAP = 14;
@@ -38,7 +47,7 @@ const BUTTONS_HALF = 54;
 // The flow sets `data-hovered` on the group of the hovered edge. The line takes
 // the colour and the width of a selected edge from it, with no draw of React.
 const HOVER_LINE =
-  'group-data-[hovered]/edge:stroke-primary! group-data-[hovered]/edge:[stroke-width:2.5]!';
+  'group-data-[hovered]/edge:stroke-primary! group-data-[hovered]/edge:[stroke-width:2.5]! group-data-[hovered]/edge:[stroke-opacity:1]!';
 
 /**
  * Edge of a `depends` or `route` link. A route edge shows its pattern. On
@@ -155,7 +164,10 @@ function DependencyEdgeComponent({
                 style={{
                   stroke:
                     tint === undefined ? 'var(--muted-foreground)' : undefined,
-                  strokeWidth: tint === undefined ? PLAIN_WIDTH : RUN_WIDTH,
+                  ...lineWeight(
+                    tint,
+                    name === 'out' ? data?.targetStatus : undefined
+                  ),
                   strokeDasharray:
                     name === 'out' && dash
                       ? dash
@@ -218,11 +230,9 @@ function DependencyEdgeComponent({
                 : status === undefined
                   ? 'var(--muted-foreground)'
                   : undefined,
-              strokeWidth: selected
-                ? 2.5
-                : status === undefined
-                  ? PLAIN_WIDTH
-                  : RUN_WIDTH,
+              ...(selected
+                ? { strokeWidth: 2.5 }
+                : lineWeight(status, data?.targetStatus)),
               strokeDasharray:
                 dash ??
                 (selected || status === undefined
@@ -253,9 +263,9 @@ function DependencyEdgeComponent({
             title={condition ? conditionTitle(ts, condition) : pattern}
             style={{ transform: patternPlace, maxWidth: room }}
             className={cn(
-              'nodrag nopan absolute max-w-40 truncate rounded border bg-card px-1 text-[11px] leading-4 text-foreground/70',
+              'nodrag nopan absolute max-w-40 truncate rounded border border-border-strong bg-card px-1 text-[11px] leading-4 text-foreground',
               condition
-                ? 'pointer-events-auto max-w-72 border-dashed font-medium text-foreground'
+                ? 'pointer-events-auto max-w-72 border-dashed font-medium'
                 : 'pointer-events-none font-mono',
               condition &&
                 room !== undefined &&

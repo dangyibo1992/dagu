@@ -16,11 +16,20 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
-import type { Namespace } from '@/lib/namespace';
-import { NotificationEventType } from '@/api/v1/schema';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
+import type { Project } from '@/lib/project';
+import {
+  NotificationEventType,
+  NotificationProviderType,
+} from '@/api/v1/schema';
+import { DAGSubscriptionsSection } from '@/features/dags/components/dag-details/notifications/NotificationSections';
+import {
+  blankChannel,
+  defaultDraft,
+  type DraftSubscription,
+} from '@/features/dags/components/dag-details/notifications/notificationDrafts';
 import { hasUnsavedEdits } from '@/lib/unsavedEdits';
 
 vi.hoisted(() => {
@@ -35,7 +44,7 @@ const mocks = vi.hoisted(() => ({
   commandChannelsEnabled: true,
   connectionsEnabled: false,
   isAdmin: false,
-  namespacesEnabled: false,
+  projectsEnabled: false,
   useQuery: vi.fn(),
   client: {
     PUT: vi.fn(),
@@ -53,7 +62,7 @@ vi.mock('@/contexts/AuthContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/AuthContext')>()),
   useCanManageCommandChannels: () => mocks.canManageCommandChannels,
   useCanChangeNotificationChannels: () =>
-    !mocks.namespacesEnabled || mocks.isAdmin,
+    !mocks.projectsEnabled || mocks.isAdmin,
   useCommandChannelsEnabled: () => mocks.commandChannelsEnabled,
   useIsAdmin: () => mocks.isAdmin,
 }));
@@ -70,6 +79,7 @@ vi.mock('@/components/CloudAlerts', () => ({
   CloudAlerts: () => <p>Dagu Cloud alerts</p>,
 }));
 
+import NotificationsTab from '@/features/dags/components/dag-details/NotificationsTab';
 import NotificationsPage, {
   NotificationChannelsPage,
   NotificationRulesPage,
@@ -93,11 +103,26 @@ function withConfig(node: React.ReactNode) {
 
 function renderPage() {
   const setTitle = vi.fn();
+  const slackChannel = {
+    id: 'slack',
+    name: 'Operations',
+    type: 'slack',
+    enabled: true,
+  };
+  mocks.useQuery.mockImplementation((path: string) => ({
+    data:
+      path === '/notification-channels'
+        ? { channels: [slackChannel] }
+        : {
+            enabled: true,
+            routes: [{ channelId: slackChannel.id, enabled: true }],
+          },
+  }));
 
   render(
     <MemoryRouter>
       <AppBarContext.Provider value={{ setTitle } as never}>
-        <NotificationsPage />
+        {withConfig(<NotificationsPage />)}
       </AppBarContext.Provider>
     </MemoryRouter>
   );
@@ -205,9 +230,9 @@ function renderRulesPage(
             } as never
           }
         >
-          <NamespaceContext.Provider value={namespaceContext()}>
+          <ProjectContext.Provider value={projectContext()}>
             <NotificationRulesPage />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </ConfigContext.Provider>
     </MemoryRouter>
@@ -219,16 +244,16 @@ function renderRulesPage(
   };
 }
 
-// The namespace state of the selected node: namespaces on, with payments
-// selected, when mocks.namespacesEnabled is set.
-function namespaceContext(): NamespaceContextValue {
+// The project state of the selected node: projects on, with payments
+// selected, when mocks.projectsEnabled is set.
+function projectContext(): ProjectContextValue {
   return {
-    enabled: mocks.namespacesEnabled,
-    namespaces: [{ name: 'payments', displayName: 'Payments' } as Namespace],
+    enabled: mocks.projectsEnabled,
+    projects: [{ name: 'payments', displayName: 'Payments' } as Project],
     loaded: true,
     error: null,
-    namespace: mocks.namespacesEnabled ? 'payments' : '',
-    selectNamespace: () => undefined,
+    project: mocks.projectsEnabled ? 'payments' : '',
+    selectProject: () => undefined,
     refresh: () => undefined,
   };
 }
@@ -238,7 +263,7 @@ beforeEach(() => {
   mocks.canManageCommandChannels = true;
   mocks.commandChannelsEnabled = true;
   mocks.connectionsEnabled = false;
-  mocks.namespacesEnabled = false;
+  mocks.projectsEnabled = false;
   mocks.client.PUT.mockImplementation(
     async (_path: string, { body }: { body: object }) => ({ data: body })
   );
@@ -264,14 +289,261 @@ describe('NotificationsPage', () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        'Manage Slack, email, webhook, Telegram, and local command destinations.'
+        'Manage Feishu, Lark, Slack, email, webhook, Telegram, Teams and local command destinations.'
       )
     ).toBeVisible();
+    expect(screen.getByTestId('coverage-dag.run.failed')).toHaveTextContent(
+      '1'
+    );
+    expect(
+      screen.getByRole('link', { name: /Failures in the last 7 days/ })
+    ).toHaveAttribute(
+      'href',
+      '/dag-runs?status=2&dateMode=preset&preset=last7days'
+    );
     expect(setTitle).toHaveBeenCalledWith('Notifications');
   });
 });
 
 describe('NotificationChannelsPage', () => {
+  it('can disable an existing approval route after its workflow step is removed', async () => {
+    const user = userEvent.setup();
+    const saved = {
+      enabled: true,
+      events: ['dag.run.failed'],
+      subscriptions: [
+        {
+          id: 'sub',
+          channelId: 'review',
+          enabled: true,
+          approvalStep: 'old',
+          events: ['dag.run.waiting'],
+        },
+      ],
+      targets: [],
+    };
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split('?')[0]!;
+        if (init?.method === 'PUT') return new Response(String(init.body));
+        if (path.endsWith('/notification-channels'))
+          return Response.json({
+            channels: [
+              {
+                id: 'review',
+                name: 'Review',
+                enabled: true,
+                type: 'feishu',
+                feishu: { mode: 'app', format: 'approval' },
+              },
+            ],
+          });
+        if (path.endsWith('/notification-routes/global'))
+          return Response.json({ routes: [], enabled: true });
+        if (path.endsWith('/notifications')) return Response.json(saved);
+        if (path.endsWith('/example'))
+          return Response.json({
+            dag: {
+              steps: [
+                { name: 'required', approval: { required: ['ticket'] } },
+                { name: 'regular', approval: {} },
+              ],
+            },
+          });
+        throw new Error('Unexpected request');
+      }
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    render(
+      <MemoryRouter>
+        <ConfigContext.Provider value={{ apiURL: '/api/v1' } as Config}>
+          <NotificationsTab fileName="example" />
+        </ConfigContext.Provider>
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('regular', {}, { timeout: 3000 })
+    ).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'required' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'old' })).toBeDisabled();
+    await user.click(screen.getByLabelText('Toggle Review'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      ).toBeDefined()
+    );
+    const body = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === 'PUT'
+    )?.[1]?.body;
+    expect(JSON.parse(String(body)).subscriptions).toEqual([
+      { ...saved.subscriptions[0], enabled: false },
+    ]);
+  });
+
+  it('only offers eligible approval steps and keeps waiting separate from failure alerts', async () => {
+    const user = userEvent.setup();
+    const approval = blankChannel(NotificationProviderType.feishu);
+    approval.id = 'reviews';
+    approval.feishu.format = 'approval';
+    const alert = blankChannel(NotificationProviderType.lark);
+    alert.id = 'alerts';
+    const waiting = NotificationEventType.dag_run_waiting;
+    const failure = NotificationEventType.dag_run_failed;
+    const draft = defaultDraft();
+    draft.events = [failure, waiting];
+    draft.subscriptions = [
+      { channelId: 'reviews', enabled: true, events: [waiting] },
+      { channelId: 'alerts', enabled: true, events: [failure] },
+    ];
+    const update = vi.fn(
+      (index: number, change: (s: DraftSubscription) => DraftSubscription) => {
+        draft.subscriptions[index] = change(draft.subscriptions[index]!);
+      }
+    );
+    render(
+      <DAGSubscriptionsSection
+        draft={draft}
+        approvalSteps={['review']}
+        channels={[approval, alert]}
+        testingTargetId={null}
+        onAdd={vi.fn()}
+        onDelete={vi.fn()}
+        onTest={vi.fn()}
+        onUpdate={update}
+      />
+    );
+    await user.selectOptions(screen.getByLabelText('Approval step'), 'review');
+    expect(draft.subscriptions[0]).toEqual({
+      channelId: 'reviews',
+      enabled: true,
+      events: [waiting],
+      approvalStep: 'review',
+    });
+    expect(draft.subscriptions[1]).toEqual({
+      channelId: 'alerts',
+      enabled: true,
+      events: [failure],
+    });
+    expect(screen.getAllByText('Customize events')).toHaveLength(1);
+  });
+  it('confirms the intended personal destination before sending a read-only sample', async () => {
+    const user = userEvent.setup();
+    renderChannelsPage({}, [
+      {
+        id: 'personal',
+        name: 'Personal',
+        type: 'lark',
+        enabled: true,
+        feishu: {
+          mode: 'app',
+          format: 'text',
+          recipientId: 'ou_demo',
+          recipientType: 'open_id',
+        },
+      },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Test' }));
+    expect(screen.getByTestId('channel-test-preview')).toHaveTextContent(
+      'ou_demo'
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByTestId('channel-test-preview')
+    ).not.toBeInTheDocument();
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+  });
+
+  it('creates an app approval channel and previews without sending a test', async () => {
+    const user = userEvent.setup();
+    const config = {
+      mode: 'app',
+      format: 'approval',
+      appId: 'cli_x',
+      tenantKey: 'tenant_a',
+      recipientType: 'open_id',
+      recipientId: 'ou_operator',
+    };
+    mocks.client.POST.mockResolvedValueOnce({
+      data: {
+        id: 'f',
+        name: 'Feishu',
+        type: 'feishu',
+        enabled: true,
+        feishu: config,
+      },
+    });
+    renderChannelsPage({});
+    await user.click(screen.getByRole('button', { name: 'Add channel' }));
+    await user.click(screen.getByLabelText('Provider'));
+    await user.click(screen.getByRole('option', { name: 'Feishu' }));
+    const editor = within(screen.getByRole('dialog'));
+    await user.type(editor.getByLabelText('App ID'), 'cli_x');
+    await user.type(editor.getByLabelText('Tenant key'), 'tenant_a');
+    await user.selectOptions(editor.getByLabelText('Recipient'), 'open_id');
+    await user.type(editor.getByLabelText('Open ID'), 'ou_operator');
+    await user.selectOptions(
+      editor.getByLabelText('Message format'),
+      'approval'
+    );
+    expect(editor.queryByLabelText('Message template')).toBeNull();
+    expect(editor.getByText(/Review sample request/)).toBeVisible();
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    await user.click(editor.getByRole('button', { name: 'Create channel' }));
+    expect(mocks.client.POST).toHaveBeenCalledWith(
+      '/notification-channels',
+      expect.objectContaining({
+        body: expect.objectContaining({ type: 'feishu', feishu: config }),
+      })
+    );
+    expect(await screen.findByText(/ou_operator/)).toBeVisible();
+  });
+
+  it('edits a Lark bot without showing or replacing saved secrets and blocks approvals', async () => {
+    const user = userEvent.setup();
+    const bot = {
+      id: 'b',
+      name: 'Bot',
+      type: 'lark',
+      enabled: true,
+      feishu: {
+        mode: 'webhook',
+        format: 'post',
+        signingConfigured: true,
+        webhookConfigured: true,
+      },
+    };
+    mocks.client.PUT.mockResolvedValueOnce({ data: bot });
+    renderChannelsPage({}, [bot]);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const editor = within(screen.getByRole('dialog'));
+    for (const label of ['Bot webhook URL', 'Signing secret (optional)']) {
+      expect(editor.getByLabelText(label)).toHaveAttribute('type', 'password');
+      expect(editor.getByLabelText(label)).toHaveValue('');
+    }
+    expect(
+      editor.getByRole('option', { name: 'Approval card' })
+    ).toBeDisabled();
+    await user.click(editor.getByLabelText('Message template'));
+    await user.paste('Monitor {workflow} {run}');
+    expect(editor.getByText('Monitor Sample workflow demo-001')).toBeVisible();
+    await user.click(editor.getByRole('button', { name: 'Save changes' }));
+    expect(
+      JSON.parse(
+        JSON.stringify(mocks.client.PUT.mock.calls[0]?.[1].body.feishu)
+      )
+    ).toEqual({
+      mode: 'webhook',
+      format: 'post',
+      template: 'Monitor {workflow} {run}',
+    });
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+  });
+
   const slackChannel = {
     id: 'slack',
     name: 'slack-test',
@@ -390,6 +662,48 @@ describe('NotificationChannelsPage', () => {
     expect(
       await screen.findByRole('listitem', { name: 'Production alerts' })
     ).toBeVisible();
+  });
+
+  it('combines channel status and search and blocks email tests without SMTP', async () => {
+    const user = userEvent.setup();
+    renderChannelsPage({}, [
+      slackChannel,
+      {
+        id: 'email',
+        name: 'Ops email',
+        type: 'email',
+        enabled: false,
+        email: { to: ['ops@example.com'] },
+      },
+    ]);
+    await user.click(screen.getByTestId('channel-filter-disabled'));
+    expect(screen.queryByRole('listitem', { name: 'slack-test' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
+    await user.type(screen.getByRole('searchbox'), 'slack');
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('listitem', { name: 'slack-test' })).toBeVisible();
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+  });
+
+  it('validates SMTP ports and hides credentials echoed by the server', async () => {
+    const user = userEvent.setup();
+    mocks.client.PUT.mockResolvedValue({
+      error: { message: 'Invalid password abc-test-secret' },
+    });
+    renderChannelsPage({ smtp: { host: 'smtp.example.com', port: '587' } });
+    await user.click(screen.getByRole('button', { name: 'Configure' }));
+    const port = screen.getByPlaceholderText('Port');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.clear(port);
+    await user.type(port, '65536');
+    expect(save).toBeDisabled();
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(port);
+    await user.type(port, '465');
+    await user.click(save);
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Failed to save email delivery');
+    expect(error).not.toHaveTextContent('abc-test-secret');
   });
 
   it('cancels channel edits and creation without saving', async () => {
@@ -530,10 +844,8 @@ describe('NotificationChannelsPage', () => {
         remoteNode
       );
       const row = within(screen.getByRole('listitem', { name: 'Desktop' }));
-      // The row lists only the first line of the command.
-      expect(
-        row.getByText('Local command · notify-send "Dagu" "$DAG_NAME"')
-      ).toBeVisible();
+      expect(row.getByText('Local command · Command hidden')).toBeVisible();
+      expect(row.queryByText(/notify-send/)).not.toBeInTheDocument();
       const controls = [
         row.getByRole('switch', { name: 'Toggle Desktop' }),
         row.getByRole('button', { name: 'Test' }),
@@ -616,6 +928,11 @@ describe('NotificationChannelsPage', () => {
     });
     renderChannelsPage({}, [{ ...slackChannel, enabled: false }]);
     await user.click(screen.getByRole('button', { name: 'Test' }));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    expect(screen.getByTestId('channel-test-preview')).not.toHaveTextContent(
+      'https://'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test delivered')).toBeVisible();
     expect(mocks.client.POST).toHaveBeenCalledWith(
       '/notification-channels/{channelId}/test',
@@ -627,6 +944,7 @@ describe('NotificationChannelsPage', () => {
       }
     );
     await user.click(screen.getByRole('button', { name: 'Test' }));
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Destination unavailable'
     );
@@ -1197,10 +1515,10 @@ describe('NotificationRulesPage', () => {
     );
   });
 
-  // While namespaces are on, only admins change channels, which serve every
-  // namespace, so a namespace developer edits rules without channel controls.
-  it('leaves channel controls to admins while namespaces are on', async () => {
-    mocks.namespacesEnabled = true;
+  // While projects are on, only admins change channels, which serve every
+  // project, so a project developer edits rules without channel controls.
+  it('leaves channel controls to admins while projects are on', async () => {
+    mocks.projectsEnabled = true;
     mocks.isAdmin = false;
     const user = userEvent.setup();
     renderRulesPage();
@@ -1223,27 +1541,27 @@ describe('NotificationRulesPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  // While namespaces are on, the selected namespace's rules stand in for Global
+  // While projects are on, the selected project's rules stand in for Global
   // ones, and no workspace layer exists.
-  it('names the selected namespace while namespaces are on', async () => {
-    mocks.namespacesEnabled = true;
+  it('names the selected project while projects are on', async () => {
+    mocks.projectsEnabled = true;
     const user = userEvent.setup();
     renderRulesPage();
 
     expect(
       screen.getByText(
-        'Choose where the Payments namespace sends workflow updates, and when.'
+        'Choose where the Payments project sends workflow updates, and when.'
       )
     ).toBeVisible();
     expect(screen.getByLabelText('Applies to')).toHaveTextContent(
-      'Payments namespace'
+      'Payments project'
     );
     expect(
       screen.getByText('Used unless a workflow has its own rules.')
     ).toBeVisible();
     await user.click(screen.getByRole('checkbox', { name: 'Failed' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(await screen.findByText('Namespace rules saved')).toBeVisible();
+    expect(await screen.findByText('Project rules saved')).toBeVisible();
   });
 
   it('adds a route for an unused channel', async () => {
@@ -1405,17 +1723,17 @@ describe('NotificationRulesPage', () => {
 
   // Rules deliver nothing once the server itself is down, so both tabs show
   // what Dagu Cloud emails about, with or without rules.
-  it('shows Dagu Cloud alerts beside the rules and channels', () => {
+  it('omits cloud promotions from rules and channels', () => {
     renderPage();
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
+    expect(screen.queryByText('Dagu Cloud alerts')).toBeNull();
     cleanup();
 
     renderRulesPage();
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
+    expect(screen.queryByText('Dagu Cloud alerts')).toBeNull();
     cleanup();
 
     renderChannelsPage({});
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
+    expect(screen.queryByText('Dagu Cloud alerts')).toBeNull();
   });
 
   it('retains edits when saving fails', async () => {
@@ -1438,6 +1756,8 @@ describe('NotificationRulesPage', () => {
     renderRulesPage();
     await user.click(screen.getByRole('checkbox', { name: 'Failed' }));
     await user.click(screen.getByRole('button', { name: 'Test channel' }));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test delivered')).toBeVisible();
     expect(mocks.client.POST).toHaveBeenCalledWith(
       '/notification-channels/{channelId}/test',
@@ -1461,6 +1781,8 @@ describe('NotificationRulesPage', () => {
     });
     renderRulesPage();
     await user.click(screen.getByRole('button', { name: 'Test channel' }));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Destination unavailable'
     );

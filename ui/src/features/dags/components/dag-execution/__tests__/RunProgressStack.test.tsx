@@ -84,12 +84,12 @@ function AddRunButton({
   dagName,
   dagRunId,
   fileName,
-  namespace = '',
+  project = '',
 }: {
   dagName: string;
   dagRunId: string;
   fileName?: string;
-  namespace?: string;
+  project?: string;
 }) {
   return (
     <button
@@ -100,7 +100,7 @@ function AddRunButton({
           fileName,
           dagRunId,
           remoteNode: 'edge',
-          namespace,
+          project,
         })
       }
     >
@@ -158,12 +158,12 @@ describe('RunProgressStack', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  // The selected namespace may change after the start: the link keeps the
-  // namespace the run started in.
-  it('opens a run in the namespace it started in', () => {
+  // The selected project may change after the start: the link keeps the
+  // project the run started in.
+  it('opens a run in the project it started in', () => {
     render(
       <MemoryRouter>
-        <AddRunButton dagName="example" dagRunId="run-1" namespace="ops" />
+        <AddRunButton dagName="example" dagRunId="run-1" project="ops" />
         <RunProgressStack />
         <Where />
       </MemoryRouter>
@@ -173,7 +173,7 @@ describe('RunProgressStack', () => {
       screen.getByRole('button', { name: 'Open run progress for run-1' })
     );
     expect(screen.getByTestId('where')).toHaveTextContent(
-      '/dags/example?remoteNode=edge&run=run-1&namespace=ops'
+      '/dags/example?remoteNode=edge&run=run-1&project=ops'
     );
   });
 
@@ -205,7 +205,7 @@ describe('RunProgressStack', () => {
           dagName: `dag-${index}`,
           dagRunId: `run-${index}`,
           remoteNode: 'edge',
-          namespace: '',
+          project: '',
         });
       }
     });

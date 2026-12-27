@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +44,18 @@ function renderPage(
 }
 
 describe('IntegrationsPage', () => {
+  it('offers a local draft without granting access to key creation', () => {
+    renderPage(false, 'builtin');
+    expect(screen.queryByRole('button', { name: /ai agents/i })).toBeNull();
+    fireEvent.click(screen.getByTestId('agent-assist-open'));
+    expect(
+      screen.getByRole('dialog', { name: 'AI agent assistant' })
+    ).toBeVisible();
+    expect(screen.getByTestId('agent-assist-preview')).toHaveDisplayValue(
+      /type: graph/
+    );
+  });
+
   it('renders integration links', () => {
     const { setTitle } = renderPage(true);
 

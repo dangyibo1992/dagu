@@ -11,13 +11,13 @@ import { InlineLoadError } from '@/components/PageStates';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import ConfirmModal from '@/components/ui/confirm-dialog';
+import { Input } from '@/components/ui/input';
 import { buildParamSchemaUiSchema } from '@/features/dags/components/dag-execution/paramSchemaForm';
 import { schemaFormTemplates } from '@/features/dags/components/dag-execution/schemaFormTemplates';
 import { schemaFormWidgets } from '@/features/dags/components/dag-execution/schemaFormWidgets';
 import { useClient, useQuery } from '@/hooks/api';
 import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useI18n } from '@/i18n/I18nProvider';
-import dayjs from '@/lib/dayjs';
 import { RequestTimeoutError, fetchWithTimeout } from '@/lib/requestTimeout';
 import type { JSONSchema } from '@/lib/schema-utils';
 import type { IChangeEvent } from '@rjsf/core';
@@ -32,6 +32,8 @@ import {
   Loader2,
   Play,
   RotateCcw,
+  Search,
+  X,
 } from 'lucide-react';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { stringify } from 'yaml';
@@ -93,7 +95,8 @@ export function ConnectionTools({
   name: string;
   workspace: string;
 }): React.ReactElement {
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
+  const [filter, setFilter] = useState('');
   const { data, error, isLoading, mutate } = useQuery(
     '/connections/{name}/tools',
     {
@@ -120,22 +123,96 @@ export function ConnectionTools({
       </p>
     );
   }
+  const query = filter.trim().toLowerCase();
+  const total = servers.reduce((n, server) => n + server.tools.length, 0);
+  const matches = new Set(
+    servers.flatMap(({ server, tools }) =>
+      tools.filter(
+        (tool) =>
+          !query ||
+          [server, tool.name, tool.description].some((text) =>
+            text?.toLowerCase().includes(query)
+          )
+      )
+    )
+  );
   return (
     <div className="space-y-3">
+      {(total >= 5 || filter) && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <Search
+              aria-hidden
+              className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label={ts('Search tools')}
+              placeholder={ts('Search tools')}
+              className="h-9 px-8"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                  setFilter('');
+                }
+              }}
+            />
+            {filter && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={ts('Clear search (Esc)')}
+                className="absolute right-1 top-1/2 -translate-y-1/2"
+                onClick={() => setFilter('')}
+              >
+                <X aria-hidden />
+              </Button>
+            )}
+          </div>
+          <span
+            role="status"
+            className="shrink-0 text-xs tabular-nums text-muted-foreground"
+          >
+            {matches.size} / {total}
+          </span>
+        </div>
+      )}
+      {query && !matches.size && (
+        <p className="text-sm text-muted-foreground">
+          {ts('No matching tools')}
+        </p>
+      )}
       {servers.map((server) => (
-        <section key={server.server} aria-label={server.server}>
-          <div className="mb-1 flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold">{server.server}</h3>
+        <section
+          key={server.server}
+          aria-label={server.server || ts('MCP server')}
+          className={
+            server.tools.length && !server.error
+              ? '[&:not(:has(>ul>li:not([hidden])))]:hidden'
+              : undefined
+          }
+        >
+          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+            {server.server && (
+              <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">
+                {server.server}
+              </h3>
+            )}
             {server.listedAt && (
               <span className="text-xs text-muted-foreground">
                 {ts('Listed {time}', {
-                  time: dayjs(server.listedAt).format('MMM D, HH:mm'),
+                  time: new Date(server.listedAt).toLocaleString(locale, {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  }),
                 })}
               </span>
             )}
           </div>
           {server.error ? (
-            <p className="whitespace-normal break-words rounded-md bg-destructive/10 p-2 text-sm text-destructive">
+            <p className="whitespace-normal break-words rounded-md border bg-muted/40 p-2 text-sm text-destructive">
               {server.error}
             </p>
           ) : server.tools.length === 0 ? (
@@ -147,6 +224,7 @@ export function ConnectionTools({
               {server.tools.map((tool) => (
                 <ToolItem
                   key={tool.name}
+                  matches={matches.has(tool)}
                   connection={name}
                   workspace={workspace}
                   server={server.server}
@@ -162,11 +240,13 @@ export function ConnectionTools({
 }
 
 function ToolItem({
+  matches,
   connection,
   workspace,
   server,
   tool,
 }: {
+  matches: boolean;
   connection: string;
   workspace: string;
   server: string;
@@ -175,13 +255,14 @@ function ToolItem({
   const { ts } = useI18n();
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
+  // Filtering must not close an active call or cancel its confirmation.
   return (
-    <li className="px-2 py-1.5">
-      <div className="flex items-center gap-2">
+    <li hidden={!matches && !open} className="px-3 py-2 hover:bg-muted/30">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           aria-expanded={open}
-          className="flex min-w-0 items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-auto items-center gap-1 rounded-sm py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => setOpen((value) => !value)}
         >
           <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -189,11 +270,13 @@ function ToolItem({
             {tool.name}
           </code>
         </button>
-        {isReadOnlyTool(tool) && <Badge size="sm">{ts('Read only')}</Badge>}
+        <Badge size="sm" variant={isReadOnlyTool(tool) ? 'default' : 'outline'}>
+          {isReadOnlyTool(tool) ? ts('Read only') : ts('May change data')}
+        </Badge>
       </div>
       {tool.description && (
         <p
-          className={`mt-0.5 whitespace-normal break-words text-xs text-muted-foreground ${open ? '' : 'line-clamp-2'}`}
+          className={`pl-[1.125rem] whitespace-normal break-words text-xs text-muted-foreground ${open ? '' : 'line-clamp-2'}`}
         >
           {tool.description}
         </p>
@@ -528,7 +611,7 @@ function ConfirmationForm({
     content?: FormData
   ) => void;
 }): React.ReactElement {
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
   const formId = useId();
   const schema = useMemo(
     () => formSchema(confirmation.requestedSchema),
@@ -579,7 +662,9 @@ function ConfirmationForm({
           {expiresAt && (
             <span className="mr-auto text-xs text-muted-foreground">
               {ts('Answer by {time}.', {
-                time: dayjs(expiresAt).format('HH:mm'),
+                time: new Date(expiresAt).toLocaleTimeString(locale, {
+                  timeStyle: 'short',
+                }),
               })}
             </span>
           )}

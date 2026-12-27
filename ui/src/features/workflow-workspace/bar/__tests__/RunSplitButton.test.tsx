@@ -234,7 +234,6 @@ function setup({
     waiting: {
       approvals: 0,
       humanTasks: 0,
-      chats: 0,
       agent: 0,
       firstWaitingStep: null,
     },
@@ -424,7 +423,7 @@ describe('RunSplitButton', () => {
           fileName: 'etl.yaml',
           dagRunId: 'new-run',
           remoteNode: 'local',
-          namespace: '',
+          project: '',
         })
       );
       expect(h.client.POST).toHaveBeenCalledWith(path, {
@@ -793,7 +792,11 @@ describe('RunSplitButton', () => {
     expect(
       within(dialog).getByRole('heading', { name: 'Reschedule as a new run?' })
     ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
+    const reschedule = within(dialog).getByRole('button', {
+      name: 'Reschedule',
+    });
+    await waitFor(() => expect(reschedule).toBeEnabled());
+    fireEvent.click(reschedule);
 
     await waitFor(() =>
       expect(h.client.POST).toHaveBeenCalledWith(

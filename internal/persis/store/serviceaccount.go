@@ -23,9 +23,9 @@ var _ auth.ServiceAccountStore = (*ServiceAccountStore)(nil)
 type ServiceAccountStore struct {
 	col persis.Collection
 	// lock is held by every write of an account: Create, CreateMissing,
-	// Update, Modify, AddKey, Delete, and RemoveNamespaceGrants. Under it, a
+	// Update, Modify, AddKey, Delete, and RemoveProjectGrants. Under it, a
 	// write that sets a name checks it against every stored account, and
-	// RemoveNamespaceGrants holds it from reading an account to deleting it, so
+	// RemoveProjectGrants holds it from reading an account to deleting it, so
 	// that no write changes the account between the decision and the delete.
 	lock persis.Lock
 }
@@ -355,14 +355,14 @@ func (s *ServiceAccountStore) Delete(
 	})
 }
 
-// RemoveNamespaceGrants removes every account's grant on the namespace with the
-// given ID, and deletes each account left with no namespace grant and no
+// RemoveProjectGrants removes every account's grant on the project with the
+// given ID, and deletes each account left with no project grant and no
 // server-wide role once deleteKeys has deleted its keys. An account is
 // written or deleted only if no write changed it since it was read, and is
 // read again otherwise. It returns the accounts it deleted, also when it
 // fails.
-func (s *ServiceAccountStore) RemoveNamespaceGrants(
-	ctx context.Context, namespaceID string, deleteKeys func(ctx context.Context, accountID string) error,
+func (s *ServiceAccountStore) RemoveProjectGrants(
+	ctx context.Context, projectID string, deleteKeys func(ctx context.Context, accountID string) error,
 ) ([]auth.ServiceAccount, error) {
 	recs, err := listAll(ctx, s.col, persis.ListQuery{})
 	if err != nil {
@@ -371,16 +371,16 @@ func (s *ServiceAccountStore) RemoveNamespaceGrants(
 	var deleted []auth.ServiceAccount
 	for _, rec := range recs {
 		var stored auth.ServiceAccount
-		if persis.Decode(rec, &stored) != nil || !hasNamespaceGrant(stored.NamespaceGrants, namespaceID) {
+		if persis.Decode(rec, &stored) != nil || !hasProjectGrant(stored.ProjectGrants, projectID) {
 			continue
 		}
 		var gone *auth.ServiceAccount
 		if err := retryConflict(ctx, func(ctx context.Context) error {
 			var err error
-			gone, err = s.removeNamespaceGrant(ctx, rec.ID, namespaceID, deleteKeys)
+			gone, err = s.removeProjectGrant(ctx, rec.ID, projectID, deleteKeys)
 			return err
 		}); err != nil {
-			return deleted, fmt.Errorf("service account store: remove the namespace grant of %s: %w", stored.Name, err)
+			return deleted, fmt.Errorf("service account store: remove the project grant of %s: %w", stored.Name, err)
 		}
 		if gone != nil {
 			deleted = append(deleted, *gone)
@@ -389,25 +389,25 @@ func (s *ServiceAccountStore) RemoveNamespaceGrants(
 	return deleted, nil
 }
 
-// removeNamespaceGrant removes account id's grant on namespaceID, or its keys
+// removeProjectGrant removes account id's grant on projectID, or its keys
 // and then the account when that leaves it no role, and returns
 // [persis.ErrConflict] when the account changed before the write. It
 // returns the account when it deleted it.
-func (s *ServiceAccountStore) removeNamespaceGrant(
-	ctx context.Context, id, namespaceID string, deleteKeys func(ctx context.Context, accountID string) error,
+func (s *ServiceAccountStore) removeProjectGrant(
+	ctx context.Context, id, projectID string, deleteKeys func(ctx context.Context, accountID string) error,
 ) (*auth.ServiceAccount, error) {
 	var deleted *auth.ServiceAccount
 	err := s.lock.Do(ctx, func(held func() error) error {
 		var err error
-		deleted, err = s.removeNamespaceGrantHeld(ctx, id, namespaceID, deleteKeys, held)
+		deleted, err = s.removeProjectGrantHeld(ctx, id, projectID, deleteKeys, held)
 		return err
 	})
 	return deleted, err
 }
 
-// removeNamespaceGrantHeld is removeNamespaceGrant while the caller holds lock.
-func (s *ServiceAccountStore) removeNamespaceGrantHeld(
-	ctx context.Context, id, namespaceID string,
+// removeProjectGrantHeld is removeProjectGrant while the caller holds lock.
+func (s *ServiceAccountStore) removeProjectGrantHeld(
+	ctx context.Context, id, projectID string,
 	deleteKeys func(ctx context.Context, accountID string) error, held func() error,
 ) (*auth.ServiceAccount, error) {
 	rec, err := s.col.Get(ctx, id)
@@ -421,11 +421,11 @@ func (s *ServiceAccountStore) removeNamespaceGrantHeld(
 	if err := persis.Decode(rec, &stored); err != nil {
 		return nil, err
 	}
-	if !hasNamespaceGrant(stored.NamespaceGrants, namespaceID) {
+	if !hasProjectGrant(stored.ProjectGrants, projectID) {
 		return nil, nil
 	}
-	stored.NamespaceGrants = withoutNamespaceGrant(stored.NamespaceGrants, namespaceID)
-	if hasNoRole(stored.Role, stored.WorkspaceAccess, stored.NamespaceGrants) {
+	stored.ProjectGrants = withoutProjectGrant(stored.ProjectGrants, projectID)
+	if hasNoRole(stored.Role, stored.WorkspaceAccess, stored.ProjectGrants) {
 		// The account keeps its grant until its keys are gone, so a removal
 		// stopped in between finds it again, and no key names a deleted
 		// account.
@@ -512,7 +512,7 @@ func validateServiceAccount(account *auth.ServiceAccount) error {
 	if utf8.RuneCountInString(account.Description) > auth.MaxServiceAccountDescriptionLength {
 		return auth.ErrInvalidServiceAccountDescription
 	}
-	return auth.ValidateAccess(account.Role, account.WorkspaceAccess, account.NamespaceGrants)
+	return auth.ValidateAccess(account.Role, account.WorkspaceAccess, account.ProjectGrants)
 }
 
 func serviceAccountFromRecord(rec *persis.Record) (*auth.ServiceAccount, error) {

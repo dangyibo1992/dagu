@@ -12,6 +12,19 @@ const PANEL_PATHS = [
   { path: 'wiki', wtab: 'wiki', label: 'Wiki' },
 ] as const;
 
+// An unlicensed server falls back to Overview for a legacy incident link.
+function hasIncidentTab(page: Page) {
+  return page.evaluate(() => {
+    const license = getConfig().license;
+    return (
+      !!license &&
+      !license.community &&
+      license.plan !== 'free' &&
+      (license.valid || license.gracePeriod)
+    );
+  });
+}
+
 /** Waits until the page is at the path and has these query values. */
 async function expectAt(
   page: Page,
@@ -56,9 +69,17 @@ test.describe('workspace runtime profile', () => {
     ).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
     await expect(page.getByTestId('ww-runtime-profile')).toBeVisible();
 
+    const incidents = await hasIncidentTab(page);
     for (const { path, wtab, label } of PANEL_PATHS) {
       await gotoWorkspace(page, `${base}/${path}?remoteNode=local`);
       await expectAt(page, base, { remoteNode: 'local', wtab });
+      if (wtab === 'incidents' && !incidents) {
+        await expect(tabs.getByRole('tab', { name: label })).toHaveCount(0);
+        await expect(
+          tabs.getByRole('tab', { name: 'Overview', exact: true })
+        ).toHaveAttribute('aria-selected', 'true');
+        continue;
+      }
       await expect(
         tabs.getByRole('tab', { name: label, exact: true })
       ).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
@@ -86,7 +107,12 @@ test.describe('workspace runtime profile', () => {
 
     const tabs = page.getByTestId('ww-workflow-tabs');
     // A narrow strip shows the tabs as icons: their names stay.
-    const names = ['Overview', 'Wiki', 'Incidents', 'Notifications'];
+    const names = [
+      'Overview',
+      'Wiki',
+      ...((await hasIncidentTab(page)) ? ['Incidents'] : []),
+      'Notifications',
+    ];
     await expect(tabs.getByRole('tab')).toHaveCount(names.length);
     for (const [index, name] of names.entries()) {
       await expect(tabs.getByRole('tab').nth(index)).toHaveAccessibleName(name);

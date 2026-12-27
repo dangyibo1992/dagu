@@ -61,7 +61,10 @@ type Worker struct {
 	runSignals map[string]*runSignal
 	stopping   bool
 
-	// For graceful shutdown
+	// Start publishes its cancellation handles and launches the pollers
+	// under startMu. Stop waits for setup or prevents it from beginning.
+	startMu     sync.Mutex
+	stopped     bool
 	stopOnce    sync.Once
 	stopPolling context.CancelFunc // Stops polling for new tasks
 	cancelPoll  context.CancelFunc // Ends the polls and their claim acknowledgments at once; pollersMu guards it
@@ -221,14 +224,15 @@ func NewWorker(
 	return w
 }
 
-// namespacesEnabled reports whether the worker has namespaces on. Such a worker
-// runs the tasks of every namespace, and takes tasks only from coordinators
-// that serve every namespace.
-func (w *Worker) namespacesEnabled() bool {
-	return w.cfg != nil && w.cfg.NamespacesEnabled
+// projectsEnabled reports whether the worker has projects on. Such a worker
+// runs the tasks of every project, and takes tasks only from coordinators
+// that serve every project.
+func (w *Worker) projectsEnabled() bool {
+	return w.cfg != nil && w.cfg.ProjectsEnabled
 }
 
 // Start begins the worker's operation, launching multiple polling goroutines.
+// If Stop has already run, Start returns without starting any goroutines.
 func (w *Worker) Start(ctx context.Context) (err error) {
 	if w.labelErr != nil {
 		return w.labelErr
@@ -241,6 +245,13 @@ func (w *Worker) Start(ctx context.Context) (err error) {
 		return fmt.Errorf("worker task handler is not configured")
 	}
 
+	w.startMu.Lock()
+	started := sync.OnceFunc(w.startMu.Unlock)
+	defer started()
+	if w.stopped {
+		return nil
+	}
+
 	// Create an internal context that can be cancelled by Stop()
 	// This context is cancelled when either the parent context is done OR Stop() is called
 	internalCtx, cancel := context.WithCancel(ctx)
@@ -251,13 +262,11 @@ func (w *Worker) Start(ctx context.Context) (err error) {
 		internalCtx = config.WithConfig(internalCtx, w.cfg)
 	}
 	w.stopCancel = cancel
-	w.stopDone = make(chan struct{})
 	// Stop() ends polling first so that running tasks can finish before
 	// internalCtx is canceled.
 	pollingStopped, stopPolling := context.WithCancel(context.Background())
 	w.stopPolling = stopPolling
 	w.runsCtx = internalCtx
-	w.pollersDone = make(chan struct{})
 
 	if w.cfg != nil {
 		w.poolManager = sql.NewGlobalPoolManager(sql.GlobalPoolConfig{
@@ -296,10 +305,15 @@ func (w *Worker) Start(ctx context.Context) (err error) {
 
 	if w.healthServer != nil {
 		if err := w.healthServer.Start(ctx); err != nil {
+			stopPolling()
+			cancel()
 			return fmt.Errorf("failed to start worker health check server: %w", err)
 		}
 	}
 
+	// A failed setup has no goroutines to close these channels.
+	w.stopDone = make(chan struct{})
+	w.pollersDone = make(chan struct{})
 	pollCtx, cancelPoll := context.WithCancel(internalCtx)
 	context.AfterFunc(pollingStopped, cancelPoll)
 	w.pollersMu.Lock()
@@ -323,7 +337,7 @@ func (w *Worker) Start(ctx context.Context) (err error) {
 			}
 			poller := NewPoller(w.id, w.coordinatorCli, wrappedHandler, pollerIndex, w.labels)
 			poller.removal = w.removal
-			poller.namespaces = w.namespacesEnabled()
+			poller.projects = w.projectsEnabled()
 			poller.Run(pollCtx)
 		}(i)
 	}
@@ -348,6 +362,7 @@ func (w *Worker) Start(ctx context.Context) (err error) {
 		wg.Wait()
 		close(w.stopDone)
 	}()
+	started()
 
 	// Block until all goroutines complete, or until a coordinator refuses
 	// the worker's certificate as revoked.
@@ -435,7 +450,7 @@ func (w *Worker) cleanupAgentSessions(ctx context.Context) {
 		}
 		completeCtx, completeCancel := context.WithTimeout(ctx, 15*time.Second)
 		_, completeErr := client.CompleteAgentSessionCleanupTo(completeCtx, owner, &coordinatorv1.CompleteAgentSessionCleanupRequest{
-			WorkerId: w.id, JobId: resp.JobId, ClaimToken: resp.ClaimToken, Error: message, Namespace: resp.Namespace,
+			WorkerId: w.id, JobId: resp.JobId, ClaimToken: resp.ClaimToken, Error: message, Project: resp.Project,
 		})
 		completeCancel()
 		if completeErr != nil {
@@ -489,6 +504,7 @@ func (w *Worker) Stop(ctx context.Context) error {
 	var err error
 	w.stopOnce.Do(func() {
 		logger.Info(ctx, "Worker stopping", tag.WorkerID(w.id))
+		w.preventStart()
 
 		// Stop polling, then ask running tasks to stop the way a local run
 		// handles SIGTERM. Their contexts stay live so cleanup, lifecycle
@@ -522,10 +538,17 @@ func (w *Worker) Stop(ctx context.Context) error {
 	return err
 }
 
+func (w *Worker) preventStart() {
+	w.startMu.Lock()
+	w.stopped = true
+	w.startMu.Unlock()
+}
+
 // stopRemoved stops the worker once a coordinator refused its certificate
 // as revoked.
 func (w *Worker) stopRemoved(ctx context.Context) {
 	w.stopOnce.Do(func() {
+		w.preventStart()
 		if w.stopPolling != nil {
 			w.stopPolling()
 		}
@@ -806,7 +829,7 @@ func (t *trackingHandler) Handle(ctx context.Context, task *coordinatorv1.Task) 
 		ParentDagRunName: task.ParentDagRunName,
 		ParentDagRunId:   task.ParentDagRunId,
 		AttemptKey:       attemptKey,
-		Namespace:        task.GetNamespace(),
+		Project:          task.GetProject(),
 	}
 
 	if task.AttemptKey != "" && owner.Host != "" {
@@ -1098,7 +1121,7 @@ func (w *Worker) sendHeartbeat(ctx context.Context) error {
 		ConnectionTokens:    true,
 		ConnectionConsumers: spec.SupportedConnectionConsumers(),
 		Environment:         coordinator.ProcessEnvironment(),
-		Namespaces:          w.namespacesEnabled(),
+		Projects:            w.projectsEnabled(),
 	}
 
 	resp, err := w.coordinatorCli.Heartbeat(ctx, req)

@@ -1,7 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readDAGSchema } from '@/test/dagSchema';
 import {
   dereferenceSchema,
   getSchemaAtPath,
@@ -125,13 +123,7 @@ describe('dereferenceSchema', () => {
   });
 
   it('dereferences the bundled DAG schema used by the editor', () => {
-    const schemaPath = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../../../../schemas/dag.schema.json'
-    );
-    const rawSchema = JSON.parse(
-      fs.readFileSync(schemaPath, 'utf8')
-    ) as JSONSchema;
+    const rawSchema = readDAGSchema();
 
     expect(() => dereferenceSchema(rawSchema)).not.toThrow();
     const dereferenced = dereferenceSchema(rawSchema);

@@ -56,10 +56,10 @@ Rules:
   discovery skips directories whose names start with `.`, the directories
   that `dag_discovery.skip_directories` names, the directories `workspaces`
   and `skills` directly under it (also `Skills` where a file system that
-  ignores case serves it for `skills`), and a nested namespace DAG directory or
+  ignores case serves it for `skills`), and a nested project DAG directory or
   library. A file symbolic link is selected as `dag_discovery.symlinks`
   allows, and a link whose target is gone is judged by where its target path
-  points. The base config of the namespace whose DAG directory holds a file is
+  points. The base config of the project whose DAG directory holds a file is
   not selected. A directory argument may be a symbolic link to a directory.
   A directory or file in it that discovery cannot read is an invalid
   argument.
@@ -92,8 +92,8 @@ Rules:
 - Files are validated in lexicographic order of their paths, with `/` as the
   separator, and then the child DAG files in the order they are found.
 - Every selected file is validated, even after one is invalid.
-- A file in a namespace's DAG directory is validated with that namespace's base
-  config, as it runs ([Spec 102](102-namespaces.md)).
+- A file in a project's DAG directory is validated with that project's base
+  config, as it runs ([Spec 102](102-projects.md)).
 - The command validates the YAML stream and the root fields listed in this spec.
 - The command must not execute steps.
 - The command does not validate behavior owned by later specs except where those specs explicitly extend validation.
@@ -127,16 +127,6 @@ Rules:
   the caller's directory as named joined with the child's path below it,
   such as `workflows/etl/daily.yaml`; for a child elsewhere it is its
   absolute path.
-- A DAG name that finds no file in the DAGs directory is an invalid file:
-  `no workflow named <name> exists in <dags_dir>. Did you mean "<near>"? Run
-  "dagu ls" to list workflows`. `<near>` is an argument that finds the DAG
-  whose name, or whose file's name, is closest to `<name>` by the rule for an
-  unknown field below, and `, which defines <dag>` follows it when it is not
-  that name. The question is left out when no DAG is that close. For the name
-  of a DAG whose file has another name, the error names that file instead. A
-  path that finds no file is reported as a workflow file that does not exist.
-  `dagu start`, and every other command that loads the DAG it is given, fails
-  with the same text.
 - An error or warning whose text spans lines continues on lines indented by
   seven spaces, so they align with `<file>`, without blank lines.
 - Validation failures must not print command usage text.
@@ -182,39 +172,8 @@ Unknown fields:
   swap of two adjacent characters as one edit, when that distance is at
   most 2 and at most a third of the length of `<key>`. Of keys at the same
   distance, the first in lexicographic order is named. No hint follows when
-  no key is that close, or `<key>` is longer than 255 bytes.
+  no key is that close.
 - In a file of one document, an error does not name the document.
-
-Errors of a step:
-
-- An error of a step or a handler starts with `<location>: `, unless its text
-  names the step, as the error of an unknown `depends` does:
-  `Step "fetch": field 'with': with.method is required`.
-- A step in the body of a `foreach` follows the step that holds it:
-  `Step "each" foreach: Step "fetch": unknown action "http.reqest"`.
-
-Unknown names:
-
-- An unknown name gets the hint of the closest name, by the rule for the
-  closest field above. The hint follows the error after a period.
-- An `action` that names no action is reported as
-  `<location>: unknown action "<name>"`. The hint names a built-in or custom
-  action: `Step "fetch": unknown action "http.reqest". Did you mean "http.request"?`
-- A `type` that is the name of an action is reported as
-  `<location>: unknown type "<name>". Use action: <name>`.
-- A `provider` of `harness.run` that names no provider is reported as
-  `<location> with: unknown provider "<name>"`.
-- When `with` lacks a key that its action requires and has a key close to it,
-  the error is the unknown field error of that key, not the missing key:
-  `Step "fetch" with: unknown field "metod". Did you mean "method"?`
-- An error of a step that `depends`, `rewind_to`, or a route names and that
-  does not exist names the step or router with the reference. The hint names a
-  step, by name or id, that the field can reference: for `depends`, neither
-  the step itself nor one that depends on it.
-
-A validation error that ends with the value at fault, as in `(value: <value>)`,
-leaves out a value that is or holds a map, such as the `with` of a step, since
-its entries can be secrets.
 
 Color:
 

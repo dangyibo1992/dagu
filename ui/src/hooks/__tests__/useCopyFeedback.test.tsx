@@ -1,9 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { act, renderHook, screen } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ToastProvider } from '@/components/ui/simple-toast';
 import { useCopyFeedback } from '../useCopyFeedback';
 
 const copyTextMock = vi.hoisted(() => vi.fn());
@@ -103,16 +102,13 @@ describe('useCopyFeedback', () => {
     }
   );
 
-  it('stays unset and says so when the clipboard write fails', async () => {
+  it('stays unset when the clipboard write fails', async () => {
     copyTextMock.mockResolvedValue(false);
-    const { result } = renderHook(() => useCopyFeedback(), {
-      wrapper: ToastProvider,
-    });
+    const { result } = renderHook(() => useCopyFeedback());
 
     await act(async () => {
       await result.current.copy('hello');
     });
     expect(result.current.copied).toBe(false);
-    expect(screen.getByRole('alert')).toHaveTextContent('Copy failed');
   });
 });

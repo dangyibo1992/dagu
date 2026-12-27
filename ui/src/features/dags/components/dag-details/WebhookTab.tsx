@@ -46,8 +46,7 @@ import { Switch } from '@/components/ui/switch';
 import { useIsAdmin } from '../../../../contexts/AuthContext';
 import { getSessionHeaders } from '@/lib/authHeaders';
 import { useConfig } from '../../../../contexts/ConfigContext';
-import { useRequestNamespace } from '../../../../contexts/NamespaceContext';
-import { NAMESPACE_PARAM } from '@/lib/namespace';
+import { useRequestProject } from '../../../../contexts/ProjectContext';
 import { useRemoteNode } from '../../../../contexts/RemoteNodeContext';
 import { useClient } from '../../../../hooks/api';
 import dayjs from '../../../../lib/dayjs';
@@ -133,7 +132,7 @@ function WebhookTab({
   const { ts } = useI18n();
   const config = useConfig();
   const remoteNode = useRemoteNode();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const client = useClient();
   const isAdmin = useIsAdmin();
   const { mutate } = useSWRConfig();
@@ -183,9 +182,9 @@ function WebhookTab({
     );
 
   // Construct webhook URL (include remoteNode if not local). A DAG of a
-  // namespace is reached under the namespace's name.
-  const webhookPath = namespace
-    ? `${encodeURIComponent(namespace)}/${encodeURIComponent(fileName)}`
+  // project is reached under the project's name.
+  const webhookPath = project
+    ? `${encodeURIComponent(project)}/${encodeURIComponent(fileName)}`
     : encodeURIComponent(fileName);
   const webhookUrl =
     remoteNode && remoteNode !== 'local'
@@ -206,9 +205,9 @@ function WebhookTab({
 
   const getRequestQuery = useCallback(() => {
     const query = new URLSearchParams({ remoteNode: getRemoteNodeParam() });
-    if (namespace) query.set(NAMESPACE_PARAM, namespace);
+    if (project) query.set('project', project);
     return query.toString();
-  }, [getRemoteNodeParam, namespace]);
+  }, [getRemoteNodeParam, project]);
 
   // Other views, such as the chip of the workflow bar, read the webhook
   // from the list of webhooks through SWR. A create, a toggle or a delete

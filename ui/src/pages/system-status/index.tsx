@@ -1,6 +1,15 @@
-import { Activity, Calendar, RefreshCw, Server } from 'lucide-react';
+import {
+  Activity,
+  Calendar,
+  RefreshCw,
+  Server,
+  TriangleAlert,
+} from 'lucide-react';
 import React from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { components } from '../../api/v1/schema';
+import { Spinner } from '@/components/ui/spinner';
+import Title from '@/components/ui/title';
 import { Button } from '@/components/ui/button';
 import { AppBarContext } from '../../contexts/AppBarContext';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -10,6 +19,7 @@ import WorkerInvites, {
 } from '../../features/workers/components/WorkerInvites';
 import { WorkerActionsHost } from '../../features/workers/components/WorkerRemoval';
 import { useWorkersList } from '../../features/workers/hooks/useWorkersList';
+import { isValidSample } from '../../features/system-status/metricSample';
 import H2CCallers from '../../features/system-status/components/H2CCallers';
 import PathsCard from '../../features/system-status/components/PathsCard';
 import ResourceChart from '../../features/system-status/components/ResourceChart';
@@ -27,30 +37,44 @@ type SchedulerInstance = components['schemas']['SchedulerInstance'];
 type CoordinatorInstance = components['schemas']['CoordinatorInstance'];
 type TunnelStatusResponse = components['schemas']['TunnelStatusResponse'];
 
-/**
- * Render the System Status view showing service health, resource usage charts, and refresh controls.
- *
- * Displays Scheduler and Coordinator service cards, four resource usage charts (CPU, Memory, Disk, Load Average),
- * and controls for toggling auto-refresh and triggering a manual refresh. Data is fetched for the currently
- * selected remote node and the "last updated" timestamp reflects the most recent automatic or manual refresh.
- *
- * @returns The rendered System Status UI containing service cards, resource charts, and refresh controls.
- */
+const views = [
+  ['overview', 'Overview'],
+  ['services', 'Services'],
+  ['resources', 'Resource Usage'],
+  ['workers', 'Workers'],
+] as const;
+const windows = [
+  ['5m', 'Last 5 minutes'],
+  ['15m', 'Last 15 minutes'],
+  ['1h', 'Last hour'],
+] as const;
+
 function SystemStatus() {
-  const { t, ts } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const view =
+    views.find(([id]) => id === params.get('section'))?.[0] ?? 'overview';
+  const duration =
+    windows.find(([id]) => id === params.get('duration'))?.[0] ?? '1h';
+  const changeParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
+  const { t, ts, locale } = useI18n();
   const errorText = (error: unknown): string | undefined =>
     error ? getQueryErrorMessage(error, t('common.requestFailed')) : undefined;
   const appBarContext = React.useContext(AppBarContext);
   const config = useConfig();
+  const remoteNode = appBarContext.selectedRemoteNode || 'local';
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [autoRefresh, setAutoRefresh] = React.useState(true);
-  const [lastUpdateTime, setLastUpdateTime] = React.useState<Date>(new Date());
   // Each manual refresh reads the invites list again.
   const [refreshes, setRefreshes] = React.useState(0);
 
   React.useEffect(() => {
-    appBarContext.setTitle('System Status');
-  }, [appBarContext]);
+    appBarContext.setTitle(t('navigation.systemStatus'));
+  }, [appBarContext, t]);
 
   // Fetch all data with remoteNode support and auto-refresh
   const {
@@ -62,7 +86,7 @@ function SystemStatus() {
     {
       params: {
         query: {
-          remoteNode: appBarContext.selectedRemoteNode || 'local',
+          remoteNode,
         },
       },
     },
@@ -80,7 +104,7 @@ function SystemStatus() {
     {
       params: {
         query: {
-          remoteNode: appBarContext.selectedRemoteNode || 'local',
+          remoteNode,
         },
       },
     },
@@ -98,7 +122,8 @@ function SystemStatus() {
     {
       params: {
         query: {
-          remoteNode: appBarContext.selectedRemoteNode || 'local',
+          remoteNode,
+          duration,
         },
       },
     },
@@ -107,10 +132,7 @@ function SystemStatus() {
     }
   );
 
-  const workersList = useWorkersList(
-    appBarContext.selectedRemoteNode || 'local',
-    autoRefresh
-  );
+  const workersList = useWorkersList(remoteNode, autoRefresh);
 
   const {
     data: tunnelData,
@@ -121,7 +143,7 @@ function SystemStatus() {
     {
       params: {
         query: {
-          remoteNode: appBarContext.selectedRemoteNode || 'local',
+          remoteNode,
         },
       },
     },
@@ -134,44 +156,58 @@ function SystemStatus() {
     setIsRefreshing(true);
     setRefreshes((count) => count + 1);
     try {
-      await Promise.all([
+      await Promise.allSettled([
         mutateResource(),
         mutateScheduler(),
         mutateCoordinator(),
         workersList.mutate(),
         mutateTunnel(),
       ]);
-      setLastUpdateTime(new Date());
     } finally {
       setIsRefreshing(false);
     }
   };
 
-  // Update timestamp when data changes from auto-refresh
-  React.useEffect(() => {
-    if (resourceData) {
-      setLastUpdateTime(new Date());
-    }
-  }, [resourceData]);
-
+  // The local clock is not proof that the selected node sent new data.
+  const lastSample = Math.max(
+    0,
+    ...[
+      resourceData?.cpu,
+      resourceData?.memory,
+      resourceData?.disk,
+      resourceData?.load,
+    ].map(
+      (points) =>
+        points?.reduce(
+          (latest, point) =>
+            isValidSample(point) ? Math.max(latest, point.timestamp) : latest,
+          0
+        ) ?? 0
+    )
+  );
+  const workerAttention = workersList.available
+    ? (workersList.workers ?? []).filter((w) => w.healthStatus !== 'healthy')
+        .length
+    : 0;
+  // Worker errors (including a disabled coordinator) have their own guidance.
+  const refreshError =
+    schedulerError || coordinatorError || resourceError || tunnelError;
   return (
-    <div className="flex flex-col gap-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-            <I18nText text={'System Status'} />
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            <I18nText
-              text={'Monitor and manage Dagu services and system health'}
-            />
+    <div className="@container flex min-w-0 flex-col gap-3 pb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <Title className="text-[20px] leading-7">{ts('System Status')}</Title>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {ts('Monitor and manage Dagu services and system health')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PathsCard />
-          <SchedulerPauseControl />
+          <SchedulerPauseControl key={remoteNode} />
           <Button
+            variant="outline"
+            size="sm"
+            data-testid="monitor-live"
             onClick={() => setAutoRefresh(!autoRefresh)}
             aria-pressed={autoRefresh}
             aria-label={ts('Auto-refresh {state}', {
@@ -181,162 +217,272 @@ function SystemStatus() {
               state: ts(autoRefresh ? 'ON' : 'OFF'),
             })}
           >
-            <Activity
-              className={cn('h-4 w-4', autoRefresh && 'text-success')}
-            />
-            {autoRefresh ? (
-              <I18nText text={'Live'} />
-            ) : (
-              <I18nText text={'Paused'} />
-            )}
+            <Activity aria-hidden className="size-4" />
+            {ts(autoRefresh ? 'Auto-refresh on' : 'Auto-refresh off')}
           </Button>
           <I18nProps>
             <Button
-              size="icon"
+              variant="outline"
+              size="icon-sm"
               onClick={handleRefresh}
               disabled={isRefreshing}
+              aria-busy={isRefreshing}
               aria-label="Refresh system status"
               title="Refresh system status"
             >
-              <RefreshCw
-                className={cn('h-4 w-4', isRefreshing && 'animate-spin')}
-              />
+              {isRefreshing ? <Spinner /> : <RefreshCw aria-hidden />}
             </Button>
           </I18nProps>
         </div>
       </div>
 
-      {/* Services */}
-      <div className="flex flex-col gap-4">
-        {/* Scheduler Service */}
-        <I18nProps>
-          <ServiceCard
-            title="Scheduler Service"
-            instances={
-              schedulerData?.schedulers?.map((s: SchedulerInstance) => ({
-                instanceId: s.instanceId,
-                host: s.host,
-                status: s.status,
-                startedAt: s.startedAt,
-              })) || []
-            }
-            icon={<Calendar className="h-4 w-4" />}
-            isLoading={!schedulerData && !schedulerError}
-            error={errorText(schedulerError)}
-          />
-        </I18nProps>
-
-        {/* Coordinator Service */}
-        <I18nProps>
-          <ServiceCard
-            title="Coordinator Service"
-            instances={
-              coordinatorData?.coordinators?.map((c: CoordinatorInstance) => ({
-                instanceId: c.instanceId,
-                host: c.host,
-                port: c.port,
-                status: c.status,
-                startedAt: c.startedAt,
-                detail: c.h2cCallers?.length ? (
-                  <H2CCallers callers={c.h2cCallers} />
-                ) : undefined,
-              })) || []
-            }
-            icon={<Server className="h-4 w-4" />}
-            isLoading={!coordinatorData && !coordinatorError}
-            error={errorText(coordinatorError)}
-          />
-        </I18nProps>
-
-        {/* Tunnel Service */}
-        <TunnelStatusCard
-          data={tunnelData as TunnelStatusResponse}
-          isLoading={!tunnelData && !tunnelError}
-          error={errorText(tunnelError)}
-        />
-      </div>
-
-      {/* Workers Status */}
-      <h2 className="text-xl font-semibold mt-8 mb-4">
-        <I18nText text={'Workers'} />
-      </h2>
-      {/* Bounded so a long worker list scrolls inside the card. */}
-      <div
-        className="card-obsidian flex max-h-[60vh] flex-col overflow-hidden"
-        style={{ minHeight: '200px' }}
-      >
-        <WorkerActionsHost
-          workers={workersList.workers || []}
-          available={workersList.available}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <nav
+          aria-label={ts('System status sections')}
+          className="flex min-w-0 flex-wrap gap-1 rounded-lg border bg-muted/50 p-1 max-sm:grid max-sm:w-full max-sm:grid-cols-2"
         >
-          <WorkersSummary
-            workers={workersList.workers || []}
-            isLoading={workersList.isLoading}
-            errors={workersList.errors}
-          />
-        </WorkerActionsHost>
+          {views.map(([id, label]) => (
+            <Button
+              key={id}
+              variant="ghost"
+              size="sm"
+              data-testid={'system-section-' + id}
+              aria-pressed={view === id}
+              onClick={() =>
+                changeParam('section', id === 'overview' ? '' : id)
+              }
+              className="h-auto min-h-8 min-w-0 gap-1.5 whitespace-normal rounded-md px-3 py-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+            >
+              {ts(label)}
+              {id === 'workers' && workerAttention > 0 && (
+                <span className="inline-flex items-center gap-1 rounded border border-current/25 px-1 text-[11px] tabular-nums">
+                  <TriangleAlert aria-hidden className="size-3" />
+                  <span aria-hidden>{workerAttention}</span>
+                  <span className="sr-only">
+                    {ts('Workers needing attention · {count}', {
+                      count: workerAttention,
+                    })}
+                  </span>
+                </span>
+              )}
+            </Button>
+          ))}
+        </nav>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <Server aria-hidden className="size-3.5 shrink-0" />
+          {ts('Monitoring node')}
+          <bdi
+            className="min-w-0 truncate font-mono text-foreground"
+            title={remoteNode}
+          >
+            {remoteNode}
+          </bdi>
+        </span>
       </div>
-      <WorkerInvites
-        workers={inviteBaseline(workersList)}
-        live={autoRefresh}
-        refreshes={refreshes}
-      />
-
-      {/* Resource Usage */}
-      <h2 className="text-xl font-semibold mt-8 mb-4">
-        <I18nText text={'Resource Usage'} />
-      </h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <I18nProps>
-          <ResourceChart
-            title="CPU Usage"
-            data={resourceData?.cpu}
-            color="#73BF69"
-            isLoading={!resourceData && !resourceError}
-            error={errorText(resourceError)}
-          />
-        </I18nProps>
-        <I18nProps>
-          <ResourceChart
-            title="Memory Usage"
-            data={resourceData?.memory}
-            color="#73BF69"
-            isLoading={!resourceData && !resourceError}
-            error={errorText(resourceError)}
-            totalBytes={resourceData?.memoryTotalBytes}
-            usedBytes={resourceData?.memoryUsedBytes}
-          />
-        </I18nProps>
-        <I18nProps>
-          <ResourceChart
-            title="Disk Usage"
-            data={resourceData?.disk}
-            color="#73BF69"
-            isLoading={!resourceData && !resourceError}
-            error={errorText(resourceError)}
-            totalBytes={resourceData?.diskTotalBytes}
-            usedBytes={resourceData?.diskUsedBytes}
-          />
-        </I18nProps>
-        <I18nProps>
-          <ResourceChart
-            title="Load average"
-            data={resourceData?.load}
-            color="#73BF69"
-            unit=""
-            isLoading={!resourceData && !resourceError}
-            error={errorText(resourceError)}
-          />
-        </I18nProps>
-      </div>
-
-      {/* Footer */}
-      <div className="text-xs text-muted-foreground text-center space-y-1 mb-4">
-        <div>
-          <I18nText text={'Last updated:'} />{' '}
-          {lastUpdateTime.toLocaleTimeString()}
-          {autoRefresh && <I18nText text={' • Refreshing every 5 seconds'} />}
+      {!!refreshError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
+        >
+          <TriangleAlert aria-hidden className="size-4 shrink-0 text-error" />
+          <span className="min-w-0 flex-1">
+            {ts('Some status data could not be refreshed.')}
+          </span>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={isRefreshing}
+            onClick={handleRefresh}
+          >
+            {ts('Retry')}
+          </Button>
         </div>
+      )}
+      {(view === 'overview' || view === 'services') && (
+        <section
+          aria-label={ts('Services')}
+          className="grid min-w-0 grid-cols-1 gap-3 @3xl:grid-cols-3"
+        >
+          {/* Scheduler Service */}
+          <I18nProps>
+            <ServiceCard
+              title="Scheduler Service"
+              instances={
+                schedulerData?.schedulers?.map((s: SchedulerInstance) => ({
+                  instanceId: s.instanceId,
+                  host: s.host,
+                  status: s.status,
+                  startedAt: s.startedAt,
+                })) || []
+              }
+              icon={<Calendar className="h-4 w-4" />}
+              isLoading={!schedulerData && !schedulerError}
+              error={errorText(schedulerError)}
+            />
+          </I18nProps>
+
+          {/* Coordinator Service */}
+          <I18nProps>
+            <ServiceCard
+              title="Coordinator Service"
+              instances={
+                coordinatorData?.coordinators?.map(
+                  (c: CoordinatorInstance) => ({
+                    instanceId: c.instanceId,
+                    host: c.host,
+                    port: c.port,
+                    status: c.status,
+                    startedAt: c.startedAt,
+                    detail: c.h2cCallers?.length ? (
+                      <H2CCallers callers={c.h2cCallers} />
+                    ) : undefined,
+                  })
+                ) || []
+              }
+              icon={<Server className="h-4 w-4" />}
+              isLoading={!coordinatorData && !coordinatorError}
+              error={errorText(coordinatorError)}
+            />
+          </I18nProps>
+
+          {/* Tunnel Service */}
+          <TunnelStatusCard
+            data={tunnelData as TunnelStatusResponse}
+            isLoading={!tunnelData && !tunnelError}
+            error={errorText(tunnelError)}
+          />
+        </section>
+      )}
+
+      {(view === 'overview' || view === 'resources') && (
+        <section className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-base font-semibold">
+                {ts('Resource Usage')}
+              </h2>
+              <div
+                role="group"
+                aria-label={ts('Resource history range')}
+                className="inline-flex flex-wrap gap-1 rounded-md border bg-card p-0.5"
+              >
+                {windows.map(([id, label]) => (
+                  <Button
+                    key={id}
+                    data-testid={'resource-window-' + id}
+                    size="xs"
+                    variant="ghost"
+                    aria-pressed={duration === id}
+                    onClick={() =>
+                      changeParam('duration', id === '1h' ? '' : id)
+                    }
+                    className="h-auto min-h-7 px-2 py-1 text-xs text-muted-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+                  >
+                    {ts(label)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+              {!resourceError && lastSample > 0 && (
+                <span>
+                  {ts('Last sample at {time}', {
+                    time: new Date(lastSample * 1000).toLocaleTimeString(
+                      locale
+                    ),
+                  })}
+                </span>
+              )}
+              <span>
+                {ts(
+                  autoRefresh
+                    ? 'Auto-refresh every 5 seconds'
+                    : 'Auto-refresh paused'
+                )}
+              </span>
+            </div>
+          </div>
+          <div
+            className={cn(
+              'grid min-w-0 grid-cols-1 gap-3 @md:grid-cols-2',
+              view === 'overview' && '@5xl:grid-cols-4'
+            )}
+          >
+            <I18nProps>
+              <ResourceChart
+                title="CPU Usage"
+                data={resourceData?.cpu}
+                isLoading={!resourceData && !resourceError}
+                error={errorText(resourceError)}
+              />
+            </I18nProps>
+            <I18nProps>
+              <ResourceChart
+                title="Memory Usage"
+                data={resourceData?.memory}
+                isLoading={!resourceData && !resourceError}
+                error={errorText(resourceError)}
+                totalBytes={resourceData?.memoryTotalBytes}
+                usedBytes={resourceData?.memoryUsedBytes}
+              />
+            </I18nProps>
+            <I18nProps>
+              <ResourceChart
+                title="Disk Usage"
+                data={resourceData?.disk}
+                isLoading={!resourceData && !resourceError}
+                error={errorText(resourceError)}
+                totalBytes={resourceData?.diskTotalBytes}
+                usedBytes={resourceData?.diskUsedBytes}
+              />
+            </I18nProps>
+            <I18nProps>
+              <ResourceChart
+                title="Load average"
+                data={resourceData?.load}
+                unit=""
+                isLoading={!resourceData && !resourceError}
+                error={errorText(resourceError)}
+              />
+            </I18nProps>
+          </div>
+        </section>
+      )}
+      <section
+        key={remoteNode}
+        className={cn(
+          'min-w-0 space-y-2',
+          view !== 'overview' && view !== 'workers' && 'hidden'
+        )}
+      >
+        <h2 className="text-base font-semibold">
+          <I18nText text={'Workers'} />
+        </h2>
+        {/* Bounded so a long worker list scrolls inside the card. */}
+        <div
+          className={cn(
+            'flex min-h-32 flex-col overflow-hidden rounded-lg border border-border bg-card',
+            view === 'workers' ? 'max-h-[80vh]' : 'max-h-[60vh]'
+          )}
+        >
+          <WorkerActionsHost
+            workers={workersList.workers || []}
+            available={workersList.available}
+          >
+            <WorkersSummary
+              workers={workersList.workers || []}
+              isLoading={workersList.isLoading}
+              errors={workersList.errors}
+            />
+          </WorkerActionsHost>
+        </div>
+        <WorkerInvites
+          workers={inviteBaseline(workersList)}
+          live={autoRefresh}
+          refreshes={refreshes}
+        />
+      </section>
+      <div className="text-xs text-muted-foreground text-right">
         <div>
           <I18nText text={'Dagu v'} />
           {config.version}

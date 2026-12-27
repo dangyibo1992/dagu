@@ -13,7 +13,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  NamespaceState,
+  ProjectState,
   UserRole,
   ViewSpecType,
   ViewWorkspaceScope,
@@ -21,9 +21,9 @@ import {
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { mainListItems as MainListItems } from '../menu';
@@ -149,7 +149,7 @@ function renderMenu(
   appBarOverride: Partial<React.ContextType<typeof AppBarContext>> = {},
   isOpen = true,
   hideHeader = false,
-  namespaceState?: NamespaceContextValue
+  projectState?: ProjectContextValue
 ): void {
   render(
     <UserPreferencesProvider>
@@ -173,10 +173,10 @@ function renderMenu(
                 ...appBarOverride,
               }}
             >
-              {namespaceState ? (
-                <NamespaceContext.Provider value={namespaceState}>
+              {projectState ? (
+                <ProjectContext.Provider value={projectState}>
                   <MainListItems isOpen={isOpen} hideHeader={hideHeader} />
-                </NamespaceContext.Provider>
+                </ProjectContext.Provider>
               ) : (
                 <MainListItems isOpen={isOpen} hideHeader={hideHeader} />
               )}
@@ -282,28 +282,28 @@ describe('sidebar menu', () => {
     );
   });
 
-  // An admin always has the picker, so the single namespace is a non-admin's.
+  // An admin always has the picker, so the single project is a non-admin's.
   it.each([
     { names: ['default', 'ops'], admin: true },
     { names: ['default'], admin: false },
   ])(
-    'renders the namespace picker independently of remote nodes for $names',
+    'renders the project picker independently of remote nodes for $names',
     async ({ names, admin }) => {
       useIsAdminMock.mockReturnValue(admin);
-      const selectNamespace = vi.fn();
+      const selectProject = vi.fn();
       renderMenu('/cockpit', {}, { remoteNodes: [] }, true, false, {
         enabled: true,
-        namespace: 'default',
-        namespaces: names.map((name) => ({
+        project: 'default',
+        projects: names.map((name) => ({
           name,
           displayName: name,
           createdAt: '2026-01-01T00:00:00Z',
-          state: NamespaceState.active,
+          state: ProjectState.active,
           role: UserRole.admin,
         })),
         loaded: true,
         error: null,
-        selectNamespace,
+        selectProject,
         refresh: vi.fn(),
       });
       expect(
@@ -311,14 +311,14 @@ describe('sidebar menu', () => {
       ).not.toBeInTheDocument();
       if (names.length === 1) {
         expect(
-          screen.queryByRole('combobox', { name: 'Namespace' })
+          screen.queryByRole('combobox', { name: 'Project' })
         ).not.toBeInTheDocument();
         return;
       }
       const user = userEvent.setup();
-      await user.click(screen.getByRole('combobox', { name: 'Namespace' }));
+      await user.click(screen.getByRole('combobox', { name: 'Project' }));
       await user.click(screen.getByRole('option', { name: 'ops' }));
-      expect(selectNamespace).toHaveBeenCalledWith('ops');
+      expect(selectProject).toHaveBeenCalledWith('ops');
     }
   );
 
@@ -377,6 +377,32 @@ describe('sidebar menu', () => {
     );
   });
 
+  it('keeps navigation groups accessible on the icon rail and truncates long labels only visually', () => {
+    const version = '0.0.0-local-development-build-with-long-reference';
+    const workspace = 'workspace-with-a-very-long-name';
+    const options = {
+      workspaceSelection: { kind: WorkspaceKind.workspace, workspace } as const,
+    };
+    renderMenu('/dags', { version }, options);
+    expect(screen.getByTitle(`v${version}`)).toHaveTextContent(version);
+    expect(screen.getByRole('combobox', { name: 'Workspace' })).toHaveAttribute(
+      'title',
+      workspace
+    );
+    expect(screen.queryByRole('group', { name: 'Pinned' })).toBeNull();
+    cleanup();
+    renderMenu('/dags', { version }, options, false);
+    expect(screen.queryByTitle(`v${version}`)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Expand sidebar' })
+    ).toHaveAttribute('aria-expanded', 'false');
+    const workbench = screen.getByRole('group', { name: 'Workbench' });
+    expect(
+      within(workbench).getByRole('link', { name: 'Workflows' })
+    ).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByText('Workbench')).toBeNull();
+  });
+
   function toggleGroup(name: string) {
     fireEvent.click(screen.getByRole('button', { name }));
   }
@@ -401,6 +427,7 @@ describe('sidebar menu', () => {
       ['Workflows', '/dags'],
       ['Executions', '/dag-runs'],
       ['Queues', '/queues'],
+      ['Approvals', '/approvals'],
       ['Administration', '/administration'],
     ]);
     for (const name of ['Resources', 'Monitor', 'Configure']) {
@@ -516,6 +543,7 @@ describe('sidebar menu', () => {
     ).getByRole('link', { name: 'Integrations, needing reconnect: 2' });
     // The link opens a workspace that holds one of the connections.
     expect(link).toHaveAttribute('href', '/connections?workspace=dev');
+    expect(within(link).getByText('2')).toBeVisible();
     expect(link).toHaveAttribute('title', 'Connections needing reconnect: 2');
   });
 
@@ -534,6 +562,7 @@ describe('sidebar menu', () => {
       name: 'Integrations, needing reconnect: 1, sign-in ending within two days or ended: 3',
     });
     expect(link).toHaveAttribute('href', '/connections?workspace=ops');
+    expect(within(link).getByText('4')).toBeVisible();
     expect(link).toHaveAttribute(
       'title',
       'Connections needing reconnect: 1\nConnections whose sign-in ends within two days or has ended: 3'
@@ -641,7 +670,7 @@ describe('sidebar menu', () => {
     ).not.toBeInTheDocument();
   });
 
-  // A manager of a namespace manages the API keys limited to the namespaces
+  // A manager of a project manages the API keys limited to the projects
   // they manage, without the admin-only Administration page.
   it.each([
     { canManage: true, shown: true },

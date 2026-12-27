@@ -20,6 +20,7 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	executorpkg "github.com/dagucloud/dagu/v2/internal/runtime/executor"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -156,6 +157,212 @@ func writeProcessLikeOutput(ctx context.Context, w io.Writer, processes, bytesPe
 		}
 	}
 	return nil
+}
+
+func TestStepProgressStreams(t *testing.T) {
+	const start = `::dagu::{"event":"phase_start","name":"setup"}`
+	const update = `::dagu::{"event":"progress","current":26,"total":40,"message":"s3cr\u0033t"}`
+	const end = `::dagu::{"event":"phase_end","name":"setup","status":"failed"}`
+	live := make(chan struct{}, 1)
+	executorType := registerOutputTestExecutor(t, func(ctx context.Context, e *outputTestExecutor) error {
+		// The merged file interleaves streams. Only stdout contains this
+		// complete start event; stderr reports the update and the tail.
+		_, _ = io.WriteString(e.stdout, start[:5])
+		_, _ = io.WriteString(e.stderr, "note s3cr3t\n")
+		_, _ = io.WriteString(e.stdout, start[5:]+"\r\n")
+		_, _ = io.WriteString(e.stderr, update+"\n")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-live:
+		}
+		_, err := io.WriteString(e.stderr, end)
+		return err
+	})
+	step := ir.Step{
+		Name: "install", Progress: true, LogOutput: ir.LogOutputMerged, Output: "RESULT",
+		ExecutorConfig: ir.ExecutorConfig{Type: executorType},
+	}
+	node := NewNode(step, NodeState{Status: ir.NodeRunning})
+	ctx, cancel := context.WithTimeout(t.Context(), outputCommandTimeout())
+	defer cancel()
+	ctx = NewContext(ctx, &ir.DAG{Name: "test"}, "run", "test.log", runctx.WithSecrets([]string{"TOKEN=s3cr3t"}))
+	require.NoError(t, node.Prepare(ctx, t.TempDir(), "run"))
+	t.Cleanup(func() { require.NoError(t, node.Teardown()) })
+	path := node.GetStdout()
+	require.Equal(t, path, node.GetStderr())
+	err := NewStepExecutor().ExecuteWithProgress(ctx, node, nil, func() {
+		h, err := stepprogress.Read(path, 0)
+		if err == nil && len(h.Phases) == 1 && h.Phases[0].Status == "running" && h.Phases[0].Current != nil {
+			select {
+			case live <- struct{}{}:
+			default:
+			}
+		}
+	})
+	require.NoError(t, err)
+	require.Equal(t, 0, node.State().ExitCode, "a failed phase cannot fail a command")
+	require.Equal(t, start, requireNodeOutputVariable(t, node, "RESULT"))
+	log, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, start[:5]+"note *******\n"+start[5:]+"\r\n"+update+"\n"+end, string(log))
+	h, err := stepprogress.Read(path, 0)
+	require.NoError(t, err)
+	require.Len(t, h.Phases, 1)
+	phase := h.Phases[0]
+	require.Equal(t, "failed", phase.Status)
+	require.Equal(t, "*******", phase.Message)
+	require.Equal(t, int64(26), *phase.Current)
+	require.Equal(t, int64(40), *phase.Total)
+}
+
+func TestStepProgressQuotedSecrets(t *testing.T) {
+	// A quoted parameter can appear in both a phase name and a message.
+	// The log sees JSON escapes, the tracker sees the decoded fields.
+	const line = `::dagu::{"event":"phase_start","name":"job s\\\"key\\x5c","message":"PW=\"s\\\"key\\x5c\""}`
+	executorType := registerOutputTestExecutor(t, func(_ context.Context, e *outputTestExecutor) error {
+		for i := range len(line) {
+			if _, err := io.WriteString(e.stdout, line[i:i+1]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	node := NewNode(ir.Step{
+		Name: "job", Progress: true, ExecutorConfig: ir.ExecutorConfig{Type: executorType},
+	}, NodeState{Status: ir.NodeRunning})
+	ctx := NewContext(t.Context(), &ir.DAG{Name: "test"}, "run", "test.log", runctx.WithSecrets([]string{`PW=s"key\`}))
+	require.NoError(t, node.Prepare(ctx, t.TempDir(), "run"))
+	path := node.GetStdout()
+	require.NoError(t, executeNodeWithTimeout(t, node, ctx))
+	log, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, `::dagu::{"event":"phase_start","name":"job *******","message":"PW=\"*******\""}`, string(log))
+	h, err := stepprogress.Read(path, 0)
+	require.NoError(t, err)
+	require.Len(t, h.Phases, 1)
+	assert.Equal(t, "job *******", h.Phases[0].Name)
+	assert.Equal(t, `PW="*******"`, h.Phases[0].Message)
+}
+
+func TestStepProgressOff(t *testing.T) {
+	const event = `::dagu::{"event":"phase_start","name":"plain"}`
+	executorType := registerOutputTestExecutor(t, func(_ context.Context, e *outputTestExecutor) error {
+		_, err := io.WriteString(e.stdout, event)
+		return err
+	})
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("remote=%t", remote), func(t *testing.T) {
+			step := ir.Step{
+				Name: "job", Progress: remote, Output: "RESULT",
+				ExecutorConfig: ir.ExecutorConfig{Type: executorType},
+			}
+			node := NewNode(step, NodeState{})
+			var opts []ContextOption
+			if remote {
+				opts = append(opts, WithLogWriterFactory(newMockLogWriterFactory()))
+			}
+			ctx := NewContext(t.Context(), &ir.DAG{Name: "test"}, "run", "test.log", opts...)
+			require.NoError(t, node.Prepare(ctx, t.TempDir(), "run"))
+			require.NoError(t, executeNodeWithTimeout(t, node, ctx))
+			require.Equal(t, event, requireNodeOutputVariable(t, node, "RESULT"))
+			_, err := stepprogress.Read(node.GetStdout(), 0)
+			require.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+}
+
+func TestStepProgressAttemptScope(t *testing.T) {
+	const event = `::dagu::{"event":"phase_start","name":"install"}`
+	executions := 0
+	executorType := registerOutputTestExecutor(t, func(_ context.Context, e *outputTestExecutor) error {
+		executions++
+		if executions == 2 {
+			return nil // An inline retry with no events must still clear the view.
+		}
+		_, err := io.WriteString(e.stdout, event)
+		return err
+	})
+	step := ir.Step{Name: "job", Progress: true, ExecutorConfig: ir.ExecutorConfig{Type: executorType}}
+	// Manual retries can keep the previous retry budget and repeat index.
+	node := NewNode(step, NodeState{Status: ir.NodeRunning, RetryCount: 3, DoneCount: 5})
+	ctx := NewContext(t.Context(), &ir.DAG{Name: "test"}, "run", "test.log")
+	require.NoError(t, node.Prepare(ctx, t.TempDir(), "run"))
+	t.Cleanup(func() { require.NoError(t, node.Teardown()) })
+	require.NoError(t, node.Execute(ctx))
+	firstPath := node.GetStdout()
+	first, err := stepprogress.Read(firstPath, 0)
+	require.NoError(t, err)
+	require.Equal(t, 1, first.Attempt)
+
+	node.IncRetryCount()
+	node.resetForAttempt(step)
+	var resets atomic.Int32
+	require.NoError(t, NewStepExecutor().ExecuteWithProgress(ctx, node, nil, func() {
+		resets.Add(1)
+	}))
+	require.Equal(t, int32(1), resets.Load())
+	retry, err := stepprogress.Read(firstPath, 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, retry.Attempt)
+	require.Empty(t, retry.Phases)
+	require.NoError(t, node.Teardown())
+
+	node.resetForAttempt(step)
+	require.NoError(t, node.Prepare(ctx, t.TempDir(), "run"))
+	require.NoError(t, node.Execute(ctx))
+	require.NotEqual(t, firstPath, node.GetStdout())
+	fresh, err := stepprogress.Read(node.GetStdout(), 0)
+	require.NoError(t, err)
+	require.Equal(t, 1, fresh.Attempt)
+	require.Len(t, fresh.Phases, 1)
+}
+
+func TestStepProgressTermination(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		exitCode     int
+	}{
+		{"cancel", "canceled", 1},
+		{"timeout", "interrupted", 124},
+		{"fail_on", "interrupted", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			executorType := registerOutputTestExecutor(t, func(ctx context.Context, e *outputTestExecutor) error {
+				_, _ = io.WriteString(e.stdout, `::dagu::{"event":"phase_start","name":"unfinished"}`)
+				switch tc.name {
+				case "cancel":
+					cancel()
+				case "timeout":
+					<-ctx.Done()
+				}
+				return ctx.Err()
+			})
+			step := ir.Step{
+				Name: "job", Progress: true,
+				ExecutorConfig: ir.ExecutorConfig{Type: executorType},
+			}
+			if tc.name == "timeout" {
+				step.Timeout = 250 * time.Millisecond
+			}
+			if tc.name == "fail_on" {
+				step.FailOn.Output = []string{"unfinished"}
+			}
+			node := NewNode(step, NodeState{Status: ir.NodeRunning})
+			ctx = NewContext(ctx, &ir.DAG{Name: "test"}, "run", "test.log")
+			require.NoError(t, node.Prepare(ctx, t.TempDir(), "run"))
+			t.Cleanup(func() { require.NoError(t, node.Teardown()) })
+			require.Error(t, node.Execute(ctx))
+			require.Equal(t, tc.exitCode, node.State().ExitCode)
+			h, err := stepprogress.Read(node.GetStdout(), 0)
+			require.NoError(t, err)
+			require.Len(t, h.Phases, 1)
+			require.Equal(t, tc.status, h.Phases[0].Status)
+			require.NotNil(t, h.Phases[0].FinishedAt)
+		})
+	}
 }
 
 func TestNode_LargeOutput(t *testing.T) {

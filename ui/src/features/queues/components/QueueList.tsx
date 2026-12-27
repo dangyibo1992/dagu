@@ -5,19 +5,41 @@ import { Layers } from 'lucide-react';
 import { EmptyState } from '@/components/PageStates';
 import React from 'react';
 import { QueueType, type components } from '../../../api/v1/schema';
-import QueueCard from './QueueCard';
+import QueueCard, { queueLoad } from './QueueCard';
 import { idleServiceDAGQueue, ownsQueue } from '../lib/serviceDAGQueue';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
 
+export type QueueOrder = 'name' | 'backlog' | 'load';
+type Queue = components['schemas']['Queue'];
+
+function comparator(order: QueueOrder) {
+  return (a: Queue, b: Queue) => {
+    // Sort by the reported count (a lower bound when capped). Keep ties stable.
+    const diff =
+      order === 'backlog'
+        ? b.queuedCount - a.queuedCount
+        : order === 'load'
+          ? (queueLoad(b) ?? -1) - (queueLoad(a) ?? -1)
+          : 0;
+    return diff || a.name.localeCompare(b.name);
+  };
+}
+
 interface QueueListProps {
+  order?: QueueOrder;
   queues: components['schemas']['Queue'][];
   isLoading?: boolean;
   /** Service DAGs; a queue that one owns is shown as that service DAG. */
   serviceDAGs?: components['schemas']['ServiceDAG'][];
 }
 
-function QueueList({ queues, isLoading, serviceDAGs = [] }: QueueListProps) {
+function QueueList({
+  queues,
+  isLoading,
+  serviceDAGs = [],
+  order = 'name',
+}: QueueListProps) {
   const { ts } = useI18n();
   const queueOwners = serviceDAGs.filter(ownsQueue);
   const serviceDAGByQueue = new Map(queueOwners.map((dag) => [dag.name, dag]));
@@ -26,7 +48,9 @@ function QueueList({ queues, isLoading, serviceDAGs = [] }: QueueListProps) {
       <div className="flex h-32 items-center justify-center">
         <div className="space-y-2 text-center">
           <Layers className="mx-auto h-8 w-8 animate-pulse text-muted-foreground" />
-          <p className="text-sm text-muted-foreground"><I18nText text={"Loading queues..."} /></p>
+          <p className="text-sm text-muted-foreground">
+            <I18nText text={'Loading queues...'} />
+          </p>
         </div>
       </div>
     );
@@ -55,13 +79,20 @@ function QueueList({ queues, isLoading, serviceDAGs = [] }: QueueListProps) {
   // The server lists a DAG queue only while a run is alive or waiting, so a
   // service DAG between two runs has no queue in the list. Its card stays,
   // drawn as an idle queue, unless a global queue of the same name is its queue.
-  const serviceDAGQueues = queueOwners.flatMap((dag) => {
-    const own = queues.find((queue) => queue.name === dag.name);
-    if (!own) return [idleServiceDAGQueue(dag.name)];
-    return own.type === QueueType.dag_based ? [own] : [];
-  });
-  const otherQueues = queues.filter((queue) => !serviceDAGOf(queue));
-  const grid = 'grid gap-3 md:grid-cols-2 2xl:grid-cols-3';
+  const byName = new Map(queues.map((q) => [q.name, q]));
+  const compare = comparator(order);
+  const serviceDAGQueues = queueOwners
+    .flatMap((dag) => {
+      const own = byName.get(dag.name);
+      if (!own) return [idleServiceDAGQueue(dag.name)];
+      return own.type === QueueType.dag_based ? [own] : [];
+    })
+    .sort(compare);
+  const otherQueues = queues
+    .filter((queue) => !serviceDAGOf(queue))
+    .sort(compare);
+  const grid =
+    'grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3';
 
   return (
     <div className="space-y-6">

@@ -16,8 +16,8 @@ const freshSteps: GettingStartedStep[] = [
   { id: 'run', done: false, exampleFile: 'example-06-retry-on-failure' },
   { id: 'create', done: false },
   { id: 'schedule', done: false },
-  { id: 'alert', done: false, canConnect: true, canAddChannel: true },
-  { id: 'ai', done: false, canUseCloud: true, canCreateKey: true },
+  { id: 'alert', done: false },
+  { id: 'ai', done: false },
 ];
 
 function renderChecklist(
@@ -46,11 +46,10 @@ function renderChecklist(
   return { onDismiss, onConnectAgent };
 }
 
-// An option card as shown: name, price, what it does, action, and the page
+// An option card as shown: name, what it does, action, and the page
 // its link opens, or null for a button.
 type ShownOption = [
   name: string,
-  price: string,
   detail: string,
   action: string,
   href: string | null,
@@ -103,23 +102,12 @@ describe('GettingStartedChecklist', () => {
     );
   });
 
-  // Each option keeps what it does and what it costs beside its action, so
-  // the two are told apart without reading line order. Dagu Cloud's option
-  // comes first in every step.
   it.each<[string, ShownOption[]]>([
     [
       'Get alerted when something fails',
       [
         [
-          'Dagu Cloud',
-          'Free for one server',
-          'from outside',
-          'Connect to Dagu Cloud',
-          '/settings#monitoring',
-        ],
-        [
           'Notification channel',
-          'Free',
           'This server posts failures',
           'Add channel',
           '/notification-channels',
@@ -128,24 +116,9 @@ describe('GettingStartedChecklist', () => {
     ],
     [
       'Connect an AI agent',
-      [
-        [
-          'Remote MCP',
-          'Paid plan or trial',
-          'No open port or public IP',
-          'Set up remote MCP',
-          '/settings#remote-access',
-        ],
-        [
-          'Local MCP',
-          'Free',
-          'with a key of their own',
-          'Connect an agent',
-          null,
-        ],
-      ],
+      [['Local MCP', 'with a key of their own', 'Connect an agent', null]],
     ],
-  ])('offers the options of %s, Dagu Cloud first', (title, options) => {
+  ])('offers local setup for %s without a trial', (title, options) => {
     renderChecklist();
 
     const panel = pick(title);
@@ -154,9 +127,9 @@ describe('GettingStartedChecklist', () => {
         .getAllByRole('heading', { level: 4 })
         .map((heading) => heading.textContent)
     ).toEqual(options.map(([name]) => name));
-    for (const [name, price, detail, action, href] of options) {
+    for (const [name, detail, action, href] of options) {
       const option = within(panel).getByRole('group', { name });
-      expect(option).toHaveTextContent(price);
+      expect(panel).not.toHaveTextContent(/trial|Dagu Cloud|paid plan/i);
       expect(option).toHaveTextContent(detail);
       if (href === null) {
         expect(
@@ -181,13 +154,11 @@ describe('GettingStartedChecklist', () => {
       })
     );
 
-    expect(onConnectAgent).toHaveBeenCalledWith(true);
+    expect(onConnectAgent).toHaveBeenCalledTimes(1);
   });
 
   it('offers only the options the user may take', () => {
-    renderChecklist([
-      { id: 'alert', done: false, canConnect: false, canAddChannel: true },
-    ]);
+    renderChecklist([{ id: 'alert', done: false }]);
 
     const panel = screen.getByRole('region', {
       name: 'Get alerted when something fails',

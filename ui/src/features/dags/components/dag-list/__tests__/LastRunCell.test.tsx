@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { render, screen } from '@testing-library/react';
+import userEvent from '@/test/userEvent';
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServiceDAGState, Status } from '@/api/v1/schema';
@@ -35,6 +36,43 @@ function ago(ms: number): string {
 }
 
 describe('LastRunCell', () => {
+  it('shows duration and opens the exact run with keyboard access to the tooltip', async () => {
+    const user = userEvent.setup();
+    const openRun = vi.fn();
+    const workflow = {
+      dag: { name: 'alpha' },
+      fileName: 'source.yaml',
+      latestDAGRun: {
+        dagRunId: 'failed-42',
+        status: Status.Failed,
+        startedAt: '2026-01-01T00:00:00Z',
+        finishedAt: '2026-01-01T00:01:13Z',
+      },
+    } as never;
+    render(<LastRunCell dag={workflow} onOpenRun={openRun} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId('dag-last-run')).toHaveTextContent('Failed');
+    expect(screen.getByTestId('dag-last-run')).toHaveTextContent('1m 13s');
+    await user.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('failed-42');
+    await user.keyboard('{Enter}');
+    expect(openRun).toHaveBeenCalledWith(
+      'source.yaml',
+      'failed-42',
+      expect.anything()
+    );
+  });
+
+  it('does not count unfinished terminal or queued runs against the clock', () => {
+    render(<LastRunCell dag={dag(ago(12_000), Status.Failed)} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId('dag-last-run')).not.toHaveTextContent(
+      'Duration'
+    );
+  });
+
   it('reads the compact time of the workflow header, behind the status dot', () => {
     render(<LastRunCell dag={dag(ago(3 * 86_400_000))} />, {
       wrapper: Wrapper,

@@ -35,8 +35,7 @@ Examples:
 	dagu enqueue --run-id=run_id my_dag -- P1=foo P2=bar
 	dagu enqueue --name my_custom_name my_dag.yaml -- P1=foo P2=bar
 `,
-			Args:       cobra.MinimumNArgs(1),
-			SuggestFor: []string{"queue"},
+			Args: cobra.MinimumNArgs(1),
 		}, enqueueFlags, runEnqueue,
 	)
 }
@@ -164,8 +163,8 @@ func enqueueDAGRun(ctx *Context, dag *ir.DAG, dagRunID string, opts runOptions) 
 		QueueStore:              ctx.Persistence.QueueStore,
 		DAG:                     dag,
 		DAGRunID:                dagRunID,
-		LogBaseDir:              ctx.namespacePaths().LogDir,
-		ArtifactBaseDir:         ctx.namespacePaths().ArtifactDir,
+		LogBaseDir:              ctx.projectPaths().LogDir,
+		ArtifactBaseDir:         ctx.projectPaths().ArtifactDir,
 		TriggerType:             opts.triggerType,
 		TriggerActor:            opts.triggerActor,
 		ScheduleTime:            opts.scheduleTime,

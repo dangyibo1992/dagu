@@ -33,7 +33,7 @@ import { LIBRARY_PATH } from '../paths';
 
 /**
  * Shows one library DAG to every user. Admins edit and save it; a save
- * changes it for every namespace.
+ * changes it for every project.
  */
 export default function LibraryDAGPage(): React.ReactElement {
   const { fileName = '' } = useParams();
@@ -74,7 +74,7 @@ function LibraryDAG({ fileName }: { fileName: string }): React.ReactElement {
   const [saving, setSaving] = React.useState(false);
 
   // Unsaved edits stay in browser storage and are offered back on the next
-  // visit. Their key is apart from that of a namespace's DAG of the same name.
+  // visit. Their key is apart from that of a project's DAG of the same name.
   const { draft, discard: discardDraft } = useDraftRecovery({
     storageKey: `dagu:library-draft:${remoteNode}:${fileName}`,
     serverText: data?.spec,
@@ -238,7 +238,7 @@ function LibraryDAG({ fileName }: { fileName: string }): React.ReactElement {
               {isAdmin
                 ? ts('Read-only: this server does not allow changing DAGs.')
                 : ts(
-                    'Read-only: every namespace shares library DAGs, so only admins change them. To change this DAG for one namespace, create a DAG of the same name in that namespace.'
+                    'Read-only: every project shares library DAGs, so only admins change them. To change this DAG for one project, create a DAG of the same name in that project.'
                   )}
             </p>
           </div>
@@ -378,7 +378,7 @@ function LibraryDAG({ fileName }: { fileName: string }): React.ReactElement {
         )}
         {editable && (
           <p className="text-xs text-muted-foreground">
-            {ts('A save changes this DAG for every namespace that calls it.')}
+            {ts('A save changes this DAG for every project that calls it.')}
           </p>
         )}
       </div>

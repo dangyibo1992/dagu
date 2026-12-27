@@ -5,11 +5,14 @@ import {
   memo,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FocusEvent,
   type KeyboardEvent,
 } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatAbsoluteTime } from '@/lib/dagRunTiming';
@@ -20,23 +23,31 @@ import type { ApiDAGRunDetails } from '../contracts';
 import { sameContent } from '../data/sameContent';
 import type { OlderRuns } from '../data/useOlderRuns';
 import { isTestRun, runTime } from '../dock/runTimelineModel';
-import { entryFill, entryLabel } from './entryLook';
+import { HistorySearch } from './HistorySearch';
+import { entryDurationText, entryFill, entryLabel } from './entryLook';
 import { OlderRunsStatus, OlderRunsTrigger } from './OlderRuns';
-import type { StepGrid, StepGridRow, StepRunEntry } from './stepHistoryModel';
+import {
+  isFailedEntry,
+  type StepGrid,
+  type StepGridRow,
+  type StepRunEntry,
+} from './stepHistoryModel';
 
-// The width of a run column and of the step name column.
-const CELL_CLASS = 'flex h-6 w-4 shrink-0 items-center justify-center';
-// The width of a run column in px, as w-4 of CELL_CLASS draws it.
+// Columns expand only into available space. Once scrolling is necessary
+// each has the fixed minimum width used by the scroll anchor.
+const CELL_CLASS =
+  '@container/cell flex h-8 w-4 min-w-4 max-w-32 grow shrink-0 items-center justify-center gap-1';
+// Minimum width in px, as w-4 of CELL_CLASS draws it.
 const COLUMN_PX = 16;
 // A view this close to the right end follows the newest run.
 const END_SLACK_PX = 2;
 const NAME_CLASS =
-  'sticky left-0 z-[1] flex h-6 w-44 shrink-0 items-center gap-1 border-r border-border bg-card px-3';
+  'sticky left-0 z-[1] flex h-8 w-44 shrink-0 items-center gap-1 border-r border-border bg-card px-3';
 const FOCUS_CLASS =
   'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 // The band of the selected run's column; its header dot is ringed, as the
 // run timeline rings the selected bar.
-const SELECTED_CLASS = 'bg-primary/20';
+const SELECTED_CLASS = 'bg-foreground/10';
 // The row of the run headers, above the step rows, in the keyboard moves.
 const HEADER_ROW = -1;
 
@@ -135,7 +146,7 @@ const GridRow = memo(function GridRow({
       aria-rowindex={index + 2}
       data-step={row.step}
       onPointerEnter={() => onSpotlight(row.step)}
-      className="group/row flex min-w-max hover:bg-muted/60"
+      className="group/row flex min-w-max border-b border-border/50 hover:bg-muted/60"
     >
       <div
         role="rowheader"
@@ -181,6 +192,14 @@ const GridRow = memo(function GridRow({
             )}
           >
             <CellMark entry={entry} />
+            {cells.length <= 32 && entry.durationMs !== null && (
+              <span
+                aria-hidden
+                className="hidden max-w-[75%] truncate text-[11px] tabular-nums text-muted-foreground @[4.75rem]/cell:block"
+              >
+                {entryDurationText(entry)}
+              </span>
+            )}
           </span>
         );
       })}
@@ -254,7 +273,7 @@ export function StepsGridSkeleton({
  * Enter selects the run and the step of the cell, or the run of a header.
  */
 export function StepsGrid({
-  grid,
+  grid: all,
   runs,
   selectedId,
   onPick,
@@ -264,20 +283,60 @@ export function StepsGrid({
   older,
 }: StepsGridProps) {
   const { ts } = useI18n();
+  const [query, setQuery] = useState('');
+  const [onlyFailed, setOnlyFailed] = useState(false);
+  const term = query.trim().toLowerCase();
+  const failures = useMemo(
+    () => all.cells.map((cells) => cells.some(isFailedEntry)),
+    [all.cells]
+  );
+  const grid = useMemo(() => {
+    if (!term && !onlyFailed) return all;
+    const result: StepGrid = { rows: [], cells: [] };
+    all.rows.forEach((row, index) => {
+      if (onlyFailed && !failures[index]) return;
+      if (term && !row.step.toLowerCase().includes(term)) return;
+      result.rows.push(row);
+      result.cells.push(all.cells[index]!);
+    });
+    return result;
+  }, [all, failures, term, onlyFailed]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  // Label each run once for both the jump menu and column headers.
+  const labels = useMemo(
+    () =>
+      runs.map((run) => {
+        const id = shortRunId(run.dagRunId);
+        const facts = [
+          ts(runStatusText(run.status)),
+          isTestRun(run) ? ts('Test run') : null,
+          formatAbsoluteTime(runTime(run)),
+        ].filter(Boolean);
+        return {
+          header: [ts('Run {id}', { id }), ...facts].join(', '),
+          choice: [id, ...facts].join(' · '),
+        };
+      }),
+    [runs, ts]
+  );
   const selectedCol = runs.findIndex((run) => run.dagRunId === selectedId);
   const lastCol = runs.length - 1;
   // The focus names its run: a new run moves the columns under it.
-  const [focus, setFocus] = useState<{ row: number; runId: string } | null>(
-    null
-  );
+  const [focus, setFocus] = useState<{
+    step: string | null;
+    runId: string;
+  } | null>(null);
   const focusCol = focus
     ? runs.findIndex((run) => run.dagRunId === focus.runId)
     : -1;
+  const focusedRow =
+    focus?.step == null
+      ? HEADER_ROW
+      : grid.rows.findIndex((row) => row.step === focus.step);
   const tab =
-    focus && focus.row < grid.rows.length && focusCol >= 0
-      ? { row: focus.row, col: focusCol }
+    focus && (focus.step === null || focusedRow >= 0) && focusCol >= 0
+      ? { row: focusedRow, col: focusCol }
       : {
           // Without step rows, the run row holds the tab stop.
           row: grid.rows.length > 0 ? 0 : HEADER_ROW,
@@ -329,14 +388,14 @@ export function StepsGrid({
       const runId = columns[col]?.dagRunId;
       if (runId === undefined) return;
       if (row === HEADER_ROW) {
-        setFocus({ row, runId });
+        setFocus({ step: null, runId });
         if (kind === 'pick') live.current.onPickRun(runId);
         else live.current.onSpotlight(null);
         return;
       }
       const step = current.rows[row]?.step;
       if (step === undefined) return;
-      setFocus({ row, runId });
+      setFocus({ step, runId });
       if (kind === 'pick') live.current.onPick(runId, step);
       else live.current.onSpotlight(step);
     },
@@ -393,103 +452,173 @@ export function StepsGrid({
   };
 
   return (
-    <div
-      ref={scrollRef}
-      data-testid="ww-steps-grid"
-      onScroll={onScroll}
-      // The focused cell scrolls clear of the sticky name column and run row.
-      className="relative h-full min-h-0 scroll-pl-44 scroll-pt-6 overflow-auto"
-    >
-      {older && (
-        <OlderRunsTrigger
-          older={older}
-          root={scrollRef}
-          edge="left"
-          className="pointer-events-none absolute left-0 top-0 h-px w-px"
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1.5">
+        <HistorySearch
+          label={ts('Find a step')}
+          query={query}
+          onChange={setQuery}
+          onEnter={() => {
+            if (grid.rows[0]) onOpenStep(grid.rows[0].step);
+          }}
         />
-      )}
+        <Button
+          type="button"
+          size="xs"
+          variant={onlyFailed ? 'default' : 'outline'}
+          aria-pressed={onlyFailed}
+          data-testid="ww-history-failures"
+          onClick={() => setOnlyFailed((value) => !value)}
+        >
+          <AlertTriangle aria-hidden />
+          {ts('Steps with failures')}
+          <span className="tabular-nums">
+            {failures.filter(Boolean).length}
+          </span>
+        </Button>
+        <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <span className="shrink-0 tabular-nums">
+            {ts('Loaded runs')} {runs.length}
+          </span>
+          <select
+            aria-label={ts('Jump to run')}
+            data-testid="ww-history-jump"
+            value={selectedCol >= 0 ? selectedId! : ''}
+            className="h-7 min-w-0 max-w-64 truncate rounded-md border border-border bg-card px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onChange={(e) => {
+              const id = e.currentTarget.value;
+              const col = runs.findIndex((r) => r.dagRunId === id);
+              if (col < 0) return;
+              const header = gridRef.current?.querySelector<HTMLElement>(
+                `[data-cell="-1:${col}"]`
+              );
+              header?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+              setFocus({ step: null, runId: id });
+              onPickRun(id);
+            }}
+          >
+            <option disabled value="">
+              {ts('Jump to run')}
+            </option>
+            {runs
+              .map((run, col) => (
+                <option
+                  key={run.dagRunId}
+                  value={run.dagRunId}
+                  title={run.dagRunId}
+                >
+                  {labels[col]!.choice}
+                </option>
+              ))
+              .reverse()}
+          </select>
+        </div>
+      </div>
       <div
-        ref={gridRef}
-        role="grid"
-        aria-label={ts('Steps by run')}
-        aria-rowcount={grid.rows.length + 1}
-        aria-colcount={runs.length + 1}
-        onKeyDown={onKeyDown}
-        onBlur={onBlur}
-        onPointerLeave={() => onSpotlight(null)}
-        className="min-w-max pb-1"
+        ref={scrollRef}
+        data-testid="ww-steps-grid"
+        onScroll={onScroll}
+        // The focused cell scrolls clear of the sticky name column and run row.
+        className="relative flex-1 min-h-0 scroll-pl-44 scroll-pt-8 overflow-auto"
       >
+        {older && (
+          <OlderRunsTrigger
+            older={older}
+            root={scrollRef}
+            edge="left"
+            className="pointer-events-none absolute left-0 top-0 h-px w-px"
+          />
+        )}
         <div
-          role="row"
-          aria-rowindex={1}
-          onPointerEnter={() => onSpotlight(null)}
-          className="sticky top-0 z-[2] flex min-w-max border-b border-border bg-card"
+          ref={gridRef}
+          role="grid"
+          aria-label={ts('Steps by run')}
+          aria-rowcount={grid.rows.length + 1}
+          aria-colcount={runs.length + 1}
+          onKeyDown={onKeyDown}
+          onBlur={onBlur}
+          onPointerLeave={() => onSpotlight(null)}
+          className="min-w-max pb-1"
         >
           <div
-            role="columnheader"
-            className={cn(
-              NAME_CLASS,
-              'justify-between text-[11px] font-medium text-muted-foreground'
-            )}
+            role="row"
+            aria-rowindex={1}
+            onPointerEnter={() => onSpotlight(null)}
+            className="sticky top-0 z-[2] flex min-w-max border-b border-border bg-card"
           >
-            {ts('Step')}
-            {older && <OlderRunsStatus older={older} compact />}
-          </div>
-          {runs.map((run, col) => {
-            const label = [
-              ts('Run {id}', { id: shortRunId(run.dagRunId) }),
-              ts(runStatusText(run.status)),
-              isTestRun(run) ? ts('Test run') : null,
-              formatAbsoluteTime(runTime(run)),
-            ]
-              .filter(Boolean)
-              .join(', ');
-            return (
-              <div
-                key={run.dagRunId}
-                role="columnheader"
-                tabIndex={tab.row === HEADER_ROW && col === tab.col ? 0 : -1}
-                aria-label={label}
-                title={label}
-                aria-selected={col === selectedCol}
-                data-cell={`${HEADER_ROW}:${col}`}
-                data-testid={`ww-history-run-${run.dagRunId}`}
-                onFocus={() => onCell(HEADER_ROW, col, 'focus')}
-                onClick={() => onCell(HEADER_ROW, col, 'pick')}
-                className={cn(
-                  CELL_CLASS,
-                  FOCUS_CLASS,
-                  'hover:bg-muted',
-                  col === selectedCol && SELECTED_CLASS
-                )}
-              >
-                <StatusDot
-                  kind="run"
-                  status={run.status}
-                  decorative
+            <div
+              role="columnheader"
+              className={cn(
+                NAME_CLASS,
+                'justify-between text-[11px] font-medium text-muted-foreground'
+              )}
+            >
+              {ts('Step')}
+              {older && <OlderRunsStatus older={older} compact />}
+            </div>
+            {runs.map((run, col) => {
+              const label = labels[col]!.header;
+              return (
+                <div
+                  key={run.dagRunId}
+                  role="columnheader"
+                  tabIndex={tab.row === HEADER_ROW && col === tab.col ? 0 : -1}
+                  aria-label={label}
+                  title={label}
+                  aria-selected={col === selectedCol}
+                  data-cell={`${HEADER_ROW}:${col}`}
+                  data-testid={`ww-history-run-${run.dagRunId}`}
+                  onFocus={() => onCell(HEADER_ROW, col, 'focus')}
+                  onClick={() => onCell(HEADER_ROW, col, 'pick')}
                   className={cn(
-                    'motion-safe:animate-none',
-                    col === selectedCol &&
-                      'ring-2 ring-primary ring-offset-1 ring-offset-card'
+                    CELL_CLASS,
+                    FOCUS_CLASS,
+                    'hover:bg-muted',
+                    col === selectedCol && SELECTED_CLASS
                   )}
-                />
-              </div>
-            );
-          })}
+                >
+                  <StatusDot
+                    kind="run"
+                    status={run.status}
+                    decorative
+                    className={cn(
+                      'motion-safe:animate-none',
+                      col === selectedCol &&
+                        'ring-2 ring-foreground ring-offset-1 ring-offset-card'
+                    )}
+                  />
+                  {runs.length <= 32 && (
+                    <span
+                      aria-hidden
+                      title={run.dagRunId}
+                      className="hidden truncate font-mono text-[11px] @[5.5rem]/cell:block"
+                    >
+                      {shortRunId(run.dagRunId)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {grid.rows.map((row, index) => (
+            <GridRow
+              key={row.step}
+              row={row}
+              index={index}
+              cells={grid.cells[index]!}
+              selectedCol={selectedCol}
+              tabCol={index === tab.row ? tab.col : -1}
+              onCell={onCell}
+              onSpotlight={spotlight}
+              onOpenStep={onOpenStep}
+            />
+          ))}
         </div>
-        {grid.rows.map((row, index) => (
-          <GridRow
-            key={row.step}
-            row={row}
-            index={index}
-            cells={grid.cells[index]!}
-            selectedCol={selectedCol}
-            tabCol={index === tab.row ? tab.col : -1}
-            onCell={onCell}
-            onSpotlight={spotlight}
-            onOpenStep={onOpenStep}
-          />
-        ))}
+        {grid.rows.length === 0 && (term || onlyFailed) && (
+          <p role="status" className="px-3 py-3 text-xs text-muted-foreground">
+            {ts('No steps match these filters')}
+          </p>
+        )}
       </div>
     </div>
   );

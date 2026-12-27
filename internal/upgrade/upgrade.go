@@ -5,14 +5,13 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 )
 
@@ -95,13 +94,9 @@ var installMethodNames = map[InstallMethod]string{
 	InstallMethodManagedCopy: "managed-copy",
 }
 
-var installMethodUpgradeCommands = map[InstallMethod]string{
-	InstallMethodUnknown:   "dagu upgrade",
-	InstallMethodBinary:    "dagu upgrade",
-	InstallMethodHomebrew:  "brew upgrade dagu",
-	InstallMethodSnap:      "snap refresh dagu",
-	InstallMethodGoInstall: "go install github.com/dagucloud/dagu/v2/cmd@latest",
-}
+// ManualUpdateReason is shared by the CLI, web API and MCP. Upstream tags
+// and package manager commands may replace this fork with a different build.
+const ManualUpdateReason = "This independent Dagu fork does not check for or install upstream releases. Deploy a reviewed build of this fork manually."
 
 // String returns a human-readable name for the install method.
 func (m InstallMethod) String() string {
@@ -111,11 +106,8 @@ func (m InstallMethod) String() string {
 	return "unknown"
 }
 
-// UpgradeCommand returns the shell command that updates an installation made
-// this way, or "" when no single command applies.
-func (m InstallMethod) UpgradeCommand() string {
-	return installMethodUpgradeCommands[m]
-}
+// UpgradeCommand stays empty until this fork has its own release channel.
+func (InstallMethod) UpgradeCommand() string { return "" }
 
 // DetectInstallMethod checks how dagu was installed. An install-owner marker
 // in the folder of the executable, or in Contents/Resources for an
@@ -206,34 +198,26 @@ func runningInContainer() bool {
 	return false
 }
 
-// CanSelfUpgrade returns true if dagu can perform a self-upgrade. Otherwise it
-// also returns how to update this installation instead.
+// CanSelfUpgrade always declines and explains how to update this fork.
 func CanSelfUpgrade() (bool, string) {
 	return canSelfUpgrade(DetectInstallMethod())
 }
 
 func canSelfUpgrade(method InstallMethod) (bool, string) {
+	// Identify the owner without directing users to an upstream package.
+	var owner string
 	switch method {
-	case InstallMethodHomebrew:
-		return false, fmt.Sprintf("Installed via Homebrew. Use '%s' instead.", method.UpgradeCommand())
-	case InstallMethodSnap:
-		return false, fmt.Sprintf("Installed via Snap. Use '%s' instead.", method.UpgradeCommand())
-	case InstallMethodContainer:
-		return false, "Running in a container. Pull the latest image instead."
-	case InstallMethodGoInstall:
-		return false, fmt.Sprintf("Installed via go install. Use '%s' instead.", method.UpgradeCommand())
 	case InstallMethodDesktop:
-		return false, "Installed with Dagu Desktop. Update from Dagu Desktop."
+		owner = "Installed with Dagu Desktop. "
 	case InstallMethodApt:
-		return false, "Installed with apt. Update with apt."
+		owner = "Installed with apt. "
 	case InstallMethodDnf:
-		return false, "Installed with dnf. Update with dnf."
+		owner = "Installed with dnf. "
 	case InstallMethodManagedCopy:
-		return false, "Managed by Dagu Desktop. Update from Dagu Desktop."
-	case InstallMethodUnknown, InstallMethodBinary:
-		return true, ""
+		owner = "Managed by Dagu Desktop. "
+	case InstallMethodUnknown, InstallMethodBinary, InstallMethodHomebrew, InstallMethodSnap, InstallMethodGoInstall, InstallMethodContainer:
 	}
-	return true, ""
+	return false, owner + ManualUpdateReason
 }
 
 // formatVersion ensures the version has a "v" prefix for consistent display.
@@ -244,231 +228,22 @@ func formatVersion(v string) string {
 	return v
 }
 
-// FormatResult formats the upgrade result for display.
+// FormatResult keeps older callers from advertising an upstream target
+// when passed a result prepared before the fork.
 func FormatResult(r *Result) string {
-	var sb strings.Builder
-
-	if r.DryRun {
-		sb.WriteString("Dry run - no changes will be made\n\n")
-	}
-
-	fmt.Fprintf(&sb, "Current version: %s\n", formatVersion(r.CurrentVersion))
-	fmt.Fprintf(&sb, "Target version: %s\n", r.TargetVersion)
-
-	if !r.UpgradeNeeded && !r.WasUpgraded {
-		sb.WriteString("\nAlready running the latest version.\n")
-		return sb.String()
-	}
-
-	if r.DryRun {
-		sb.WriteString("\nThe following changes will be made:\n")
-		fmt.Fprintf(&sb, "  - Download: %s (%s)\n", r.AssetName, FormatBytes(r.AssetSize))
-		sb.WriteString("  - Verify:   SHA256 checksum\n")
-		fmt.Fprintf(&sb, "  - Replace:  %s\n", r.ExecutablePath)
-		return sb.String()
-	}
-
-	if r.WasUpgraded {
-		sb.WriteString("\nUpgrade successful!\n")
-		if r.BackupPath != "" {
-			fmt.Fprintf(&sb, "Backup created: %s\n", r.BackupPath)
-		}
-	}
-
-	return sb.String()
+	return fmt.Sprintf("Current version: %s\n%s\n", formatVersion(r.CurrentVersion), ManualUpdateReason)
 }
 
-// FormatCheckResult formats the check result for display.
-func FormatCheckResult(r *Result) string {
-	var sb strings.Builder
+// FormatCheckResult uses the same guidance for legacy check-only requests.
+func FormatCheckResult(r *Result) string { return FormatResult(r) }
 
-	fmt.Fprintf(&sb, "Current version: %s\n", formatVersion(r.CurrentVersion))
-	label := "Latest version"
-	if r.SpecificVersionRequest {
-		label = "Target version"
-	}
-	fmt.Fprintf(&sb, "%s: %s\n", label, r.TargetVersion)
-
-	if r.UpgradeNeeded {
-		sb.WriteString("\nAn update is available. Run 'dagu upgrade' to update.\n")
-	} else {
-		sb.WriteString("\nYou are running the latest version.\n")
-	}
-
-	return sb.String()
+// FetchReleaseInfo retains the pre-fork API without querying any release service.
+func FetchReleaseInfo(context.Context, Options) (*ReleaseInfo, error) {
+	return nil, errors.New(ManualUpdateReason)
 }
 
-// FetchReleaseInfo fetches all release information in a single set of API calls.
-// This allows checking and upgrading without making duplicate requests.
-// Note: Callers are expected to check CanSelfUpgrade() before calling this.
-func FetchReleaseInfo(ctx context.Context, opts Options) (*ReleaseInfo, error) {
-	// Check platform support
-	platform := Detect()
-	if !platform.IsSupported() {
-		return nil, fmt.Errorf("platform %s is not supported\n%s", platform, SupportedPlatformsMessage())
-	}
-
-	// Create GitHub client
-	client := NewGitHubClient()
-
-	// Fetch target release
-	var release *Release
-	var err error
-	if opts.TargetVersion != "" {
-		release, err = client.GetRelease(ctx, opts.TargetVersion)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch release %s: %w", opts.TargetVersion, err)
-		}
-	} else {
-		release, err = client.GetLatestRelease(ctx, opts.IncludePreRelease)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Parse target version
-	targetV, err := ParseVersion(release.TagName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse target version: %w", err)
-	}
-
-	// Find asset for current platform
-	asset, err := FindAsset(release, platform, release.TagName)
-	if err != nil {
-		return nil, err
-	}
-
-	// Get checksums
-	checksums, err := client.GetChecksums(ctx, release)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get checksums: %w", err)
-	}
-
-	return &ReleaseInfo{
-		Release:       release,
-		Checksums:     checksums,
-		Asset:         asset,
-		TargetVersion: targetV,
-	}, nil
-}
-
-// UpgradeWithReleaseInfo performs the upgrade using pre-fetched release
-// information. A nil store skips recording the result for update notices.
-func UpgradeWithReleaseInfo(ctx context.Context, opts Options, info *ReleaseInfo, store CacheStore) (*Result, error) {
-	result := &Result{
-		CurrentVersion:         config.Version,
-		DryRun:                 opts.DryRun,
-		TargetVersion:          info.Release.TagName,
-		AssetName:              info.Asset.Name,
-		AssetSize:              info.Asset.Size,
-		DownloadURL:            info.Asset.BrowserDownloadURL,
-		SpecificVersionRequest: opts.TargetVersion != "",
-	}
-
-	// Get executable path
-	execPath, err := GetExecutablePath()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get executable path: %w", err)
-	}
-	result.ExecutablePath = execPath
-
-	// Parse current version
-	currentV, err := ParseVersion(config.Version)
-	if err != nil {
-		return nil, fmt.Errorf("cannot determine current version: %w", err)
-	}
-
-	// Compare versions
-	result.UpgradeNeeded = IsNewer(currentV, info.TargetVersion)
-
-	// If check-only, return result now
-	if opts.CheckOnly {
-		return result, nil
-	}
-
-	// If not an upgrade (same or older), exit unless forced
-	if !result.UpgradeNeeded && !opts.Force {
-		return result, nil
-	}
-
-	// If dry-run, return plan without making changes
-	if opts.DryRun {
-		return result, nil
-	}
-
-	// Check write permission early (fail fast)
-	if err := CheckWritePermission(execPath); err != nil {
-		return nil, err
-	}
-
-	// Get expected checksum
-	expectedHash, ok := info.Checksums[info.Asset.Name]
-	if !ok {
-		return nil, fmt.Errorf("checksum for %s not found", info.Asset.Name)
-	}
-
-	// Create temp directory for download
-	tempDir, err := os.MkdirTemp("", "dagu-upgrade-*")
-	if err != nil {
-		return nil, fmt.Errorf("failed to create temp directory: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(tempDir) }()
-
-	// Create internal backup of current binary (for restore on verify failure)
-	internalBackupPath := filepath.Join(tempDir, "dagu.prev")
-	if err := copyFile(execPath, internalBackupPath); err != nil {
-		return nil, fmt.Errorf("failed to create internal backup: %w", err)
-	}
-
-	archivePath := filepath.Join(tempDir, info.Asset.Name)
-
-	// Download archive
-	if err := Download(ctx, DownloadOptions{
-		URL:          info.Asset.BrowserDownloadURL,
-		Destination:  archivePath,
-		ExpectedHash: expectedHash,
-		OnProgress:   opts.OnProgress,
-	}); err != nil {
-		return nil, fmt.Errorf("download failed: %w", err)
-	}
-
-	// Install (extract + replace)
-	installResult, err := Install(ctx, InstallOptions{
-		ArchivePath:     archivePath,
-		TargetPath:      execPath,
-		CreateBackup:    opts.CreateBackup,
-		ExpectedVersion: info.Release.TagName,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("installation failed: %w", err)
-	}
-
-	result.WasUpgraded = installResult.Installed
-	result.BackupPath = installResult.BackupPath
-
-	// Verify the installed binary
-	if err := VerifyBinary(execPath, info.Release.TagName); err != nil {
-		// Prefer user backup when available; fall back to internal backup
-		restoreSrc := internalBackupPath
-		if result.BackupPath != "" {
-			restoreSrc = result.BackupPath
-		}
-		restoreErr := copyFile(restoreSrc, execPath)
-		if restoreErr == nil {
-			return nil, fmt.Errorf("upgrade verification failed (restored backup): %w", err)
-		}
-		return nil, fmt.Errorf("upgrade verification failed (restore also failed: %v): %w", restoreErr, err)
-	}
-
-	// Update cache with new version info
-	if store != nil {
-		_ = store.Save(&UpgradeCheckCache{
-			LastCheck:       time.Now(),
-			CurrentVersion:  info.Release.TagName,
-			LatestVersion:   info.Release.TagName,
-			UpdateAvailable: false,
-		})
-	}
-
-	return result, nil
+// UpgradeWithReleaseInfo also refuses pre-fetched releases. A caller cannot
+// bypass the manual deployment policy with a cached asset or a forced version.
+func UpgradeWithReleaseInfo(context.Context, Options, *ReleaseInfo, CacheStore) (*Result, error) {
+	return nil, errors.New(ManualUpdateReason)
 }

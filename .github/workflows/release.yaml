@@ -5,6 +5,8 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
+      # The fork publishes reviewed archives through its own release process.
+      - "!v*-fork.*"
   # Rebuilds and re-signs only the Windows installer of a release that already
   # exists, from the installer script of the branch this runs on. It wraps the
   # binary that release already carries, so the archives stay as they were.

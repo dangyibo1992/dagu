@@ -5,7 +5,6 @@ import {
   FileCode,
   Footprints,
   Maximize2,
-  MessageSquare,
   Minimize2,
   PanelRightClose,
   SlidersHorizontal,
@@ -57,16 +56,6 @@ export interface RightColumnProps {
   step?: string | null;
   stepDetails?: ReactNode;
   /**
-   * The step whose chat has a tab, and the chat. It stays mounted while
-   * another tab shows, so that an unsent message survives a switch.
-   */
-  chatStep?: string | null;
-  chat?: ReactNode;
-  /** The tab of the chat shows, over the other temporary tabs. */
-  chatShown?: boolean;
-  onShowChat?(): void;
-  onHideChat?(): void;
-  /**
    * The trigger whose panel shows in a temporary tab, and the element that
    * the panel renders into.
    */
@@ -93,11 +82,6 @@ export function RightColumn({
   yamlRef,
   step = null,
   stepDetails,
-  chatStep = null,
-  chat,
-  chatShown = false,
-  onShowChat,
-  onHideChat,
   launcher = null,
   launcherRef,
   hidden = false,
@@ -105,8 +89,7 @@ export function RightColumn({
   const { ts } = useI18n();
   const width = useDrawerWidth();
   const viewport = useViewportWidth();
-  const under = step !== null ? 'step' : launcher !== null ? 'launcher' : tab;
-  const shown = chatStep !== null && chatShown ? 'chat' : under;
+  const shown = step !== null ? 'step' : launcher !== null ? 'launcher' : tab;
   const open = shown !== null;
   const fills = open && maximized;
   const openWidth = {
@@ -158,21 +141,10 @@ export function RightColumn({
                       },
                     ]
                   : []),
-                ...(chatStep !== null
-                  ? [
-                      {
-                        id: 'chat',
-                        label: ts('Chat: {step}', { step: chatStep }),
-                        icon: MessageSquare,
-                      },
-                    ]
-                  : []),
               ]}
               value={shown}
               onChange={(id) => {
                 if (id === 'workflow' || id === 'yaml') onSelect(id);
-                else if (id === 'chat') onShowChat?.();
-                else onHideChat?.();
               }}
               className="flex-1"
             />
@@ -199,13 +171,6 @@ export function RightColumn({
               icon={FileCode}
               onClick={() => onSelect('yaml')}
             />
-            {chatStep !== null && (
-              <IconButton
-                label={ts('Chat: {step}', { step: chatStep })}
-                icon={MessageSquare}
-                onClick={() => onShowChat?.()}
-              />
-            )}
           </div>
         )}
         <div
@@ -229,19 +194,9 @@ export function RightColumn({
         {step !== null && (
           <div
             data-testid="ww-right-column-step"
-            hidden={shown !== 'step'}
             className="flex min-h-0 flex-1 flex-col"
           >
             {stepDetails}
-          </div>
-        )}
-        {chatStep !== null && (
-          <div
-            data-testid="ww-right-column-chat"
-            hidden={shown !== 'chat'}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            {chat}
           </div>
         )}
       </aside>

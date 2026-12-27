@@ -1,7 +1,10 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { ChevronsDownUp, ChevronsUpDown, Terminal } from 'lucide-react';
 import { useState, type ReactElement } from 'react';
+import { Button } from '@/components/ui/button';
+import { Kbd } from '@/components/ui/kbd';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { forShellField } from '@/features/visual-editor/references';
@@ -50,10 +53,10 @@ function ShellSelect({
     shell && !SHELLS.includes(shell) ? [...SHELLS, shell] : SHELLS;
   return (
     <div className="space-y-0.5" data-field-path="shell">
-      <label className="block space-y-0.5 text-xs font-medium text-muted-foreground">
+      <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
         <I18nText text="Shell" />
         <select
-          className={SELECT_CLASS}
+          className={cn(SELECT_CLASS, 'flex-1 font-mono text-foreground')}
           value={shell ?? ''}
           disabled={readOnly}
           onChange={(event) =>
@@ -99,6 +102,7 @@ export function RunEditor(props: SectionProps): ReactElement {
   const run = step.value[key];
   const text = typeof run === 'string' ? run : '';
   const [multiline, setMultiline] = useState(text.includes('\n'));
+  const [expanded, setExpanded] = useState(false);
   const commit = (next: string) =>
     onEdit({
       kind: 'setStepField',
@@ -110,13 +114,16 @@ export function RunEditor(props: SectionProps): ReactElement {
   if (Array.isArray(run)) {
     return (
       <div className="space-y-1" data-field-path={key}>
-        <ul className="space-y-0.5 font-mono text-xs">
+        <ol className="list-decimal space-y-1 rounded-md border bg-muted/30 py-2 pl-8 pr-2 font-mono text-xs marker:text-muted-foreground">
           {run.map((command, index) => (
-            <li key={index} className="whitespace-pre-wrap break-words">
+            <li
+              key={index}
+              className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+            >
               {String(command)}
             </li>
           ))}
-        </ul>
+        </ol>
         <p className="text-xs text-muted-foreground">
           <I18nText text="Edit this field in YAML" />
         </p>
@@ -126,36 +133,60 @@ export function RunEditor(props: SectionProps): ReactElement {
   }
 
   const lockedMultiline = text.includes('\n');
+  const script = multiline || lockedMultiline;
+  const resizeLabel = expanded
+    ? ts('Collapse script editor')
+    : ts('Expand script editor');
   return (
-    <div className="space-y-1">
-      {/* The toggle sits on the row of the label of the field. */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
-          {multiline || lockedMultiline ? (
-            <I18nText text="Script" />
-          ) : (
-            <I18nText text="Command" />
-          )}
+    <div className="min-w-0 space-y-2 rounded-lg border bg-muted/25 p-2">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium">
+          <Terminal
+            aria-hidden
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+          {script ? ts('Script') : ts('Command')}
         </span>
-        <button
-          type="button"
-          aria-pressed={multiline}
-          disabled={readOnly || lockedMultiline}
-          onClick={() => setMultiline((value) => !value)}
-          className={cn(
-            'h-6 rounded px-2 text-xs',
-            multiline ? 'bg-muted text-foreground' : 'text-muted-foreground'
-          )}
-        >
-          <I18nText text="Multi-line" />
-        </button>
+        {!lockedMultiline && (
+          <button
+            type="button"
+            aria-pressed={multiline}
+            disabled={readOnly}
+            onClick={() => setMultiline((value) => !value)}
+            className={cn(
+              'min-h-6 rounded-md border px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+              multiline
+                ? 'border-foreground bg-foreground text-background'
+                : 'bg-card hover:bg-muted'
+            )}
+          >
+            <I18nText text="Multi-line" />
+          </button>
+        )}
+        {script && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="size-6"
+            aria-label={resizeLabel}
+            title={resizeLabel}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? (
+              <ChevronsDownUp aria-hidden />
+            ) : (
+              <ChevronsUpDown aria-hidden />
+            )}
+          </Button>
+        )}
       </div>
-      {multiline || lockedMultiline ? (
+      {script ? (
         <div className="space-y-0.5" data-field-path={key}>
           <MonacoField
             value={text}
             language="shell"
-            lines={8}
+            lines={expanded ? 18 : 8}
             readOnly={readOnly}
             ariaLabel={ts('Script')}
             candidates={candidates}
@@ -174,6 +205,14 @@ export function RunEditor(props: SectionProps): ReactElement {
             candidates={candidates}
             onCommit={commit}
           />
+        </div>
+      )}
+      {!readOnly && candidates.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
+          <span>{ts('Type {trigger} for references', { trigger: '${' })}</span>
+          {script && (
+            <Kbd className="hidden text-[10px] sm:inline-flex">Ctrl+Space</Kbd>
+          )}
         </div>
       )}
       <ShellSelect {...props} classic={classic !== undefined} />

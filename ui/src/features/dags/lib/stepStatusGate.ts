@@ -3,6 +3,8 @@
 
 import { components, NodeStatus, Status } from '@/api/v1/schema';
 
+import { blockedRetry } from './runSafety';
+
 type Node = components['schemas']['Node'];
 
 /** The result of a gate. reason is English text that tells why ok is false. */
@@ -16,10 +18,6 @@ export interface StepRetryGate extends StepGate {
   /** The retry is offered, but it cannot start now. reason tells why. */
   disabled: boolean;
 }
-
-/** Shown where a retry-disabled run offers a retry. */
-export const RETRY_DISABLED_REASON =
-  'This run cannot be retried. Start a new run by sending a new message.';
 
 const STATUS_LOCKED_RUN_STATES: readonly Status[] = [
   Status.NotStarted,
@@ -52,6 +50,8 @@ export function canChangeStepStatus(
       reason: 'Step status cannot change while the DAG run is active.',
     };
   }
+  if (node.step.approval)
+    return { ok: false, reason: 'Approval steps cannot be marked manually.' };
   if (node.step.humanTask) {
     return { ok: false, reason: 'A human task step completes from its task.' };
   }
@@ -63,7 +63,10 @@ export function canChangeStepStatus(
  * cannot retry its steps while its root run is running.
  */
 export function canRetryStep(
-  run: { status: Status; retryDisabled?: boolean } | null,
+  run: Pick<
+    components['schemas']['DAGRunDetails'],
+    'status' | 'retryDisabled' | 'waitingBundleState'
+  > | null,
   node: Node,
   p: { runDags: boolean; rootRunning: boolean }
 ): StepRetryGate {
@@ -84,8 +87,12 @@ export function canRetryStep(
       reason: 'A waiting or queued DAG run cannot retry a step.',
     };
   }
-  if (run.retryDisabled) {
-    return { ok: true, disabled: true, reason: RETRY_DISABLED_REASON };
+  if (
+    run.retryDisabled ||
+    run.waitingBundleState === 'missing' ||
+    run.waitingBundleState === 'unavailable'
+  ) {
+    return { ok: true, disabled: true, reason: blockedRetry(run) };
   }
   if (node.step.humanTask) {
     return {

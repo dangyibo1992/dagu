@@ -1,0 +1,17 @@
+# Run with Python 3 on PATH. Flush events before waiting for the next update.
+steps:
+  - name: process
+    progress: true
+    run: |
+      #!python3
+      import json
+      import time
+
+      def report(event, **fields):
+          print("::dagu::" + json.dumps({"event": event, **fields}), flush=True)
+
+      report("phase_start", name="batch")
+      for completed in (0, 13, 26, 40):
+          report("progress", current=completed, total=40, message="Processing files")
+          time.sleep(2)
+      report("phase_end", name="batch", status="success")

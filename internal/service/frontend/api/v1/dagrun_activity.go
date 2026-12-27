@@ -20,9 +20,9 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/cmn/stringutil"
 	"github.com/dagucloud/dagu/v2/internal/ir"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/pagination"
 	"github.com/dagucloud/dagu/v2/internal/persis"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/workspace"
 )
 
@@ -368,26 +368,26 @@ func (a *API) activityQueues(ctx context.Context, query activityQuery) []api.DAG
 }
 
 // serviceDAGRunCheck returns a check of whether the query leaves a run out
-// as a run of a service DAG. A queue that every namespace shares lists runs of
-// other namespaces, each a service DAG's run by the service DAGs of its own
-// namespace, which the check reads on first use.
+// as a run of a service DAG. A queue that every project shares lists runs of
+// other projects, each a service DAG's run by the service DAGs of its own
+// project, which the check reads on first use.
 func (a *API) serviceDAGRunCheck(ctx context.Context, query activityQuery) func(api.DAGRunSummary) bool {
 	if !query.excludeServiceDAGRuns {
 		return func(api.DAGRunSummary) bool { return false }
 	}
-	own := namespace.DefaultName
-	if access, ok := namespaceScopeFrom(ctx); ok {
-		own = access.Namespace.Name
+	own := project.DefaultName
+	if access, ok := projectScopeFrom(ctx); ok {
+		own = access.Project.Name
 	}
 	excluded := map[string]map[string]struct{}{own: query.excludedDAGs}
 	return func(summary api.DAGRunSummary) bool {
 		name := own
-		if summary.Namespace != nil {
-			name = *summary.Namespace
+		if summary.Project != nil {
+			name = *summary.Project
 		}
 		dags, ok := excluded[name]
 		if !ok {
-			dags = a.namespaceServiceDAGs(ctx, name)
+			dags = a.projectServiceDAGs(ctx, name)
 			excluded[name] = dags
 		}
 		_, ok = dags[summary.Name]
@@ -395,15 +395,15 @@ func (a *API) serviceDAGRunCheck(ctx context.Context, query activityQuery) func(
 	}
 }
 
-// namespaceServiceDAGs returns the service DAGs of the namespace called name, or
-// none when the namespace cannot be read or has saved no DAG listing: building
-// one would read every DAG file of another namespace for one activity read.
-func (a *API) namespaceServiceDAGs(ctx context.Context, name string) map[string]struct{} {
-	access, err := a.namespaceAccessFor(ctx, name)
+// projectServiceDAGs returns the service DAGs of the project called name, or
+// none when the project cannot be read or has saved no DAG listing: building
+// one would read every DAG file of another project for one activity read.
+func (a *API) projectServiceDAGs(ctx context.Context, name string) map[string]struct{} {
+	access, err := a.projectAccessFor(ctx, name)
 	if err != nil {
 		return nil
 	}
-	target, ok := a.namespaceAPIs(access.Namespace)
+	target, ok := a.projectAPIs(access.Project)
 	if !ok {
 		return nil
 	}
@@ -430,8 +430,7 @@ func (a *API) activityDiskUsedPercent(ctx context.Context) *int {
 }
 
 // toActivityRun summarizes a run. A run that has not started reports its
-// queue time, or its creation time, as startedAt. A waiting run names the
-// step that waits.
+// queue time, or its creation time, as startedAt.
 func toActivityRun(status *ir.DAGRunStatus) api.DAGRunActivityRun {
 	result := api.DAGRunActivityRun{
 		Name:     status.Name,
@@ -447,11 +446,6 @@ func toActivityRun(status *ir.DAGRunStatus) api.DAGRunActivityRun {
 	}
 	if finished, err := stringutil.ParseTime(status.FinishedAt); err == nil && !finished.IsZero() {
 		result.FinishedAt = new(finished.Unix())
-	}
-	if status.Status == ir.Waiting {
-		if step := firstWaitingStep(status); step != "" {
-			result.WaitingStep = &step
-		}
 	}
 	return result
 }
@@ -507,16 +501,6 @@ func firstFailure(status *ir.DAGRunStatus) (string, string) {
 		}
 	}
 	return "", shortError(status.Error)
-}
-
-// firstWaitingStep returns the first step in run order that waits, or "".
-func firstWaitingStep(status *ir.DAGRunStatus) string {
-	for _, node := range status.NodesInRunOrder() {
-		if node != nil && node.Status == ir.NodeWaiting {
-			return node.Step.Name
-		}
-	}
-	return ""
 }
 
 func shortError(message string) string {

@@ -57,8 +57,17 @@ export function PublishComposer({
 }): React.ReactElement {
   const { ts } = useI18n();
   const ready = count > 0 && !publishing;
+  const publishLabel =
+    count === 0
+      ? ts('Select files to publish')
+      : ts(
+          count === 1
+            ? 'Publish {count} file to {branch}'
+            : 'Publish {count} files to {branch}',
+          { count, branch }
+        );
   return (
-    <div className="shrink-0 space-y-2 border-t bg-surface-variant/50 p-3">
+    <div className="shrink-0 space-y-2 border-t bg-muted/30 p-2 sm:p-3">
       {publishable && (
         <Textarea
           value={message}
@@ -77,7 +86,7 @@ export function PublishComposer({
           aria-label={ts('Commit message')}
           rows={2}
           spellCheck
-          className="min-h-0 resize-none bg-card text-xs"
+          className="min-h-0 resize-none overflow-y-auto bg-card px-2.5 py-1.5 text-xs"
         />
       )}
       <div className="flex items-center gap-1.5">
@@ -85,23 +94,20 @@ export function PublishComposer({
           <Button
             variant="primary"
             size="sm"
-            className="min-w-0 flex-1"
+            className="h-auto min-h-8 min-w-0 flex-1 whitespace-normal px-2 py-1.5"
+            title={publishLabel}
             disabled={!ready}
             onClick={onPublish}
           >
             {publishing ? <Spinner /> : <ArrowUpFromLine />}
-            <span className="truncate">
-              {count === 0
-                ? ts('Select files to publish')
-                : ts(
-                    count === 1
-                      ? 'Publish {count} file to {branch}'
-                      : 'Publish {count} files to {branch}',
-                    { count, branch }
-                  )}
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">
+              {publishLabel}
             </span>
             {ready && (
-              <Kbd className="ml-1 border-white/25 bg-white/15 text-primary-foreground">
+              <Kbd
+                aria-hidden
+                className="ml-1 hidden shrink-0 border-current/25 bg-transparent text-primary-foreground sm:inline-flex"
+              >
                 {IS_APPLE ? '⌘↵' : 'Ctrl+↵'}
               </Kbd>
             )}

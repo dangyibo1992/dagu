@@ -17,11 +17,25 @@ type DAGRunSummary = components['schemas']['DAGRunSummary'];
 
 const STORAGE_KEY = 'dagu_cockpit_active_tab';
 
-function getInitialTab(columns: readonly ViewColumn[]): ViewColumn {
+function getInitialTab(
+  columns: readonly ViewColumn[],
+  data: KanbanColumns
+): ViewColumn {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored && columns.includes(stored as ViewColumn)) {
     return stored as ViewColumn;
   }
+  const priority = [
+    ViewColumn.running,
+    ViewColumn.failed,
+    ViewColumn.review,
+    ViewColumn.queued,
+    ViewColumn.done,
+  ];
+  const nonempty = priority.find(
+    (key) => columns.includes(key) && data[key].runs.length > 0
+  );
+  if (nonempty) return nonempty;
   return columns.includes(ViewColumn.running)
     ? ViewColumn.running
     : columns[0]!;
@@ -46,14 +60,14 @@ export function MobileKanbanBoard({
     [visibleColumns]
   );
   const [activeTab, setActiveTab] = useState<ViewColumn>(() =>
-    getInitialTab(columnOrder)
+    getInitialTab(columnOrder, columns)
   );
 
   useEffect(() => {
     if (!columnOrder.includes(activeTab)) {
-      setActiveTab(getInitialTab(columnOrder));
+      setActiveTab(getInitialTab(columnOrder, columns));
     }
-  }, [activeTab, columnOrder]);
+  }, [activeTab, columnOrder, columns]);
 
   const handleTabChange = useCallback((key: ViewColumn) => {
     setActiveTab(key);
@@ -99,7 +113,7 @@ export function MobileKanbanBoard({
         <Tabs
           role="tablist"
           aria-label="Run status columns"
-          className="mb-1 shrink-0 overflow-x-auto overflow-y-hidden border-b-0"
+          className="mb-2 shrink-0 overflow-x-auto overflow-y-hidden border-b-0"
         >
           {columnOrder.map((key) => {
             const count = columns[key].runs.length;
@@ -119,7 +133,7 @@ export function MobileKanbanBoard({
               >
                 <I18nText text={VIEW_COLUMN_LABELS[key]} />
                 {(count > 0 || columns[key].hasMore) && (
-                  <span className="ml-1 text-muted-foreground">
+                  <span className="ml-1 rounded bg-muted px-1 text-[11px] tabular-nums text-muted-foreground">
                     {countLabel}
                   </span>
                 )}

@@ -15,6 +15,38 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestTaskFailureMasksParentSecrets(t *testing.T) {
+	t.Parallel()
+	for _, report := range []func(context.Context, *coordinatorv1.Task, ir.DAGRunRef, ir.DAGRunRef, error, string) (*ir.DAGRunStatus, error){
+		worker.ReportTaskLoadFailureStatusForTest, worker.ReportTaskInitFailureStatusForTest,
+	} {
+		task := &coordinatorv1.Task{
+			Target: "child", DagRunId: "run-1", AttemptId: "attempt-1",
+			ParentSecrets: []string{`a<"b`},
+			Params:        `TOKEN="a<\"b"`, ParallelItem: `{"key":"a\u003c\"b"}`,
+		}
+		failure := errors.New(`failed to resolve a<"b`)
+		parent := ir.NewDAGRunRef("parent", "parent-run")
+		status, err := report(t.Context(), task, parent, parent, failure, "")
+		require.NoError(t, err)
+		assert.Equal(t, `TOKEN="*******"`, status.Params)
+		assert.True(t, status.MaskedParams)
+		assert.True(t, status.MaskedParallelItem)
+		assert.Equal(t, `{"key":"*******"}`, status.ParallelItem)
+		assert.Equal(t, "failed to resolve *******", status.Error)
+		assert.Equal(t, `TOKEN="a<\"b"`, task.Params)
+		assert.Equal(t, `{"key":"a\u003c\"b"}`, task.ParallelItem)
+
+		task.Params = "REGION=east"
+		status, err = report(t.Context(), task, parent, parent, failure, "")
+		require.NoError(t, err)
+		assert.False(t, status.MaskedParams)
+		assert.True(t, status.MaskedParallelItem)
+		assert.Equal(t, "REGION=east", status.Params)
+		assert.Equal(t, `{"key":"*******"}`, status.ParallelItem)
+	}
+}
+
 func TestReportTaskLoadFailurePreservesProfileName(t *testing.T) {
 	t.Parallel()
 

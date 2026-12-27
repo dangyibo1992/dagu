@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Config } from '@/contexts/ConfigContext';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { NamespaceState, UserRole } from '@/api/v1/schema';
-import { NamespaceSelector } from '@/components/namespace/NamespaceSelector';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { ProjectState, UserRole } from '@/api/v1/schema';
+import { ProjectSelector } from '@/components/project/ProjectSelector';
+import { useProjects } from '@/contexts/ProjectContext';
 import App from '../App';
 import { useLicense } from '@/hooks/useLicense';
 import { useWorkflowOverlay } from '@/features/peek/WorkflowOverlay';
@@ -60,10 +60,10 @@ vi.mock('../layouts/Layout', () => ({
     const license = useLicense();
     const { selectRemoteNode } = React.useContext(AppBarContext);
     const overlay = useWorkflowOverlay();
-    const { enabled: namespacesEnabled } = useNamespaces();
+    const { enabled: projectsEnabled } = useProjects();
     return (
       <main>
-        {namespacesEnabled && <NamespaceSelector />}
+        {projectsEnabled && <ProjectSelector />}
         <output aria-label="Current license">
           {license.valid ? license.plan : 'unavailable'}
         </output>
@@ -297,15 +297,15 @@ beforeEach(() => {
   );
 });
 
-it('loads the namespace picker on the first external login return', async () => {
+it('loads the project picker on the first external login return', async () => {
   clientGetMock.mockResolvedValue({
     response: { status: 200 },
     data: {
-      namespaces: ['default', 'ops'].map((name) => ({
+      projects: ['default', 'ops'].map((name) => ({
         name,
         displayName: name,
         createdAt: '2026-01-01T00:00:00Z',
-        state: NamespaceState.active,
+        state: ProjectState.active,
         role: UserRole.admin,
       })),
     },
@@ -328,12 +328,12 @@ it('loads the namespace picker on the first external login return', async () => 
       config={makeConfig({
         authMode: 'builtin',
         oidcEnabled: true,
-        namespacesEnabled: true,
+        projectsEnabled: true,
       })}
     />
   );
 
-  const picker = await screen.findByRole('combobox', { name: 'Namespace' });
+  const picker = await screen.findByRole('combobox', { name: 'Project' });
   await userEvent.click(picker);
   expect(screen.getByRole('option', { name: 'ops' })).toBeVisible();
   expect(window.location.hash).toBe('');
@@ -454,19 +454,6 @@ describe('legacy Wiki routing', () => {
   });
 });
 
-// Releases with projects served the namespaces pages under /projects.
-describe('legacy namespaces routing', () => {
-  it('keeps the path, query, and hash when redirecting from projects', async () => {
-    renderAt('/projects/migration-report?remoteNode=local#groups');
-
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/namespaces/migration-report');
-      expect(window.location.search).toBe('?remoteNode=local');
-      expect(window.location.hash).toBe('#groups');
-    });
-  });
-});
-
 describe('App license routing', () => {
   it.each([
     { path: '/notifications', heading: 'Notifications' },
@@ -485,9 +472,7 @@ describe('App license routing', () => {
     renderAt('/incidents');
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: 'Incident routing' })
-      ).toBeVisible();
+      expect(screen.getByText('Page not found')).toBeVisible();
     });
     expect(
       screen.queryByRole('heading', { name: 'Incidents' })
@@ -552,17 +537,11 @@ describe('App license routing', () => {
     expect(window.location.hash).toBe('#secret-refs');
   });
 
-  it('redirects the old license route to Settings, keeping its query and hash', async () => {
-    renderAt('/license?trial=1#monitoring');
-
-    expect(
-      await screen.findByRole('heading', { name: 'License' })
-    ).toBeVisible();
-    expect(window.location.pathname).toBe('/settings');
-    expect(window.location.search).toBe('?trial=1');
-    expect(window.location.hash).toBe('#monitoring');
+  it('removes the license route', async () => {
+    renderAt('/license');
+    expect(await screen.findByText('Page not found')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'License' })).toBeNull();
   });
-
   it('opens remote nodes as a section of Settings', async () => {
     renderAt('/remote-nodes');
 
@@ -587,6 +566,13 @@ describe('App license routing', () => {
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible();
 
+    act(() => {
+      window.history.pushState(null, '', '/search');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Search' })
+    ).toBeVisible();
     consoleError.mockRestore();
   });
 });

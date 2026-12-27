@@ -1,0 +1,17 @@
+# Starting this example creates a Job in the configured cluster.
+# For a cluster-free test, see docs/automation/step-progress.md.
+steps:
+  - name: maintenance
+    progress: true
+    action: kubernetes.run
+    with:
+      image: python:3.13-alpine
+      cleanup_policy: delete
+      command: >-
+        python3 -u -c 'import json, time;
+        report = lambda **e: print("::dagu::" + json.dumps(e));
+        report(event="phase_start", name="patch");
+        report(event="progress", current=26, total=40, message="Applying updates");
+        time.sleep(5);
+        report(event="progress", current=40, total=40);
+        report(event="phase_end", name="patch", status="success")'

@@ -560,24 +560,6 @@ steps:
 	require.Empty(t, dag.WorkingDir)
 }
 
-// An inline spec loads without the base config, which can hold the container
-// that a docker step runs in.
-func TestLoadInlineDAGWithDockerStepWithoutTarget(t *testing.T) {
-	t.Parallel()
-
-	for _, name := range []*string{nil, ptrOf("inline_docker_test")} {
-		_, cleanup, err := (&API{}).loadInlineDAG(t.Context(), `
-name: inline_docker_test
-steps:
-  - action: docker.run
-    with:
-      command: echo hi
-`, name, "inline-docker-run")
-		require.NoError(t, err)
-		cleanup()
-	}
-}
-
 func TestRescheduleDAGRunPreservesSnapshotWorkingDir(t *testing.T) {
 	t.Parallel()
 
@@ -885,4 +867,24 @@ steps:
     depends:
       - consume
 `
+}
+
+func TestEditRetryManualGates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ original, edited ir.Step }{
+		{ir.Step{Approval: &ir.ApprovalConfig{}}, ir.Step{}},
+		{ir.Step{}, ir.Step{Approval: &ir.ApprovalConfig{}}},
+		{ir.Step{HumanTask: &ir.HumanTaskConfig{}}, ir.Step{}},
+		{ir.Step{}, ir.Step{HumanTask: &ir.HumanTaskConfig{}}},
+	} {
+		tc.original.Name = "review"
+		tc.edited.Name = "review"
+		dag := &ir.DAG{Steps: []ir.Step{tc.edited}}
+		status := &ir.DAGRunStatus{Nodes: []*ir.Node{{Step: tc.original, Status: ir.NodeSucceeded}}}
+		plan := planEditRetrySteps(status, dag, nil)
+		require.Empty(t, plan.skippedSteps)
+		require.Equal(t, []string{"review"}, plan.runnableSteps)
+		skip := []string{"review"}
+		require.NotEmpty(t, planEditRetrySteps(status, dag, &skip).validationErrors)
+	}
 }

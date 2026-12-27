@@ -400,9 +400,9 @@ func TestExtractDAGNameYAMLCase(t *testing.T) {
 
 			cfg := &config.Config{}
 			cfg.Paths.DAGsDir = dagsDir
-			stores, err := openNamespace(context.Background(), cfg, file.NewServerStores(cfg), defaultNamespace(), file.NamespaceStoreOptions{})
+			stores, err := openProject(context.Background(), cfg, file.NewServerStores(cfg), defaultProject(), file.ProjectStoreOptions{})
 			require.NoError(t, err)
-			ctx := &Context{Context: context.Background(), Config: cfg, namespaceStores: stores}
+			ctx := &Context{Context: context.Background(), Config: cfg, projectStores: stores}
 
 			name, err := extractDAGName(ctx, path)
 			require.NoError(t, err)
@@ -516,6 +516,20 @@ func TestQuoteParamValues(t *testing.T) {
 			result := spec.QuoteRuntimeParams(tt.input, tt.paramDefs)
 			assert.Equal(t, tt.expect, result)
 		})
+	}
+}
+
+func TestRestoreDAGFromStatus_RejectsMaskedInputs(t *testing.T) {
+	t.Parallel()
+	for _, status := range []*ir.DAGRunStatus{
+		{MaskedParams: true, ParamsList: []string{"token=*******"}},
+		{MaskedParallelItem: true, ParallelItem: "item-*******"},
+	} {
+		dag := &ir.DAG{Name: "child"}
+		_, err := restoreDAGFromStatus(t.Context(), dag, status, nil, nil)
+		require.ErrorIs(t, err, ir.ErrMaskedParams)
+		require.Empty(t, dag.Params)
+		require.False(t, dag.RuntimeResolved)
 	}
 }
 

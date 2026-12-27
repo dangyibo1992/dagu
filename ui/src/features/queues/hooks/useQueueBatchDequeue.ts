@@ -134,7 +134,7 @@ export function useQueueBatchDequeue({
             },
             query: {
               remoteNode: batchRemoteNode,
-              namespace: dagRun.namespace,
+              project: dagRun.project,
             },
           },
         });

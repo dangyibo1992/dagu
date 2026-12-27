@@ -212,6 +212,41 @@ describe('DockProvider default by window', () => {
     );
   }
 
+  it('leaves room for editing until the first run, except for a manual preference', () => {
+    localStorage.clear();
+    windowOf(1440);
+    expect(renderDock('/dags/demo', null).dock.open).toBe(false);
+    localStorage.setItem(DOCK_OPEN_KEY, 'true');
+    expect(renderDock('/dags/demo', null).dock.open).toBe(true);
+  });
+
+  it('remembers the run history chart independently of panel height and tab', () => {
+    const p = renderDock('/dags/demo?run=r1');
+    expect(p.dock.chartVisible).toBe(false);
+    act(() => p.dock.toggleChart?.());
+    expect(p.dock.chartVisible).toBe(true);
+    expect(renderDock('/dags/demo?run=r1').dock.chartVisible).toBe(true);
+  });
+
+  it('switches layouts without losing the run or the manually resized height', () => {
+    localStorage.setItem(DOCK_HEIGHT_KEY, '273');
+    const failed = run('r3', [node('a', NodeStatus.Failed)], Status.Failed);
+    const p = renderDock('/dags/demo?run=r3&step=b', failed);
+    act(() => p.dock.arrange?.('debug'));
+    expect(p.dock.open).toBe(true);
+    expect(p.dock.tab).toBe('log');
+    expect(query(p).get('stream')).toBe('stderr');
+    expect(query(p).get('step')).toBe('a');
+    act(() => p.dock.arrange?.('monitor'));
+    expect(p.dock.tab).toBe('timeline');
+    expect(query(p).has('step')).toBe(false);
+    expect(query(p).has('stream')).toBe(false);
+    act(() => p.dock.arrange?.('edit'));
+    expect(p.dock.open).toBe(false);
+    expect(p.location).toBe('/dags/demo?run=r3');
+    expect(localStorage.getItem(DOCK_HEIGHT_KEY)).toBe('273');
+  });
+
   it('opens on a laptop with nothing stored', () => {
     localStorage.clear();
     windowOf(1440);

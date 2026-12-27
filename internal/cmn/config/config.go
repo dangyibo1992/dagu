@@ -4,7 +4,6 @@
 package config
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -49,7 +48,6 @@ type Config struct {
 	Tunnel          TunnelConfig
 	License         LicenseConfig
 	Cloud           CloudConfig
-	Identity        IdentityConfig
 	Notices         []string
 	Warnings        []string
 	// Sources holds, by config key such as "coordinator.host", where Load
@@ -57,17 +55,14 @@ type Config struct {
 	// coordinator.host.
 	Sources map[string]ValueSource
 	// WorkspaceAccessKeys lists the workspace access keys the configuration
-	// sets. v3.0 reads them as their namespace equivalents until v3.1.
+	// sets. v3.0 reads them as their project equivalents until v3.1.
 	WorkspaceAccessKeys []string
-	// NamespacesEnabled turns namespaces on. It comes from the undocumented
-	// experimental_namespaces key and is off by default.
-	NamespacesEnabled bool
+	// ProjectsEnabled turns projects on. It comes from the undocumented
+	// experimental_projects key and is off by default.
+	ProjectsEnabled bool
 	// ConnectionsEnabled turns connections on. It comes from the
 	// experimental_connections key and is on by default.
 	ConnectionsEnabled bool
-	// WorkloadIdentityEnabled turns workload identity on. It comes from the
-	// undocumented experimental_workload_identity key and is off by default.
-	WorkloadIdentityEnabled bool
 	// Desktop is what a process in desktop mode reads from the Dagu Desktop
 	// settings, or nil outside desktop mode (Spec 110).
 	Desktop *DesktopMode
@@ -214,7 +209,7 @@ type GitSyncConfig struct {
 	InventoryPath string
 }
 
-// IsSet reports whether git_sync sets the default namespace's git sync: it
+// IsSet reports whether git_sync sets the default project's git sync: it
 // turns it on or names a repository.
 func (c GitSyncConfig) IsSet() bool {
 	return c.Enabled || c.Repository != ""
@@ -245,8 +240,8 @@ type GitSyncCommitConfig struct {
 type TunnelConfig struct {
 	Enabled       bool
 	Tailscale     TailscaleTunnelConfig
-	AllowTerminal bool     // Default: false for security
-	AllowedIPs    []string // IP allowlist (empty = allow all)
+	AllowTerminal bool     // Shell of the host through the tunnel. Default: false
+	AllowedIPs    []string // Clients of the tunnel, in place of ip_access.allowed_ips (empty = that list)
 	RateLimiting  TunnelRateLimitConfig
 }
 
@@ -259,7 +254,8 @@ type TailscaleTunnelConfig struct {
 	StateDir string // Default: $DAGU_HOME/tailscale
 }
 
-// TunnelRateLimitConfig holds rate limiting configuration for auth endpoints.
+// TunnelRateLimitConfig limits the failed sign-ins of each client of the
+// tunnel, in place of the server's own limit.
 type TunnelRateLimitConfig struct {
 	Enabled              bool
 	LoginAttempts        int
@@ -295,8 +291,7 @@ type CloudConfig struct {
 	// administrator chooses it; until then it is off.
 	RemoteAccess RemoteAccessLevel
 	// RemoteApprovals lets those calls approve, reject, or push back steps
-	// waiting for a person, and send messages to waiting chat steps or end
-	// their chats. Nil means it is not set, and an administrator
+	// waiting for a person. Nil means it is not set, and an administrator
 	// chooses it; until then they cannot.
 	RemoteApprovals *bool
 	// RunKey is a run key from Dagu Console. With it, a top-level run
@@ -605,7 +600,7 @@ func (ia InitialAdmin) IsConfigured() bool {
 type ServiceAccount struct {
 	Name        string
 	Description string
-	// Role applies to every workspace and namespace.
+	// Role applies to every workspace and project.
 	Role            auth.Role
 	AllowedSurfaces []auth.APIKeySurface
 	// APIKey is the content of api_key_file.
@@ -662,13 +657,13 @@ type OIDCRoleMapping struct {
 	RoleAttributePath      string                          // jq expression for role extraction
 	RoleAttributeStrict    bool                            // Deny login if no global or workspace mapping matches
 	SkipOrgRoleSync        bool                            // Keep first-login role and workspace access assignments
-	// NamespaceMappings and DefaultNamespaceAccess apply in place of the
-	// workspace keys while namespaces are on, and are empty while they are off.
-	NamespaceMappings      map[string][]NamespaceMappingGrant // IdP group -> namespace grants
-	DefaultNamespaceAccess string                             // Default: "all"; required with namespace mappings
-	// DefaultAccessFromWorkspaceKey reports that DefaultNamespaceAccess was
+	// ProjectMappings and DefaultProjectAccess apply in place of the
+	// workspace keys while projects are on, and are empty while they are off.
+	ProjectMappings      map[string][]ProjectMappingGrant // IdP group -> project grants
+	DefaultProjectAccess string                           // Default: "all"; required with project mappings
+	// DefaultAccessFromWorkspaceKey reports that DefaultProjectAccess was
 	// read from default_workspace_access, whose "none" kept v2's meaning:
-	// viewer on the default namespace for a user no mapping matches.
+	// viewer on the default project for a user no mapping matches.
 	DefaultAccessFromWorkspaceKey bool
 }
 
@@ -678,14 +673,11 @@ type OIDCWorkspaceGrant struct {
 	Role      string `mapstructure:"role" json:"role"`
 }
 
-// NamespaceMappingGrant assigns a group member a role in the namespace with the
+// ProjectMappingGrant assigns a group member a role in the project with the
 // given name.
-type NamespaceMappingGrant struct {
-	Namespace string `mapstructure:"namespace" json:"namespace" yaml:"namespace"`
-	Role      string `mapstructure:"role" json:"role" yaml:"role"`
-	// LegacyNamespace holds the deprecated key of Namespace. Load moves it
-	// to Namespace.
-	LegacyNamespace string `mapstructure:"project" json:"project,omitempty" yaml:"project,omitempty"`
+type ProjectMappingGrant struct {
+	Project string `mapstructure:"project" json:"project" yaml:"project"`
+	Role    string `mapstructure:"role" json:"role" yaml:"role"`
 }
 
 const (
@@ -696,11 +688,11 @@ const (
 )
 
 // WorkspaceAccessPolicyActive reports whether OIDC login manages workspace access.
-// While namespaces are on, it also reports whether login manages namespace
+// While projects are on, it also reports whether login manages project
 // grants.
 func (m OIDCRoleMapping) WorkspaceAccessPolicyActive() bool {
 	return len(m.WorkspaceMappings) > 0 || m.DefaultWorkspaceAccess == OIDCDefaultWorkspaceAccessNone ||
-		len(m.NamespaceMappings) > 0 || m.DefaultNamespaceAccess == namespaceAccessNone
+		len(m.ProjectMappings) > 0 || m.DefaultProjectAccess == projectAccessNone
 }
 
 // AuthTrustedProxy configures authentication delegated to an authenticating reverse proxy.
@@ -727,16 +719,16 @@ type TrustedProxyRoleMapping struct {
 	DefaultWorkspaceAccess string
 	RequireMapping         bool
 	SkipOrgRoleSync        bool
-	// NamespaceMappings and DefaultNamespaceAccess apply in place of the
-	// workspace keys while namespaces are on, and are empty while they are off.
-	NamespaceMappings      map[string][]NamespaceMappingGrant
-	DefaultNamespaceAccess string
+	// ProjectMappings and DefaultProjectAccess apply in place of the
+	// workspace keys while projects are on, and are empty while they are off.
+	ProjectMappings      map[string][]ProjectMappingGrant
+	DefaultProjectAccess string
 	// DefaultAccessBuiltIn reports that no default access key and no
-	// mappings are set, so DefaultNamespaceAccess is the built-in default.
+	// mappings are set, so DefaultProjectAccess is the built-in default.
 	DefaultAccessBuiltIn bool
-	// DefaultAccessFromWorkspaceKey reports that DefaultNamespaceAccess was
+	// DefaultAccessFromWorkspaceKey reports that DefaultProjectAccess was
 	// read from default_workspace_access, whose "none" kept v2's meaning:
-	// viewer on the default namespace for a user no mapping matches.
+	// viewer on the default project for a user no mapping matches.
 	DefaultAccessFromWorkspaceKey bool
 }
 
@@ -792,7 +784,7 @@ type ExternalAuthZEN struct {
 // PathsConfig represents the file system paths configuration.
 type PathsConfig struct {
 	DAGsDir         string
-	NamespacesDir   string
+	ProjectsDir     string
 	WikiDir         string
 	WikiDirLegacy   bool
 	Executable      string
@@ -832,27 +824,14 @@ type PathsConfig struct {
 	// AdminConfigFile is the legacy admin.yaml that Load merged over the
 	// config file, or empty.
 	AdminConfigFile string
-	// HostDir replaces DataDir for the records that HostDataDir describes
-	// while DataDir is temporary, or is empty.
-	HostDir string
 	// Explicit reports which paths the configuration sets rather than
 	// leaving to their defaults.
 	Explicit ExplicitPaths
 }
 
-// HostDataDir returns the directory for the records of what Dagu leaves
-// outside its own directories on this host, which a temporary DataDir must
-// not take with it.
-func (p PathsConfig) HostDataDir() string {
-	return cmp.Or(p.HostDir, p.DataDir)
-}
-
 // ExplicitPaths reports, for each path, whether config.yaml or the
 // environment sets it.
 type ExplicitPaths struct {
-	// NamespacesDir reports that paths.namespaces_dir, or its deprecated
-	// paths.projects_dir, is set rather than defaulted.
-	NamespacesDir   bool
 	LogDir          bool
 	ArtifactDir     bool
 	DAGRunsDir      bool
@@ -1156,9 +1135,6 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateLicense(); err != nil {
-		return err
-	}
-	if err := c.validateIdentity(); err != nil {
 		return err
 	}
 	if err := c.validateProc(); err != nil {
@@ -1495,7 +1471,7 @@ func (c *Config) validateBuiltinAuth() error {
 			return fmt.Errorf("auth.builtin.service_accounts[%d].api_key_file is required", i)
 		}
 	}
-	if err := validateOIDCMappings(c.Server.Auth.OIDC.RoleMapping, c.NamespacesEnabled); err != nil {
+	if err := validateOIDCMappings(c.Server.Auth.OIDC.RoleMapping, c.ProjectsEnabled); err != nil {
 		return err
 	}
 
@@ -1611,7 +1587,7 @@ func (c *Config) validateTrustedProxyAuth() error {
 		return err
 	}
 	hasMappings := len(trustedProxy.RoleMapping.GroupMappings) > 0 || len(trustedProxy.RoleMapping.WorkspaceMappings) > 0 ||
-		len(trustedProxy.RoleMapping.NamespaceMappings) > 0
+		len(trustedProxy.RoleMapping.ProjectMappings) > 0
 	if trustedProxy.RoleMapping.RequireMapping && !hasMappings {
 		return fmt.Errorf("auth.proxy.role_mapping.require_mapping requires at least one group_mappings or workspace_mappings entry")
 	}
@@ -1634,8 +1610,8 @@ func (c *Config) validateTrustedProxyAuth() error {
 	if err := validateTrustedProxyRoleMapping(trustedProxy.RoleMapping); err != nil {
 		return err
 	}
-	if c.NamespacesEnabled {
-		return validateTrustedProxyNamespaceMappings(trustedProxy.RoleMapping)
+	if c.ProjectsEnabled {
+		return validateTrustedProxyProjectMappings(trustedProxy.RoleMapping)
 	}
 	return nil
 }
@@ -1932,6 +1908,9 @@ func (c *Config) validateTunnel() error {
 	if c.Tunnel.Tailscale.Funnel && c.Server.Auth.Mode == AuthModeNone {
 		return fmt.Errorf("tunnel with public access requires authentication; set server.auth.mode=builtin or disable tailscale funnel for private access")
 	}
+	if err := validateIPAccessEntries("tunnel.allowed_ips", c.Tunnel.AllowedIPs); err != nil {
+		return err
+	}
 	return c.validateTunnelRateLimiting()
 }
 
@@ -1940,6 +1919,9 @@ func (c *Config) validateTunnelRateLimiting() error {
 	rl := c.Tunnel.RateLimiting
 	if !rl.Enabled {
 		return nil
+	}
+	if c.Server.Auth.Mode != AuthModeBuiltin {
+		return fmt.Errorf("tunnel.rate_limiting.enabled requires auth.mode to be builtin (got %q); it limits failed sign-ins at the built-in login, which no other mode has", c.Server.Auth.Mode)
 	}
 	if rl.LoginAttempts <= 0 {
 		return fmt.Errorf("tunnel rate limiting login_attempts must be positive")

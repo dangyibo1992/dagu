@@ -1,4 +1,0 @@
-steps:
-  - id: load
-    identity: {azure: {tenant_id: contoso.example}}
-    run: ./load.sh

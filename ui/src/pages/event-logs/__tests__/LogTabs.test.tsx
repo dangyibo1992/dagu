@@ -36,6 +36,10 @@ describe('LogTabs', () => {
     expect(
       tabs.getByRole('link', { name: 'Audit Logs, Not included' })
     ).toHaveAttribute('aria-current', 'page');
+    expect(tabs.getByRole('link', { name: 'Action history' })).toHaveAttribute(
+      'href',
+      '/event-logs?view=actions'
+    );
     expect(screen.getByText('Audit page')).toBeVisible();
   });
 });

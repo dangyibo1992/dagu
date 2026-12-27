@@ -73,6 +73,7 @@ export function RunStepsNav({
   return (
     <>
       <RunStepList
+        key={JSON.stringify([details.name, details.dagRunId])}
         dag={dag}
         details={details}
         handlers={run.handlers}

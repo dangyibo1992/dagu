@@ -32,7 +32,6 @@ import { formatAbsoluteTime } from '@/lib/dagRunTiming';
 import { formatRoughDurationMs } from '@/lib/formatDuration';
 import type { Backfill } from '../lib/backfillState';
 import { RERUN_LABEL } from '../lib/backfillState';
-import { messageOf } from '../lib/errors';
 import { BackfillRangePicker } from './BackfillRangePicker';
 
 type BackfillPlan = components['schemas']['BackfillPlan'];
@@ -122,6 +121,16 @@ export function loadsRange(
   });
   if (values.length === 0) return null;
   return { entry, from: values[0]!, to: values[values.length - 1]! };
+}
+
+/** The message of an API error, which a stale plan's answer lacks. */
+function messageOf(error: unknown, fallback: string): string {
+  return error !== null &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+    ? error.message
+    : fallback;
 }
 
 /**

@@ -48,7 +48,6 @@ function panelsAtLoad(
   const restorable =
     url.ndv === null &&
     url.step === null &&
-    url.focus === null &&
     url.panel === null &&
     url.dock === null &&
     url.def === null &&

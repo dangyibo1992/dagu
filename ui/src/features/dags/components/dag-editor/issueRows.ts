@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { ValidationIssueSeverity, type components } from '@/api/v1/schema';
+import type { IssueTranslate } from '@/features/visual-editor/inspector/issues';
 
 type ValidationIssue = components['schemas']['ValidationIssue'];
 
@@ -13,6 +14,58 @@ export interface IssueRow {
 }
 
 const POSITION_PREFIX = /^\[\d+:\d+\]\s*/;
+
+// Translate only known diagnostics at display time. Matching and quick fixes
+// use the original message, and names supplied by the user stay verbatim.
+const NAMED_MESSAGES: [RegExp, string][] = [
+  [
+    /^step .+? depends on non-existent step (.+)$/,
+    'Depends on the unknown step "{name}".',
+  ],
+  [/^Unknown field "([^"]*)"\.$/, 'Unknown field "{name}".'],
+  [/^Unknown action "([^"]*)"\.$/, 'Unknown action "{name}".'],
+  [/^Duplicate step name "([^"]*)"\.$/, 'Duplicate step name "{name}".'],
+  [/^Duplicate step ID "([^"]*)"\.$/, 'Duplicate step ID "{name}".'],
+  [
+    /^Depends on the unknown step "([^"]*)"\.$/,
+    'Depends on the unknown step "{name}".',
+  ],
+  [
+    /^The schedule "([^"]*)" is not a cron expression that the editor can read\.$/,
+    'The schedule "{name}" is not a cron expression that the editor can read.',
+  ],
+];
+
+export function issueText(message: string, ts: IssueTranslate): string {
+  const text = plain(message);
+  const prefix = message.slice(0, message.length - text.length);
+  for (const [pattern, key] of NAMED_MESSAGES) {
+    const match = pattern.exec(text);
+    if (match) return prefix + ts(key, { name: match[1]! });
+  }
+  const output = /^The step "([^"]*)" has no output "([^"]*)"\.$/.exec(text);
+  if (output) {
+    return (
+      prefix +
+      ts('The step "{name}" has no output "{output}".', {
+        name: output[1]!,
+        output: output[2]!,
+      })
+    );
+  }
+  const required = /^([\w.-]+) is required\.$/.exec(text);
+  if (required)
+    return prefix + ts('{field} is required.', { field: required[1]! });
+  switch (text) {
+    case 'Action is empty.':
+    case 'The step has no action and no command.':
+    case 'The step has no id, as the other steps have.':
+    case 'id is required when the step declares outputs.':
+      return prefix + ts(text);
+    default:
+      return message;
+  }
+}
 
 function plain(message: string): string {
   return message.replace(POSITION_PREFIX, '');

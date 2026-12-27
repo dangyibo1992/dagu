@@ -8,6 +8,7 @@ import type { ReferenceCandidate } from '../contracts';
 import {
   envEntryCandidates,
   forShellField,
+  REFERENCE_GROUP_LABELS,
   SHELL_RISK_NOTE,
   SHELL_RISK_ROW,
   withoutBuildOutputs,
@@ -303,6 +304,14 @@ function toCompletionList(
     '${{name}} is shell syntax in run. Use ${env.{name}} for Dagu environment references.',
     { name: 'NAME' }
   );
+  const detail = (item: ReferenceCandidate): string => {
+    if (item.shellRisk) return translateStatic(locale, SHELL_RISK_NOTE);
+    const source = translateStatic(locale, REFERENCE_GROUP_LABELS[item.group]);
+    const note = item.publish
+      ? translateStatic(locale, PUBLISH_NOTE)
+      : item.detail;
+    return `${source} · ${item.label}${note ? ' - ' + note : ''}`;
+  };
   return {
     suggestions: result.items.map((item, index) => ({
       // A description shows on every row, without the details pane, which holds
@@ -313,13 +322,7 @@ function toCompletionList(
             description: translateStatic(locale, SHELL_RISK_ROW),
           }
         : item.token,
-      detail: item.shellRisk
-        ? translateStatic(locale, SHELL_RISK_NOTE)
-        : item.publish
-          ? `${item.label} - ${translateStatic(locale, PUBLISH_NOTE)}`
-          : item.detail
-            ? `${item.label} - ${item.detail}`
-            : item.label,
+      detail: detail(item),
       kind: monaco.languages.CompletionItemKind.Variable,
       insertText: item.token,
       filterText: item.token,

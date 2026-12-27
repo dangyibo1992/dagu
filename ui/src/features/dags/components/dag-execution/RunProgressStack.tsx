@@ -10,16 +10,16 @@ import LoadingIndicator from '@/components/ui/loading-indicator';
 import { getNotificationRoot } from '@/components/ui/notification-root';
 import { RemoteNodeProvider } from '@/contexts/RemoteNodeContext';
 import {
-  NamespaceScopeProvider,
+  ProjectScopeProvider,
   usePageLeaveGuard,
-  useRequestNamespace,
-} from '@/contexts/NamespaceContext';
+  useRequestProject,
+} from '@/contexts/ProjectContext';
 import { RunStatusChip } from '@/features/dag-runs/components/common/RunStatusChip';
 import { Button } from '@/components/ui/button';
 import { useBoundedDAGRunDetails } from '@/features/dag-runs/hooks/useBoundedDAGRunDetails';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import { useI18n } from '@/i18n/I18nProvider';
-import { namespaceLink } from '@/lib/namespace';
+import { projectLink } from '@/lib/project';
 
 type RunProgressItem = {
   id: string;
@@ -28,8 +28,8 @@ type RunProgressItem = {
   fileName?: string;
   dagRunId: string;
   remoteNode: string;
-  /** The namespace the run started in, or '' while namespaces are off. */
-  namespace: string;
+  /** The project the run started in, or '' while projects are off. */
+  project: string;
 };
 
 export type AddRunProgressInput = Omit<RunProgressItem, 'id'>;
@@ -43,7 +43,7 @@ function shouldAutoDismiss(status: Status | undefined): boolean {
 }
 
 function runKey(run: AddRunProgressInput): string {
-  return `${run.remoteNode}:${run.namespace}:${run.dagName}:${run.dagRunId}`;
+  return `${run.remoteNode}:${run.project}:${run.dagName}:${run.dagRunId}`;
 }
 
 export function pushRunProgress(run: AddRunProgressInput): void {
@@ -55,7 +55,7 @@ export function pushRunProgress(run: AddRunProgressInput): void {
 function RunProgressStack() {
   const { ts } = useI18n();
   const navigate = useNavigate();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const guardLeave = usePageLeaveGuard();
   const [runs, setRuns] = React.useState<RunProgressItem[]>([]);
 
@@ -88,26 +88,26 @@ function RunProgressStack() {
   }, []);
 
   // A click on a card leaves the notification: the run page shows the run.
-  // A run of another namespace switches to it, so a page with a draft asks.
+  // A run of another project switches to it, so a page with a draft asks.
   const openRun = React.useCallback(
     (run: RunProgressItem) => {
       const open = () => {
         dismissRun(run.id);
         navigate(
-          namespaceLink(
+          projectLink(
             buildDAGPageURL({
               fileName: run.fileName ?? run.dagName,
               remoteNode: run.remoteNode,
               run: run.dagRunId,
             }),
-            run.namespace
+            run.project
           )
         );
       };
-      if (run.namespace && run.namespace !== namespace) guardLeave(open);
+      if (run.project && run.project !== project) guardLeave(open);
       else open();
     },
-    [dismissRun, guardLeave, navigate, namespace]
+    [dismissRun, guardLeave, navigate, project]
   );
 
   if (runs.length === 0) return null;
@@ -118,14 +118,14 @@ function RunProgressStack() {
       className="flex flex-col-reverse gap-2"
     >
       {runs.map((run) => (
-        // A card reads its run in the namespace the run started in.
-        <NamespaceScopeProvider key={run.id} namespace={run.namespace}>
+        // A card reads its run in the project the run started in.
+        <ProjectScopeProvider key={run.id} project={run.project}>
           <RunProgressCard
             run={run}
             onOpen={() => openRun(run)}
             onDismiss={() => dismissRun(run.id)}
           />
-        </NamespaceScopeProvider>
+        </ProjectScopeProvider>
       ))}
     </div>,
     getNotificationRoot()

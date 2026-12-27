@@ -8,6 +8,34 @@ import { getBreadcrumbItems } from '../ContentNavigation';
 const last = (list: string[]) => list[list.length - 1];
 
 describe('getBreadcrumbItems', () => {
+  it('uses the localized resource and credential page names', () => {
+    for (const locale of ['en', 'zh-CN', 'ja', 'de', 'fr'] as const) {
+      const profiles = getBreadcrumbItems('/profiles', (key) =>
+        translate(locale, key)
+      );
+      expect(profiles[profiles.length - 1]?.label).toBe(
+        translate(locale, 'navigation.profilesSecrets')
+      );
+      for (const page of ['operations', 'roles']) {
+        const path = `/administration/${page}`;
+        const items = getBreadcrumbItems(path, (key) => translate(locale, key));
+        expect(items.slice(1)).toEqual([
+          {
+            label: translate(locale, 'navigation.administration'),
+            to: '/administration',
+          },
+          {
+            label: translate(
+              locale,
+              page === 'roles' ? 'administration.roles' : 'navigation.settings'
+            ),
+            to: path,
+          },
+        ]);
+      }
+    }
+  });
+
   // The last segment of a workflow page comes from the catalog, so the
   // Executions page of a workflow reads in the language of the user.
   it('translates the Executions segment of a workflow page', () => {
@@ -81,20 +109,20 @@ describe('getBreadcrumbItems', () => {
     ]);
   });
 
-  it('places the namespaces page under administration', () => {
-    expect(
-      getBreadcrumbItems('/namespaces', undefined, '', false, true)
-    ).toEqual([
-      { label: 'Home', to: '/home' },
-      { label: 'Administration', to: '/administration' },
-      { label: 'Namespaces', to: '/namespaces' },
-    ]);
+  it('places the projects page under administration', () => {
+    expect(getBreadcrumbItems('/projects', undefined, '', false, true)).toEqual(
+      [
+        { label: 'Home', to: '/home' },
+        { label: 'Administration', to: '/administration' },
+        { label: 'Projects', to: '/projects' },
+      ]
+    );
   });
 
-  it('places the migration report under the namespaces page', () => {
+  it('places the migration report under the projects page', () => {
     expect(
       getBreadcrumbItems(
-        '/namespaces/migration-report',
+        '/projects/migration-report',
         undefined,
         '',
         false,
@@ -103,12 +131,26 @@ describe('getBreadcrumbItems', () => {
     ).toEqual([
       { label: 'Home', to: '/home' },
       { label: 'Administration', to: '/administration' },
-      { label: 'Namespaces', to: '/namespaces' },
-      { label: 'Migration report', to: '/namespaces/migration-report' },
+      { label: 'Projects', to: '/projects' },
+      { label: 'Migration report', to: '/projects/migration-report' },
     ]);
   });
 
-  // Administration is an admin page, so a namespace manager on API Keys gets
+  it('names role and SSO pages without linking operators to administration', () => {
+    expect(
+      getBreadcrumbItems('/sso-users', undefined, '', false, false, false)
+    ).toEqual([
+      { label: 'Home', to: '/home' },
+      { label: 'SSO users', to: '/sso-users' },
+    ]);
+    expect(getBreadcrumbItems('/administration/roles')).toEqual([
+      { label: 'Home', to: '/home' },
+      { label: 'Administration', to: '/administration' },
+      { label: 'Role management', to: '/administration/roles' },
+    ]);
+  });
+
+  // Administration is an admin page, so a project manager on API Keys gets
   // no link to it.
   it('leaves administration out for a user who is not an admin', () => {
     expect(
@@ -127,10 +169,10 @@ describe('getBreadcrumbItems', () => {
     ]);
   });
 
-  it('shows the namespaces page as not found while namespaces are off', () => {
-    expect(getBreadcrumbItems('/namespaces')).toEqual([
+  it('shows the projects page as not found while projects are off', () => {
+    expect(getBreadcrumbItems('/projects')).toEqual([
       { label: 'Home', to: '/home' },
-      { label: 'Page not found', to: '/namespaces' },
+      { label: 'Page not found', to: '/projects' },
     ]);
   });
 
@@ -154,21 +196,21 @@ describe('getBreadcrumbItems', () => {
     ]);
   });
 
-  it('shows the library as not found while namespaces are off', () => {
+  it('shows the library as not found while projects are off', () => {
     expect(getBreadcrumbItems('/library/etl')).toEqual([
       { label: 'Home', to: '/home' },
       { label: 'Page not found', to: '/library/etl' },
     ]);
   });
 
-  // A skill of the same name in another namespace is another skill.
-  it('keeps the namespace of a skill in its crumbs', () => {
+  // A skill of the same name in another project is another skill.
+  it('keeps the project of a skill in its crumbs', () => {
     expect(
-      getBreadcrumbItems('/skills/pdf', undefined, '?namespace=team')
+      getBreadcrumbItems('/skills/pdf', undefined, '?project=team')
     ).toEqual([
       { label: 'Home', to: '/home' },
-      { label: 'Skills', to: '/skills?namespace=team' },
-      { label: 'pdf', to: '/skills/pdf?namespace=team' },
+      { label: 'Skills', to: '/skills?project=team' },
+      { label: 'pdf', to: '/skills/pdf?project=team' },
     ]);
   });
 

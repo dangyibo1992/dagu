@@ -27,9 +27,8 @@ CONFIG_DIR=$(SCRIPT_DIR)/config
 
 # Local build settings
 BIN_DIR=$(SCRIPT_DIR)/.local/bin
-# The nearest release tag, without its v, as releases stamp it; the chart's
-# tags are left out.
-BUILD_VERSION=$(shell git describe --tags --match 'v[0-9]*' | sed 's/^v//')
+# Use the independent release line even in shallow or untagged checkouts.
+BUILD_VERSION ?= $(strip $(shell cat cmd/VERSION))
 LDFLAGS=-X 'main.version=$(BUILD_VERSION)'
 # GO_BUILD_TAGS are the build tags of the binary. The conformance suite needs
 # the test hooks of CONFORMANCE_BUILD_TAGS, which releases leave out.

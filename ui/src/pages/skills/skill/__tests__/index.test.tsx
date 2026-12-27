@@ -13,7 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { WithNamespacesOn } from '@/test/namespaces';
+import { WithProjectsOn } from '@/test/projects';
 import SkillPage from '..';
 
 type SkillDetail = components['schemas']['SkillDetail'];
@@ -28,14 +28,14 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
-  /** The namespace that the read and the client of the page address. */
-  namespaces: [] as string[],
+  /** The project that the read and the client of the page address. */
+  projects: [] as string[],
 }));
 
-// The real hooks name the namespace of useRequestNamespace in each request; the
+// The real hooks name the project of useRequestProject in each request; the
 // fakes record it.
 vi.mock('@/hooks/api', async () => {
-  const { useRequestNamespace } = await import('@/contexts/NamespaceContext');
+  const { useRequestProject } = await import('@/contexts/ProjectContext');
   const client = {
     GET: (...args: unknown[]) => h.get(...args),
     PUT: (...args: unknown[]) => h.put(...args),
@@ -43,11 +43,11 @@ vi.mock('@/hooks/api', async () => {
   };
   return {
     useQuery: () => {
-      h.namespaces.push(useRequestNamespace());
+      h.projects.push(useRequestProject());
       return { data: h.detail, mutate: h.mutate };
     },
     useClient: () => {
-      h.namespaces.push(useRequestNamespace());
+      h.projects.push(useRequestProject());
       return client;
     },
   };
@@ -150,7 +150,7 @@ describe('SkillPage', () => {
     h.get.mockReset();
     h.put.mockReset();
     h.del.mockReset();
-    h.namespaces = [];
+    h.projects = [];
     // Like SWR, a mutate with data puts it in the cache the page reads.
     h.mutate.mockImplementation(async (data?: unknown) => {
       if (data) h.detail = data;
@@ -244,18 +244,6 @@ describe('SkillPage', () => {
     expect(
       await screen.findByRole('button', { name: 'Read forms' })
     ).toBeVisible();
-  });
-
-  it('hides valid front matter prefixed with a UTF-8 BOM', async () => {
-    h.detail = detail({
-      content: '\uFEFF---\r\nname: pdf\r\n---\r\n# Body',
-    });
-    renderPage();
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Preview' })
-    );
-    expect(await screen.findByRole('heading', { name: 'Body' })).toBeVisible();
-    expect(screen.queryByText(/name: pdf/)).not.toBeVisible();
   });
 
   it('previews skill diagrams as code and remote images as alt text', async () => {
@@ -551,10 +539,10 @@ describe('SkillPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('addresses the namespace that the link names and keeps it on the way back', async () => {
+  it('addresses the project that the link names and keeps it on the way back', async () => {
     render(
-      <WithNamespacesOn>
-        <MemoryRouter initialEntries={['/skills/pdf?namespace=team']}>
+      <WithProjectsOn>
+        <MemoryRouter initialEntries={['/skills/pdf?project=team']}>
           <AppBarContext.Provider
             value={{ setTitle: vi.fn(), selectedRemoteNode: 'local' } as never}
           >
@@ -563,14 +551,14 @@ describe('SkillPage', () => {
             </Routes>
           </AppBarContext.Provider>
         </MemoryRouter>
-      </WithNamespacesOn>
+      </WithProjectsOn>
     );
 
     expect(
       await screen.findByRole('link', { name: /Back to skills/ })
-    ).toHaveAttribute('href', '/skills?namespace=team');
-    expect(h.namespaces.length).toBeGreaterThan(0);
-    expect(new Set(h.namespaces)).toEqual(new Set(['team']));
+    ).toHaveAttribute('href', '/skills?project=team');
+    expect(h.projects.length).toBeGreaterThan(0);
+    expect(new Set(h.projects)).toEqual(new Set(['team']));
   });
 
   it('keeps a file read without its version read-only', async () => {

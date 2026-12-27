@@ -40,18 +40,16 @@ type Provider struct {
 
 // New creates a new Z.AI provider.
 func New(cfg llm.Config) (llm.Provider, error) {
-	if cfg.APIKey == "" && cfg.MissingKey == nil {
+	if cfg.APIKey == "" {
 		return nil, llm.ErrNoAPIKey
 	}
 
-	headers := map[string]string{}
-	if cfg.APIKey != "" {
-		headers["Authorization"] = "Bearer " + cfg.APIKey
-	}
 	return &Provider{
 		config:     cfg,
 		httpClient: llm.NewHTTPClient(cfg),
-		headers:    headers,
+		headers: map[string]string{
+			"Authorization": "Bearer " + cfg.APIKey,
+		},
 	}, nil
 }
 

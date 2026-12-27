@@ -9,12 +9,11 @@ import {
   LayoutList,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
-import { DAGBackfillsTab } from '@/features/backfills/components/DAGBackfillsTab';
-import DAGWikiTab from '@/features/dags/components/dag-details/DAGWikiTab';
-import IncidentsTab from '@/features/dags/components/dag-details/IncidentsTab';
-import NotificationsTab from '@/features/dags/components/dag-details/NotificationsTab';
+import { useLicense } from '@/hooks/useLicense';
+import { hasActiveLicense } from '@/lib/license';
+import LoadingIndicator from '@/components/ui/loading-indicator';
 import { TabStrip, tabStripTabId } from '@/components/ui/tab-strip';
 import { PANEL_BODY_CLASS } from '@/features/dags/components/step-details/PanelShell';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -23,6 +22,23 @@ import type { ApiDAGDetails } from '../contracts';
 import { RuntimeProfileSection } from '../profile/RuntimeProfileSection';
 import { useSettingsLeaveGuard } from '../settings/useSettingsLeaveGuard';
 import { useWorkspaceUrl, type WorkflowPanelTab } from '../state/workspaceUrl';
+
+// The workspace is preloaded during idle time. Keep the optional tab bodies
+// out of that request and show the tab strip while the selected body loads.
+const DAGWikiTab = lazy(
+  () => import('@/features/dags/components/dag-details/DAGWikiTab')
+);
+const IncidentsTab = lazy(
+  () => import('@/features/dags/components/dag-details/IncidentsTab')
+);
+const NotificationsTab = lazy(
+  () => import('@/features/dags/components/dag-details/NotificationsTab')
+);
+const DAGBackfillsTab = lazy(() =>
+  import('@/features/backfills/components/DAGBackfillsTab').then((module) => ({
+    default: module.DAGBackfillsTab,
+  }))
+);
 
 export interface WorkflowTabInfo {
   id: WorkflowPanelTab;
@@ -83,21 +99,27 @@ export function WorkflowTabsPanel({
   const { guard, setDirty } = useSettingsLeaveGuard();
   // A tab the workflow lacks, such as Backfills once its schedule is gone,
   // opens the overview.
+  const incidentsEnabled = hasActiveLicense(useLicense());
+  const tabs = useMemo(
+    () =>
+      workflowTabsOf(dag).filter(
+        ({ id }) => id !== 'incidents' || incidentsEnabled
+      ),
+    [dag, incidentsEnabled]
+  );
   const requested: WorkflowPanelTab = url.wtab ?? 'overview';
-  const tab: WorkflowPanelTab = workflowTabsOf(dag).some(
-    ({ id }) => id === requested
-  )
+  const tab: WorkflowPanelTab = tabs.some(({ id }) => id === requested)
     ? requested
     : 'overview';
   const stripTabs = useMemo(
     () =>
-      workflowTabsOf(dag).map(({ id, label, icon }) => ({
+      tabs.map(({ id, label, icon }) => ({
         id,
         label: ts(label),
         icon,
         controls: panelId(id),
       })),
-    [ts, dag]
+    [ts, tabs]
   );
 
   // A tab that goes away takes its draft with it.
@@ -154,30 +176,32 @@ export function WorkflowTabsPanel({
             />
           </>
         )}
-        {tab === 'wiki' && (
-          <DAGWikiTab dagName={dag.name} workspaceName={workspace} />
-        )}
-        {tab === 'incidents' && (
-          <IncidentsTab
-            fileName={fileName}
-            workspaceName={workspace}
-            onDirtyChange={(dirty) => setDirty('incidents', dirty)}
-          />
-        )}
-        {tab === 'notifications' && (
-          <NotificationsTab
-            fileName={fileName}
-            workspaceName={workspace}
-            onDirtyChange={(dirty) => setDirty('notifications', dirty)}
-          />
-        )}
-        {tab === 'backfills' && (
-          <DAGBackfillsTab
-            dagName={dag.name}
-            fileName={fileName}
-            canExecute={canExecute}
-          />
-        )}
+        <Suspense key={tab} fallback={<LoadingIndicator delayed />}>
+          {tab === 'wiki' && (
+            <DAGWikiTab dagName={dag.name} workspaceName={workspace} />
+          )}
+          {tab === 'incidents' && (
+            <IncidentsTab
+              fileName={fileName}
+              workspaceName={workspace}
+              onDirtyChange={(dirty) => setDirty('incidents', dirty)}
+            />
+          )}
+          {tab === 'notifications' && (
+            <NotificationsTab
+              fileName={fileName}
+              workspaceName={workspace}
+              onDirtyChange={(dirty) => setDirty('notifications', dirty)}
+            />
+          )}
+          {tab === 'backfills' && (
+            <DAGBackfillsTab
+              dagName={dag.name}
+              fileName={fileName}
+              canExecute={canExecute}
+            />
+          )}
+        </Suspense>
       </div>
     </div>
   );

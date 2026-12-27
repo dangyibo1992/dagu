@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
-import { Activity, Search } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Activity, Search, X } from 'lucide-react';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { AppBarContext } from '../contexts/AppBarContext';
@@ -48,7 +47,10 @@ import { useQuery } from '../hooks/api';
 import { useClock } from '../hooks/useClock';
 import { useSchedulerPause } from '../hooks/useSchedulerPause';
 import dayjs from '../lib/dayjs';
-import { workspaceSelectionQuery } from '../lib/workspace';
+import {
+  workspaceSelectionQuery,
+  workspaceTargetSelectionQuery,
+} from '../lib/workspace';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -199,13 +201,14 @@ function Dashboard(): React.ReactElement {
     kind: 'live',
   });
   const [filter, setFilter] = React.useState('');
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const [scale, setScale] = React.useState<LaneScale>('fit');
   const nowSeconds = useNowSeconds();
   const live = activityWindow.kind === 'live';
 
   React.useEffect(() => {
-    appBarContext.setTitle('Activity');
-  }, [appBarContext]);
+    appBarContext.setTitle(ts('Activity'));
+  }, [appBarContext, ts]);
 
   const {
     activity,
@@ -229,14 +232,9 @@ function Dashboard(): React.ReactElement {
   // The dialog lives apart from the checklist, which goes once its last
   // step is done, as when the dialog makes a key: the key's one-time setup
   // stays on screen until the user closes the dialog.
-  const [agentDialog, setAgentDialog] = React.useState<{
-    canUseCloud: boolean;
-  } | null>(null);
+  const [agentDialog, setAgentDialog] = React.useState(false);
   const connectAgentDialog = agentDialog && (
-    <ConnectAgentDialog
-      canUseCloud={agentDialog.canUseCloud}
-      onClose={() => setAgentDialog(null)}
-    />
+    <ConnectAgentDialog onClose={() => setAgentDialog(false)} />
   );
 
   const { filteredActivity, filteredRuns } = React.useMemo(() => {
@@ -397,16 +395,21 @@ function Dashboard(): React.ReactElement {
           runs={filteredRuns}
           window={windowRange}
           hasMore={hasMore}
+          upcoming={live ? filteredActivity.upcoming.length : undefined}
         />
-        <div
-          className={cn(
-            'grid min-w-0 gap-6',
-            live && 'xl:grid-cols-[minmax(0,1fr)_18rem]'
-          )}
-        >
-          <div className="flex min-w-0 flex-col gap-6">
-            {live && (
+        {/* The first screen reads top down: what needs a person, then the
+            runs coming up and the ones going on, and only then the history,
+            with the services last. Narrow screens stack in this order. */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {live && (
+            <>
               <NeedsAttention
+                key={JSON.stringify([remoteNode, workspaceQuery.workspace])}
+                workspace={
+                  workspaceTargetSelectionQuery(
+                    appBarContext.workspaceSelection
+                  )?.workspace
+                }
                 alerts={
                   activity ? systemAlerts(activity, schedulerRunning) : []
                 }
@@ -419,124 +422,122 @@ function Dashboard(): React.ReactElement {
                 remoteNode={remoteNode}
                 onChanged={() => void refresh()}
               />
-            )}
-            <ServiceDAGStrip nameFilter={filter} className="px-0" />
-            <section className="flex min-w-0 flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-medium text-foreground">
-                  <I18nText text={'Runs over time'} />
-                </h2>
-                {live && (
-                  <ToggleGroup aria-label={ts('Time range')} className="p-0.5">
-                    <ToggleButton
-                      value="fit"
-                      groupValue={scale}
-                      onClick={() => setScale('fit')}
-                      className="h-7 px-2.5"
-                    >
-                      <I18nText text={'Fit'} />
-                    </ToggleButton>
-                    <ToggleButton
-                      value="window"
-                      groupValue={scale}
-                      onClick={() => setScale('window')}
-                      className="h-7 px-2.5"
-                    >
-                      <I18nText text={'24h'} />
-                    </ToggleButton>
-                  </ToggleGroup>
-                )}
+              <div className="grid min-w-0 gap-3 md:grid-cols-2">
+                <UpNext
+                  upcoming={filteredActivity.upcoming}
+                  remoteNode={remoteNode}
+                  tzOffsetSeconds={tzOffset}
+                />
+                <InProgress
+                  runs={inProgressRuns(filteredActivity)}
+                  queues={filteredActivity.queues}
+                  remoteNode={remoteNode}
+                  nowSeconds={nowSeconds}
+                  serviceDAGsRunning={
+                    filteredServiceDAGs.filter(
+                      (dag) => dag.state === ServiceDAGState.running
+                    ).length
+                  }
+                />
               </div>
-              {laneRuns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {live ? (
-                    <I18nText text={'No runs in the last 24 hours'} />
-                  ) : (
-                    <I18nText text={'No runs in this range'} />
-                  )}
-                </p>
-              ) : filteredLaneRuns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  <I18nText text={'No workflows match the filter.'} />
-                </p>
-              ) : (
-                <div className="rounded-lg border border-border bg-card px-3">
-                  <ActivityLanes
-                    runs={filteredLaneRuns}
-                    active={filteredActivity.active}
-                    window={windowRange}
-                    hasMore={hasMore}
-                    range={range}
-                    nowSeconds={nowSeconds}
-                    remoteNode={remoteNode}
-                    tzOffsetSeconds={tzOffset}
-                    onZoom={(zoomed) =>
-                      setActivityWindow({ kind: 'fixed', ...zoomed })
+            </>
+          )}
+          <section className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                <I18nText text={'Runs over time'} />
+              </h2>
+              {live && (
+                <ToggleGroup aria-label={ts('Time range')} className="p-0.5">
+                  <ToggleButton
+                    value="fit"
+                    groupValue={scale}
+                    onClick={() => setScale('fit')}
+                    className="h-7 px-2.5"
+                  >
+                    <I18nText text={'Fit'} />
+                  </ToggleButton>
+                  <ToggleButton
+                    value="window"
+                    groupValue={scale}
+                    onClick={() => setScale('window')}
+                    className="h-7 px-2.5"
+                  >
+                    <I18nText text={'24h'} />
+                  </ToggleButton>
+                </ToggleGroup>
+              )}
+            </div>
+            {laneRuns.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {live ? (
+                  <I18nText text={'No runs in the last 24 hours'} />
+                ) : (
+                  <I18nText text={'No runs in this range'} />
+                )}
+              </p>
+            ) : filteredLaneRuns.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                <I18nText text={'No workflows match the filter.'} />
+              </p>
+            ) : (
+              <div className="rounded-lg border border-border bg-card">
+                <ActivityLanes
+                  runs={filteredLaneRuns}
+                  active={filteredActivity.active}
+                  window={windowRange}
+                  hasMore={hasMore}
+                  range={range}
+                  nowSeconds={nowSeconds}
+                  remoteNode={remoteNode}
+                  tzOffsetSeconds={tzOffset}
+                  onZoom={(zoomed) =>
+                    setActivityWindow({ kind: 'fixed', ...zoomed })
+                  }
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                {hasMore ? (
+                  <I18nText
+                    text={
+                      'Showing the latest {count} runs. Drag across a lane to zoom in, or click a mark for one run.'
+                    }
+                    values={{ count: runs.length }}
+                  />
+                ) : (
+                  <I18nText
+                    text={
+                      'Drag across a lane to zoom in, or click a mark for one run.'
                     }
                   />
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  {hasMore ? (
-                    <I18nText
-                      text={
-                        'Showing the latest {count} runs. Drag across a lane to zoom in, or click a mark for one run.'
-                      }
-                      values={{ count: runs.length }}
-                    />
+                )}
+              </span>
+              {hasMore && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadMore()}
+                  disabled={isLoadingMore}
+                >
+                  {isLoadingMore ? (
+                    <I18nText text={'Loading more runs...'} />
+                  ) : loadMoreError ? (
+                    <I18nText text={'Retry loading more'} />
                   ) : (
-                    <I18nText
-                      text={
-                        'Drag across a lane to zoom in, or click a mark for one run.'
-                      }
-                    />
+                    <I18nText text={'Load more'} />
                   )}
+                </Button>
+              )}
+              {loadMoreError && !isLoadingMore && (
+                <span role="alert" className="text-error">
+                  {loadMoreError}
                 </span>
-                {hasMore && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void loadMore()}
-                    disabled={isLoadingMore}
-                  >
-                    {isLoadingMore ? (
-                      <I18nText text={'Loading more runs...'} />
-                    ) : loadMoreError ? (
-                      <I18nText text={'Retry loading more'} />
-                    ) : (
-                      <I18nText text={'Load more'} />
-                    )}
-                  </Button>
-                )}
-                {loadMoreError && !isLoadingMore && (
-                  <span role="alert" className="text-error">
-                    {loadMoreError}
-                  </span>
-                )}
-              </div>
-            </section>
-          </div>
-          {live && (
-            <div className="flex flex-col gap-6">
-              <InProgress
-                runs={inProgressRuns(filteredActivity)}
-                queues={filteredActivity.queues}
-                remoteNode={remoteNode}
-                nowSeconds={nowSeconds}
-                serviceDAGsRunning={
-                  filteredServiceDAGs.filter(
-                    (dag) => dag.state === ServiceDAGState.running
-                  ).length
-                }
-              />
-              <UpNext
-                upcoming={filteredActivity.upcoming}
-                remoteNode={remoteNode}
-                tzOffsetSeconds={tzOffset}
-              />
+              )}
             </div>
-          )}
+          </section>
+          <ServiceDAGStrip nameFilter={filter} className="px-0" />
         </div>
       </>
     );
@@ -548,23 +549,50 @@ function Dashboard(): React.ReactElement {
         <GettingStartedChecklist
           steps={gettingStarted.steps}
           onDismiss={gettingStarted.dismiss}
-          onConnectAgent={(canUseCloud) => setAgentDialog({ canUseCloud })}
+          onConnectAgent={() => setAgentDialog(true)}
         />
       )}
       {connectAgentDialog}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
+        <div className="relative min-w-0 basis-full sm:basis-64">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
+            ref={searchRef}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Escape' &&
+                filter &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                setFilter('');
+              }
+            }}
             placeholder={ts('Filter workflows...')}
             aria-label={ts('Filter workflows')}
-            className="h-9 w-56 pl-8"
+            className="h-9 w-full px-8"
           />
+          {filter && (
+            <Button
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+              aria-label={ts('Clear search (Esc)')}
+              className="absolute right-1 top-1"
+              onClick={() => {
+                setFilter('');
+                searchRef.current?.focus();
+              }}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
         </div>
         <Input
           type="date"

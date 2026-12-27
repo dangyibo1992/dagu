@@ -209,7 +209,7 @@ export function useNotificationSettings({
         channelId: route.channelId,
         channelName: channel?.name || route.channelId,
         provider: channel?.type,
-        enabled: route.enabled,
+        enabled: effectiveRouteSet.enabled && route.enabled,
         channelEnabled: !!channel?.enabled,
         // A DAG page lists only the run events of a route, so the
         // connection events it may also select are left out.

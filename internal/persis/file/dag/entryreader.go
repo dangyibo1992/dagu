@@ -74,7 +74,7 @@ type entryReaderImpl struct {
 	// watcher dropped events.
 	rewatch bool
 	// inPlace makes the reader read the files that run in place as its
-	// namespace's too. inPlaceDirs holds, sorted, the directories of those
+	// project's too. inPlaceDirs holds, sorted, the directories of those
 	// it has listed, which it watches until it stops, so a file that
 	// returns to its recorded path is seen at once.
 	inPlace     bool
@@ -95,8 +95,7 @@ func withResyncInterval(interval time.Duration) EntryReaderOption {
 }
 
 // withSymlinkPollInterval sets how often the reader checks what its symlinked
-// DAG files resolve to, and its base config and calendar files. A
-// non-positive value disables the check.
+// DAG files resolve to. A non-positive value disables the check.
 func withSymlinkPollInterval(interval time.Duration) EntryReaderOption {
 	return func(er *entryReaderImpl) {
 		er.symlinkPollInterval = interval
@@ -114,7 +113,7 @@ func CheckBaseConfigFallback(files ...string) EntryReaderOption {
 }
 
 // IncludeFilesInPlace makes the reader also read the files that run in
-// place as its namespace's, which its DAG repository lists outside the DAG
+// place as its project's, which its DAG repository lists outside the DAG
 // directory, and watch the directories that hold them. The reader then
 // reads every change through that listing, and reads those files alone
 // while its DAG directory does not exist; it does not watch for the
@@ -211,10 +210,9 @@ const (
 	// network file system.
 	defaultResyncInterval = 5 * time.Minute
 	// defaultSymlinkPollInterval is how often symlinked DAG files are checked
-	// for a new target, and base config and calendar files for a change.
-	// Directory watches can miss both: a target can be outside the watched
-	// directories, kqueue reports nothing when a link is re-pointed under the
-	// same name, and a busy kqueue can miss a link's target being created.
+	// for a new target. Directory watches miss such changes: the target can be
+	// outside the watched directories, and kqueue reports nothing when a link
+	// is re-pointed under the same name.
 	defaultSymlinkPollInterval = 5 * time.Second
 	// watchStallTime is how long a failed Add must have waited for a
 	// refresh to add no more watches until the next one.
@@ -472,10 +470,9 @@ func (er *entryReaderImpl) watch(ctx context.Context) {
 		case <-resync:
 			scheduleRefresh()
 		case <-symlinkPoll:
-			// A pending refresh observes the inputs and links itself, and
-			// rescheduling it would postpone it.
-			if refresh == nil && (er.describeInputState() != er.baseConfigState ||
-				!maps.Equal(er.observeSymlinkTargets(), er.symlinkTargets)) {
+			// A pending refresh observes the links itself, and rescheduling it
+			// would postpone it.
+			if refresh == nil && !maps.Equal(er.observeSymlinkTargets(), er.symlinkTargets) {
 				scheduleRefresh()
 			}
 		case <-markerPoll:
@@ -792,7 +789,7 @@ func (er *entryReaderImpl) initListed(ctx context.Context) error {
 	er.symlinkTargets = er.observeSymlinkTargets()
 	er.lock.Unlock()
 
-	state, err := er.loadRegistry(ctx, scan, scannedAt, er.baseConfigState)
+	state, err := er.loadRegistry(ctx, scan, scannedAt)
 	if err != nil {
 		return fmt.Errorf("failed to initialize DAGs: %w", err)
 	}
@@ -817,7 +814,7 @@ func (er *entryReaderImpl) discover() (DiscoveryResult, error) {
 }
 
 // isInPlaceEvent reports whether event names a DAG file in a directory that
-// holds a file that runs in place as the reader's namespace's. Any such file
+// holds a file that runs in place as the reader's project's. Any such file
 // may be one that returns to its recorded path.
 func (er *entryReaderImpl) isInPlaceEvent(event fsnotify.Event) bool {
 	if len(er.inPlaceDirs) == 0 || !isDAGFile(event.Name) || pathWithin(event.Name, er.targetDir) {
@@ -835,10 +832,9 @@ func (er *entryReaderImpl) refreshRegistry(ctx context.Context) error {
 		return err
 	}
 	scannedAt := time.Now()
-	// Observed before the scan, so an input or link changed during the refresh
-	// no longer matches, and kept only once the refresh succeeds, so a failed
-	// one is retried by the next symlink poll.
-	baseState := er.describeInputState()
+	// Observed before the scan, so a link changed during the refresh no longer
+	// matches, and kept only once the refresh succeeds, so a failed one is
+	// retried by the next symlink poll.
 	symlinkTargets := er.observeSymlinkTargets()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -855,7 +851,7 @@ func (er *entryReaderImpl) refreshRegistry(ctx context.Context) error {
 		return err
 	}
 
-	state, err := er.loadRegistry(ctx, scan, scannedAt, baseState)
+	state, err := er.loadRegistry(ctx, scan, scannedAt)
 	if err != nil {
 		return err
 	}
@@ -867,7 +863,6 @@ func (er *entryReaderImpl) refreshRegistry(ctx context.Context) error {
 	}
 
 	events := er.replaceRegistry(state)
-	er.baseConfigState = baseState
 	er.symlinkTargets = symlinkTargets
 	for i, event := range events {
 		// The events of one refresh form one change.
@@ -988,9 +983,11 @@ func (er *entryReaderImpl) syncWatches(ctx context.Context, dirs []string) {
 
 // loadRegistry loads every listed DAG, keeping registry entries that loading
 // again would not change. scan is the target directory as seen at scannedAt,
-// before the listing. baseState describes the base configs as seen before the
-// load, so a change to them during the load makes the next refresh load again.
-func (er *entryReaderImpl) loadRegistry(ctx context.Context, scan DiscoveryResult, scannedAt time.Time, baseState string) (registryState, error) {
+// before the listing.
+func (er *entryReaderImpl) loadRegistry(ctx context.Context, scan DiscoveryResult, scannedAt time.Time) (registryState, error) {
+	// Described before loading, so a base config change during the load makes
+	// the next refresh load again.
+	baseState := er.describeInputState()
 	scanned := make(map[string]DiscoveredFile, len(scan.Files))
 	for _, file := range scan.Files {
 		scanned[file.RelPath] = file

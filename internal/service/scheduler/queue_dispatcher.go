@@ -38,7 +38,7 @@ type queueDispatchDeps struct {
 	dagRunLeaseStore       dispatch.DAGRunLeaseStore
 	dispatchTaskStore      dispatch.DispatchTaskStore
 	dispatchAdmissionStore dispatch.DispatchAdmissionStore
-	dispatchScope          dispatch.NamespaceScope // Namespace whose queues it serves
+	dispatchScope          dispatch.ProjectScope // Project whose queues it serves
 	workerHeartbeatStore   dispatch.WorkerHeartbeatStore
 	workerStaleAfter       time.Duration
 	dagExecutor            *DAGExecutor
@@ -62,7 +62,7 @@ type queueDispatcher struct {
 	dagRunLeaseStore       dispatch.DAGRunLeaseStore
 	dispatchTaskStore      dispatch.DispatchTaskStore
 	dispatchAdmissionStore dispatch.DispatchAdmissionStore
-	dispatchScope          dispatch.NamespaceScope // Namespace whose queues it serves
+	dispatchScope          dispatch.ProjectScope // Project whose queues it serves
 	workerHeartbeatStore   dispatch.WorkerHeartbeatStore
 	workerStaleAfter       time.Duration
 	dagExecutor            *DAGExecutor
@@ -319,32 +319,18 @@ var (
 			message:       ir.NoAgentRunWorkerReadyMessage,
 		},
 	}
-	noChatWorkerConditionDefs = []queuedConditionDef{
+	noProjectWorkerConditionDefs = []queuedConditionDef{
 		{
 			conditionType: dagRunConditionRunnable,
 			status:        dagRunConditionStatusFalse,
 			reason:        queuedConditionReasonNoMatchingWorker,
-			message:       ir.NoChatWorkerRunnableMessage,
+			message:       ir.NoProjectWorkerRunnableMessage,
 		},
 		{
 			conditionType: dagRunConditionWorkerReady,
 			status:        dagRunConditionStatusFalse,
 			reason:        queuedConditionReasonNoMatchingWorker,
-			message:       ir.NoChatWorkerReadyMessage,
-		},
-	}
-	noNamespaceWorkerConditionDefs = []queuedConditionDef{
-		{
-			conditionType: dagRunConditionRunnable,
-			status:        dagRunConditionStatusFalse,
-			reason:        queuedConditionReasonNoMatchingWorker,
-			message:       ir.NoNamespaceWorkerRunnableMessage,
-		},
-		{
-			conditionType: dagRunConditionWorkerReady,
-			status:        dagRunConditionStatusFalse,
-			reason:        queuedConditionReasonNoMatchingWorker,
-			message:       ir.NoNamespaceWorkerReadyMessage,
+			message:       ir.NoProjectWorkerReadyMessage,
 		},
 	}
 	noAvailableWorkerConditionDefs = []queuedConditionDef{
@@ -503,6 +489,7 @@ type queuedConditionStage struct {
 	runRef       ir.DAGRunRef
 	attemptID    string
 	queuedAt     string
+	resumeID     string
 	observations []ir.DAGRunCondition
 	flushed      bool
 }
@@ -535,7 +522,15 @@ func (d *queueDispatcher) newQueuedConditionStage(
 		runRef:     runRef,
 		attemptID:  attemptID,
 		queuedAt:   status.QueuedAt,
+		resumeID:   resumeAdmissionID(status),
 	}
+}
+
+func resumeAdmissionID(status *ir.DAGRunStatus) string {
+	if status.ResumeAdmission != nil {
+		return status.ResumeAdmission.ID
+	}
+	return ""
 }
 
 func (d *queueDispatcher) newQueuedConditionStageFromItem(
@@ -901,6 +896,14 @@ func (d *queueDispatcher) dispatchQueuedItem(
 	}
 
 	conditionStage := d.newQueuedConditionStage(runRef, queueName, item.ID(), attempt, status)
+	// A queue retry can only replay saved inputs. A masked child must be
+	// launched by its parent and cannot become runnable on a later pass.
+	if err := status.ValidateRetryInputs("", ""); err != nil {
+		if failErr := d.failQueuedRunBeforeStartup(ctx, queueName, runRef, err, conditionStage); failErr != nil {
+			logger.Error(ctx, "Failed to record masked input rejection", tag.Error(failErr))
+		}
+		return false
+	}
 	dag, err := attempt.ReadDAG(ctx)
 	if err != nil {
 		// A definition that is gone or cannot be decoded never reads, so
@@ -1063,27 +1066,8 @@ func (d *queueDispatcher) abortQueuedRun(
 	if itemID == "" {
 		return errors.New("delete aborted DAG run queue item: missing queue item ID")
 	}
-	finishedAt := stringutil.FormatTime(time.Now().UTC())
-	currentStatus, swapped, err := d.dagRunRepository.CompareAndSwapLatestAttemptStatus(
-		ctx,
-		runRef,
-		attemptID,
-		ir.Queued,
-		func(latest *ir.DAGRunStatus) error {
-			if latest.QueuedAt != status.QueuedAt {
-				return errQueuedStateChanged
-			}
-			latest.Status = ir.Aborted
-			latest.FinishedAt = finishedAt
-			latest.Error = reason
-			latest.WorkerID = ""
-			latest.PID = 0
-			latest.PIDStartedAt = 0
-			latest.LeaseAt = 0
-			return nil
-		}, persis.DAGRunCompareAndSwapOptions{},
-	)
-	if errors.Is(err, errQueuedStateChanged) {
+	currentStatus, swapped, err := queuedomain.CancelQueuedAttempt(ctx, d.dagRunRepository, runRef, attemptID, status, reason)
+	if errors.Is(err, queuedomain.ErrRetryStaleLatest) {
 		if _, deleteErr := d.queueStore.DeleteByItemIDs(ctx, queueName, []string{itemID}); deleteErr != nil {
 			return fmt.Errorf("delete superseded DAG run queue item: %w", deleteErr)
 		}
@@ -1098,8 +1082,8 @@ func (d *queueDispatcher) abortQueuedRun(
 	}
 
 	if swapped {
-		logger.Info(ctx, "Aborted queued DAG run before dispatch",
-			tag.Status(ir.Aborted.String()),
+		logger.Info(ctx, "Cancelled queued DAG run before dispatch",
+			tag.Status(currentStatusString(currentStatus)),
 			slog.String("trigger_type", status.TriggerType.String()),
 			slog.String("reason", reason),
 		)
@@ -1151,6 +1135,14 @@ func (d *queueDispatcher) dispatchAndWaitForStartupWithConditions(
 				tag.Error(staleErr),
 			)
 			return true, nil
+		}
+		// Only an explicit refusal from the coordinator proves that the
+		// reviewed files cannot be recovered. A storage outage can pass.
+		if errors.Is(err, dispatch.ErrMissingWaitingBundle) {
+			if finalizeErr := d.failQueuedRunBeforeStartup(ctx, queueName, runRef, dispatch.ErrMissingWaitingBundle, conditionStage); finalizeErr != nil {
+				logger.Error(ctx, "Failed to finalize a queued run missing reviewed files", tag.Error(finalizeErr))
+			}
+			return false, nil
 		}
 		// A definition that cannot be built can never be dispatched; fail the
 		// run with the build error instead of requeueing it forever behind a
@@ -1248,7 +1240,7 @@ func (d *queueDispatcher) reserveDistributedAdmission(
 		AttemptID:             attemptID,
 		DAGRun:                runRef,
 		StaleThreshold:        d.leaseStaleThresholdOrDefault(),
-		Namespace:             d.dispatchScope,
+		Project:               d.dispatchScope,
 	})
 	if err != nil {
 		logger.Error(ctx, "Failed to reserve distributed queue admission",
@@ -1365,17 +1357,10 @@ func (d *queueDispatcher) failQueuedRunBeforeStartup(
 	failure error,
 	conditionStage *queuedConditionStage,
 ) error {
-	attemptID := ""
-	itemID := ""
-	queuedAt := ""
-	if conditionStage != nil {
-		attemptID = conditionStage.attemptID
-		itemID = conditionStage.itemID
-		queuedAt = conditionStage.queuedAt
-	}
-	if itemID == "" {
+	if conditionStage == nil || conditionStage.itemID == "" {
 		return errors.New("delete failed DAG run queue item: missing queue item ID")
 	}
+	attemptID, itemID := conditionStage.attemptID, conditionStage.itemID
 	if attemptID == "" {
 		attempt, err := d.dagRunRepository.FindAttempt(ctx, runRef)
 		if err != nil {
@@ -1391,12 +1376,20 @@ func (d *queueDispatcher) failQueuedRunBeforeStartup(
 		attemptID,
 		ir.Queued,
 		func(latest *ir.DAGRunStatus) error {
-			if latest.QueuedAt != queuedAt {
+			if latest.QueuedAt != conditionStage.queuedAt || resumeAdmissionID(latest) != conditionStage.resumeID {
 				return errQueuedStateChanged
 			}
 			latest.Status = ir.Failed
 			latest.FinishedAt = finishedAt
 			latest.Error = startupFailureMessage(failure)
+			if errors.Is(failure, dispatch.ErrMissingWaitingBundle) {
+				// A normal retry could skip review of changed files.
+				latest.Error = "The reviewed files are missing or corrupt. Please start a new run and review its files again."
+				latest.RetryDisabled = true
+				latest.Resume = false
+				latest.ResumeAdmission = nil
+				latest.Retried = nil
+			}
 			latest.WorkerID = ""
 			latest.PID = 0
 			latest.PIDStartedAt = 0
@@ -1738,7 +1731,7 @@ func (d *queueDispatcher) queueItemHasEligibleWorker(
 		conditionDefs = assignmentUnavailableConditionDefs
 	} else {
 		available, defs := workerAvailableInSnapshot(records, workerSnapshot.observedAt, d.workerStaleAfter, run.dag, run.status,
-			d.dispatchScope != (dispatch.NamespaceScope{}))
+			d.dispatchScope != (dispatch.ProjectScope{}))
 		if available {
 			return true, nil
 		}
@@ -1771,20 +1764,17 @@ func workerAvailableInSnapshot(
 	staleThreshold time.Duration,
 	dag *ir.DAG,
 	status *ir.DAGRunStatus,
-	otherNamespace bool,
+	otherProject bool,
 ) (bool, []queuedConditionDef) {
 	targetWorkerID := ir.RetryAgentOwnerWorkerID(status, "", false)
 	consumers := spec.ConnectionConsumers(dag)
-	// The consumers other than chat steps, and those other than agent.run,
-	// tell a worker that lacks only one of them from one that lacks more.
-	withoutChat := slices.DeleteFunc(slices.Clone(consumers), func(consumer string) bool {
-		return consumer == spec.ConnectionConsumerChat
-	})
+	// The consumers other than agent.run tell a worker that lacks only
+	// agent.run from one that lacks more.
 	others := slices.DeleteFunc(slices.Clone(consumers), func(consumer string) bool {
 		return spec.IsAgentRunConsumer(consumer)
 	})
 	healthyWorkers := 0
-	tooOld, withoutChatSteps, withoutAgentRun, withoutNamespaces := false, false, false, false
+	tooOld, withoutAgentRun, withoutProjects := false, false, false
 	for _, record := range records {
 		if !dispatch.WorkerHeartbeatFresh(record, now, staleThreshold) {
 			continue
@@ -1794,30 +1784,25 @@ func workerAvailableInSnapshot(
 			continue
 		}
 		// Only a worker that runs each connection consumer of the DAG runs
-		// it, and only one with namespaces runs another namespace's run, as only
+		// it, and only one with projects runs another project's run, as only
 		// such a worker claims it.
 		if !dispatch.RunsConnectionConsumers(record.ConnectionConsumers, consumers) {
-			switch {
-			case dispatch.RunsConnectionConsumers(record.ConnectionConsumers, withoutChat):
-				withoutChatSteps = true
-			case dispatch.RunsConnectionConsumers(record.ConnectionConsumers, others):
+			if dispatch.RunsConnectionConsumers(record.ConnectionConsumers, others) {
 				withoutAgentRun = true
-			default:
+			} else {
 				tooOld = true
 			}
 			continue
 		}
-		if otherNamespace && !record.Namespaces {
-			withoutNamespaces = true
+		if otherProject && !record.Projects {
+			withoutProjects = true
 			continue
 		}
 		return true, nil
 	}
 	switch {
-	case withoutNamespaces:
-		return false, noNamespaceWorkerConditionDefs
-	case withoutChatSteps:
-		return false, noChatWorkerConditionDefs
+	case withoutProjects:
+		return false, noProjectWorkerConditionDefs
 	case withoutAgentRun:
 		return false, noAgentRunWorkerConditionDefs
 	case tooOld:
@@ -1843,17 +1828,14 @@ func dispatchAdmissionWaitingCondition(decision *dispatch.DispatchAdmissionDecis
 }
 
 func queuedDispatchCondition(err error) []queuedConditionDef {
-	if isNoNamespaceWorker(err) {
-		return noNamespaceWorkerConditionDefs
+	if isNoProjectWorker(err) {
+		return noProjectWorkerConditionDefs
 	}
 	if isNoConnectionWorker(err) {
 		return noConnectionWorkerConditionDefs
 	}
 	if isNoAgentRunWorker(err) {
 		return noAgentRunWorkerConditionDefs
-	}
-	if isNoChatWorker(err) {
-		return noChatWorkerConditionDefs
 	}
 	if isNoMatchingWorker(err) {
 		return noMatchingWorkerConditionDefs
@@ -1872,13 +1854,10 @@ func isNoMatchingWorker(err error) bool {
 	return strings.Contains(strings.ToLower(errorMessage(err)), "no workers match the required selector")
 }
 
-// isNoNamespaceWorker reports the coordinator's refusal of another namespace's
-// run when every matching worker lacks namespaces. A coordinator of a release
-// with projects words it with projects.
-func isNoNamespaceWorker(err error) bool {
-	message := errorMessage(err)
-	return strings.Contains(message, "no matching worker has namespaces on") ||
-		strings.Contains(message, "no matching worker has projects on")
+// isNoProjectWorker reports the coordinator's refusal of another project's
+// run when every matching worker lacks projects.
+func isNoProjectWorker(err error) bool {
+	return strings.Contains(errorMessage(err), "no matching worker has projects on")
 }
 
 // isNoConnectionWorker reports the coordinator's refusal of a DAG that
@@ -1891,12 +1870,6 @@ func isNoConnectionWorker(err error) bool {
 // agent.run step when no matching worker runs agent.run.
 func isNoAgentRunWorker(err error) bool {
 	return strings.Contains(errorMessage(err), "no worker runs agent.run")
-}
-
-// isNoChatWorker reports the coordinator's refusal of a DAG with a chat step
-// when no matching worker runs chat steps.
-func isNoChatWorker(err error) bool {
-	return strings.Contains(errorMessage(err), "no worker runs chat steps")
 }
 
 func isNoAvailableWorker(err error) bool {
@@ -1958,7 +1931,7 @@ func handoffOutcomeUnknown(err error) bool {
 // isWorkerNodeUnreachable reports a dispatch of a run bound to a worker node
 // that no coordinator can reach, whose node no longer names its worker, or
 // that the coordinator refused because the worker is offline, being
-// removed, or without namespaces for another namespace's run.
+// removed, or without projects for another project's run.
 func isWorkerNodeUnreachable(err error) bool {
 	if errors.Is(err, intake.ErrNoCoordinator) || errors.Is(err, intake.ErrWorkerNodeChanged) {
 		return true
@@ -1966,7 +1939,7 @@ func isWorkerNodeUnreachable(err error) bool {
 	message := errorMessage(err)
 	return strings.Contains(message, `worker node "`) &&
 		(strings.Contains(message, `" is offline`) || strings.Contains(message, `" is being removed`) ||
-			isNoNamespaceWorker(err) || isNoAgentRunWorker(err) || isNoChatWorker(err))
+			isNoProjectWorker(err) || isNoAgentRunWorker(err))
 }
 
 func errorMessage(err error) string {

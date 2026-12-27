@@ -13,7 +13,7 @@ import { skillMessages } from '@/pages/skills/messages';
 import { gitSyncMessages } from '@/pages/git-sync/messages';
 import { inventoryMessages } from '@/pages/nodes/inventories/messages';
 import { nodeTestMessages, workerNodeMessages } from '@/pages/nodes/messages';
-import { namespaceMessages } from '@/pages/namespaces/messages';
+import { projectMessages } from '@/pages/projects/messages';
 import { findFrenchTextProblems } from '@/testing/frenchText';
 import { messages } from '../messages';
 import { baseStaticMessages, staticMessages } from '../staticMessages';
@@ -40,7 +40,7 @@ const MODULES: Readonly<Record<string, MessageModule>> = {
   inventories: inventoryMessages,
   workerAdmin: workerAdminMessages,
   connections: connectionMessages,
-  namespaces: namespaceMessages,
+  projects: projectMessages,
   library: libraryMessages,
   skills: skillMessages,
   gitSync: gitSyncMessages,

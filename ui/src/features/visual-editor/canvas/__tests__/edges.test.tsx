@@ -711,6 +711,29 @@ describe('DependencyEdge', () => {
     }
   );
 
+  it('emphasizes the active branch and softens skipped branches', () => {
+    const line = (targetStatus: NodeStatus) => {
+      const { container } = renderEdge(
+        <DependencyEdge
+          {...edgeProps({}, { sourceStatus: NodeStatus.Success, targetStatus })}
+        />
+      );
+      return edgePath(container);
+    };
+    const live = line(NodeStatus.Running);
+    const done = line(NodeStatus.Success);
+    const idle = line(NodeStatus.Skipped);
+    expect(Number(live.style.strokeWidth)).toBeGreaterThan(
+      Number(done.style.strokeWidth)
+    );
+    expect(Number(done.style.strokeWidth)).toBeGreaterThan(
+      Number(idle.style.strokeWidth)
+    );
+    expect(Number(idle.style.strokeOpacity)).toBeLessThan(
+      Number(live.style.strokeOpacity)
+    );
+  });
+
   it('keeps the source colour into a target that ran', () => {
     const { container } = renderEdge(
       <DependencyEdge

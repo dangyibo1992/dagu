@@ -72,13 +72,9 @@ type ConfigLoader struct {
 	trustedProxyGroupMappingsSet     bool
 	trustedProxyWorkspaceMappings    map[string][]TrustedProxyWorkspaceGrant
 	trustedProxyWorkspaceMappingsSet bool
-	trustedProxyNamespaceMappings    map[string][]NamespaceMappingGrant
-	trustedProxyNamespaceMappingsSet bool
-	// trustedProxyLegacyNamespaceMappings holds the proxy mappings a config
-	// file gives under the old key project_mappings.
-	trustedProxyLegacyNamespaceMappings    map[string][]NamespaceMappingGrant
-	trustedProxyLegacyNamespaceMappingsSet bool
-	legacySuspendFlagsDir                  string
+	trustedProxyProjectMappings      map[string][]ProjectMappingGrant
+	trustedProxyProjectMappingsSet   bool
+	legacySuspendFlagsDir            string
 	// legacySettings holds, by setting key, what Settings reports for a
 	// setting that Load filled from a deprecated key or variable.
 	legacySettings map[string]Setting
@@ -494,13 +490,10 @@ func (l *ConfigLoader) Load() (*Config, error) {
 	if err := l.loadOIDCWorkspaceMappingsEnv(); err != nil {
 		return nil, err
 	}
-	// While namespaces are off, the namespace mapping variables are not read.
-	namespaces, err := l.readNamespacesSwitch()
-	if err != nil {
-		return nil, err
-	}
-	if namespaces {
-		if err := l.loadOIDCNamespaceMappingsEnv(); err != nil {
+	// While projects are off, the project mapping variables are not read.
+	projects := l.v.GetBool(projectsSwitchKey)
+	if projects {
+		if err := l.loadOIDCProjectMappingsEnv(); err != nil {
 			return nil, err
 		}
 	}
@@ -508,16 +501,11 @@ func (l *ConfigLoader) Load() (*Config, error) {
 		if err := l.loadTrustedProxyMappingsEnv(); err != nil {
 			return nil, err
 		}
-		if namespaces {
-			if err := l.loadTrustedProxyNamespaceMappingsEnv(); err != nil {
+		if projects {
+			if err := l.loadTrustedProxyProjectMappingsEnv(); err != nil {
 				return nil, err
 			}
 		}
-	}
-	if err := l.readRenamedKeys(renamedKeys, namespaces); err != nil {
-		return nil, err
-	}
-	if l.requires(SectionServer) {
 		if err := l.validateTrustedProxyConfigKeys(); err != nil {
 			return nil, err
 		}
@@ -531,11 +519,6 @@ func (l *ConfigLoader) Load() (*Config, error) {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 	l.applyTrustedProxyMappings(&def)
-	if namespaces {
-		if err := l.readLegacyGrants(&def); err != nil {
-			return nil, err
-		}
-	}
 
 	cfg, err := l.buildConfig(def)
 	if err != nil {
@@ -615,16 +598,8 @@ func (l *ConfigLoader) buildConfig(def Definition) (*Config, error) {
 	if err := l.loadPathsConfig(&cfg, def); err != nil {
 		return nil, err
 	}
-	cfg.NamespacesEnabled = l.v.GetBool(namespacesSwitchKey)
+	cfg.ProjectsEnabled = l.v.GetBool(projectsSwitchKey)
 	cfg.ConnectionsEnabled = l.v.GetBool(connectionsSwitchKey)
-	cfg.WorkloadIdentityEnabled = l.v.GetBool(workloadIdentitySwitchKey)
-	if def.Identity != nil {
-		cfg.Identity.Issuer = strings.TrimSpace(def.Identity.Issuer)
-	}
-	cfg.Identity.PublicURL = strings.TrimSpace(def.PublicURL)
-	if def.License != nil {
-		cfg.Identity.CloudURL = strings.TrimSpace(def.License.CloudURL)
-	}
 	if err := l.loadSecretFiles(&def); err != nil {
 		return nil, err
 	}
@@ -669,7 +644,6 @@ func (l *ConfigLoader) buildConfig(def Definition) (*Config, error) {
 	}
 	l.loadLegacyEnv(&cfg)
 	cfg.Paths.Explicit = l.explicitPaths(cfg.Paths, def)
-	l.readLegacyNamespacesDir(&cfg)
 	l.applyRunPaths(&cfg)
 	if err := l.finalizePaths(&cfg); err != nil {
 		return nil, err
@@ -681,7 +655,7 @@ func (l *ConfigLoader) buildConfig(def Definition) (*Config, error) {
 		return nil, err
 	}
 	if l.requires(SectionServer) {
-		if err := l.readNamespaceAccess(&cfg); err != nil {
+		if err := l.readProjectAccess(&cfg); err != nil {
 			return nil, err
 		}
 	}
@@ -832,7 +806,7 @@ func (l *ConfigLoader) loadPathsConfig(cfg *Config, def Definition) error {
 		source string
 	}{
 		{"DAGsDir", &cfg.Paths.DAGsDir, def.Paths.DAGsDir},
-		{"NamespacesDir", &cfg.Paths.NamespacesDir, def.Paths.NamespacesDir},
+		{"ProjectsDir", &cfg.Paths.ProjectsDir, def.Paths.ProjectsDir},
 		{"AltDAGsDir", &cfg.Paths.AltDAGsDir, def.Paths.AltDagsDir},
 		{"SuspendFlagsDir", &cfg.Paths.SuspendFlagsDir, def.Paths.SuspendFlagsDir},
 		{"DataDir", &cfg.Paths.DataDir, def.Paths.DataDir},
@@ -1168,8 +1142,8 @@ func (l *ConfigLoader) loadOIDCRoleMapping(cfg *Config, rm *OIDCRoleMappingDef) 
 	if rm.SkipOrgRoleSync != nil {
 		cfg.Server.Auth.OIDC.RoleMapping.SkipOrgRoleSync = *rm.SkipOrgRoleSync
 	}
-	cfg.Server.Auth.OIDC.RoleMapping.NamespaceMappings = rm.NamespaceMappings
-	cfg.Server.Auth.OIDC.RoleMapping.DefaultNamespaceAccess = rm.DefaultNamespaceAccess
+	cfg.Server.Auth.OIDC.RoleMapping.ProjectMappings = rm.ProjectMappings
+	cfg.Server.Auth.OIDC.RoleMapping.DefaultProjectAccess = rm.DefaultProjectAccess
 }
 
 func (l *ConfigLoader) loadOIDCWorkspaceMappingsEnv() error {
@@ -1202,21 +1176,12 @@ func (l *ConfigLoader) loadOIDCWorkspaceMappingsEnv() error {
 	return nil
 }
 
-// loadOIDCNamespaceMappingsEnv reads DAGU_AUTH_OIDC_NAMESPACE_MAPPINGS, and
-// the old DAGU_AUTH_OIDC_PROJECT_MAPPINGS, as their keys.
-func (l *ConfigLoader) loadOIDCNamespaceMappingsEnv() error {
-	for _, env := range []struct{ name, key string }{
-		{"AUTH_OIDC_NAMESPACE_MAPPINGS", oidcRoleMappingKey + namespaceMappingsKey},
-		{"AUTH_OIDC_PROJECT_MAPPINGS", oidcRoleMappingKey + legacyNamespaceMappingsKey},
-	} {
-		mappings, exists, err := loadStrictJSONObjectEnv[[]NamespaceMappingGrant](env.name)
-		if err != nil {
-			return err
-		}
-		if exists {
-			l.v.Set(env.key, mappings)
-		}
+func (l *ConfigLoader) loadOIDCProjectMappingsEnv() error {
+	mappings, exists, err := loadStrictJSONObjectEnv[[]ProjectMappingGrant]("AUTH_OIDC_PROJECT_MAPPINGS")
+	if err != nil || !exists {
+		return err
 	}
+	l.v.Set("auth.oidc.role_mapping.project_mappings", mappings)
 	return nil
 }
 
@@ -1263,9 +1228,9 @@ func (l *ConfigLoader) loadTrustedProxyAuth(cfg *Config, authDef *AuthDef) {
 	if roleMappingDef.SkipOrgRoleSync != nil {
 		roleMapping.SkipOrgRoleSync = *roleMappingDef.SkipOrgRoleSync
 	}
-	roleMapping.NamespaceMappings = roleMappingDef.NamespaceMappings
-	if roleMappingDef.DefaultNamespaceAccess != nil {
-		roleMapping.DefaultNamespaceAccess = *roleMappingDef.DefaultNamespaceAccess
+	roleMapping.ProjectMappings = roleMappingDef.ProjectMappings
+	if roleMappingDef.DefaultProjectAccess != nil {
+		roleMapping.DefaultProjectAccess = *roleMappingDef.DefaultProjectAccess
 	}
 }
 
@@ -1300,27 +1265,14 @@ func (l *ConfigLoader) loadTrustedProxyMappingsEnv() error {
 	return nil
 }
 
-// loadTrustedProxyNamespaceMappingsEnv reads DAGU_AUTH_PROXY_NAMESPACE_MAPPINGS,
-// and the old DAGU_AUTH_PROXY_PROJECT_MAPPINGS, as their keys.
-func (l *ConfigLoader) loadTrustedProxyNamespaceMappingsEnv() error {
-	mappings, exists, err := loadStrictJSONObjectEnv[[]NamespaceMappingGrant]("AUTH_PROXY_NAMESPACE_MAPPINGS")
-	if err != nil {
+func (l *ConfigLoader) loadTrustedProxyProjectMappingsEnv() error {
+	mappings, exists, err := loadStrictJSONObjectEnv[[]ProjectMappingGrant]("AUTH_PROXY_PROJECT_MAPPINGS")
+	if err != nil || !exists {
 		return err
 	}
-	if exists {
-		l.trustedProxyNamespaceMappings = cloneNamespaceMappings(mappings)
-		l.trustedProxyNamespaceMappingsSet = true
-		l.v.Set(proxyRoleMappingKey+namespaceMappingsKey, mappings)
-	}
-	legacy, exists, err := loadStrictJSONObjectEnv[[]NamespaceMappingGrant]("AUTH_PROXY_PROJECT_MAPPINGS")
-	if err != nil {
-		return err
-	}
-	if exists {
-		l.trustedProxyLegacyNamespaceMappings = cloneNamespaceMappings(legacy)
-		l.trustedProxyLegacyNamespaceMappingsSet = true
-		l.v.Set(proxyRoleMappingKey+legacyNamespaceMappingsKey, legacy)
-	}
+	l.trustedProxyProjectMappings = cloneProjectMappings(mappings)
+	l.trustedProxyProjectMappingsSet = true
+	l.v.Set("auth.proxy.role_mapping.project_mappings", mappings)
 	return nil
 }
 
@@ -1414,19 +1366,12 @@ func (l *ConfigLoader) mergeTrustedProxyMappingsFile(filename string) error {
 		}
 		l.trustedProxyWorkspaceMappingsSet = true
 	}
-	if roleMapping.NamespaceMappings != nil {
-		if l.trustedProxyNamespaceMappings == nil {
-			l.trustedProxyNamespaceMappings = make(map[string][]NamespaceMappingGrant, len(roleMapping.NamespaceMappings))
+	if roleMapping.ProjectMappings != nil {
+		if l.trustedProxyProjectMappings == nil {
+			l.trustedProxyProjectMappings = make(map[string][]ProjectMappingGrant, len(roleMapping.ProjectMappings))
 		}
-		maps.Copy(l.trustedProxyNamespaceMappings, cloneNamespaceMappings(roleMapping.NamespaceMappings))
-		l.trustedProxyNamespaceMappingsSet = true
-	}
-	if roleMapping.LegacyNamespaceMappings != nil {
-		if l.trustedProxyLegacyNamespaceMappings == nil {
-			l.trustedProxyLegacyNamespaceMappings = make(map[string][]NamespaceMappingGrant, len(roleMapping.LegacyNamespaceMappings))
-		}
-		maps.Copy(l.trustedProxyLegacyNamespaceMappings, cloneNamespaceMappings(roleMapping.LegacyNamespaceMappings))
-		l.trustedProxyLegacyNamespaceMappingsSet = true
+		maps.Copy(l.trustedProxyProjectMappings, cloneProjectMappings(roleMapping.ProjectMappings))
+		l.trustedProxyProjectMappingsSet = true
 	}
 	return nil
 }
@@ -1441,7 +1386,7 @@ func containsCaseVariantKey(fields map[string]yaml.Node, canonical string) bool 
 }
 
 func (l *ConfigLoader) applyTrustedProxyMappings(def *Definition) {
-	if !l.trustedProxyGroupMappingsSet && !l.trustedProxyWorkspaceMappingsSet && !l.trustedProxyNamespaceMappingsSet {
+	if !l.trustedProxyGroupMappingsSet && !l.trustedProxyWorkspaceMappingsSet && !l.trustedProxyProjectMappingsSet {
 		return
 	}
 	if def.Auth == nil {
@@ -1461,8 +1406,8 @@ func (l *ConfigLoader) applyTrustedProxyMappings(def *Definition) {
 	if l.trustedProxyWorkspaceMappingsSet {
 		roleMapping.WorkspaceMappings = cloneTrustedProxyWorkspaceMappings(l.trustedProxyWorkspaceMappings)
 	}
-	if l.trustedProxyNamespaceMappingsSet {
-		roleMapping.NamespaceMappings = cloneNamespaceMappings(l.trustedProxyNamespaceMappings)
+	if l.trustedProxyProjectMappingsSet {
+		roleMapping.ProjectMappings = cloneProjectMappings(l.trustedProxyProjectMappings)
 	}
 }
 
@@ -1754,7 +1699,7 @@ func (l *ConfigLoader) setTrustedProxyDefaults(cfg *Config) {
 	trustedProxy.AutoSignup = true
 	trustedProxy.RoleMapping.DefaultRole = "viewer"
 	trustedProxy.RoleMapping.DefaultWorkspaceAccess = TrustedProxyDefaultWorkspaceAccessNone
-	trustedProxy.RoleMapping.DefaultNamespaceAccess = namespaceAccessNone
+	trustedProxy.RoleMapping.DefaultProjectAccess = projectAccessNone
 	trustedProxy.RoleMapping.RequireMapping = false
 	trustedProxy.RoleMapping.SkipOrgRoleSync = false
 }
@@ -1771,8 +1716,10 @@ func (l *ConfigLoader) warnIfWeakValue(value string, weakList []string, msg stri
 
 func (l *ConfigLoader) loadServerDefaults(cfg *Config, def Definition) {
 	cfg.Server.BasePath = cleanServerBasePath(cfg.Server.BasePath)
-	cfg.Server.CheckUpdates = l.v.GetBool("check_updates")
-	cfg.Server.AllowWebUpgrade = l.v.GetBool("allow_web_upgrade")
+	// Accept legacy YAML and environment keys, but never enable upstream
+	// checks or binary replacement on this independently maintained fork.
+	cfg.Server.CheckUpdates = false
+	cfg.Server.AllowWebUpgrade = false
 	cfg.Server.CORSAllowedOrigins = parseStringList(l.v.Get("cors_allowed_origins"))
 	cfg.Server.AllowedHosts = parseStringList(l.v.Get("allowed_hosts"))
 	if slices.Contains(cfg.Server.AllowedHosts, "*") {
@@ -2483,7 +2430,6 @@ func (l *ConfigLoader) loadCacheConfig(cfg *Config, def Definition) {
 // Viper defaults, so their source decides.
 func (l *ConfigLoader) explicitPaths(paths PathsConfig, def Definition) ExplicitPaths {
 	return ExplicitPaths{
-		NamespacesDir:   l.setBySource(namespacesDirKey) || l.setBySource(legacyNamespacesDirKey),
 		LogDir:          def.LogDir != "" || l.setBySource("paths.log_dir"),
 		ArtifactDir:     def.ArtifactDir != "" || l.setBySource("paths.artifact_dir"),
 		DAGRunsDir:      paths.DAGRunsDir != "",
@@ -2825,7 +2771,7 @@ func (l *ConfigLoader) setViperDefaultValues(paths Paths) {
 	l.v.SetDefault("debug", false)
 	l.v.SetDefault("base_path", "")
 	l.v.SetDefault("api_base_path", "/api/v1")
-	l.v.SetDefault("check_updates", true)
+	l.v.SetDefault("check_updates", false)
 	l.v.SetDefault(connectionsSwitchKey, true)
 	l.v.SetDefault("allow_web_upgrade", false)
 	l.v.SetDefault("latest_status_today", false)
@@ -2905,9 +2851,9 @@ type envBinding struct {
 	// secret marks a setting that carries a credential, which workflow steps
 	// never inherit; see IsCredentialEnv.
 	secret bool
-	// namespaces marks a setting that Settings reports only while namespaces
+	// projects marks a setting that Settings reports only while projects
 	// are on.
-	namespaces bool
+	projects bool
 }
 
 var envBindings = []envBinding{
@@ -3040,8 +2986,7 @@ var envBindings = []envBinding{
 	{key: "auth.oidc.role_mapping.groups_claim", env: "AUTH_OIDC_GROUPS_CLAIM"},
 	{key: "auth.oidc.role_mapping.group_mappings", env: "AUTH_OIDC_GROUP_MAPPINGS"},
 	{key: "auth.oidc.role_mapping.default_workspace_access", env: "AUTH_OIDC_DEFAULT_WORKSPACE_ACCESS"},
-	{key: "auth.oidc.role_mapping.default_namespace_access", env: "AUTH_OIDC_DEFAULT_NAMESPACE_ACCESS", namespaces: true},
-	{key: "auth.oidc.role_mapping.default_project_access", env: "AUTH_OIDC_DEFAULT_PROJECT_ACCESS", namespaces: true},
+	{key: "auth.oidc.role_mapping.default_project_access", env: "AUTH_OIDC_DEFAULT_PROJECT_ACCESS", projects: true},
 	{key: "auth.oidc.role_mapping.role_attribute_path", env: "AUTH_OIDC_ROLE_ATTRIBUTE_PATH"},
 	{key: "auth.oidc.role_mapping.role_attribute_strict", env: "AUTH_OIDC_ROLE_ATTRIBUTE_STRICT"},
 	{key: "auth.oidc.role_mapping.skip_org_role_sync", env: "AUTH_OIDC_SKIP_ORG_ROLE_SYNC"},
@@ -3054,8 +2999,7 @@ var envBindings = []envBinding{
 	{key: "auth.proxy.auto_signup", env: "AUTH_PROXY_AUTO_SIGNUP", requires: SectionServer},
 	{key: "auth.proxy.role_mapping.default_role", env: "AUTH_PROXY_DEFAULT_ROLE", requires: SectionServer},
 	{key: "auth.proxy.role_mapping.default_workspace_access", env: "AUTH_PROXY_DEFAULT_WORKSPACE_ACCESS", requires: SectionServer},
-	{key: "auth.proxy.role_mapping.default_namespace_access", env: "AUTH_PROXY_DEFAULT_NAMESPACE_ACCESS", requires: SectionServer, namespaces: true},
-	{key: "auth.proxy.role_mapping.default_project_access", env: "AUTH_PROXY_DEFAULT_PROJECT_ACCESS", requires: SectionServer, namespaces: true},
+	{key: "auth.proxy.role_mapping.default_project_access", env: "AUTH_PROXY_DEFAULT_PROJECT_ACCESS", requires: SectionServer, projects: true},
 	{key: "auth.proxy.role_mapping.require_mapping", env: "AUTH_PROXY_REQUIRE_MAPPING", requires: SectionServer},
 	{key: "auth.proxy.role_mapping.skip_org_role_sync", env: "AUTH_PROXY_SKIP_ORG_ROLE_SYNC", requires: SectionServer},
 	// Auth (builtin)
@@ -3073,8 +3017,7 @@ var envBindings = []envBinding{
 	// Paths
 	{key: "paths.dags_dir", env: "DAGS", isPath: true},
 	{key: "paths.dags_dir", env: "DAGS_DIR", isPath: true},
-	{key: "paths.namespaces_dir", env: "NAMESPACES_DIR", isPath: true, namespaces: true},
-	{key: "paths.projects_dir", env: "PROJECTS_DIR", isPath: true, namespaces: true},
+	{key: "paths.projects_dir", env: "PROJECTS_DIR", isPath: true, projects: true},
 	{key: "paths.alt_dags_dir", env: "ALT_DAGS_DIR", isPath: true},
 	{key: "paths.wiki_dir", env: "WIKI_DIR", isPath: true},
 	{key: "paths.docs_dir", env: "DOCS_DIR", isPath: true},
@@ -3167,9 +3110,6 @@ var envBindings = []envBinding{
 	{key: "license.key", env: "LICENSE_KEY", secret: true},
 	{key: "license.cloud_url", env: "LICENSE_CLOUD_URL"},
 	{key: "license.server_name", env: "LICENSE_SERVER_NAME"},
-
-	// Workload identity
-	{key: "identity.issuer", env: "IDENTITY_ISSUER"},
 
 	// Dagu Console
 	{key: "cloud.report", env: "CLOUD_REPORT"},

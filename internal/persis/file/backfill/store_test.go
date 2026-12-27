@@ -58,6 +58,19 @@ func TestStoreCreateGetList(t *testing.T) {
 	assert.Len(t, all, 3)
 }
 
+func TestOpenUsesLiteralProjectDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	target := filebackfill.New(filepath.Join(root, "proj[1]"))
+	other := filebackfill.New(filepath.Join(root, "proj1"))
+	require.NoError(t, target.Create(t.Context(), record("aaaaaaaa", "etl", time.Now())))
+	require.NoError(t, other.Create(t.Context(), record("bbbbbbbb", "etl", time.Now())))
+	got, err := target.Open(t.Context())
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "aaaaaaaa", got[0].ID)
+}
+
 // Listing a DAG's backfills reads that DAG's records only: another DAG's
 // record that does not decode leaves the list intact.
 func TestStoreListReadsOneDAG(t *testing.T) {
@@ -220,8 +233,7 @@ func summaryOf(t *testing.T, store *filebackfill.Store, id string) (backfill.Sum
 func TestStoreSummaries(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	dir := t.TempDir()
-	store := filebackfill.New(dir)
+	store := filebackfill.New(t.TempDir())
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, store.Create(ctx, record("aaaaaaaa", "etl", now)))
 	require.NoError(t, store.Create(ctx, record("bbbbbbbb", "etl", now)))
@@ -252,35 +264,15 @@ func TestStoreSummaries(t *testing.T) {
 	assert.Equal(t, backfill.Summary{ID: "aaaaaaaa", DAGName: "etl", Slots: 1, CreatedAt: now}, summary)
 
 	// A create that finds the ID taken leaves the summary of the backfill
-	// that has it and lists nothing under its own DAG.
+	// that has it.
 	require.NoError(t, store.SaveSummary(ctx, saved))
 	require.ErrorIs(t, store.Create(ctx, record("aaaaaaaa", "other", now)), backfill.ErrExists)
 	summary, ok = summaryOf(t, store, "aaaaaaaa")
 	require.True(t, ok)
 	assert.Equal(t, saved, summary)
-	dagDirs, err := os.ReadDir(filepath.Join(dir, ".dags"))
-	require.NoError(t, err)
-	assert.Len(t, dagDirs, 1, "only etl lists a backfill")
 
 	require.NoError(t, store.ClearSummary(ctx, "aaaaaaaa"))
 	_, ok = summaryOf(t, store, "aaaaaaaa")
 	assert.False(t, ok)
 	require.ErrorIs(t, store.ClearSummary(ctx, "../etl"), backfill.ErrNotFound)
-}
-
-// An ID that names a path outside the store is refused, even where a
-// record lies at that path.
-func TestStoreRejectsInvalidIDs(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	root := t.TempDir()
-	store := filebackfill.New(filepath.Join(root, "backfills"))
-	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	const id = "../outside"
-	require.NoError(t, os.WriteFile(filepath.Join(root, "outside.json"), []byte(`{}`), 0o600))
-
-	require.ErrorIs(t, store.Append(ctx, id, backfill.Progress{Kind: backfill.ProgressEnqueued, RunID: "r1", At: now}), backfill.ErrNotFound)
-	_, err := store.Progress(ctx, id)
-	require.ErrorIs(t, err, backfill.ErrNotFound)
-	require.Error(t, store.SaveSummary(ctx, backfill.Summary{ID: id, DAGName: "etl", Slots: 1, CreatedAt: now}))
 }

@@ -498,7 +498,7 @@ describe('VisualEditor launchers', () => {
         .className.split(/\s+/)
         .filter((t) => !t.startsWith('group-data-[spotlit]/node:'))
         .join(' ');
-    expect(ring()).toContain('ring-primary');
+    expect(ring()).toContain('ring-foreground');
 
     fireEvent.click(
       within(screen.getByTestId('ve-launcher-schedule')).getByRole('button')
@@ -509,7 +509,7 @@ describe('VisualEditor launchers', () => {
     expect(
       screen.getByTestId('ve-launcher-panel-schedule')
     ).toBeInTheDocument();
-    expect(ring()).not.toContain('ring-primary');
+    expect(ring()).not.toContain('ring-foreground');
   });
 
   // A trigger node opens its panel over the page; with no panel under it,

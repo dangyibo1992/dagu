@@ -7,7 +7,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/spec"
@@ -35,22 +34,18 @@ func loadTaskNeeds(ctx context.Context, task *coordinatorv1.Task) taskNeeds {
 
 // runConnectionConsumers returns the connection consumers that a run of dag
 // uses, or of its command step with nodes nodeStep when one is named. Such a
-// run has no agent.run or chat step, so it needs no worker that runs
-// either, and no identity but the DAG's own.
+// run has no agent.run step, so it needs no worker that runs agent.run.
 func runConnectionConsumers(dag *ir.DAG, nodeStep string) []string {
 	consumers := spec.ConnectionConsumers(dag)
 	if nodeStep == "" {
 		return consumers
 	}
-	child, err := dag.NodeStepChild(nodeStep)
-	if err != nil {
-		return consumers
+	if child, err := dag.NodeStepChild(nodeStep); err == nil && !child.HasAgentRunStep() {
+		consumers = slices.DeleteFunc(consumers, func(consumer string) bool {
+			return spec.IsAgentRunConsumer(consumer)
+		})
 	}
-	return slices.DeleteFunc(consumers, func(consumer string) bool {
-		return spec.IsAgentRunConsumer(consumer) && !child.HasAgentRunStep() ||
-			consumer == spec.ConnectionConsumerChat && !child.HasChatSteps() ||
-			consumer == connection.ConsumerIdentity && !child.NamesIdentity()
-	})
+	return consumers
 }
 
 // loadNeedsDAG loads the definition of task to read what its steps declare.
@@ -68,11 +63,11 @@ func loadNeedsDAG(ctx context.Context, task *coordinatorv1.Task) (*ir.DAG, error
 }
 
 // apply records the needs on task, where a claim reads them. The consumers
-// of agent.run and of chat steps alone need no connection token.
+// of agent.run alone need no connection token.
 func (n taskNeeds) apply(task *coordinatorv1.Task) {
 	task.ConnectionConsumers = n.connectionConsumers
 	task.NeedsConnectionTokens = slices.ContainsFunc(n.connectionConsumers, func(consumer string) bool {
-		return !spec.IsAgentRunConsumer(consumer) && consumer != spec.ConnectionConsumerChat
+		return !spec.IsAgentRunConsumer(consumer)
 	})
 }
 

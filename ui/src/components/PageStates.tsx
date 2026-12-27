@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { AlertTriangle, FileQuestion, RefreshCw } from 'lucide-react';
+import { AlertTriangle, FileQuestion, RefreshCw, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/empty';
 import LoadingIndicator from '@/components/ui/loading-indicator';
 import { useI18n } from '@/i18n/I18nProvider';
-import { getQueryErrorMessage } from '@/lib/queryErrors';
+import { getQueryErrorMessage, getQueryErrorStatus } from '@/lib/queryErrors';
 
 /**
  * Placeholder shown while a page's primary resource is loading. It fills the
@@ -40,6 +40,7 @@ type NotFoundStateProps = {
   description: ReactNode;
   /** Primary way out, such as the parent list. */
   action?: { to: string; label: ReactNode };
+  search?: boolean;
 };
 
 /** Explains that the requested resource does not exist. */
@@ -47,9 +48,11 @@ export function NotFoundState({
   title,
   description,
   action,
+  search,
 }: NotFoundStateProps): ReactNode {
+  const { ts } = useI18n();
   return (
-    <Empty>
+    <Empty className="mx-auto mt-6 w-full max-w-xl rounded-xl border bg-card">
       <EmptyHeader>
         <EmptyMedia>
           <FileQuestion />
@@ -64,6 +67,14 @@ export function NotFoundState({
           <Button asChild variant="primary">
             <Link to={action.to}>{action.label}</Link>
           </Button>
+          {search && (
+            <Button asChild>
+              <Link to="/search">
+                <Search aria-hidden />
+                {ts('Search')}
+              </Link>
+            </Button>
+          )}
         </EmptyContent>
       )}
     </Empty>
@@ -83,20 +94,32 @@ export function LoadErrorState({
   onRetry,
 }: LoadErrorStateProps): ReactNode {
   const { ts } = useI18n();
+  const status = getQueryErrorStatus(error);
   return (
-    <Empty role="alert">
+    <Empty
+      role="alert"
+      className="mx-auto my-4 w-full max-w-xl rounded-xl border bg-card"
+    >
       <EmptyHeader>
         <EmptyMedia tone="error">
           <AlertTriangle />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
+        {status &&
+        Number.isInteger(status) &&
+        status >= 400 &&
+        status <= 599 ? (
+          <span className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+            HTTP {status}
+          </span>
+        ) : null}
         <EmptyDescription>
           {getQueryErrorMessage(error, ts('The server did not respond.'))}
         </EmptyDescription>
       </EmptyHeader>
       {onRetry && (
         <EmptyContent>
-          <Button onClick={onRetry}>
+          <Button type="button" onClick={onRetry}>
             <RefreshCw />
             {ts('Try again')}
           </Button>
@@ -155,19 +178,14 @@ export function InlineLoadError({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-error"
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-foreground"
     >
-      <span>
+      <AlertTriangle aria-hidden className="size-4 shrink-0 text-error" />
+      <span className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
         {getQueryErrorMessage(error, ts('The server did not respond.'))}
       </span>
       {onRetry && (
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          className="px-0"
-          onClick={onRetry}
-        >
+        <Button type="button" variant="outline" size="xs" onClick={onRetry}>
           {ts('Try again')}
         </Button>
       )}

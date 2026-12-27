@@ -22,34 +22,24 @@ var (
 	// ErrNotChatStep reports a chat action on a step that is not a chat step.
 	ErrNotChatStep = errors.New("step is not a chat step")
 	// ErrChatNotWaiting reports a chat action on a chat step that does not
-	// take the action: a turn runs, or the chat has ended.
+	// wait for a message: a turn runs, or the chat has ended.
 	ErrChatNotWaiting = errors.New("chat step is not waiting for a message")
 	// ErrInvalidChatMessage reports an empty or oversized message.
 	ErrInvalidChatMessage = errors.New("invalid chat message")
 )
 
 // ChatWaiting reports whether node is a chat step that waits for a person's
-// message, or an ask_user step that waits for the answer to its question.
+// message.
 func ChatWaiting(node *ir.Node) bool {
-	return node != nil && node.Step.TalksWithPerson() && node.Status == ir.NodeWaiting && !node.Chat.Ended()
+	return node != nil && node.Step.Chat && node.Status == ir.NodeWaiting && !node.Chat.Ended()
 }
 
-// CheckChatEnd reports why the chat of node cannot end now.
-func CheckChatEnd(node *ir.Node) error {
-	return checkChatAction(node, ChatWaiting(node))
-}
-
-// CheckChatSend reports why node cannot take a message now. A step whose
-// chat has ended takes one while it waits for its approval.
-func CheckChatSend(node *ir.Node) error {
-	return checkChatAction(node, node.Status == ir.NodeWaiting)
-}
-
-func checkChatAction(node *ir.Node, ready bool) error {
-	if !node.Step.TalksWithPerson() {
+// CheckChatAction reports why node cannot take a message or an end now.
+func CheckChatAction(node *ir.Node) error {
+	if !node.Step.Chat {
 		return fmt.Errorf("%w: %s", ErrNotChatStep, node.Step.Name)
 	}
-	if !ready {
+	if !ChatWaiting(node) {
 		state := node.Status.String()
 		if node.Chat.Ended() {
 			state = "chat ended"
@@ -74,10 +64,9 @@ func CheckChatMessage(content string) error {
 
 // SendChatMessage stores message as the message that the next turn of the
 // waiting chat step node answers, and readies the step for that turn. The
-// step keeps its push-back state and what it spent on models. A chat that
-// ended opens again.
+// step keeps its push-back state and what it spent on models.
 func SendChatMessage(node *ir.Node, message ir.ChatMessage) error {
-	if err := CheckChatSend(node); err != nil {
+	if err := CheckChatAction(node); err != nil {
 		return err
 	}
 	if err := CheckChatMessage(message.Content); err != nil {
@@ -98,7 +87,7 @@ func SendChatMessage(node *ir.Node, message ir.ChatMessage) error {
 // byID. The step succeeds with the outputs of its last turn, or, when it has
 // an approval gate, waits for its approval.
 func EndChat(node *ir.Node, by, byID string, at time.Time) error {
-	if err := CheckChatEnd(node); err != nil {
+	if err := CheckChatAction(node); err != nil {
 		return err
 	}
 	endedAt := stringutil.FormatTime(at)

@@ -7,14 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/goccy/go-yaml"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -205,9 +200,8 @@ func TestAddWorkerNotReady(t *testing.T) {
 }
 
 // A readiness-only call holds no invite. The call with an address creates
-// one, and only its result holds it; no audit entry does. The test binary
-// is a development build, so the result has no container command and says
-// why.
+// one, and only its result holds it; no audit entry does. The result
+// explains why container commands are unavailable for this fork.
 func TestAddWorkerCreatesInvite(t *testing.T) {
 	t.Parallel()
 
@@ -236,7 +230,8 @@ func TestAddWorkerCreatesInvite(t *testing.T) {
 	require.Equal(t, map[string]string{
 		"linux": "dagu worker --worker.coordinators=192.168.1.20:50055 --worker.labels=gpu=true --worker.invite=" + testWorkerInvite,
 	}, output["commands"])
-	require.Contains(t, output["imageUnavailable"], "no published image")
+	require.Contains(t, output["imageUnavailable"], "approved fork image pinned by digest")
+	require.NotContains(t, data, "ghcr.io/dagucloud/dagu")
 	require.False(t, stub.created.GetReusable())
 	require.Equal(t, "192.168.1.20:50055", stub.created.GetAddress())
 	require.Equal(t, "pat", stub.created.GetCreatedBy())
@@ -587,71 +582,19 @@ func TestAddWorkerChecksExpiresInFirst(t *testing.T) {
 	require.Nil(t, inputError(`{"action":"add_worker","expiresIn":"2562047h47m16s"}`))
 }
 
-// A tag the image workflow publishes names its image, unless its version
-// reads as a development build, which no release is tagged with.
-func TestWorkerImageFollowsImageWorkflow(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", ".github", "workflows", "docker.yaml"))
-	require.NoError(t, err)
-	var workflow struct {
-		On struct {
-			Push struct {
-				Tags []string `yaml:"tags"`
-			} `yaml:"push"`
-		} `yaml:"on"`
-	}
-	require.NoError(t, yaml.Unmarshal(data, &workflow))
-	require.NotEmpty(t, workflow.On.Push.Tags)
-	published := func(tag string) bool {
-		for _, filter := range workflow.On.Push.Tags {
-			// In a tag filter, + repeats, * matches any run, and . is literal.
-			pattern := "^" + strings.NewReplacer(".", `\.`, "*", ".*").Replace(filter) + "$"
-			if regexp.MustCompile(pattern).MatchString(tag) {
-				return true
-			}
-		}
-		return false
-	}
-
-	devBuilds := []string{"v2.28.0-next", "v2.28.0-1-gabc1234", "v0.0.0"}
-	for _, tag := range append([]string{
-		"v2.28.0", "v2.28.0-", "v2.28.0-rc.1", "v2.28.0--preview.1", "v2.28.0-preview-test.1", "v2.28.0-rc_1", "release-2.28.0",
-	}, devBuilds...) {
-		_, ok := workerImage(tag)
-		if slices.Contains(devBuilds, tag) {
-			require.True(t, published(tag), tag)
-			require.False(t, ok, "%s reads as a development build", tag)
-			continue
-		}
-		require.Equal(t, published(tag), ok, tag)
-	}
-}
-
-// A release or prerelease build gets its own image tag. A build that was
-// never published gets none.
+// Even a release tag cannot establish a verified image for this fork.
 func TestWorkerImage(t *testing.T) {
 	t.Parallel()
 
-	for version, want := range map[string]string{
-		"2.28.0":                   "ghcr.io/dagucloud/dagu:2.28.0",
-		"v2.28.0":                  "ghcr.io/dagucloud/dagu:2.28.0",
-		"v2.28.0-rc.1":             "ghcr.io/dagucloud/dagu:2.28.0-rc.1",
-		"dev":                      "",
-		"0.0.0":                    "",
-		"v2.27.0-12-gabc":          "",
-		"2.28.0-preview-test.1":    "ghcr.io/dagucloud/dagu:2.28.0-preview-test.1",
-		"v2.28.0--preview.1":       "ghcr.io/dagucloud/dagu:2.28.0--preview.1",
-		"2.28.0-rc_1":              "ghcr.io/dagucloud/dagu:2.28.0-rc_1",
-		"2.28.0+build.1":           "",
-		"v2.28.0-rc.1-3-g1a2b3c4d": "",
-		"2.27.1-next":              "",
-	} {
+	for _, version := range []string{"2.28.0", "v2.28.0", "v2.28.0-rc.1", "dev", "0.0.0", "v0.0.0-fork.foo-next", "v2.28.0-fork.1"} {
 		image, ok := workerImage(version)
-		require.Equal(t, want, image, version)
-		require.Equal(t, want != "", ok, version)
+		require.False(t, ok, version)
+		require.Empty(t, image, version)
 	}
 }
+
+// Container command formatting is tested separately with an explicit digest.
+const testWorkerImage = "example.invalid/fork/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 // The container commands keep the address as given. The manifest takes
 // the invite from the Secret only, and a $ in the address, which a host
@@ -659,21 +602,21 @@ func TestWorkerImage(t *testing.T) {
 func TestWorkerContainerCommands(t *testing.T) {
 	t.Parallel()
 
-	commands := workerCommands("[2001:db8::1]:50055", []string{"team=data-eng"}, "invite-1", testWorkerInvite, "ghcr.io/dagucloud/dagu:2.28.0", true)
+	commands := workerCommands("[2001:db8::1]:50055", []string{"team=data-eng"}, "invite-1", testWorkerInvite, testWorkerImage, true)
 	require.Equal(t, "docker run -d --restart unless-stopped -v dagu-worker:/var/lib/dagu -e DAGU_WORKER_INVITE="+testWorkerInvite+
-		` ghcr.io/dagucloud/dagu:2.28.0 dagu worker '--worker.coordinators=[2001:db8::1]:50055' --worker.labels=team=data-eng`,
+		` `+testWorkerImage+` dagu worker '--worker.coordinators=[2001:db8::1]:50055' --worker.labels=team=data-eng`,
 		commands["docker"])
 
-	commands = workerCommands("$(DAGU_WORKER_INVITE):50055", nil, "invite-1", testWorkerInvite, "ghcr.io/dagucloud/dagu:2.28.0", true)
+	commands = workerCommands("$(DAGU_WORKER_INVITE):50055", nil, "invite-1", testWorkerInvite, testWorkerImage, true)
 	manifest := commands["kubernetes"]
 	require.Contains(t, manifest, `args: ["dagu", "worker", "--worker.coordinators=$$(DAGU_WORKER_INVITE):50055"]`)
-	require.Contains(t, manifest, "image: ghcr.io/dagucloud/dagu:2.28.0")
+	require.Contains(t, manifest, "image: "+testWorkerImage)
 	require.Equal(t, 1, strings.Count(manifest, testWorkerInvite), "only the Secret holds the invite")
 
-	commands = workerCommands("192.168.1.20:50055", nil, "invite-1", testWorkerInvite, "ghcr.io/dagucloud/dagu:2.28.0", false)
+	commands = workerCommands("192.168.1.20:50055", nil, "invite-1", testWorkerInvite, testWorkerImage, false)
 	require.Equal(t, map[string]string{
 		"linux":  "dagu worker --worker.coordinators=192.168.1.20:50055 --worker.invite=" + testWorkerInvite,
-		"docker": "docker run -d --restart unless-stopped -v dagu-worker:/var/lib/dagu -e DAGU_WORKER_INVITE=" + testWorkerInvite + " ghcr.io/dagucloud/dagu:2.28.0 dagu worker --worker.coordinators=192.168.1.20:50055",
+		"docker": "docker run -d --restart unless-stopped -v dagu-worker:/var/lib/dagu -e DAGU_WORKER_INVITE=" + testWorkerInvite + " " + testWorkerImage + " dagu worker --worker.coordinators=192.168.1.20:50055",
 	}, commands, "a single-use invite gets no manifest")
 }
 
@@ -684,8 +627,8 @@ func TestKubernetesManifestNamesPerInvite(t *testing.T) {
 	t.Parallel()
 
 	const id = "3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f"
-	first := workerCommands("192.168.1.20:50055", nil, id, testWorkerInvite, "ghcr.io/dagucloud/dagu:2.28.0", true)["kubernetes"]
-	second := workerCommands("192.168.1.20:50055", nil, "8d0b6e42-1c3a-4f5e-8a7b-9c0d1e2f3a4b", testWorkerInvite, "ghcr.io/dagucloud/dagu:2.28.0", true)["kubernetes"]
+	first := workerCommands("192.168.1.20:50055", nil, id, testWorkerInvite, testWorkerImage, true)["kubernetes"]
+	second := workerCommands("192.168.1.20:50055", nil, "8d0b6e42-1c3a-4f5e-8a7b-9c0d1e2f3a4b", testWorkerInvite, testWorkerImage, true)["kubernetes"]
 
 	for _, name := range []string{"name: dagu-worker-" + id + "\n", "name: dagu-worker-invite-" + id + "\n", "app: dagu-worker-" + id + "\n"} {
 		require.Contains(t, first, name)

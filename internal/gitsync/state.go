@@ -281,12 +281,6 @@ type SyncItemState struct {
 	HandedOff bool `json:"handedOff,omitempty"`
 }
 
-// inConflict reports whether the item conflicts with a remote change, also
-// after its file was deleted here.
-func (s *SyncItemState) inConflict() bool {
-	return s.Status == StatusConflict || (s.Status == StatusMissing && s.PreviousStatus == string(StatusConflict))
-}
-
 // StateManager manages the sync state persistence.
 type StateManager struct {
 	statePath string
@@ -388,6 +382,11 @@ func (m *StateManager) Save(state *State) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// A caller can be saving edits made directly to the cached state.
+	// On failure the next reader must reload the last persisted baseline.
+	if state == m.state {
+		m.state = nil
+	}
 	// Ensure directory exists
 	dir := filepath.Dir(m.statePath)
 	if err := os.MkdirAll(dir, 0750); err != nil {

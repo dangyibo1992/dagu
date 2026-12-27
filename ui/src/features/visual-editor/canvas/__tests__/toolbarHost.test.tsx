@@ -54,14 +54,11 @@ describe('toolbar row of a graph zone', () => {
     expect(TOOLBAR_ZONE_CLASS).toContain('max-md:[--ww-toolbar-row:0px]');
   });
 
-  it('gives the pointer back to a group and a floating chrome to its buttons', () => {
+  it('groups floating controls on a single surface without a blur', () => {
     const group = tokens(TOOLBAR_GROUP_CLASS);
     expect(group).toContain('pointer-events-auto');
-    // No background on the group itself; only on its buttons.
-    expect(group.filter((token) => /^bg-|^border|^shadow/.test(token))).toEqual(
-      []
-    );
-    expect(group.some((token) => token.endsWith(':bg-card/90'))).toBe(true);
+    expect(group).toContain('bg-card');
+    expect(group).toContain('border');
     // The canvas moves under the row: no blur to repaint.
     expect(group.some((token) => token.includes('backdrop-blur'))).toBe(false);
   });

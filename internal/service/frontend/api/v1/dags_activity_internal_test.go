@@ -27,18 +27,18 @@ func TestActivityWindowFromSeconds(t *testing.T) {
 
 // A request names each DAG once, in the order it first names it, and names
 // from 1 to 100 DAGs.
-func TestDAGListFileNames(t *testing.T) {
+func TestActivityFileNames(t *testing.T) {
 	t.Parallel()
-	names, err := dagListFileNames([]string{"c", "a", "c", "b"})
+	names, err := activityFileNames([]string{"c", "a", "c", "b"})
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"c", "a", "b"}, names)
 
-	tooMany := make([]string, maxDAGListFileNames+1)
+	tooMany := make([]string, maxActivityFileNames+1)
 	for i := range tooMany {
 		tooMany[i] = strconv.Itoa(i)
 	}
 	for _, bad := range [][]string{nil, tooMany} {
-		_, err := dagListFileNames(bad)
+		_, err := activityFileNames(bad)
 		assertBadRequest(t, err, strconv.Itoa(len(bad)))
 	}
 }

@@ -441,7 +441,7 @@ function routeEdges(
 }
 
 /**
- * Namespace the document model to the graph that the canvas draws. Nodes follow
+ * Project the document model to the graph that the canvas draws. Nodes follow
  * the YAML order: main steps first, then handlers.
  */
 /** The step that stands for the agent in the runs of an agent DAG. */

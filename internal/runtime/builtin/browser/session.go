@@ -938,22 +938,6 @@ func (s *Sessions) Do(ctx context.Context, req DoRequest) (DoResult, error) {
 	return result, nil
 }
 
-// cutSessionTree keeps at most maxSessionTreeChars runes. len counts bytes,
-// so a byte slice can split a character and drop text that still fits.
-func cutSessionTree(tree string) (string, bool) {
-	if len(tree) <= maxSessionTreeChars {
-		return tree, false
-	}
-	n := 0
-	for i := range tree {
-		if n == maxSessionTreeChars {
-			return tree[:i], true
-		}
-		n++
-	}
-	return tree, false
-}
-
 // Describe reports what a session's page shows, without asking a model.
 func (s *Sessions) Describe(ctx context.Context, req DescribeRequest) (DescribeResult, error) {
 	if req.Screenshot != "" && !agentstep.ScreenshotNamePattern.MatchString(req.Screenshot) {
@@ -988,12 +972,12 @@ func (s *Sessions) Describe(ctx context.Context, req DescribeRequest) (DescribeR
 	}
 	result.URL, result.Title = masker.MaskString(snap.URL), masker.MaskString(snap.Title)
 	if req.Tree {
-		// Masking before the cut hides a secret that the cut would split.
-		tree, cut := cutSessionTree(masker.MaskString(snap.Tree))
-		if cut {
+		tree := snap.Tree
+		if len(tree) > maxSessionTreeChars {
+			tree = tree[:maxSessionTreeChars]
 			warnings = append(warnings, fmt.Sprintf("the tree is cut at %d characters", maxSessionTreeChars))
 		}
-		result.Tree = tree
+		result.Tree = masker.MaskString(tree)
 	} else {
 		text, truncated, matches := renderOutline(snap, outlineOptions{Find: req.Find, MaxChars: cmp.Or(req.MaxChars, DefaultDescribeChars)})
 		result.Outline, result.OutlineTruncated = masker.MaskString(text), truncated

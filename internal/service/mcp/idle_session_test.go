@@ -6,12 +6,19 @@ package mcp
 import (
 	"context"
 	"math"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/dagucloud/dagu/v2/internal/audit"
+	"github.com/dagucloud/dagu/v2/internal/auth"
+	"github.com/dagucloud/dagu/v2/internal/service/frontend/extauthz"
 )
 
 // A session client that disappears without sending DELETE leaves its session
@@ -66,4 +73,184 @@ func TestIdleSessionEnds(t *testing.T) {
 	// Many idle periods later, the listening client is still subscribed.
 	time.Sleep(5 * idle)
 	require.Equal(t, 1, subscribers())
+}
+
+const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + sessionRevision +
+	`","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+
+// sessionRequest returns a request of a session client for session id, or for
+// a new session when id is empty.
+func sessionRequest(ctx context.Context, method, id, body string) *http.Request {
+	req := httptest.NewRequestWithContext(ctx, method, "/mcp", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if id != "" {
+		req.Header.Set(sessionIDHeader, id)
+	}
+	return req
+}
+
+// A session's calls run as the caller that initialized it. A request of
+// another caller, or of the same one after its access changed, finds no such
+// session, so it runs nothing and its client initializes a session of its
+// own.
+func TestSessionServesItsCallerOnly(t *testing.T) {
+	t.Parallel()
+
+	user := func(id string, role auth.Role) context.Context {
+		return auth.WithUser(t.Context(), &auth.User{ID: id, Role: role, WorkspaceAccess: auth.AllWorkspaceAccess()})
+	}
+	alice := user("alice", auth.RoleManager)
+	granted := func(grants ...auth.ProjectGrant) context.Context {
+		return auth.WithUser(t.Context(), &auth.User{
+			ID: "alice", Role: auth.RoleViewer, WorkspaceAccess: &auth.WorkspaceAccess{},
+			ProjectGrants: grants,
+		})
+	}
+	ops := auth.ProjectGrant{ProjectID: "ops", Role: auth.RoleManager}
+	dev := auth.ProjectGrant{ProjectID: "dev", Role: auth.RoleViewer}
+	tests := map[string]struct {
+		first, second context.Context
+		served        bool
+	}{
+		"SameCaller":     {first: alice, second: user("alice", auth.RoleManager), served: true},
+		"NoAuth":         {first: t.Context(), second: t.Context(), served: true},
+		"OtherUser":      {first: alice, second: user("bob", auth.RoleManager)},
+		"ChangedRole":    {first: alice, second: user("alice", auth.RoleViewer)},
+		"RevokedProject": {first: granted(ops, dev), second: granted(dev)},
+		"ChangedProjectRole": {first: granted(ops), second: granted(auth.ProjectGrant{
+			ProjectID: "ops", Role: auth.RoleViewer,
+		})},
+		"ReorderedProjects": {first: granted(ops, dev), second: granted(dev, ops), served: true},
+		"RecreatedProject": {
+			first:  audit.WithSourceContext(alice, &audit.SourceContext{ProjectID: "a", ProjectName: "ops"}),
+			second: audit.WithSourceContext(alice, &audit.SourceContext{ProjectID: "b", ProjectName: "ops"}),
+		},
+		"ChangedWorkspaces":     {first: user("alice", auth.RoleViewer), second: granted()},
+		"NoLongerAuthenticated": {first: alice, second: t.Context()},
+		"SwitchedCredential":    {first: auth.WithAPIKey(alice, &auth.APIKey{ID: "one"}), second: alice},
+		"OtherAPIKey": {
+			first:  auth.WithAPIKey(alice, &auth.APIKey{ID: "one"}),
+			second: auth.WithAPIKey(alice, &auth.APIKey{ID: "two"}),
+		},
+		"OtherExternalSubject": {
+			first:  extauthz.WithSubject(alice, extauthz.Subject{Type: extauthz.SubjectTypeUser, ID: "alice"}),
+			second: extauthz.WithSubject(alice, extauthz.Subject{Type: extauthz.SubjectTypeUser, ID: "bob"}),
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls int
+			server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "dagu", Version: "v0.0.0"}, nil)
+			server.AddTool(&mcpsdk.Tool{Name: "count", InputSchema: map[string]any{"type": "object"}},
+				func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+					calls++
+					return &mcpsdk.CallToolResult{}, nil
+				})
+			handler := newHTTPHandler(server, sseHeartbeatInterval, time.Hour)
+			send := func(ctx context.Context, method, id, body string) *httptest.ResponseRecorder {
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, sessionRequest(ctx, method, id, body))
+				return res
+			}
+			const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count","arguments":{}}}`
+
+			res := send(tc.first, http.MethodPost, "", initializeBody)
+			require.Equal(t, http.StatusOK, res.Code, res.Body)
+			id := res.Header().Get(sessionIDHeader)
+			require.NotEmpty(t, id)
+			send(tc.first, http.MethodPost, id, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+
+			res = send(tc.second, http.MethodPost, id, call)
+			if tc.served {
+				require.Equal(t, http.StatusOK, res.Code, res.Body)
+				assert.Equal(t, 1, calls)
+				return
+			}
+			assert.Equal(t, http.StatusNotFound, res.Code)
+			assert.Zero(t, calls)
+			// Another caller cannot listen to the session or end it either.
+			ctx, cancel := context.WithTimeout(tc.second, time.Second)
+			defer cancel()
+			assert.Equal(t, http.StatusNotFound, send(ctx, http.MethodGet, id, "").Code)
+			assert.Equal(t, http.StatusNotFound, send(tc.second, http.MethodDelete, id, "").Code)
+			assert.Equal(t, http.StatusOK, send(tc.first, http.MethodPost, id, call).Code)
+			assert.Equal(t, 1, calls)
+		})
+	}
+}
+
+func TestSessionRejectsProjectSwitch(t *testing.T) {
+	t.Parallel()
+
+	server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "dagu", Version: "v0.0.0"}, nil)
+	handler := newHTTPHandler(server, sseHeartbeatInterval, time.Hour)
+	user := &auth.User{ID: "alice", Role: auth.RoleViewer, ProjectGrants: []auth.ProjectGrant{
+		{ProjectID: "ops", Role: auth.RoleManager}, {ProjectID: "dev", Role: auth.RoleViewer},
+	}}
+	ctx := auth.WithUser(t.Context(), user)
+	send := func(project, id, body string) *httptest.ResponseRecorder {
+		req := sessionRequest(ctx, http.MethodPost, id, body)
+		req.URL.RawQuery = "project=" + project
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		return res
+	}
+	res := send("ops", "", initializeBody)
+	require.Equal(t, http.StatusOK, res.Code)
+	id := res.Header().Get(sessionIDHeader)
+	require.NotEmpty(t, id)
+	const ping = `{"jsonrpc":"2.0","id":2,"method":"ping"}`
+	require.Equal(t, http.StatusNotFound, send("dev", id, ping).Code)
+	require.Equal(t, http.StatusOK, send("ops", id, ping).Code)
+	// Changing the access object in place must not rewrite the original grant.
+	user.ProjectGrants[0].Role = auth.RoleViewer
+	require.Equal(t, http.StatusNotFound, send("ops", id, ping).Code)
+	next := send("ops", "", initializeBody)
+	require.Equal(t, http.StatusOK, next.Code)
+	require.NotEqual(t, id, next.Header().Get(sessionIDHeader))
+}
+
+// writeHook calls before ahead of the first write of a response.
+type writeHook struct {
+	*httptest.ResponseRecorder
+	before func()
+}
+
+func (w *writeHook) Write(data []byte) (int, error) {
+	if before := w.before; before != nil {
+		w.before = nil
+		before()
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
+// The session is its caller's before the response tells its ID, so no other
+// caller can take it first.
+func TestSessionHasItsCallerFromTheStart(t *testing.T) {
+	t.Parallel()
+
+	server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "dagu", Version: "v0.0.0"}, nil)
+	handler := newHTTPHandler(server, sseHeartbeatInterval, time.Hour)
+	user := func(id string) context.Context {
+		return auth.WithUser(t.Context(), &auth.User{ID: id, Role: auth.RoleManager})
+	}
+	const ping = `{"jsonrpc":"2.0","id":2,"method":"ping"}`
+	other, own := httptest.NewRecorder(), httptest.NewRecorder()
+	res := &writeHook{ResponseRecorder: httptest.NewRecorder()}
+	res.before = func() {
+		// A session that served the request would answer it only after the
+		// response that this write holds up.
+		ctx, cancel := context.WithTimeout(user("bob"), time.Second)
+		defer cancel()
+		handler.ServeHTTP(other, sessionRequest(ctx, http.MethodPost, res.Header().Get(sessionIDHeader), ping))
+	}
+	handler.ServeHTTP(res, sessionRequest(user("alice"), http.MethodPost, "", initializeBody))
+	require.Equal(t, http.StatusOK, res.Code, res.Body)
+	assert.Equal(t, http.StatusNotFound, other.Code)
+
+	handler.ServeHTTP(own, sessionRequest(user("alice"), http.MethodPost, res.Header().Get(sessionIDHeader), ping))
+	assert.Equal(t, http.StatusOK, own.Code, own.Body)
 }

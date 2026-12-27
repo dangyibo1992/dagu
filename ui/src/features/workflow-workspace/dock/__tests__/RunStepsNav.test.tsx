@@ -88,6 +88,26 @@ beforeEach(() => {
 });
 
 describe('RunStepsNav', () => {
+  it('updates filtered rows on a live change and clears the filter on a new run', () => {
+    const view = () => (
+      <MemoryRouter>
+        <RunStepsNav dag={{ name: 'demo' } as never} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByRole('button', { name: 'Problem steps (1)' }));
+    expect(rows()).toEqual(['Run summary', 'b']);
+    h.run = makeRun(run('r1', [node('a'), node('b')]));
+    rerender(view());
+    expect(screen.getByText('No steps match these filters')).toBeVisible();
+    h.run = makeRun(run('r2', [node('a'), node('b')]));
+    rerender(view());
+    expect(rows()).toEqual(['Run summary', 'a', 'b']);
+    expect(
+      screen.queryByRole('button', { name: 'Clear all filters' })
+    ).toBeNull();
+  });
+
   it('lists the summary row and the steps of the selected run', () => {
     renderNav();
     expect(rows()).toEqual(['Run summary', 'a', 'b']);

@@ -25,13 +25,14 @@ import {
 } from '../../../../api/v1/schema';
 import { useCanChangeNotificationChannels } from '../../../../contexts/AuthContext';
 import { useConfig } from '../../../../contexts/ConfigContext';
-import { useRequestNamespace } from '../../../../contexts/NamespaceContext';
+import { useRequestProject } from '../../../../contexts/ProjectContext';
 import { useRemoteNode } from '../../../../contexts/RemoteNodeContext';
 import {
   DAGLocalTargetsSection,
   DAGSubscriptionsSection,
   InheritedNotificationRoutesCard,
   NotificationOverviewCard,
+  TestDeliveryDialog,
 } from './notifications/NotificationSections';
 import {
   authHeaders,
@@ -42,6 +43,9 @@ import {
   DraftSubscription,
   DraftTarget,
   draftFromAPI,
+  isApprovalChannel,
+  isFeishu,
+  type DraftChannel,
   NotificationSettings,
   readError,
   subscriptionInput,
@@ -49,8 +53,9 @@ import {
   testEventForTarget,
 } from './notifications/notificationDrafts';
 import { useNotificationSettings } from './notifications/useNotificationSettings';
-import { useNamespaceLabel } from '@/contexts/NamespaceContext';
-import { NAMESPACE_PARAM } from '@/lib/namespace';
+import { useProjectLabel } from '@/contexts/ProjectContext';
+import { projectLink } from '@/lib/project';
+import { eventCoverage, testDestinations } from './notifications/eventCoverage';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nProps } from '@/i18n/I18nProps';
@@ -67,6 +72,7 @@ type DAGNotificationHeaderProps = {
   loadFailed: boolean;
   hasUnsavedChanges: boolean;
   isSaving: boolean;
+  canSave: boolean;
   isResetting: boolean;
   testingTargetId: string | null;
   testableDestinationCount: number;
@@ -82,6 +88,7 @@ function DAGNotificationHeader({
   loadFailed,
   hasUnsavedChanges,
   isSaving,
+  canSave,
   isResetting,
   testingTargetId,
   testableDestinationCount,
@@ -92,14 +99,15 @@ function DAGNotificationHeader({
   onSave,
 }: DAGNotificationHeaderProps) {
   const canChangeChannels = useCanChangeNotificationChannels();
+  const project = useRequestProject();
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-start @3xl:justify-between">
         <div className="min-w-0 max-w-2xl space-y-1">
-          <h2 className="text-lg font-semibold text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             <I18nText text={'Workflow notifications'} />
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs leading-5 text-muted-foreground">
             <I18nText
               text={
                 'This workflow inherits rules by default. Configure a workflow override only when it needs different events or destinations.'
@@ -149,7 +157,9 @@ function DAGNotificationHeader({
                   <Button
                     size="sm"
                     onClick={onSave}
-                    disabled={!hasUnsavedChanges || isSaving}
+                    disabled={
+                      !hasUnsavedChanges || isSaving || isResetting || !canSave
+                    }
                   >
                     {isSaving ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -170,14 +180,14 @@ function DAGNotificationHeader({
         </div>
       </div>
 
-      <div className="flex items-center gap-1 border-b border-border">
-        <span className="inline-flex h-10 items-center gap-2 border-b-2 border-primary px-3 text-sm font-medium text-foreground">
-          <Bell className="h-4 w-4 text-primary" />
+      <div className="flex flex-wrap items-center gap-1 border-b border-border">
+        <span className="inline-flex h-8 items-center gap-1.5 border-b-2 border-foreground px-2 text-xs font-medium text-foreground">
+          <Bell className="h-4 w-4 text-foreground" />
           <I18nText text={'This workflow'} />
         </span>
         <Link
-          to="/notification-rules"
-          className="inline-flex h-10 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
+          to={projectLink('/notification-rules', project)}
+          className="inline-flex h-8 items-center gap-1.5 border-b-2 border-transparent px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
         >
           <RouteIcon className="h-4 w-4" />
           <I18nText text={'Rules'} />
@@ -185,7 +195,7 @@ function DAGNotificationHeader({
         {canChangeChannels && (
           <Link
             to="/notification-channels"
-            className="inline-flex h-10 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
+            className="inline-flex h-8 items-center gap-1.5 border-b-2 border-transparent px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             <Mail className="h-4 w-4" />
             <I18nText text={'Channels'} />
@@ -205,12 +215,12 @@ function NotificationsTab({
   const config = useConfig();
   const remoteNode = useRemoteNode();
   const canChangeChannels = useCanChangeNotificationChannels();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const query = useMemo(() => {
     const params = new URLSearchParams({ remoteNode });
-    if (namespace) params.set(NAMESPACE_PARAM, namespace);
+    if (project) params.set('project', project);
     return `?${params.toString()}`;
-  }, [namespace, remoteNode]);
+  }, [project, remoteNode]);
   const {
     draft,
     setDraft,
@@ -240,16 +250,24 @@ function NotificationsTab({
   useEffect(() => {
     onDirtyChangeRef.current?.(hasUnsavedChanges);
   }, [hasUnsavedChanges]);
-  // While namespaces are on, the namespace's rules stand in for Global ones.
-  const namespaceLabel = useNamespaceLabel();
+  // While projects are on, the project's rules stand in for Global ones.
+  const projectLabel = useProjectLabel();
   const localizedRouteSourceLabel =
     effectiveRouteSourceLabel !== 'Global rules'
       ? ts('{workspace} workspace rules', {
           workspace: workspaceName ?? '',
         })
-      : namespaceLabel
-        ? ts('{namespace} namespace rules', { namespace: namespaceLabel })
+      : projectLabel
+        ? ts('{project} project rules', { project: projectLabel })
         : ts('Global rules');
+  const [testReview, setTestReview] = useState<{
+    destinations: DraftChannel[];
+    eventType: NotificationEventType;
+    targetId?: string;
+  } | null>(null);
+  useEffect(() => {
+    setTestReview(null);
+  }, [query, fileName, workspaceName, draft, channels, effectiveRoutes]);
   const [testingTargetId, setTestingTargetId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [resetVisible, setResetVisible] = useState(false);
@@ -267,6 +285,42 @@ function NotificationsTab({
     : inheritedDestinationCount;
   const hasDAGDestinations =
     draft.targets.length > 0 || draft.subscriptions.length > 0;
+
+  const needsSteps = draft.subscriptions.some((sub) =>
+    isApprovalChannel(channels.find((channel) => channel.id === sub.channelId))
+  );
+  const [approvalSteps, setApprovalSteps] = useState<string[]>();
+  useEffect(() => {
+    setApprovalSteps(undefined);
+    if (!needsSteps) return;
+    const controller = new AbortController();
+    void fetch(
+      `${config.apiURL}/dags/${encodeURIComponent(fileName)}${query}`,
+      { headers: authHeaders(), signal: controller.signal }
+    )
+      .then(async (response) => {
+        if (!response.ok) return;
+        const { dag } = (await response.json()) as {
+          dag?: components['schemas']['DAGDetails'];
+        };
+        if (!controller.signal.aborted && dag) {
+          setApprovalSteps(
+            (dag.steps || [])
+              .filter(
+                (step) =>
+                  step.approval &&
+                  !step.approval.required?.length &&
+                  !step.humanTask
+              )
+              .map((step) => step.name)
+          );
+        }
+      })
+      .catch(() => {
+        /* The exact name can still be entered and checked by the server. */
+      });
+    return () => controller.abort();
+  }, [config.apiURL, fileName, query, needsSteps]);
 
   const refreshSettings = async () => {
     await fetchData();
@@ -315,7 +369,9 @@ function NotificationsTab({
         {
           channelId,
           enabled: true,
-          events: [],
+          events: isApprovalChannel(channel)
+            ? [NotificationEventType.dag_run_waiting]
+            : [],
         },
       ],
     }));
@@ -337,6 +393,32 @@ function NotificationsTab({
     setError(null);
     setNotice(null);
     try {
+      const steps = new Set<string>();
+      for (const sub of draft.subscriptions) {
+        if (
+          !isApprovalChannel(
+            channels.find((channel) => channel.id === sub.channelId)
+          )
+        )
+          continue;
+        const step = sub.approvalStep?.trim();
+        if (!step) throw new Error(ts('Select a waiting step'));
+        if (steps.has(step))
+          throw new Error(
+            ts('Only one approval destination is allowed per step.')
+          );
+        steps.add(step);
+        // A stale step must not prevent an operator from disabling its route.
+        if (!draft.enabled || !sub.enabled) continue;
+        if (approvalSteps && !approvalSteps.includes(step))
+          throw new Error(ts('Select a waiting step'));
+        if (!draft.events.includes(NotificationEventType.dag_run_waiting))
+          throw new Error(
+            ts(
+              'Enable Waiting in workflow events before saving an approval route.'
+            )
+          );
+      }
       const body: components['schemas']['UpdateDAGNotificationsRequest'] = {
         enabled: draft.enabled,
         events: draft.events,
@@ -360,7 +442,7 @@ function NotificationsTab({
       setDraft(draftFromAPI(data));
       setHasDAGSettings(true);
       setHasUnsavedChanges(false);
-      setNotice('Saved');
+      setNotice(ts('Workflow notifications saved'));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to save notifications'
@@ -370,10 +452,36 @@ function NotificationsTab({
     }
   };
 
-  const testNotifications = async (
-    targetId?: string,
-    events?: NotificationEventType[]
-  ) => {
+  const reviewTest = (targetId?: string, events?: NotificationEventType[]) => {
+    if (hasUnsavedChanges || isLoading || testingTargetId) return;
+    const eventType =
+      targetId || hasDAGSettings
+        ? testEventForTarget(draft, events)
+        : effectiveRoutes.find(
+            (route) =>
+              route.enabled && route.channelEnabled && route.events.length
+          )?.events[0] || DEFAULT_NOTIFICATION_EVENTS[0]!;
+    const destinations = testDestinations(
+      hasDAGSettings ? draft : null,
+      channels,
+      effectiveRoutes,
+      eventType,
+      targetId
+    );
+    if (!destinations.length) {
+      setTestResults([]);
+      setError(null);
+      setNotice(ts('No destinations to test'));
+      return;
+    }
+    setTestReview({ destinations, eventType, targetId });
+  };
+
+  const testNotifications = async () => {
+    if (!testReview || hasUnsavedChanges || isLoading || testingTargetId)
+      return;
+    const { destinations, targetId, eventType } = testReview;
+    setTestReview(null);
     setTestingTargetId(targetId || '__all__');
     setError(null);
     setNotice(null);
@@ -383,15 +491,7 @@ function NotificationsTab({
         {
           method: 'POST',
           headers: authHeaders(),
-          body: JSON.stringify({
-            targetId,
-            eventType:
-              targetId || hasDAGSettings
-                ? testEventForTarget(draft, events)
-                : effectiveRoutes.find(
-                    (route) => route.enabled && route.channelEnabled
-                  )?.events[0] || DEFAULT_NOTIFICATION_EVENTS[0],
-          }),
+          body: JSON.stringify({ targetId, eventType }),
         }
       );
       if (!response.ok) {
@@ -401,25 +501,31 @@ function NotificationsTab({
       }
       const data =
         (await response.json()) as components['schemas']['TestDAGNotificationResponse'];
-      const results = data.results || [];
+      // Provider failures may echo the signed URL or app credentials.
+      const results = (data.results || []).map((result) =>
+        result.provider === NotificationProviderType.feishu ||
+        result.provider === NotificationProviderType.lark
+          ? { ...result, error: undefined }
+          : result
+      );
       setTestResults(results);
       const failedResults = results.filter((result) => !result.delivered);
       if (failedResults.length > 0) {
-        const failedLabels = failedResults
-          .map(
-            (result) =>
-              `${result.targetName || result.provider}: ${result.error || 'Delivery failed'}`
-          )
-          .join('; ');
-        setError(`Test failed: ${failedLabels}`);
+        setError(ts('Some notifications could not be delivered.'));
         return;
       }
       setNotice(
-        results.length > 0 ? 'Test delivered' : 'No destinations to test'
+        results.length > 0
+          ? ts('Test delivered')
+          : ts('No destinations to test')
       );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to send test notification'
+        destinations.some(isFeishu)
+          ? ts('Some notifications could not be delivered.')
+          : err instanceof Error
+            ? err.message
+            : ts('Failed to send test notification')
       );
     } finally {
       setTestingTargetId(null);
@@ -460,7 +566,7 @@ function NotificationsTab({
       setHasDAGSettings(false);
       setTestResults([]);
       setHasUnsavedChanges(false);
-      setNotice('DAG now inherits notification rules');
+      setNotice(ts('DAG now inherits notification rules'));
       await fetchData();
     } catch (err) {
       setError(
@@ -502,11 +608,12 @@ function NotificationsTab({
       loadFailed={loadFailed}
       hasUnsavedChanges={hasUnsavedChanges}
       isSaving={isSaving}
+      canSave={draft.events.length > 0}
       isResetting={isResetting}
       testingTargetId={testingTargetId}
       testableDestinationCount={testableDestinationCount}
       onRefresh={refreshSettings}
-      onTestAll={() => testNotifications()}
+      onTestAll={() => reviewTest()}
       onConfigureDAG={configureDAGOverride}
       onResetDAG={() => setResetVisible(true)}
       onSave={saveSettings}
@@ -515,7 +622,7 @@ function NotificationsTab({
 
   if (loadFailed) {
     return (
-      <div className="@container space-y-4">
+      <div className="@container space-y-3">
         {header}
         <Card>
           <CardContent className="py-4 text-sm text-destructive">
@@ -527,7 +634,7 @@ function NotificationsTab({
   }
 
   return (
-    <div className="@container space-y-4">
+    <div className="@container space-y-3">
       {header}
 
       {isLoading && (
@@ -539,7 +646,24 @@ function NotificationsTab({
         </Card>
       )}
 
+      {testReview && (
+        <TestDeliveryDialog
+          destinations={testReview.destinations}
+          disabled={hasUnsavedChanges || isLoading || testingTargetId !== null}
+          onClose={() => setTestReview(null)}
+          onConfirm={testNotifications}
+        />
+      )}
       <NotificationOverviewCard
+        coverage={
+          isLoading
+            ? []
+            : eventCoverage(
+                hasDAGSettings ? draft : null,
+                channels,
+                effectiveRoutes
+              )
+        }
         draft={draft}
         isDAGConfigured={hasDAGSettings}
         hasDAGDestinations={hasDAGDestinations}
@@ -560,6 +684,8 @@ function NotificationsTab({
 
       {hasDAGSettings ? (
         <DAGSubscriptionsSection
+          approvalSteps={approvalSteps}
+          unsaved={hasUnsavedChanges}
           draft={draft}
           channels={channels}
           testingTargetId={testingTargetId}
@@ -569,24 +695,25 @@ function NotificationsTab({
           onAdd={addSubscription}
           onUpdate={updateSubscription}
           onDelete={setDeleteSubscriptionIndex}
-          onTest={testNotifications}
+          onTest={reviewTest}
         />
       ) : (
         <InheritedNotificationRoutesCard
           sourceLabel={localizedRouteSourceLabel}
           routes={effectiveRoutes}
-          manageRulesHref="/notification-rules"
+          manageRulesHref={projectLink('/notification-rules', project)}
         />
       )}
 
       {hasDAGSettings && (
         <DAGLocalTargetsSection
+          unsaved={hasUnsavedChanges}
           draft={draft}
           testingTargetId={testingTargetId}
           onAdd={addLocalTarget}
           onUpdate={updateTarget}
           onDelete={setDeleteTargetIndex}
-          onTest={testNotifications}
+          onTest={reviewTest}
         />
       )}
 
@@ -600,8 +727,8 @@ function NotificationsTab({
         >
           <I18nText
             text={
-              namespaceLabel
-                ? 'Remove this workflow override and inherit the namespace notification rules?'
+              projectLabel
+                ? 'Remove this workflow override and inherit the project notification rules?'
                 : 'Remove this workflow override and inherit workspace or Global notification rules?'
             }
           />

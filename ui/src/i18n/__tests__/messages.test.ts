@@ -7,6 +7,17 @@ import { preloadStaticCatalogs } from '@/test/catalogs';
 preloadStaticCatalogs();
 
 describe('translations', () => {
+  it('keeps trial offers out of the shipped catalogs', () => {
+    for (const catalog of Object.values(staticMessages)) {
+      expect(
+        Object.keys(catalog).filter((key) =>
+          /\btrial\b|14 days, no card/i.test(key)
+        )
+      ).toEqual([]);
+    }
+    expect(translateStatic('zh-CN', 'Try it')).toBe('运行工具');
+  });
+
   it('uses English as the default locale', () => {
     expect(translate('en', 'navigation.overview')).toBe('Overview');
   });
@@ -40,6 +51,10 @@ describe('translations', () => {
     );
   });
 
+  it('keeps every German catalog key aligned with English', () => {
+    expect(Object.keys(messages.de).sort()).toEqual(Object.keys(messages.en).sort());
+  });
+
   it('names French in every language', () => {
     expect(translate('en', 'language.french')).toBe('French');
     expect(translate('zh-CN', 'language.french')).toBe('法语');
@@ -71,6 +86,7 @@ describe('translations', () => {
 
     expect(Object.keys(staticMessages['zh-CN']).sort()).toEqual(englishKeys);
     expect(Object.keys(staticMessages.ja).sort()).toEqual(englishKeys);
+    expect(Object.keys(staticMessages.de).sort()).toEqual(englishKeys);
     expect(Object.keys(staticMessages.fr).sort()).toEqual(englishKeys);
   });
 

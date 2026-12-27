@@ -84,13 +84,29 @@ func (e *StepExecutor) execute(ctx context.Context, node *Node, onSetup []func()
 	meter := modelusage.NewMeter(node.ModelUsage())
 	ctx = modelusage.WithMeter(ctx, meter)
 	defer func() { node.SetModelUsage(meter.Snapshot()) }()
-	ctx, connectionRecord := watchConnection(ctx, node.Step())
+	step := node.Step()
+	ctx, connectionRecord := watchConnection(ctx, step)
 	defer func() { node.SetConnection(connectionRecord()) }()
-	ctx, mcpRecord := watchMCP(ctx, node.Step())
+	ctx, mcpRecord := watchMCP(ctx, step)
 	defer func() { node.SetMCPUse(mcpRecord()) }()
 
 	if err := preRunAbortErr(ctx, node); err != nil {
 		return recordPreRunAbort(ctx, node, err, stepTimeout, attemptStarted)
+	}
+
+	if step.Progress {
+		// Start the new attempt even if building its executor later fails.
+		attemptCtx := ctx
+		node.outputs.startPhases(ctx, step.Name, isContinuousStep(step), func() {
+			if onProgress != nil && attemptCtx.Err() == nil && node.Status() == ir.NodeRunning {
+				onProgress()
+			}
+		})
+		defer func() {
+			canceled := node.Status() == ir.NodeAborted ||
+				errors.Is(attemptCtx.Err(), context.Canceled) || errors.Is(retErr, context.Canceled)
+			node.outputs.finishPhases(canceled)
+		}()
 	}
 
 	// Registered before setupExecutor, which creates the output file, so
@@ -384,8 +400,6 @@ func (e *StepExecutor) captureExecutorSideChannels(cmd executor.Executor, node *
 	if skillProvider, ok := cmd.(executor.SkillDefinitionProvider); ok {
 		node.SetSkillDefinitions(skillProvider.GetSkillDefinitions())
 	}
-	asker, ok := cmd.(executor.QuestionAsker)
-	node.askedQuestion.Store(ok && asker.AskedQuestion())
 }
 
 // captureExecutorOutputs publishes the outputs the executor reports. It

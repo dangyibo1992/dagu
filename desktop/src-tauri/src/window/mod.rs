@@ -19,8 +19,6 @@
 //! This module also runs the app: the window, the tray and Settings of
 //! [`crate::tray`], and the startup of [`crate::startup`].
 
-#[cfg(target_os = "macos")]
-pub(crate) mod activation;
 mod downloads;
 mod http;
 #[cfg_attr(unix, path = "os_unix.rs")]
@@ -89,15 +87,14 @@ const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'~');
 
-/// The namespace whose runs the app follows (crate::runs). A link names it,
-/// so that the UI opens the run there whichever namespace the user chose.
-const RUN_NAMESPACE: &str = "default";
+/// The project whose runs the app follows (crate::runs). A link names it, so
+/// that the UI opens the run there whichever project the user chose.
+const RUN_PROJECT: &str = "default";
 /// The node whose runs the app follows. A run link names it, so that the UI
 /// reads the run there whichever node the user chose.
 const RUN_NODE: &str = "local";
-/// What a run link asks the UI to show: the step that waits or failed, as
-/// the run is when the link opens.
-const RUN_FOCUS: &str = "attention";
+/// The tab of a run page that shows its approval.
+const APPROVAL_TAB: &str = "approval";
 
 /// Goes to the page __PATH__ as a link of the UI does, without a reload that
 /// would lose unsaved edits. React Router reads the entry it finds on
@@ -127,34 +124,35 @@ pub(crate) fn run(hidden: bool) {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(shortcuts::menu);
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut app = build(
+    // A second start of the app opens Dagu as the first shows it.
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        if !args.iter().any(|arg| arg == tray::HIDDEN) {
+            let app = app.clone();
+            thread::spawn(move || startup::open(&app));
+        }
+    }));
+    let builder = if crate::update::enabled() {
+        builder.plugin(crate::update::plugin())
+    } else {
         builder
-            // A second start of the app opens Dagu as the first shows it.
-            .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-                if !args.iter().any(|arg| arg == tray::HIDDEN) {
-                    let app = app.clone();
-                    thread::spawn(move || startup::open(&app));
-                }
-            }))
-            .plugin(crate::update::plugin())
-            .setup(move |app| {
-                crate::update::setup(app.handle());
-                STARTED.get_or_init(Instant::now);
-                // Without a tray, nothing but the window shows the app.
-                if !tray::setup(app.handle()) || !hidden {
-                    show(app.handle());
-                }
-                crate::notify::setup(app.handle());
-                crate::runs::watch(app.handle());
-                crate::update::start(app.handle());
-                let handle = app.handle().clone();
-                thread::spawn(move || startup::begin(&handle));
-                #[cfg(unix)]
-                thread::spawn(crate::tools::refresh);
-                Ok(())
-            }),
-    );
+    };
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = build(builder.setup(move |app| {
+        crate::update::setup(app.handle());
+        STARTED.get_or_init(Instant::now);
+        // Without a tray, nothing but the window shows the app.
+        if !tray::setup(app.handle()) || !hidden {
+            show(app.handle());
+        }
+        crate::notify::setup(app.handle());
+        crate::runs::watch(app.handle());
+        crate::update::start(app.handle());
+        let handle = app.handle().clone();
+        thread::spawn(move || startup::begin(&handle));
+        #[cfg(unix)]
+        thread::spawn(crate::tools::refresh);
+        Ok(())
+    }));
     // Keep login launches in the menu bar until a window opens.
     #[cfg(target_os = "macos")]
     if hidden {
@@ -300,13 +298,16 @@ pub(crate) fn show(app: &AppHandle) {
 }
 
 /// Shows the page of the run dag_run_id of the DAG name in the window of
-/// Dagu, at the step that needs the user.
-pub(crate) fn show_run(app: &AppHandle, name: &str, dag_run_id: &str) {
-    let page = format!(
-        "/dag-runs/{}/{}?namespace={RUN_NAMESPACE}&remoteNode={RUN_NODE}&focus={RUN_FOCUS}",
+/// Dagu, at its approval with approval.
+pub(crate) fn show_run(app: &AppHandle, name: &str, dag_run_id: &str, approval: bool) {
+    let mut page = format!(
+        "/dag-runs/{}/{}?project={RUN_PROJECT}&remoteNode={RUN_NODE}",
         utf8_percent_encode(name, PATH_SEGMENT),
         utf8_percent_encode(dag_run_id, PATH_SEGMENT)
     );
+    if approval {
+        page.push_str(&format!("&tab={APPROVAL_TAB}"));
+    }
     show_page(app, &page);
 }
 
@@ -314,7 +315,7 @@ pub(crate) fn show_run(app: &AppHandle, name: &str, dag_run_id: &str) {
 pub(crate) fn show_activity(app: &AppHandle) {
     // The overview at / opens the tab the user last chose, which may not
     // list runs.
-    show_page(app, &format!("/dashboard?namespace={RUN_NAMESPACE}"));
+    show_page(app, &format!("/dashboard?project={RUN_PROJECT}"));
 }
 
 /// Shows page, a path under the base path of the server, in the window of
@@ -371,7 +372,9 @@ pub(crate) fn present(
     };
     // Restore the Dock, app switcher and menu before requesting focus.
     #[cfg(target_os = "macos")]
-    window.run_on_main_thread(activation::regular)?;
+    window
+        .app_handle()
+        .set_activation_policy(tauri::ActivationPolicy::Regular)?;
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();

@@ -1,3 +1,0 @@
-identity: false
-steps:
-  - run: ./load.sh

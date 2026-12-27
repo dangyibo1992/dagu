@@ -305,6 +305,7 @@ func (a *API) CreateNewDAG(ctx context.Context, request api.CreateNewDAGRequestO
 		return nil, fmt.Errorf("error creating DAG: %w", err)
 	}
 
+	a.recordWorkflowAction(ctx, actionCreated, request.Body.Name, "")
 	a.logAudit(ctx, audit.CategoryDAG, "dag_create", map[string]any{"dag_name": request.Body.Name})
 
 	return &api.CreateNewDAG201JSONResponse{
@@ -351,6 +352,7 @@ func (a *API) DeleteDAG(ctx context.Context, request api.DeleteDAGRequestObject)
 
 	a.removeDAGPinAfterDelete(ctx, request.FileName)
 
+	a.recordWorkflowAction(ctx, actionDeleted, request.FileName, "")
 	a.logAudit(ctx, audit.CategoryDAG, "dag_delete", map[string]any{"dag_name": request.FileName})
 
 	return &api.DeleteDAG204Response{}, nil
@@ -514,6 +516,7 @@ func (a *API) UpdateDAGSpec(ctx context.Context, request api.UpdateDAGSpecReques
 		}
 	}
 
+	a.recordWorkflowAction(ctx, actionUpdated, request.FileName, "")
 	a.logAudit(ctx, audit.CategoryDAG, "dag_update", map[string]any{"dag_name": request.FileName})
 	a.notifyDAGMutation(request.FileName)
 
@@ -621,6 +624,7 @@ func (a *API) RenameDAG(ctx context.Context, request api.RenameDAGRequestObject)
 	a.migrateDAGSettingsAfterRename(ctx, request.FileName, request.Body.NewFileName)
 	a.migrateDAGPinAfterRename(ctx, request.FileName, request.Body.NewFileName)
 
+	a.recordWorkflowAction(ctx, actionRenamed, request.Body.NewFileName, "")
 	a.logAudit(ctx, audit.CategoryDAG, "dag_rename", map[string]any{
 		"old_name": request.FileName,
 		"new_name": request.Body.NewFileName,
@@ -1282,7 +1286,7 @@ func (a *API) ExecuteDAG(ctx context.Context, request api.ExecuteDAGRequestObjec
 	if dag, err = a.libraryDAGByLink(ctx, request.FileName, dag); err != nil {
 		return nil, err
 	}
-	if err := a.checkNamespaceDAGRun(ctx, request.FileName, dag); err != nil {
+	if err := a.checkProjectDAGRun(ctx, request.FileName, dag); err != nil {
 		return nil, err
 	}
 	if err := a.requireExecuteForWorkspace(ctx, dagWorkspaceName(dag)); err != nil {
@@ -1458,7 +1462,7 @@ func (a *API) ExecuteDAGSync(ctx context.Context, request api.ExecuteDAGSyncRequ
 			Message:    fmt.Sprintf("DAG %s not found", request.FileName),
 		}
 	}
-	if err := a.checkNamespaceDAGRun(ctx, request.FileName, dag); err != nil {
+	if err := a.checkProjectDAGRun(ctx, request.FileName, dag); err != nil {
 		return nil, err
 	}
 
@@ -2179,7 +2183,7 @@ func (a *API) EnqueueDAGDAGRun(ctx context.Context, request api.EnqueueDAGDAGRun
 			Message:    fmt.Sprintf("DAG %s not found", request.FileName),
 		}
 	}
-	if err := a.checkNamespaceDAGRun(ctx, request.FileName, dag); err != nil {
+	if err := a.checkProjectDAGRun(ctx, request.FileName, dag); err != nil {
 		return nil, err
 	}
 	if err := a.requireExecuteForWorkspace(ctx, dagWorkspaceName(dag)); err != nil {
@@ -2524,6 +2528,9 @@ stopRuns:
 				stopErrors = append(stopErrors, fmt.Sprintf("failed to stop run %q: %s", runID, stopErr))
 			} else {
 				stoppedRunIDs = append(stoppedRunIDs, runID)
+				if !runningStatus.Ephemeral {
+					a.recordWorkflowAction(ctx, actionStopRequested, dag.Name, runID)
+				}
 			}
 			if err := ctx.Err(); err != nil {
 				stopErrors = append(stopErrors, fmt.Sprintf("context is cancelled: %s", err))

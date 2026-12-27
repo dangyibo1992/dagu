@@ -18,7 +18,8 @@ import (
 const (
 	skillFile    = "SKILL.md"
 	fullFileName = "llms-full.txt"
-	rawBaseURL   = "https://raw.githubusercontent.com/dagucloud/dagu/main/"
+	// Keep links on the same fork and revision as the index.
+	indexBase = "./"
 
 	summary = "Dagu is a self-contained workflow orchestration engine for running DAGs defined in YAML. " +
 		"It runs as a single binary without requiring an external database or message broker. " +
@@ -114,7 +115,7 @@ func Generate(opts Options) (index, full []byte, err error) {
 
 		links = append(links, indexLink{
 			title:       title,
-			url:         rawBaseURL + label,
+			url:         indexBase + label,
 			description: description,
 		})
 	}
@@ -176,7 +177,7 @@ func renderIndex(links []indexLink, fullSize int) []byte {
 	buf.WriteString("\n## Optional\n\n")
 	writeLink(&buf, indexLink{
 		title:       "All files in one document",
-		url:         rawBaseURL + fullFileName,
+		url:         indexBase + fullFileName,
 		description: fmt.Sprintf("Every file above, about %d KB.", (fullSize+500)/1000),
 	})
 	return buf.Bytes()

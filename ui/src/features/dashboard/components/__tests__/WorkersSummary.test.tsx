@@ -14,9 +14,9 @@ import {
 } from '@/api/v1/schema';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import WorkersSummary from '../WorkersSummary';
@@ -70,31 +70,107 @@ function Where() {
   );
 }
 
-// Renders the list on a page of the default namespace while namespaces are on.
-function renderInNamespace(workers: Worker[]) {
-  const namespaces = {
+// Renders the list on a page of the default project while projects are on.
+function renderInProject(workers: Worker[]) {
+  const projects = {
     enabled: true,
     loaded: true,
-    namespace: 'default',
-    namespaces: [],
-  } as unknown as NamespaceContextValue;
+    project: 'default',
+    projects: [],
+  } as unknown as ProjectContextValue;
   return render(
     <MemoryRouter initialEntries={['/system-status']}>
       <ConfigContext.Provider value={{ version: '2.28.0' } as Config}>
-        <NamespaceContext.Provider value={namespaces}>
+        <ProjectContext.Provider value={projects}>
           <UserPreferencesProvider>
             <I18nProvider>
               <WorkersSummary workers={workers} isLoading={false} />
               <Where />
             </I18nProvider>
           </UserPreferencesProvider>
-        </NamespaceContext.Provider>
+        </ProjectContext.Provider>
       </ConfigContext.Provider>
     </MemoryRouter>
   );
 }
 
 describe('WorkersSummary', () => {
+  it('uses the reported health and pollers even when no tasks are visible', () => {
+    renderSummary([
+      worker({}),
+      {
+        ...worker({ pool: 'ops' }),
+        id: 'edge',
+        healthStatus: WorkerHealthStatus.warning,
+        busyPollers: 3,
+      },
+      {
+        ...worker({ pool: 'infra' }),
+        id: 'batch',
+        healthStatus: WorkerHealthStatus.unhealthy,
+        busyPollers: 4,
+      },
+    ]);
+    expect(screen.getByTestId('worker-filter-healthy')).toHaveTextContent('1');
+    expect(screen.getByTestId('worker-filter-attention')).toHaveTextContent(
+      '2'
+    );
+    expect(screen.getByTestId('worker-filter-busy')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('worker-filter-busy'));
+    expect(screen.getByText('3/4')).toBeVisible();
+    expect(screen.queryByText('worker-1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('worker-filter-full'));
+    expect(screen.getAllByTestId('worker-row')).toHaveLength(1);
+    expect(screen.getByText('batch')).toBeVisible();
+    expect(screen.getByText('100%')).toBeVisible();
+  });
+
+  it('treats missing and inconsistent capacity as unknown', () => {
+    renderSummary([
+      { ...worker({}), totalPollers: 0 },
+      { ...worker({}), id: 'edge', busyPollers: 5 },
+    ]);
+    expect(screen.getByTestId('worker-filter-full')).toHaveTextContent('0');
+    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.getAllByText('Capacity unknown')).toHaveLength(3);
+  });
+
+  it('combines search and health filters, clearing a query without clearing the filter', () => {
+    renderSummary([
+      worker({ pool: 'ops' }),
+      {
+        ...worker({}),
+        id: 'batch',
+        healthStatus: WorkerHealthStatus.unhealthy,
+        runningTasks: [
+          {
+            dagName: 'etl',
+            dagRunId: 'run-abcd',
+            startedAt: new Date().toISOString(),
+          },
+        ],
+      },
+    ]);
+    const search = screen.getByTestId('worker-search');
+    fireEvent.change(search, { target: { value: 'POOL=OPS' } });
+    expect(screen.getByText('worker-1')).toBeVisible();
+    expect(screen.queryByText('batch')).toBeNull();
+    fireEvent.click(screen.getByTestId('worker-filter-attention'));
+    expect(screen.getByText('No matches')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByText('worker-1')).toBeNull();
+    expect(screen.getByText('batch')).toBeVisible();
+    fireEvent.change(search, { target: { value: 'missing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show all workers' }));
+    expect(screen.getAllByTestId('worker-row')).toHaveLength(2);
+    fireEvent.change(search, { target: { value: 'run-abc' } });
+    expect(screen.getAllByTestId('worker-row')).toHaveLength(1);
+    expect(screen.getByTestId('worker-expand')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+  });
+
   it('shows every worker label', () => {
     renderSummary([
       worker({
@@ -181,36 +257,36 @@ describe('WorkersSummary', () => {
     expectConnection('Upgrade it to use TLS');
   });
 
-  // A worker older than namespaces takes only the default namespace's runs, so
-  // the runs of other namespaces wait for another worker.
-  it('marks a worker that gets only default-namespace runs', () => {
+  // A worker older than projects takes only the default project's runs, so
+  // the runs of other projects wait for another worker.
+  it('marks a worker that gets only default-project runs', () => {
     renderSummary([
-      { ...worker({}), defaultNamespaceOnly: true },
+      { ...worker({}), defaultProjectOnly: true },
       { ...worker({}), id: 'worker-2' },
     ]);
 
-    expect(
-      screen.getAllByText('gets only default-namespace runs')
-    ).toHaveLength(1);
+    expect(screen.getAllByText('gets only default-project runs')).toHaveLength(
+      1
+    );
   });
 
-  // Workers run the tasks of every namespace, so a task names its namespace and
-  // opens its run there, not in the page's namespace.
-  it('opens the run of a task in its namespace', () => {
-    renderInNamespace([
+  // Workers run the tasks of every project, so a task names its project and
+  // opens its run there, not in the page's project.
+  it('opens the run of a task in its project', () => {
+    renderInProject([
       {
         ...worker({}),
         runningTasks: [
           {
             dagName: 'etl',
             dagRunId: 'run-weather',
-            namespace: 'weather',
+            project: 'weather',
             startedAt: new Date().toISOString(),
           },
           {
             dagName: 'etl',
             dagRunId: 'run-default',
-            namespace: 'default',
+            project: 'default',
             startedAt: new Date().toISOString(),
           },
         ],
@@ -221,7 +297,7 @@ describe('WorkersSummary', () => {
     expect(screen.getAllByText('weather')).toHaveLength(1);
     fireEvent.click(screen.getByText('run-weather'));
     expect(screen.getByTestId('where')).toHaveTextContent(
-      '/dags/etl?remoteNode=local&run=run-weather&namespace=weather'
+      '/dags/etl?remoteNode=local&run=run-weather&project=weather'
     );
 
     fireEvent.click(screen.getByText('run-default'));
@@ -229,12 +305,12 @@ describe('WorkersSummary', () => {
       /^\/dags\/etl\?remoteNode=local&run=run-default$/
     );
 
-    // A new tab keeps the task's namespace too.
+    // A new tab keeps the task's project too.
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     try {
       fireEvent.click(screen.getByText('run-weather'), { metaKey: true });
       expect(open).toHaveBeenCalledWith(
-        '/dags/etl?remoteNode=local&run=run-weather&namespace=weather',
+        '/dags/etl?remoteNode=local&run=run-weather&project=weather',
         '_blank',
         'noopener'
       );

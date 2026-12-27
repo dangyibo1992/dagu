@@ -457,28 +457,6 @@ func (p *dagParamPlan) acceptsParam(name string) bool {
 	return declared || p.schemaOpen || p.schemaPatternAllows(name)
 }
 
-// closedParamNames returns the names that the DAG and its base config declare,
-// sorted, when acceptsParam reports no other name but the internal runtime
-// params. It returns nil when the DAG declares no named param, and when an
-// external schema, which is read again as a run starts, decides the names.
-func (p *dagParamPlan) closedParamNames() []string {
-	if p.kind == dagParamKindExternalSchema || p.namesUnknown || p.schemaOpen || len(p.schemaPatterns) > 0 {
-		return nil
-	}
-	var names []string
-	if p.kind == dagParamKindLegacy {
-		names = sortedKeys(legacyParamNames(p.entries))
-	} else {
-		names = sortedKeys(p.schemaProperties)
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	names = append(names, sortedKeys(p.inheritedNames)...)
-	slices.Sort(names)
-	return names
-}
-
 // schemaPatternAllows reports whether a patternProperties entry of the schema
 // may allow the named param. A pattern Go cannot compile allows it.
 func (p *dagParamPlan) schemaPatternAllows(name string) bool {
@@ -682,7 +660,7 @@ func resolveLegacyEntry(
 	resolver := cmnvalue.NewResolver(
 		staticScope,
 		runtimeScope,
-		cmnvalue.WithValueReferenceNotices(buildNoticeSink(ctx.valueReferenceNotices, nil)),
+		cmnvalue.WithValueReferenceNotices(buildNoticeSink(ctx.valueReferenceNotices)),
 	)
 	value, err := resolver.String(evalCtx, base.Eval, cmnvalue.DynamicParamEvalField(fieldPath))
 	if err != nil {

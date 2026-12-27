@@ -28,6 +28,7 @@ import {
   entryLabel,
   entryStateText,
 } from './entryLook';
+import { HistorySearch } from './HistorySearch';
 import { OlderRunsStatus, OlderRunsTrigger } from './OlderRuns';
 import {
   isFailedEntry,
@@ -240,7 +241,7 @@ function Chart({
         aria-orientation="horizontal"
         data-testid="ww-step-history-chart"
         onKeyDown={onKeyDown}
-        className="relative flex min-w-0 overflow-x-auto"
+        className="relative flex min-w-0 flex-1 overflow-x-auto"
         style={{ height: BAR_MAX_PX + MARK_ROW_PX }}
       >
         {usualY !== null && usualMs !== null && (
@@ -277,7 +278,7 @@ function Chart({
               onFocus={() => setFocusedId(entry.runId)}
               style={{ width: SLOT_PX }}
               className={cn(
-                'group relative flex h-full shrink-0 cursor-pointer flex-col items-center justify-end rounded-sm outline-none',
+                'group relative flex h-full grow max-w-9 shrink-0 cursor-pointer flex-col items-center justify-end rounded-sm outline-none',
                 'focus-visible:ring-2 focus-visible:ring-ring',
                 selected && 'bg-foreground/5'
               )}
@@ -354,8 +355,9 @@ const HistoryRow = memo(function HistoryRow({
       data-testid={`ww-step-history-row-${entry.runId}`}
       data-state={entry.state}
       className={cn(
-        'flex min-h-7 items-center gap-1 px-3 text-xs hover:bg-muted/60',
-        selected && 'bg-primary/10 hover:bg-primary/15'
+        '@container/historyrow flex min-h-8 items-center gap-1 border-b border-border/50 px-3 text-xs hover:bg-muted/60',
+        selected &&
+          'bg-foreground/10 shadow-[inset_2px_0_0_var(--foreground)] hover:bg-foreground/10'
       )}
     >
       <button
@@ -364,7 +366,7 @@ const HistoryRow = memo(function HistoryRow({
         aria-label={entryLabel(ts, entry)}
         onClick={() => onPick(entry.runId)}
         className={cn(
-          'flex min-w-0 flex-1 items-center gap-2 rounded-sm py-1 text-left',
+          'flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-sm py-1 text-left',
           FOCUS_RING
         )}
       >
@@ -381,7 +383,10 @@ const HistoryRow = memo(function HistoryRow({
             decorative
           />
         )}
-        <span className="w-28 shrink-0 truncate text-foreground">
+        <span
+          className="w-28 max-w-full truncate text-foreground"
+          title={ts(entryStateText(entry))}
+        >
           {ts(entryStateText(entry))}
         </span>
         <RelativeTime
@@ -392,7 +397,10 @@ const HistoryRow = memo(function HistoryRow({
           className="w-16 shrink-0 text-muted-foreground"
         />
         <EntryDuration entry={entry} />
-        <span className="w-20 shrink-0 font-mono text-[11px] text-muted-foreground">
+        <span
+          title={entry.runId}
+          className="w-20 max-w-full truncate font-mono text-[11px] text-muted-foreground"
+        >
           {shortRunId(entry.runId)}
         </span>
         {entry.testRun && (
@@ -403,7 +411,10 @@ const HistoryRow = memo(function HistoryRow({
         {entry.error && (
           <span
             title={entry.error}
-            className={cn('min-w-0 flex-1 truncate', readableToneText('error'))}
+            className={cn(
+              'min-w-0 flex-1 truncate @max-[36rem]/historyrow:basis-full',
+              readableToneText('error')
+            )}
           >
             {entry.error}
           </span>
@@ -448,15 +459,32 @@ export function StepHistory({
   const [filter, setFilter] = useState<Filter>('all');
   const summary = useMemo(() => summarizeStepHistory(entries), [entries]);
   const newestFirst = useMemo(() => [...entries].reverse(), [entries]);
-  const shown =
-    filter === 'failures' ? newestFirst.filter(isFailedEntry) : newestFirst;
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const failures = useMemo(
+    () => newestFirst.filter(isFailedEntry),
+    [newestFirst]
+  );
+  const source = filter === 'failures' ? failures : newestFirst;
+  const shown = useMemo(
+    () =>
+      term
+        ? source.filter(
+            (entry) =>
+              entry.runId.toLowerCase().includes(term) ||
+              entry.error?.toLowerCase().includes(term)
+          )
+        : source,
+    [term, source]
+  );
+  const filtered = !!term || filter === 'failures';
 
   return (
     <section
       aria-label={ts('History of {step}', { step })}
       data-testid="ww-step-history"
       data-step={step}
-      className="flex h-full min-h-0 flex-col"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-auto"
     >
       <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
         <Summary summary={summary} />
@@ -495,7 +523,7 @@ export function StepHistory({
           onPick={onPick}
         />
       </div>
-      <div className="flex shrink-0 items-center px-3 py-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
         <ToggleGroup aria-label={ts('Show')}>
           <ToggleButton
             value="all"
@@ -504,6 +532,9 @@ export function StepHistory({
             className={cn('h-6 px-2', FOCUS_RING)}
           >
             {ts('All')}
+            <span aria-hidden className="ml-1.5 tabular-nums">
+              {entries.length}
+            </span>
           </ToggleButton>
           <ToggleButton
             value="failures"
@@ -512,18 +543,38 @@ export function StepHistory({
             className={cn('h-6 px-2', FOCUS_RING)}
           >
             {ts('Failures only')}
+            <span aria-hidden className="ml-1.5 tabular-nums">
+              {failures.length}
+            </span>
           </ToggleButton>
         </ToggleGroup>
+        <HistorySearch
+          label={ts('Run ID or error')}
+          query={query}
+          onChange={setQuery}
+          onEnter={() => {
+            if (shown[0]) onPick(shown[0].runId);
+          }}
+        />
+        {term && (
+          <span
+            role="status"
+            className="text-xs tabular-nums text-muted-foreground"
+          >
+            {shown.length}/{source.length}
+          </span>
+        )}
+        {filtered && older && <OlderRunsStatus older={older} manual />}
       </div>
       {shown.length === 0 ? (
         <p className="px-3 py-2 text-xs text-muted-foreground">
-          {ts('No failures in these runs')}
+          {ts(term ? 'No matching runs loaded' : 'No failures in these runs')}
         </p>
       ) : (
         <ul
           ref={listRef}
           aria-label={ts('Runs of {step}', { step })}
-          className="min-h-0 flex-1 overflow-auto pb-1"
+          className="min-h-16 flex-1 overflow-auto pb-1"
         >
           {shown.map((entry) => (
             <HistoryRow
@@ -534,7 +585,7 @@ export function StepHistory({
               onLog={onLog}
             />
           ))}
-          {older && (
+          {older && !filtered && (
             <li className="flex items-center px-3 py-1">
               <OlderRunsTrigger older={older} root={listRef} edge="bottom" />
               <OlderRunsStatus older={older} />

@@ -42,9 +42,8 @@ var keyGenerationOff atomic.Bool
 // 3. Auto-generates and persists a new random key, unless
 // DisableKeyGeneration was called
 //
-// Processes that create the key file of one dataDir at once all get the key
-// of the first. ResolveKey fails, without generating a key, when the key file
-// exists but cannot be read.
+// It fails, without generating a key, when the key file exists but cannot
+// be read.
 func ResolveKey(dataDir string) (string, error) {
 	key, err := LookupKey(dataDir)
 	if err != nil {
@@ -64,21 +63,11 @@ func ResolveKey(dataDir string) (string, error) {
 	}
 	key = base64.StdEncoding.EncodeToString(rawKey)
 
-	if err := fileutil.MkdirAllDurable(filepath.Dir(keyPath), keyDirPerms); err != nil {
+	if err := os.MkdirAll(filepath.Dir(keyPath), keyDirPerms); err != nil {
 		return "", fmt.Errorf("crypto: failed to create key directory: %w", err)
 	}
 
-	err = fileutil.WriteFileAtomicExclusive(keyPath, []byte(key), keyFilePerms)
-	if errors.Is(err, fs.ErrExist) {
-		// Another process stored its key first, or the file is empty and
-		// holds none.
-		stored, lookupErr := LookupKey(dataDir)
-		if lookupErr != nil || stored != "" {
-			return stored, lookupErr
-		}
-		err = fileutil.WriteFileAtomic(keyPath, []byte(key), keyFilePerms)
-	}
-	if err != nil {
+	if err := fileutil.WriteFileAtomic(keyPath, []byte(key), keyFilePerms); err != nil {
 		return "", fmt.Errorf("crypto: failed to persist encryption key: %w", err)
 	}
 

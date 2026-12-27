@@ -119,7 +119,6 @@ func withPreparedLocalExecution(
 	buildAttempt func(context.Context) (dagrun.Attempt, error),
 	run func(dagrun.Attempt) error,
 ) error {
-	sweepAgentTurns(ctx, 0)
 	prepared, err := intake.PrepareLocalExecution(ctx.Context, intake.LocalRequest{
 		ProcRepository:   ctx.Persistence.ProcRepository,
 		DAGRunRepository: ctx.Persistence.DAGRunRepository,
@@ -133,8 +132,8 @@ func withPreparedLocalExecution(
 		ScheduleTime:     opts.scheduleTime,
 		ScheduleWindow:   opts.scheduleWindow,
 		ProfileName:      opts.profileName,
-		LogBaseDir:       ctx.namespacePaths().LogDir,
-		ArtifactBaseDir:  ctx.namespacePaths().ArtifactDir,
+		LogBaseDir:       ctx.projectPaths().LogDir,
+		ArtifactBaseDir:  ctx.projectPaths().ArtifactDir,
 		BuildAttempt:     buildAttempt,
 	})
 	if err != nil {

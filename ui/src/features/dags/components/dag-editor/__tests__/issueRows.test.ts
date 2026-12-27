@@ -7,7 +7,8 @@ import {
   ValidationIssueSource,
   type components,
 } from '@/api/v1/schema';
-import { issueRows } from '../issueRows';
+import { issueRows, issueText } from '../issueRows';
+import { loadStaticMessages, translateStatic } from '@/i18n/translateStatic';
 
 type ValidationIssue = components['schemas']['ValidationIssue'];
 
@@ -16,6 +17,31 @@ const issue = (extra: Partial<ValidationIssue>): ValidationIssue => ({
   source: ValidationIssueSource.build,
   message: 'm',
   ...extra,
+});
+
+describe('issueText', () => {
+  it('localizes diagnostics without changing YAML positions, identifiers or free text', async () => {
+    for (const locale of ['zh-CN', 'fr', 'de', 'ja'] as const) {
+      await loadStaticMessages(locale);
+      const ts = (text: string, params?: Record<string, string | number>) =>
+        translateStatic(locale, text, params);
+      const dependency = issueText(
+        '[8:3] Depends on the unknown step "ops-prod".',
+        ts
+      );
+      expect(dependency).toMatch(/^\[8:3\] .*ops-prod/);
+      expect(dependency).not.toContain('Depends on');
+      expect(
+        issueText('[8:3] step verify depends on non-existent step ops-prod', ts)
+      ).toBe(dependency);
+      expect(
+        issueText('The step "backup" has no output "status".', ts)
+      ).toMatch(/backup.*status|status.*backup/);
+      expect(issueText('An external validation message.', ts)).toBe(
+        'An external validation message.'
+      );
+    }
+  });
 });
 
 describe('issueRows', () => {

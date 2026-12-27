@@ -4,8 +4,10 @@
 package main
 
 import (
+	_ "embed"
 	"errors"
 	"os"
+	"strings"
 	_ "time/tzdata" // Resolve named time zones on hosts without zoneinfo, such as Windows
 
 	"github.com/dagucloud/dagu/v2/internal/cmd"
@@ -80,22 +82,25 @@ func init() {
 	rootCmd.AddCommand(cmd.MCP())
 	rootCmd.AddCommand(cmd.ContextCommand())
 	rootCmd.AddCommand(cmd.Profile())
-	rootCmd.AddCommand(cmd.Namespace())
-	rootCmd.AddCommand(cmd.LegacyNamespace())
+	rootCmd.AddCommand(cmd.Project())
 	rootCmd.AddCommand(cmd.Migrate())
 	rootCmd.AddCommand(cmd.Nodes())
 	rootCmd.AddCommand(cmd.Connection())
-	rootCmd.AddCommand(cmd.Identity())
 	rootCmd.AddCommand(cmd.HumanTask())
-	rootCmd.AddCommand(cmd.Chat())
 	rootCmd.AddCommand(cmd.Secret())
 	rootCmd.AddCommand(cmd.Browser())
 	rootCmd.AddCommand(cmd.Computer())
 	rootCmd.AddCommand(cmd.Xlsx())
 	rootCmd.AddCommand(cmd.EgressProxy())
-	cmd.AddUsageHints(rootCmd)
 
 	config.Version = version
+	if config.Version == "" {
+		config.Version = strings.TrimSpace(sourceVersion)
+	}
 }
 
-var version = "0.0.0"
+// An explicit -X main.version stamp takes precedence over the checkout.
+var version string
+
+//go:embed VERSION
+var sourceVersion string

@@ -43,7 +43,6 @@ type clickhouseExecutor struct {
 	stdout     io.Writer
 	stderr     io.Writer
 	cancelFunc context.CancelFunc
-	killed     bool
 }
 
 // ExecutionMetrics holds metrics from the execution of one statement.
@@ -156,7 +155,6 @@ func (e *clickhouseExecutor) SetStderr(out io.Writer) { e.stderr = out }
 func (e *clickhouseExecutor) Kill(_ os.Signal) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.killed = true
 	if e.cancelFunc != nil {
 		e.cancelFunc()
 	}
@@ -172,25 +170,14 @@ func (e *clickhouseExecutor) Close() error {
 // Run executes the statements one after another and stops at the first error.
 func (e *clickhouseExecutor) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	e.mu.Lock()
 	e.cancelFunc = cancel
-	if e.killed {
-		cancel()
-	}
 	e.mu.Unlock()
-	// A stop that came before Run sends no request.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	defer cancel()
 
 	if e.cfg.Timeout > 0 {
 		var timeoutCancel context.CancelFunc
-		ctx, timeoutCancel = context.WithTimeoutCause(
-			ctx,
-			time.Duration(e.cfg.Timeout)*time.Second,
-			fmt.Errorf("timed out after %ds: %w", e.cfg.Timeout, context.DeadlineExceeded),
-		)
+		ctx, timeoutCancel = context.WithTimeout(ctx, time.Duration(e.cfg.Timeout)*time.Second)
 		defer timeoutCancel()
 	}
 
@@ -281,8 +268,8 @@ func (e *clickhouseExecutor) runStatement(ctx context.Context, num int, st state
 			logger.Warn(ctx, "failed to stop clickhouse query",
 				tag.Error(killErr), tag.String("query_id", st.queryID))
 		}
-		if cause := context.Cause(ctx); errors.Is(cause, ctxErr) {
-			return cause
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			return fmt.Errorf("timed out after %ds: %w", e.cfg.Timeout, ctxErr)
 		}
 		return ctxErr
 	}

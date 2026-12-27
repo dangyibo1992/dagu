@@ -26,7 +26,7 @@ function busy(): boolean {
   return oneMinute > availableParallelism() / 2;
 }
 
-function namespace() {
+function project() {
   const graph = buildCanvasGraph(input);
   return { graph, positions: layoutGraph(graph, 'LR') };
 }
@@ -35,11 +35,11 @@ describe('canvas projection and layout', () => {
   // Other test files run in parallel workers; a retry measures again after
   // they have used the cores.
   it(`handles 300 steps in under ${BUDGET_MS} ms`, { retry: 3 }, () => {
-    namespace();
+    project();
     let best = Infinity;
     for (let run = 0; run < 5; run++) {
       const start = cpuMs();
-      const { graph, positions } = namespace();
+      const { graph, positions } = project();
       best = Math.min(best, cpuMs() - start);
       expect(Object.keys(positions)).toHaveLength(graph.nodes.length);
     }

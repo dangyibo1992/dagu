@@ -306,7 +306,7 @@ func (o *attemptOwnership) upsertLeaseFromStatus(
 		Owner:           o.owner,
 		ClaimedAt:       now.UnixMilli(),
 		LastHeartbeatAt: now.UnixMilli(),
-		Namespace:       scopeOf(ctx),
+		Project:         scopeOf(ctx),
 	}
 	// A lease written again names the certificate that accepted the run, so
 	// the worker's later calls for the run pass: the reporting worker's, or
@@ -320,6 +320,8 @@ func (o *attemptOwnership) upsertLeaseFromStatus(
 	if existing, err := o.leaseStore.Get(ctx, attemptKey); err == nil && existing != nil {
 		lease.ClaimedAt = existing.ClaimedAt
 		lease.WorkspaceBundleDigest = existing.WorkspaceBundleDigest
+		lease.WorkspaceBundleDAGPath = existing.WorkspaceBundleDAGPath
+		lease.WorkspaceBundleReviewed = existing.WorkspaceBundleReviewed
 		if lease.ProfileName == "" {
 			lease.ProfileName = existing.ProfileName
 		}
@@ -421,7 +423,7 @@ func (o *attemptOwnership) upsertActiveFromStatus(
 		WorkerID:   workerID,
 		Status:     runStatus.Status,
 		UpdatedAt:  o.now().UnixMilli(),
-		Namespace:  scopeOf(ctx),
+		Project:    scopeOf(ctx),
 	}
 	if err := o.activeRunStore.Upsert(ctx, record); err != nil {
 		logger.Warn(ctx, "Failed to upsert active distributed run",
@@ -477,7 +479,7 @@ func (o *attemptOwnership) upsertActiveFromTask(
 		WorkerID:  workerID,
 		Status:    ir.Queued,
 		UpdatedAt: now.UnixMilli(),
-		Namespace: convert.ProtoToNamespaceScope(task.GetNamespace()),
+		Project:   convert.ProtoToProjectScope(task.GetProject()),
 	}
 	if err := o.activeRunStore.Upsert(ctx, record); err != nil {
 		logger.Warn(ctx, "Failed to upsert active distributed run from task claim",
@@ -509,23 +511,30 @@ func (o *attemptOwnership) leaseFromTask(
 	if queueName == "" {
 		queueName = task.Target
 	}
+	reviewed := false
+	if task.WorkspaceBundleDigest != "" {
+		previous, err := retriedStatus(task)
+		reviewed = err == nil && resumesWaitingBundle(previous)
+	}
 	return dispatch.DAGRunLease{
 		AttemptKey: task.AttemptKey,
 		DAGRun: ir.DAGRunRef{
 			Name: task.Target,
 			ID:   task.DagRunId,
 		},
-		Root:                  root,
-		AttemptID:             task.AttemptId,
-		ProfileName:           task.ProfileName,
-		QueueName:             queueName,
-		WorkerID:              workerID,
-		Owner:                 owner,
-		ClaimToken:            task.ClaimToken,
-		WorkspaceBundleDigest: task.WorkspaceBundleDigest,
-		ClaimedAt:             now.UnixMilli(),
-		LastHeartbeatAt:       now.UnixMilli(),
-		Namespace:             convert.ProtoToNamespaceScope(task.GetNamespace()),
+		Root:                    root,
+		AttemptID:               task.AttemptId,
+		ProfileName:             task.ProfileName,
+		QueueName:               queueName,
+		WorkerID:                workerID,
+		Owner:                   owner,
+		ClaimToken:              task.ClaimToken,
+		WorkspaceBundleDigest:   task.WorkspaceBundleDigest,
+		WorkspaceBundleDAGPath:  task.WorkspaceBundleDagPath,
+		WorkspaceBundleReviewed: reviewed,
+		ClaimedAt:               now.UnixMilli(),
+		LastHeartbeatAt:         now.UnixMilli(),
+		Project:                 convert.ProtoToProjectScope(task.GetProject()),
 	}
 }
 

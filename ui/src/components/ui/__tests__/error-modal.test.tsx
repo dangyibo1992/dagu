@@ -36,6 +36,9 @@ describe('ErrorModalProvider', () => {
 
     await user.click(screen.getByRole('button', { name: 'trigger' }));
 
+    expect(
+      screen.getByRole('dialog', { name: 'Error' })
+    ).toHaveAccessibleDescription('Failed to save spec');
     expect(screen.getByText('Failed to save spec')).toBeInTheDocument();
     expect(screen.getByText('Check the YAML syntax.')).toBeInTheDocument();
   });
@@ -61,8 +64,7 @@ describe('ErrorModalProvider', () => {
     expect(screen.getByText('Validation errors')).toBeInTheDocument();
     const block = screen.getByText((_, element) => {
       return (
-        element?.tagName === 'PRE' &&
-        element.textContent === details.join('\n')
+        element?.tagName === 'PRE' && element.textContent === details.join('\n')
       );
     });
     expect(block).toHaveClass('whitespace-pre-wrap');

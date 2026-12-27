@@ -5,6 +5,7 @@ package dag
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
+	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/executor/registry"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runctx"
@@ -84,6 +86,7 @@ func (e *dagExecutor) GetOutputs() map[string]any {
 var (
 	ErrWorkingDirNotExist      = fmt.Errorf("working directory does not exist")
 	ErrApprovalStepsWithWorker = fmt.Errorf("sub-DAG with approval steps cannot be dispatched to workers")
+	errChatStepsWithWorker     = fmt.Errorf("sub-DAG with chat steps cannot be dispatched to workers")
 	ErrHumanTaskStepsInSubDAG  = fmt.Errorf("human task steps are not allowed in sub-DAGs")
 )
 
@@ -97,8 +100,23 @@ func validateSubDAG(childDAG *ir.DAG, name string, workerSelector map[string]str
 	if len(workerSelector) > 0 && childDAG.HasApprovalSteps() {
 		return fmt.Errorf("%w: %s", ErrApprovalStepsWithWorker, name)
 	}
+	if len(workerSelector) > 0 && childDAG.HasChatSteps() {
+		return fmt.Errorf("%w: %s", errChatStepsWithWorker, name)
+	}
 	if childDAG.HasHumanTaskSteps() {
 		return fmt.Errorf("%w: %s", ErrHumanTaskStepsInSubDAG, name)
+	}
+	return nil
+}
+
+// validateChatHost refuses a sub-DAG with chat steps that would run on a
+// worker: the one it is bound to, or the one that runs its parent.
+func validateChatHost(ctx context.Context, childDAG *ir.DAG, name string, runParams executor.RunParams) error {
+	if !childDAG.HasChatSteps() {
+		return nil
+	}
+	if runParams.TargetWorkerID != "" || dispatch.IsRemoteWorkerID(runctx.GetContext(ctx).WorkerID) {
+		return fmt.Errorf("%w: %s", errChatStepsWithWorker, name)
 	}
 	return nil
 }
@@ -151,6 +169,9 @@ func (e *dagExecutor) Run(ctx context.Context) error {
 	if err := validateSubDAG(e.child.DAG, e.child.DAG.Name, runParams.WorkerSelector); err != nil {
 		return err
 	}
+	if err := validateChatHost(ctx, e.child.DAG, e.child.DAG.Name, runParams); err != nil {
+		return err
+	}
 	e.runParams = runParams
 	e.child.SetWorkerSelector(runParams.WorkerSelector)
 
@@ -161,7 +182,6 @@ func (e *dagExecutor) Run(ctx context.Context) error {
 		if hop.RunID != e.runParams.RunID {
 			return errTargetRunMissing(hop.RunID, e.step.Name)
 		}
-		e.runParams.ContinuesRun = path.ContinuesRuns() && !e.runParams.Retried
 		switch path.NextLeaf() {
 		case dagrun.RetryLeafResume:
 			// Executing an existing child run continues it from its checkpoint.
@@ -182,7 +202,7 @@ func (e *dagExecutor) Run(ctx context.Context) error {
 
 	e.setOutputs(declaredChildOutputs(result))
 
-	jsonData, err := marshalOutput(result)
+	jsonData, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal outputs: %w", execErr)
 	}

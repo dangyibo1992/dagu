@@ -145,7 +145,7 @@ func (c *Connection) UseSharedKey(app *App) {
 	c.Model = &m
 }
 
-// SharedKeyConnection returns a connection on app that no namespace holds,
+// SharedKeyConnection returns a connection on app that no project holds,
 // with which the shared key's own catalog is read.
 func SharedKeyConnection(app *App) *Connection {
 	conn := &Connection{Name: app.Name, Provider: ProviderModel, App: app.ID, Grant: GrantAPIKey, Holder: HolderLocal}
@@ -363,8 +363,7 @@ func (c *Connection) admitConsumers(consumers []Consumer) error {
 // connection with a base URL, or a static mcp connection with an MCP
 // server, that is local to the host that dials it, which for a run on a
 // worker is the Dagu host and not the worker (Spec 093 "Binding", Spec 095
-// "Static Credentials"). An identity connection passes: the step's own
-// host dials its target. It checks only what Admit leaves out.
+// "Static Credentials"). It checks only what Admit leaves out.
 func (c *Connection) AdmitOnWorker() error {
 	if c.Grant == GrantStatic {
 		if u, err := url.Parse(c.Resource); err == nil && dialsLocalHost(u.Hostname()) {

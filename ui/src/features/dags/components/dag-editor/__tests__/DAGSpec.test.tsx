@@ -14,7 +14,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { NamespaceContext } from '@/contexts/NamespaceContext';
+import { ProjectContext } from '@/contexts/ProjectContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import type { SSEState } from '@/hooks/useSSE';
 import { DAGContext } from '../../../contexts/DAGContext';
@@ -1749,8 +1749,8 @@ describe('DAGSpec draft recovery', () => {
     ).not.toBeInTheDocument();
   });
 
-  // Two namespaces may each have a workflow of the same file name.
-  it('offers only the draft of the selected namespace', async () => {
+  // Two projects may each have a workflow of the same file name.
+  it('offers only the draft of the selected project', async () => {
     const draftText = savedSpec + '# infra draft\n';
     localStorage.setItem(
       draftKey,
@@ -1761,19 +1761,19 @@ describe('DAGSpec draft recovery', () => {
       JSON.stringify({ text: draftText, savedAt: 1 })
     );
     render(
-      <NamespaceContext.Provider
+      <ProjectContext.Provider
         value={{
           enabled: true,
-          namespaces: [],
+          projects: [],
           loaded: true,
           error: null,
-          namespace: 'infra',
-          selectNamespace: () => undefined,
+          project: 'infra',
+          selectProject: () => undefined,
           refresh: () => undefined,
         }}
       >
         {specTree()}
-      </NamespaceContext.Provider>
+      </ProjectContext.Provider>
     );
     await settle();
 

@@ -105,7 +105,7 @@ func resolveConstValue(ctx buildContext, key string, value any, consts map[strin
 		resolver := cmnvalue.NewResolver(
 			cmnvalue.StaticScope{Consts: cmnvalue.Values(consts)},
 			cmnvalue.RuntimeScope{Consts: cmnvalue.Values(consts)},
-			cmnvalue.WithValueReferenceNotices(buildNoticeSink(ctx.valueReferenceNotices, nil)),
+			cmnvalue.WithValueReferenceNotices(buildNoticeSink(ctx.valueReferenceNotices)),
 		)
 		resolveCtx := ctx.ctx
 		if resolveCtx == nil {

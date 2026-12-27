@@ -110,7 +110,13 @@ func (s *Service) PushBack(ctx context.Context, request PushBackRequest) (PushBa
 		return PushBackResult{}, errorf(ErrorConflict, "human task step %q was already completed", request.StepID)
 	}
 	if ownPushBackPending(node) {
+		if err := s.checkReview(target, target.status); err != nil {
+			return PushBackResult{}, err
+		}
 		return s.repeatPushBack(ctx, target, node, config, feedback, request)
+	}
+	if request.ExpectedIteration == nil {
+		request.ExpectedIteration = new(node.ApprovalIteration)
 	}
 	if target.status.Status != ir.Waiting {
 		return PushBackResult{}, errorf(
@@ -129,6 +135,9 @@ func (s *Service) PushBack(ctx context.Context, request PushBackRequest) (PushBa
 		target.status.AttemptID,
 		ir.Waiting,
 		func(latest *ir.DAGRunStatus) error {
+			if err := s.checkReview(target, latest); err != nil {
+				return err
+			}
 			latestNode, err := findNodeByID(latest.Nodes, request.StepID)
 			if err != nil {
 				return err
@@ -144,7 +153,7 @@ func (s *Service) PushBack(ctx context.Context, request PushBackRequest) (PushBa
 					latestNode.Status,
 				)
 			}
-			if err := checkExpectedIteration(request, latestNode.ApprovalIteration); err != nil {
+			if err := checkExpectedIteration(request.StepID, request.ExpectedIteration, latestNode.ApprovalIteration); err != nil {
 				return err
 			}
 			iteration, err = dagrun.ApplyPushBack(latest, latestNode, dagrun.PushBack{
@@ -219,16 +228,16 @@ func (s *Service) repeatPushBack(
 
 // checkExpectedIteration rejects a request made for a review other than the
 // one at iteration.
-func checkExpectedIteration(request PushBackRequest, iteration int) error {
-	if request.ExpectedIteration == nil || *request.ExpectedIteration == iteration {
+func checkExpectedIteration(stepID string, expected *int, iteration int) error {
+	if expected == nil || *expected == iteration {
 		return nil
 	}
 	return errorf(
 		ErrorConflict,
 		"human task step %q is at push-back iteration %d, not %d",
-		request.StepID,
+		stepID,
 		iteration,
-		*request.ExpectedIteration,
+		*expected,
 	)
 }
 

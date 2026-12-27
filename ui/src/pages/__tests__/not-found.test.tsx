@@ -12,7 +12,9 @@ describe('NotFoundPage', () => {
     const setTitle = vi.fn();
 
     render(
-      <MemoryRouter initialEntries={['/no/such/page']}>
+      <MemoryRouter
+        initialEntries={['/no/such/page?token=not-public#personal']}
+      >
         <AppBarContext.Provider value={{ setTitle } as never}>
           <NotFoundPage />
         </AppBarContext.Provider>
@@ -26,6 +28,11 @@ describe('NotFoundPage', () => {
     expect(
       screen.getByRole('link', { name: 'Go to Workflows' })
     ).toHaveAttribute('href', '/dags');
+    expect(screen.queryByText(/not-public|personal/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Search' })).toHaveAttribute(
+      'href',
+      '/search'
+    );
     expect(setTitle).toHaveBeenCalledWith('Page not found');
   });
 });

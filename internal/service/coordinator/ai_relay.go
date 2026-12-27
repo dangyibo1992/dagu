@@ -79,11 +79,11 @@ type relayAuth struct {
 
 // relayRefusal is a refusal of the checks 4 to 7, which the stream sends as
 // a RelayError. It names the run that the checks 1 to 3 identified, and the
-// namespace of the connection once the check 6 has resolved it.
+// project of the connection once the check 6 has resolved it.
 type relayRefusal struct {
-	runID     string
-	namespace string
-	failure   *aigateway.Failure
+	runID   string
+	project string
+	failure *aigateway.Failure
 }
 
 func (e *relayRefusal) Error() string { return e.failure.Error() }
@@ -100,9 +100,9 @@ func (h *Handler) authorizeRelay(ctx context.Context, id relayIdentity, connName
 	if err != nil {
 		return nil, err
 	}
-	var namespace string
+	var project string
 	refuse := func(reason aigateway.Reason, format string, args ...any) error {
-		return &relayRefusal{runID: lease.DAGRun.ID, namespace: namespace, failure: aigateway.Fail(reason, format, args...)}
+		return &relayRefusal{runID: lease.DAGRun.ID, project: project, failure: aigateway.Fail(reason, format, args...)}
 	}
 	attempt, err := h.authorizedAttempt(ctx, lease, relayDenied)
 	if err != nil {
@@ -138,7 +138,7 @@ func (h *Handler) authorizeRelay(ctx context.Context, id relayIdentity, connName
 		return nil, refuse(aigateway.ReasonConnectionForbidden, "the step %q does not name the connection %q", id.stepName, connName)
 	}
 
-	// 6. The connection resolves in the run's namespace and is a model
+	// 6. The connection resolves in the run's project and is a model
 	// connection.
 	owner, ok := h.connectionOwner(ctx, dag)
 	if !ok {
@@ -147,14 +147,14 @@ func (h *Handler) authorizeRelay(ctx context.Context, id relayIdentity, connName
 	conn, err := h.connectionStore.Get(ctx, connection.Key{Workspace: owner, Name: connName})
 	switch {
 	case errors.Is(err, connection.ErrNotFound):
-		return nil, refuse(aigateway.ReasonConnectionUnknown, "connection %q does not resolve in the run's namespace", connName)
+		return nil, refuse(aigateway.ReasonConnectionUnknown, "connection %q does not resolve in the run's project", connName)
 	case err != nil:
 		return nil, refuse(aigateway.ReasonConnectionUnavailable, "connection %q cannot be read", connName)
 	case !conn.Provider.HoldsModelKey():
-		namespace = conn.Workspace
+		project = conn.Workspace
 		return nil, refuse(aigateway.ReasonConnectionUnknown, "connection %q is not a model connection", connName)
 	}
-	namespace = conn.Workspace
+	project = conn.Workspace
 
 	// The coordinator dials the provider, so a base URL that is local to its
 	// host is refused here too, whatever the worker checked before.
@@ -190,18 +190,18 @@ func (h *Handler) authorizeRelay(ctx context.Context, id relayIdentity, connName
 }
 
 // relayLease runs the identity checks 1 and 2 of dispatchLease for a run of
-// the default namespace. A refusal names feature as what a run of another
-// namespace cannot use yet.
+// the default project. A refusal names feature as what a run of another
+// project cannot use yet.
 func (h *Handler) relayLease(ctx context.Context, id relayIdentity, denied, feature string) (*dispatch.DAGRunLease, error) {
 	lease, err := h.dispatchLease(ctx, id, denied)
 	if err != nil {
 		return nil, err
 	}
-	// The call names no namespace, so the run of a lease that names one is out
+	// The call names no project, so the run of a lease that names one is out
 	// of its reach (Spec 094, "Open Items").
-	if lease.Namespace != (dispatch.NamespaceScope{}) {
+	if lease.Project != (dispatch.ProjectScope{}) {
 		return nil, status.Errorf(codes.PermissionDenied,
-			"%s: %s are not supported yet on workers for runs of a namespace other than the default one or of library DAGs", denied, feature)
+			"%s: %s are not supported yet on workers for runs of a project other than the default one or of library DAGs", denied, feature)
 	}
 	return lease, nil
 }
@@ -304,21 +304,21 @@ func (h *Handler) RelayModelRequest(stream coordinatorv1.CoordinatorService_Rela
 	defer h.relayStreams.add(id.attemptKey, end)()
 
 	// Each refusal has an audit line. A refusal of the checks 1 to 3 has no
-	// run ID: they did not give one. It names the namespace of a connection
+	// run ID: they did not give one. It names the project of a connection
 	// that the checks resolved before.
 	var auth *relayAuth
 	refused := func(err error) error {
 		subject := aigateway.Subject{DAGName: id.dagName, StepName: id.stepName, WorkerID: id.workerID}
 		if refusal, ok := errors.AsType[*relayRefusal](err); ok {
 			subject.RunID = refusal.runID
-			h.modelGateway.AuditRefusal(ctx, subject, open.GetConnection(), refusal.namespace, open.GetMethod(), refusal.failure)
+			h.modelGateway.AuditRefusal(ctx, subject, open.GetConnection(), refusal.project, open.GetMethod(), refusal.failure)
 			return h.refuseRelay(stream, refusal.failure)
 		}
-		var namespace string
+		var project string
 		if auth != nil {
-			namespace = auth.conn.Workspace
+			project = auth.conn.Workspace
 		}
-		h.modelGateway.AuditRefusal(ctx, subject, open.GetConnection(), namespace, open.GetMethod(), relayStatusFailure(err))
+		h.modelGateway.AuditRefusal(ctx, subject, open.GetConnection(), project, open.GetMethod(), relayStatusFailure(err))
 		return err
 	}
 	// A lease that another stream found ended meanwhile refuses the check 1.

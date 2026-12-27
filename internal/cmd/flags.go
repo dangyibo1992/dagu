@@ -79,20 +79,10 @@ var (
 		bindViper: true,
 	}
 
-	// namespacesDirFlag stays hidden while namespaces are off by default.
-	namespacesDirFlag = commandLineFlag{
-		name:      "namespaces-dir",
-		usage:     "Directory containing the DAG directories of namespaces (default: $HOME/.config/dagu/namespaces)",
-		bindViper: true,
-		viperKey:  "paths.namespaces_dir",
-		hidden:    true,
-	}
-
-	// legacyNamespacesDirFlag is the old name of --namespaces-dir, read in
-	// its place until v3.1.
-	legacyNamespacesDirFlag = commandLineFlag{
+	// projectsDirFlag stays hidden while projects are off by default.
+	projectsDirFlag = commandLineFlag{
 		name:      "projects-dir",
-		usage:     "Deprecated: use --namespaces-dir",
+		usage:     "Directory containing the DAG directories of projects (default: $HOME/.config/dagu/projects)",
 		bindViper: true,
 		viperKey:  "paths.projects_dir",
 		hidden:    true,
@@ -614,10 +604,10 @@ var (
 )
 
 // baseFlags are included in every command.
-var baseFlags = []commandLineFlag{configFlag, daguHomeFlag, quietFlag, cpuProfileFlag, namespaceFlag, legacyNamespaceFlag}
+var baseFlags = []commandLineFlag{configFlag, daguHomeFlag, quietFlag, cpuProfileFlag, projectFlag}
 
 // initFlags registers CLI flags on the provided Cobra command.
-// Base flags (config, dagu-home, quiet, cpu-profile, namespace) are always
+// Base flags (config, dagu-home, quiet, cpu-profile, project) are always
 // included.
 func initFlags(cmd *cobra.Command, additionalFlags ...commandLineFlag) {
 	allFlags := append(baseFlags, additionalFlags...)

@@ -206,7 +206,7 @@ func ProjectedNextRun(dag *ir.DAG, state *schedulerstate.State) (time.Time, bool
 	return *dagState.NextRun, true
 }
 
-// NextPlannedRun namespaces the next scheduler-aware run time for DAG listing/sorting.
+// NextPlannedRun projects the next scheduler-aware run time for DAG listing/sorting.
 func NextPlannedRun(dag *ir.DAG, now time.Time, state *schedulerstate.State) time.Time {
 	if dag == nil {
 		return time.Time{}

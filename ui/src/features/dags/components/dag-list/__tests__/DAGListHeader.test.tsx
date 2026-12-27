@@ -12,6 +12,15 @@ vi.mock('../../common', () => ({
 }));
 
 describe('DAGListHeader', () => {
+  it('keeps the accessible result count next to the heading, including zero', () => {
+    const { rerender } = render(<DAGListHeader resultCount={0} />);
+    expect(screen.getByRole('status')).toHaveTextContent('0 workflows');
+    rerender(<DAGListHeader resultCount={1} />);
+    expect(screen.getByRole('status')).toHaveTextContent('1 workflow');
+    rerender(<DAGListHeader />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('labels the definitions list as Workflows', () => {
     render(
       <MemoryRouter>

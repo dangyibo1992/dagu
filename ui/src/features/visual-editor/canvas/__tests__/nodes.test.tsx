@@ -131,7 +131,7 @@ describe('compact cards', () => {
       expect(caption).toHaveClass(
         'truncate',
         'text-center',
-        'text-xs',
+        'text-sm',
         'text-foreground'
       );
       // About 120 px wide, below the 56 px card.
@@ -257,6 +257,30 @@ describe('StepNode', () => {
     expect(getByText('curl -sSf https://example.com')).toBeInTheDocument();
   });
 
+  it.each([
+    ['echo ok', 'Shell'],
+    ['#!/usr/bin/env python3', 'Python'],
+    ['python3.12 run.py', 'Python'],
+  ])(
+    'keeps the preview alongside the command type for %s',
+    (subtitle, kind) => {
+      const { getByText } = renderIn(
+        <StepNode {...nodeProps(makeNode({ subtitle }))} />
+      );
+      expect(getByText(kind)).toBeVisible();
+      expect(getByText(subtitle)).toBeVisible();
+    }
+  );
+
+  it('does not label other interpreters as shell scripts', () => {
+    const subtitle = '#!/usr/bin/env node';
+    const { getByText, queryByText } = renderIn(
+      <StepNode {...nodeProps(makeNode({ subtitle }))} />
+    );
+    expect(queryByText('Shell')).toBeNull();
+    expect(getByText(subtitle)).toBeVisible();
+  });
+
   it('has one target and one source handle', () => {
     const { container } = renderIn(<StepNode {...nodeProps(makeNode())} />);
     const ids = Array.from(container.querySelectorAll('[data-flow-handle]'))
@@ -288,17 +312,17 @@ describe('StepNode', () => {
     ).not.toBeNull();
   });
 
-  it('marks the selected node with a primary ring', () => {
+  it('marks the selected node with a neutral ring', () => {
     const { getByTestId } = renderIn(
       <StepNode {...nodeProps(makeNode(), { selected: true })} />
     );
     expect(getByTestId('ve-canvas-node-steps[0]').className).toContain(
-      'ring-primary'
+      'ring-foreground'
     );
   });
 
   // The ring of the selection wins over the ring of the run status.
-  it('marks a selected step of the run with the primary ring', () => {
+  it('marks a selected step of the run with the neutral ring', () => {
     const node = makeNode({
       run: {
         status: NodeStatus.Failed,
@@ -313,7 +337,7 @@ describe('StepNode', () => {
     const card = getByTestId('ve-canvas-node-steps[0]');
     expect(card).toHaveClass(
       'ring-2',
-      'ring-primary',
+      'ring-foreground',
       'border-[var(--graph-error)]'
     );
     expect(card).not.toHaveClass('ring-[var(--graph-error)]');
@@ -416,7 +440,7 @@ describe('StepNode issues and run', () => {
     expect(queryByLabelText(/Warnings/)).toBeNull();
   });
 
-  it('shows the status ring, dot, duration and retries', () => {
+  it('shows a status glyph, duration and retries on a neutral surface', () => {
     const node = makeNode({
       run: {
         status: NodeStatus.Failed,
@@ -430,12 +454,11 @@ describe('StepNode issues and run', () => {
     const { getByTestId, getByText, getByLabelText } = renderIn(
       <StepNode {...nodeProps(node)} />
     );
-    // The colour of the status is the border of the card, doubled by a ring,
-    // over a tint of the card: it reads at any zoom.
     const failedCard = getByTestId('ve-canvas-node-steps[0]');
-    expect(failedCard).toHaveClass('border-[var(--graph-error)]', 'ring-1');
-    expect(failedCard).toHaveClass('ring-[var(--graph-error)]');
-    expect(failedCard.className).toContain('var(--graph-error)_10%');
+    expect(failedCard).toHaveClass('border-[var(--graph-error)]', 'bg-card');
+    const marker = getByTestId('ve-canvas-node-status');
+    expect(marker).toHaveAttribute('title', 'Failed');
+    expect(marker.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(getByText('2m 5s')).toBeInTheDocument();
     expect(getByLabelText('Retried 3×')).toHaveTextContent('3');
   });
@@ -460,7 +483,7 @@ describe('StepNode issues and run', () => {
       source: 'run',
       runId: 'r0abcdef12',
       stale: false,
-      capturedAt: Date.parse('2026-10-01T00:00:00Z'),
+      capturedAt: new Date(2026, 9, 1).getTime(),
       ...extra,
     });
 
@@ -492,7 +515,7 @@ describe('StepNode issues and run', () => {
       ],
       [
         { source: 'cache' as const, runId: undefined },
-        'From your cache (2026-10-0',
+        'From your cache (2026-10-01',
       ],
     ])('names the source in the label: %j', (extra, title) => {
       const { getByTestId } = renderIn(
@@ -624,7 +647,7 @@ describe('StepNode issues and run', () => {
           .querySelectorAll('rect');
         expect(rects).toHaveLength(1);
         expect(rects[0]).toHaveAttribute('stroke-dasharray', '6 4');
-        expect(rects[0]).toHaveClass('stroke-primary');
+        expect(rects[0]).toHaveClass('stroke-foreground');
         expect(rects[0]).not.toHaveClass('stroke-[var(--graph-success)]');
       });
 
@@ -1279,7 +1302,7 @@ describe('StepNode issues and run', () => {
       <StepNode {...nodeProps(node, { selected: true })} />
     );
     const cls = getByTestId('ve-canvas-node-steps[0]').className;
-    expect(cls).toContain('ring-primary');
+    expect(cls).toContain('ring-foreground');
     expect(cls).toContain('border-[var(--graph-success)]');
     expect(cls).not.toContain('ring-[var(--graph-success)]');
   });

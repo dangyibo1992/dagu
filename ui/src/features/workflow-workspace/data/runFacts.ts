@@ -79,8 +79,7 @@ export function hasNodeRuns(details: ApiDAGRunDetails): boolean {
   return stepsWithNodeRuns(details).length > 0;
 }
 
-/** Whether the agent session of the node waits for an answer or is unavailable. */
-export function isAgentWaiting(node: ApiNode): boolean {
+function isAgentWaiting(node: ApiNode): boolean {
   const state = node.agentSession?.state;
   return state === 'waiting' || state === 'unavailable';
 }
@@ -88,31 +87,25 @@ export function isAgentWaiting(node: ApiNode): boolean {
 export const NO_WAITING: WaitingCounts = {
   approvals: 0,
   humanTasks: 0,
-  chats: 0,
   agent: 0,
   firstWaitingStep: null,
 };
 
-/**
- * Approvals, human tasks, and chats as getManualActionState, plus agent
- * sessions that wait.
- */
+/** Approvals and human tasks as getManualActionState, plus agent sessions that wait. */
 export function waitingCounts(details: ApiDAGRunDetails | null): WaitingCounts {
   if (!details) return NO_WAITING;
-  const { waitingApprovalNodes, waitingHumanTaskNodes, waitingChatNodes } =
+  const { waitingApprovalNodes, waitingHumanTaskNodes } =
     getManualActionState(details);
   const waitingAgentNodes = (details.nodes ?? []).filter(isAgentWaiting);
   const waitingNodes = new Set<ApiNode>([
     ...waitingApprovalNodes,
     ...waitingHumanTaskNodes,
-    ...waitingChatNodes,
     ...waitingAgentNodes,
   ]);
   const first = (details.nodes ?? []).find((node) => waitingNodes.has(node));
   return {
     approvals: waitingApprovalNodes.length,
     humanTasks: waitingHumanTaskNodes.length,
-    chats: waitingChatNodes.length,
     agent: waitingAgentNodes.length,
     firstWaitingStep: first?.step.name ?? null,
   };

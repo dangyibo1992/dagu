@@ -9,9 +9,9 @@ import {
 } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@/test/userEvent';
 import { MemoryRouter } from 'react-router-dom';
@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   isAdmin: false,
   mutateConfig: vi.fn(),
+  mutateRepositories: vi.fn(),
   mutateStatus: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
@@ -56,41 +57,41 @@ import { SyncSettingsDialog } from '../SyncSettingsDialog';
 
 const itemID = 'scripts/a,b.sh';
 
-const NAMESPACES_OFF: NamespaceContextValue = {
+const PROJECTS_OFF: ProjectContextValue = {
   enabled: false,
-  namespaces: [],
+  projects: [],
   loaded: true,
   error: null,
-  namespace: '',
-  selectNamespace: vi.fn(),
+  project: '',
+  selectProject: vi.fn(),
   refresh: vi.fn(),
 };
 
-const WEATHER: NamespaceContextValue = {
-  ...NAMESPACES_OFF,
+const WEATHER: ProjectContextValue = {
+  ...PROJECTS_OFF,
   enabled: true,
-  namespaces: [
+  projects: [
     { name: 'default', displayName: 'Default' },
     { name: 'weather', displayName: 'Weather' },
-  ] as NamespaceContextValue['namespaces'],
-  namespace: 'weather',
+  ] as ProjectContextValue['projects'],
+  project: 'weather',
 };
 
-function renderPage(search = '?type=file', namespaces = NAMESPACES_OFF) {
+function renderPage(search = '?type=file', projects = PROJECTS_OFF) {
   render(
     <MemoryRouter initialEntries={[`/${search}`]}>
-      <NamespaceContext.Provider value={namespaces}>
+      <ProjectContext.Provider value={projects}>
         <AppBarContext.Provider
           value={{ selectedRemoteNode: 'local', setTitle: vi.fn() } as never}
         >
           <GitSyncPage />
         </AppBarContext.Provider>
-      </NamespaceContext.Provider>
+      </ProjectContext.Provider>
     </MemoryRouter>
   );
 }
 
-// The settings of a namespace that never saved any, as the server returns
+// The settings of a project that never saved any, as the server returns
 // them: the auth type is empty. With source config, git_sync in
 // config.yaml sets them and turns the sync off.
 // withoutSync serves git sync turned off, with settings from source, or
@@ -98,19 +99,35 @@ function renderPage(search = '?type=file', namespaces = NAMESPACES_OFF) {
 function withoutSync(
   source: SyncConfigResponseSource | null = SyncConfigResponseSource.settings
 ) {
-  mocks.useQuery.mockImplementation((path: string) =>
-    path === '/sync/status'
-      ? { data: { enabled: false }, mutate: mocks.mutateStatus }
-      : {
-          data: {
-            enabled: false,
-            branch: '',
-            auth: { type: '' },
-            ...(source && { source }),
-          },
-          mutate: mocks.mutateConfig,
-        }
-  );
+  mocks.useQuery.mockImplementation((path: string) => {
+    if (path === '/sync/status') {
+      return { data: { enabled: false }, mutate: mocks.mutateStatus };
+    }
+    if (path === '/sync/repositories') {
+      return {
+        data: {
+          repositories: [
+            {
+              project: 'default',
+              displayName: 'Default',
+              enabled: false,
+              summary: SyncSummary.synced,
+            },
+          ],
+        },
+        mutate: mocks.mutateRepositories,
+      };
+    }
+    return {
+      data: {
+        enabled: false,
+        branch: '',
+        auth: { type: '' },
+        ...(source && { source }),
+      },
+      mutate: mocks.mutateConfig,
+    };
+  });
 }
 
 beforeEach(() => {
@@ -158,12 +175,110 @@ beforeEach(() => {
     },
     mutate: mocks.mutateConfig,
   };
-  mocks.useQuery.mockImplementation((path: string) =>
-    path === '/sync/status' ? statusQuery : configQuery
-  );
+  const repositoriesQuery = {
+    data: {
+      repositories: [
+        {
+          project: 'default',
+          displayName: 'Default',
+          enabled: true,
+          repository: 'repo',
+          branch: 'main',
+          summary: SyncSummary.pending,
+        },
+      ],
+    },
+    mutate: mocks.mutateRepositories,
+  };
+  mocks.useQuery.mockImplementation((path: string) => {
+    if (path === '/sync/status') return statusQuery;
+    if (path === '/sync/repositories') return repositoriesQuery;
+    return configQuery;
+  });
 });
 
 describe('GitSyncPage', () => {
+  it.each([
+    ['Accept deletion', 'Delete local file'],
+    ['Publish mine', 'Restore and publish'],
+  ])(
+    'confirms the effect of %s for a remote deletion',
+    async (action, confirm) => {
+      const user = userEvent.setup();
+      const item = mocks.useQuery('/sync/status').data.items[0];
+      item.status = SyncStatus.conflict;
+      const query = mocks.useQuery.getMockImplementation()!;
+      mocks.useQuery.mockImplementation((path: string) =>
+        path === '/sync/items/{itemId}/diff'
+          ? {
+              data: {
+                ...item,
+                localContent: 'echo sample',
+                remoteDeleted: true,
+              },
+            }
+          : query(path)
+      );
+      renderPage(`?item=${encodeURIComponent(itemID)}`);
+      await user.click(screen.getByRole('button', { name: action }));
+      expect(screen.getByRole('button', { name: confirm })).toBeVisible();
+      expect(mocks.post).not.toHaveBeenCalled();
+    }
+  );
+
+  it('reveals conflicts inside folders and preserves the selection across filters', async () => {
+    const user = userEvent.setup();
+    mocks.useQuery('/sync/status').data.items[1].status = SyncStatus.conflict;
+    renderPage('');
+    await user.click(screen.getByRole('button', { name: 'Changes 2' }));
+    expect(screen.getByTitle(itemID)).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Conflicts 1', pressed: false })
+    );
+    expect(screen.getByTitle('calendars/jp.yaml')).toBeVisible();
+    expect(screen.queryByTitle(itemID)).toBeNull();
+    expect(screen.getByText('Selected outside this view: 1')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('button', { name: 'All 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(
+      screen.getByRole('button', { name: /^Publish 1 file to main/ })
+    ).toBeEnabled();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('reports conflicts returned by a successful pull', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockResolvedValueOnce({ data: { conflicts: [itemID] } });
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Pull' }));
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      'Pull completed with conflicts: 1'
+    );
+    expect(mocks.mutateStatus).toHaveBeenCalled();
+  });
+
+  it('keeps credentials out of both the repository link and failed pull details', async () => {
+    const user = userEvent.setup();
+    const url = 'https://user:secret@example.com/dags.git?token=private';
+    mocks.useQuery('/sync/status').data.repository = url;
+    mocks.post.mockResolvedValueOnce({
+      data: { errors: [{ message: 'Failed: ' + url }] },
+    });
+    renderPage();
+    expect(
+      screen.getByRole('link', { name: 'example.com/dags' })
+    ).toHaveAttribute('href', 'https://example.com/dags');
+    await user.click(screen.getByRole('button', { name: 'Pull' }));
+    expect(JSON.stringify(mocks.showError.mock.calls)).toContain('REDACTED');
+    expect(JSON.stringify(mocks.showError.mock.calls)).not.toMatch(
+      /secret|private/
+    );
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
   it('opens the settings from the header', async () => {
     mocks.isAdmin = true;
     const user = userEvent.setup();
@@ -187,8 +302,32 @@ describe('GitSyncPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('lists calendars under their own filter', () => {
+  it('starts folded, expands every status and restores folded paths after search', async () => {
+    const user = userEvent.setup();
+    renderPage('');
+    const file = () => screen.queryByTitle(itemID);
+    expect(file()).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Expand all folders' })
+    );
+    expect(file()).toBeVisible();
+    expect(screen.getByTitle('calendars/jp.yaml')).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Collapse all folders' })
+    );
+    expect(file()).toBeNull();
+    expect(screen.queryByTitle('calendars/jp.yaml')).toBeNull();
+    const input = screen.getByRole('textbox', { name: 'Filter files' });
+    await user.type(input, 'a,b');
+    expect(await screen.findByTitle(itemID)).toBeVisible();
+    await user.clear(input);
+    await waitFor(() => expect(file()).toBeNull());
+  });
+
+  it('lists calendars under their own filter', async () => {
+    const user = userEvent.setup();
     renderPage('?type=calendar');
+    await user.click(screen.getByRole('button', { name: /^calendars/i }));
 
     expect(
       screen.getByRole('combobox', { name: 'File type' })
@@ -230,54 +369,11 @@ describe('GitSyncPage', () => {
     );
   });
 
-  // A file deleted here that the repository changed since stays missing on
-  // the server, which refuses its delete without force.
-  it('forces the delete of a deletion in conflict', async () => {
-    const user = userEvent.setup();
-    Object.assign(mocks.useQuery('/sync/status').data.items[0], {
-      status: SyncStatus.missing,
-      previousStatus: SyncStatus.conflict,
-    });
-    renderPage(`?item=${encodeURIComponent(itemID)}`);
-
-    expect(
-      screen.queryByRole('button', { name: 'Publish mine' })
-    ).not.toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: 'Delete from the repository' })
-    );
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
-
-    await waitFor(() =>
-      expect(mocks.post).toHaveBeenCalledWith('/sync/items/{itemId}/delete', {
-        params: { path: { itemId: itemID }, query: { remoteNode: 'local' } },
-        body: { message: `Delete ${itemID}`, force: true },
-      })
-    );
-  });
-
-  // A pull keeps a file deleted here deleted, so a discard brings it back.
-  it('restores a missing file from the repository', async () => {
-    const user = userEvent.setup();
-    mocks.useQuery('/sync/status').data.items[0].status = SyncStatus.missing;
-    renderPage(`?item=${encodeURIComponent(itemID)}`);
-
-    await user.click(
-      screen.getByRole('button', { name: 'Use the repository version' })
-    );
-    await user.click(screen.getByRole('button', { name: 'Discard' }));
-
-    await waitFor(() =>
-      expect(mocks.post).toHaveBeenCalledWith('/sync/items/{itemId}/discard', {
-        params: { path: { itemId: itemID }, query: { remoteNode: 'local' } },
-      })
-    );
-  });
-
   it('batch publishes comma-containing item IDs unchanged', async () => {
     const user = userEvent.setup();
     renderPage();
 
+    await user.click(screen.getByRole('button', { name: /^scripts/i }));
     const checkbox = screen.getByRole('checkbox', {
       name: `Select ${itemID}`,
     });
@@ -295,7 +391,7 @@ describe('GitSyncPage', () => {
     );
   });
 
-  it('lets admins set up the git sync of a namespace without one', async () => {
+  it('lets admins set up the git sync of a project without one', async () => {
     mocks.isAdmin = true;
     withoutSync();
     const user = userEvent.setup();
@@ -351,10 +447,10 @@ describe('GitSyncPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('lets admins set up the git sync of the default namespace', () => {
+  it('lets admins set up the git sync of the default project', () => {
     mocks.isAdmin = true;
     withoutSync();
-    renderPage('', { ...WEATHER, namespace: 'default' });
+    renderPage('', { ...WEATHER, project: 'default' });
 
     expect(
       screen.getByRole('heading', { name: 'Git sync is off for Default' })
@@ -364,7 +460,7 @@ describe('GitSyncPage', () => {
     ).toBeVisible();
   });
 
-  it('lets admins set up git sync while namespaces are off', async () => {
+  it('lets admins set up git sync while projects are off', async () => {
     mocks.isAdmin = true;
     withoutSync();
     const user = userEvent.setup();
@@ -382,10 +478,10 @@ describe('GitSyncPage', () => {
     ).toBeVisible();
   });
 
-  it('names config.yaml when it turns the default namespace’s sync off', () => {
+  it('names config.yaml when it turns the default project’s sync off', () => {
     mocks.isAdmin = true;
     withoutSync(SyncConfigResponseSource.config);
-    renderPage('', { ...WEATHER, namespace: 'default' });
+    renderPage('', { ...WEATHER, project: 'default' });
 
     expect(screen.getByText(/turn Git sync off/)).toHaveTextContent(
       'git_sync in the server’s config.yaml or the DAGU_GITSYNC_* environment variables turn Git sync off. Turn it on there, or remove them to set it up here.'
@@ -396,16 +492,16 @@ describe('GitSyncPage', () => {
   });
 
   // A remote node older than source keeps a change of the default
-  // namespace's settings only until it restarts; another namespace's it keeps.
+  // project's settings only until it restarts; another project's it keeps.
   it.each([
     ['default', false],
     ['weather', true],
   ])(
     'offers setup of %s on a remote node without source: %s',
-    (namespace, offered) => {
+    (project, offered) => {
       mocks.isAdmin = true;
       withoutSync(null);
-      renderPage('', { ...WEATHER, namespace });
+      renderPage('', { ...WEATHER, project });
 
       expect(
         screen.queryByRole('button', { name: 'Set up Git sync' }) !== null
@@ -426,7 +522,7 @@ describe('GitSyncPage', () => {
         configError={null}
         onRetry={vi.fn()}
         remoteNode="local"
-        namespaceName="Default"
+        projectName="Default"
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />

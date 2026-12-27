@@ -38,23 +38,21 @@ var (
 // Records are keyed as "{queueName}/{itemID}", while item IDs exposed through
 // queue.QueuedItemData intentionally stay as "{itemID}" for caller compatibility.
 type QueueStore struct {
-	col     persis.Collection
-	indices map[string]*queueReadIndexCache
-	// indexCheckedAt holds, by name of a queue with items, when the store
-	// last found the queue's index to list exactly the queue's items.
-	indexCheckedAt map[string]time.Time
-	mu             sync.Mutex
-	// namespaces is set in a store that keeps every namespace's items, whose
-	// indexes record each item's namespace.
-	namespaces bool
+	col       persis.Collection
+	indices   map[string]*queueReadIndexCache
+	checkedAt map[string]time.Time // last successful membership check per nonempty queue, under mu
+	mu        sync.Mutex
+	// projects is set in a store that keeps every project's items, whose
+	// indexes record each item's project.
+	projects bool
 }
 
 // NewQueueStore creates a QueueStore backed by col.
 func NewQueueStore(col persis.Collection) *QueueStore {
 	return &QueueStore{
-		col:            col,
-		indices:        make(map[string]*queueReadIndexCache),
-		indexCheckedAt: make(map[string]time.Time),
+		col:       col,
+		indices:   make(map[string]*queueReadIndexCache),
+		checkedAt: make(map[string]time.Time),
 	}
 }
 
@@ -63,8 +61,8 @@ func (s *QueueStore) Enqueue(ctx context.Context, name string, priority queue.Qu
 	return s.enqueue(ctx, name, priority, dagRun, "")
 }
 
-// enqueue adds a run of the namespace with the given ID to the named queue.
-func (s *QueueStore) enqueue(ctx context.Context, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef, namespace string) error {
+// enqueue adds a run of the project with the given ID to the named queue.
+func (s *QueueStore) enqueue(ctx context.Context, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef, project string) error {
 	if name == "" {
 		return fmt.Errorf("queue store: queue name is required")
 	}
@@ -81,11 +79,11 @@ func (s *QueueStore) enqueue(ctx context.Context, name string, priority queue.Qu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	itemID, err := s.createQueueItem(ctx, name, priority, dagRun, namespace, time.Now().UTC())
+	itemID, err := s.createQueueItem(ctx, name, priority, dagRun, project, time.Now().UTC())
 	if err != nil {
 		return err
 	}
-	s.addQueueIndexItemLocked(ctx, name, priority, itemID, namespace, dagRun)
+	s.addQueueIndexItemLocked(ctx, name, priority, itemID, project, dagRun)
 	return nil
 }
 
@@ -96,10 +94,10 @@ func (s *QueueStore) EnsureRetryAdmission(ctx context.Context, name string, prio
 	return s.ensureRetryAdmission(ctx, name, priority, dagRun, identity, "")
 }
 
-// ensureRetryAdmission is EnsureRetryAdmission for a run of the namespace with
-// the given ID. The namespace takes part in the item's ID, so two namespaces'
+// ensureRetryAdmission is EnsureRetryAdmission for a run of the project with
+// the given ID. The project takes part in the item's ID, so two projects'
 // runs of one identity get two items.
-func (s *QueueStore) ensureRetryAdmission(ctx context.Context, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef, identity queue.RetryAdmissionIdentity, namespace string) (bool, error) {
+func (s *QueueStore) ensureRetryAdmission(ctx context.Context, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef, identity queue.RetryAdmissionIdentity, project string) (bool, error) {
 	if name == "" || dagRun.Name == "" || dagRun.ID == "" || identity.ID == "" || identity.AttemptID == "" {
 		return false, errors.New("queue store: incomplete retry admission identity")
 	}
@@ -113,8 +111,8 @@ func (s *QueueStore) ensureRetryAdmission(ctx context.Context, name string, prio
 	if err != nil {
 		return false, fmt.Errorf("queue store: invalid admission time: %w", err)
 	}
-	itemID := retryAdmissionItemID(priority, identity.ID, namespace, queuedAt)
-	payload := queueItemPayload{FileName: itemID + ".json", DAGRun: dagRun, QueuedAt: queuedAt, Admission: &identity, Namespace: namespace}
+	itemID := retryAdmissionItemID(priority, identity.ID, project, queuedAt)
+	payload := queueItemPayload{FileName: itemID + ".json", DAGRun: dagRun, QueuedAt: queuedAt, Admission: &identity, Project: project}
 	data, err := persis.Encode(payload)
 	if err != nil {
 		return false, err
@@ -133,7 +131,7 @@ func (s *QueueStore) ensureRetryAdmission(ctx context.Context, name string, prio
 		if err := persis.Decode(record, &existing); err != nil {
 			return false, err
 		}
-		if existing.FileName != payload.FileName || existing.DAGRun != dagRun || existing.Namespace != namespace ||
+		if existing.FileName != payload.FileName || existing.DAGRun != dagRun || existing.Project != project ||
 			!existing.QueuedAt.Equal(queuedAt) || existing.Admission == nil || *existing.Admission != identity {
 			return false, errors.New("queue store: retry admission identity conflicts with existing item")
 		}
@@ -142,7 +140,7 @@ func (s *QueueStore) ensureRetryAdmission(ctx context.Context, name string, prio
 	}
 	// Reconcile the index even when a previous publisher stopped after Create.
 	if err := s.mutateQueueIndexLocked(ctx, name, func(idx *queueReadIndex) bool {
-		return idx.append(priority, itemID, namespace, dagRun)
+		return idx.append(priority, itemID, project, dagRun)
 	}); err != nil {
 		return false, fmt.Errorf("queue store: index retry admission: %w", err)
 	}
@@ -155,10 +153,10 @@ func (s *QueueStore) RetryAdmissionState(ctx context.Context, name string, prior
 	return s.retryAdmissionState(ctx, name, priority, dagRun, identity, "")
 }
 
-// retryAdmissionState is RetryAdmissionState for a run of the namespace with the
+// retryAdmissionState is RetryAdmissionState for a run of the project with the
 // given ID. It performs read-only lookups without rebuilding or mutating
 // stored queue state.
-func (s *QueueStore) retryAdmissionState(ctx context.Context, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef, identity queue.RetryAdmissionIdentity, namespace string) (queue.RetryAdmissionState, error) {
+func (s *QueueStore) retryAdmissionState(ctx context.Context, name string, priority queue.QueuePriority, dagRun ir.DAGRunRef, identity queue.RetryAdmissionIdentity, project string) (queue.RetryAdmissionState, error) {
 	if s == nil || name == "" || dagRun.Name == "" || dagRun.ID == "" || identity.ID == "" || identity.AttemptID == "" {
 		return queue.RetryAdmissionAbsent, nil
 	}
@@ -169,7 +167,7 @@ func (s *QueueStore) retryAdmissionState(ctx context.Context, name string, prior
 	if err != nil {
 		return queue.RetryAdmissionAbsent, nil
 	}
-	itemID := retryAdmissionItemID(priority, identity.ID, namespace, queuedAt)
+	itemID := retryAdmissionItemID(priority, identity.ID, project, queuedAt)
 	rec, err := s.col.Get(ctx, queueRecordID(name, itemID))
 	if errors.Is(err, persis.ErrNotFound) {
 		return queue.RetryAdmissionAbsent, nil
@@ -181,7 +179,7 @@ func (s *QueueStore) retryAdmissionState(ctx context.Context, name string, prior
 	if err := persis.Decode(rec, &existing); err != nil {
 		return queue.RetryAdmissionAbsent, err
 	}
-	if existing.FileName != itemID+".json" || existing.DAGRun != dagRun || existing.Namespace != namespace ||
+	if existing.FileName != itemID+".json" || existing.DAGRun != dagRun || existing.Project != project ||
 		!existing.QueuedAt.Equal(queuedAt) || existing.Admission == nil || *existing.Admission != identity {
 		return queue.RetryAdmissionAbsent, nil
 	}
@@ -198,11 +196,11 @@ func (s *QueueStore) retryAdmissionState(ctx context.Context, name string, prior
 }
 
 // retryAdmissionItemID returns the ID of the item of a retry admission of
-// the namespace with the given ID.
-func retryAdmissionItemID(priority queue.QueuePriority, identityID, namespace string, queuedAt time.Time) string {
+// the project with the given ID.
+func retryAdmissionItemID(priority queue.QueuePriority, identityID, project string, queuedAt time.Time) string {
 	key := identityID
-	if namespace != "" {
-		key = namespace + "\x00" + identityID
+	if project != "" {
+		key = project + "\x00" + identityID
 	}
 	return newQueueItemID(priority, fmt.Sprintf("%x", sha256.Sum256([]byte(key))), queuedAt)
 }
@@ -212,7 +210,7 @@ func (s *QueueStore) createQueueItem(
 	name string,
 	priority queue.QueuePriority,
 	dagRun ir.DAGRunRef,
-	namespace string,
+	project string,
 	start time.Time,
 ) (string, error) {
 	start = start.UTC()
@@ -220,10 +218,10 @@ func (s *QueueStore) createQueueItem(
 		queuedAt := start.Add(time.Duration(attempt) * time.Nanosecond)
 		itemID := newQueueItemID(priority, dagRun.ID, queuedAt)
 		data, err := persis.Encode(queueItemPayload{
-			FileName:  itemID + ".json",
-			DAGRun:    dagRun,
-			QueuedAt:  queuedAt,
-			Namespace: namespace,
+			FileName: itemID + ".json",
+			DAGRun:   dagRun,
+			QueuedAt: queuedAt,
+			Project:  project,
 		})
 		if err != nil {
 			return "", fmt.Errorf("queue store: encode item: %w", err)

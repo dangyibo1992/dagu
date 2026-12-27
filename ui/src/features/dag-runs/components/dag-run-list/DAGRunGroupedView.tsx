@@ -1,21 +1,19 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Checkbox } from '@/components/ui/checkbox';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { PeekLink } from '@/features/peek/PeekLink';
 import { components, Status } from '../../../../api/v1/schema';
-import { getDAGRunScheduleSortValue } from '../../../../lib/dagRunTiming';
+import {
+  getDAGRunScheduleSortValue,
+  isUnsetTime,
+} from '../../../../lib/dagRunTiming';
 import RelativeTime from '@/components/ui/relative-time';
-import StatusChip from '@/components/ui/status-chip';
 import { RunStatusChip } from '../common/RunStatusChip';
-import AutoRetryBadge from '../common/AutoRetryBadge';
 import {
   DAGRunSelectionItem,
   getDAGRunSelectionKey,
 } from '../../hooks/useBulkDAGRunSelection';
-import { StepDetailsTooltip } from './StepDetailsTooltip';
 import { DAGRunArtifactsButton } from './DAGRunArtifactsButton';
 import {
   PEEK_SHOWN_ROW,
@@ -24,9 +22,12 @@ import {
   usePeekShown,
   useRevealShownRow,
 } from '@/features/peek/usePeekOrOpen';
-import { I18nText } from '@/i18n/I18nText';
 import { RunListDuration } from './RunListDuration';
 import { useI18n } from '@/i18n/I18nProvider';
+import { cn } from '@/lib/utils';
+import { statusTone, toneClasses } from '@/lib/statusPalette';
+import { runStatusText } from '@/lib/status-utils';
+import { EmptyRunList, RunCheckbox, RunId, RunState } from './RunListParts';
 
 interface DAGRunGroupedViewProps {
   dagRuns: components['schemas']['DAGRunSummary'][];
@@ -38,6 +39,14 @@ interface DAGRunGroupedViewProps {
 
 interface GroupedDAGRuns {
   [dagName: string]: components['schemas']['DAGRunSummary'][];
+}
+
+// Direct runs can start without a queue timestamp.
+function runOrder(run: components['schemas']['DAGRunSummary']) {
+  return getDAGRunScheduleSortValue({
+    scheduleTime: isUnsetTime(run.scheduleTime) ? undefined : run.scheduleTime,
+    queuedAt: isUnsetTime(run.queuedAt) ? run.startedAt : run.queuedAt,
+  });
 }
 
 function DAGRunGroupedView({
@@ -54,7 +63,7 @@ function DAGRunGroupedView({
 
   // Group DAG runs by name
   const groupedDAGRuns = useMemo(() => {
-    const groups: GroupedDAGRuns = {};
+    const groups: GroupedDAGRuns = Object.create(null);
     dagRuns.forEach((dagRun) => {
       if (!groups[dagRun.name]) {
         groups[dagRun.name] = [];
@@ -64,12 +73,12 @@ function DAGRunGroupedView({
         runsList.push(dagRun);
       }
     });
-    // Sort runs within each group by scheduled time, then queued time.
+    // The first row also supplies the collapsed summary.
     Object.keys(groups).forEach((dagName) => {
       const runs = groups[dagName];
       if (runs) {
         runs.sort((a, b) => {
-          return getDAGRunScheduleSortValue(b) - getDAGRunScheduleSortValue(a);
+          return runOrder(b) - runOrder(a);
         });
       }
     });
@@ -88,60 +97,11 @@ function DAGRunGroupedView({
     });
   };
 
-  // Get the most recent run for each group for summary display
-  const getGroupSummary = (runs: components['schemas']['DAGRunSummary'][]) => {
-    if (!runs || runs.length === 0) {
-      return null;
-    }
-
-    const latestRun = runs[0];
-    if (!latestRun) {
-      return null;
-    }
-
-    const failedCount = runs.filter((r) => r.status === Status.Failed).length;
-    const abortedCount = runs.filter((r) => r.status === Status.Aborted).length;
-    const queuedCount = runs.filter((r) => r.status === Status.Queued).length;
-    const runningCount = runs.filter((r) => r.status === Status.Running).length;
-
-    // Check if all runs have the same status
-    const firstStatus = runs[0]?.status;
-    const allSameStatus =
-      firstStatus !== undefined && runs.every((r) => r.status === firstStatus);
-
-    return {
-      latestRun,
-      failedCount,
-      abortedCount,
-      queuedCount,
-      runningCount,
-      totalCount: runs.length,
-      allSameStatus,
-      uniformStatus: allSameStatus ? firstStatus : null,
-    };
-  };
-
-  // Empty state component
-  const EmptyState = () => (
-    <div className="flex flex-col items-center justify-center py-12 px-4 border rounded-md bg-card">
-      <div className="text-6xl mb-4">🔍</div>
-      <h3 className="text-lg font-normal text-foreground mb-2">
-        <I18nText text={'No runs found'} />
-      </h3>
-      <p className="text-sm text-muted-foreground text-center max-w-md mb-4">
-        <I18nText
-          text={
-            'No runs in the selected time range. Adjust the date range or filters, or start a workflow from the Workflows page.'
-          }
-        />
-      </p>
-    </div>
-  );
+  const sortedDagNames = Object.keys(groupedDAGRuns).sort();
 
   // The peek steps through the runs of the open groups, in their order.
   usePeekSequence(
-    Object.keys(groupedDAGRuns)
-      .sort()
+    sortedDagNames
       .filter((dagName) => expandedGroups.has(dagName))
       .flatMap((dagName) =>
         (groupedDAGRuns[dagName] ?? []).map((run) => ({
@@ -151,265 +111,194 @@ function DAGRunGroupedView({
       )
   );
 
-  if (dagRuns.length === 0) {
-    if (isLoading) {
-      return (
-        <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          <I18nText text={'Loading runs...'} />
-        </div>
-      );
-    }
-    return <EmptyState />;
-  }
-
-  const sortedDagNames = Object.keys(groupedDAGRuns).sort();
+  if (!dagRuns.length) return <EmptyRunList loading={isLoading} />;
   const isBulkSelected = (dagRun: DAGRunSelectionItem) =>
     selectedRunKeys?.has(getDAGRunSelectionKey(dagRun)) ?? false;
-
   return (
-    <div className="border rounded-md bg-card">
-      <div className="divide-y divide-border">
-        {sortedDagNames.map((dagName) => {
-          const runs = groupedDAGRuns[dagName];
-          if (!runs) return null;
-
-          const summary = getGroupSummary(runs);
-          if (!summary) return null;
-
-          const isExpanded = expandedGroups.has(dagName);
-
-          return (
-            <div key={dagName}>
-              {/* Group Header */}
-              <div
-                className="flex items-center justify-between p-3 cursor-pointer hover:bg-muted/30 transition-colors"
-                onClick={() => toggleGroup(dagName)}
-              >
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <button
-                    type="button"
-                    className="flex-shrink-0 p-1 hover:bg-muted rounded"
-                    aria-expanded={isExpanded}
-                    aria-label={ts(
-                      isExpanded ? 'Collapse {name}' : 'Expand {name}',
-                      {
-                        name: dagName,
-                      }
-                    )}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleGroup(dagName);
-                    }}
-                  >
-                    {isExpanded ? (
-                      <ChevronDown
-                        size={16}
-                        className="text-muted-foreground"
-                      />
-                    ) : (
-                      <ChevronRight
-                        size={16}
-                        className="text-muted-foreground"
-                      />
-                    )}
-                  </button>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm truncate">
-                      {dagName}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {ts(
-                        summary.totalCount === 1
-                          ? '{count} run'
-                          : '{count} runs',
-                        { count: summary.totalCount }
-                      )}
-                      {!summary.allSameStatus && (
-                        <>
-                          {summary.runningCount > 0 && (
-                            <span className="ml-2">
-                              {summary.runningCount}{' '}
-                              <I18nText text={'running'} />
-                            </span>
-                          )}
-                          {summary.failedCount > 0 && (
-                            <span className="ml-2">
-                              {summary.failedCount} <I18nText text={'failed'} />
-                            </span>
-                          )}
-                          {summary.abortedCount > 0 && (
-                            <span className="ml-2">
-                              {summary.abortedCount}{' '}
-                              <I18nText text={'aborted'} />
-                            </span>
-                          )}
-                          {summary.queuedCount > 0 && (
-                            <span className="ml-2">
-                              {summary.queuedCount} <I18nText text={'queued'} />
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  {summary.allSameStatus && summary.uniformStatus != null ? (
-                    <RunStatusChip
-                      name={summary.latestRun.name}
-                      dagRunId={summary.latestRun.dagRunId}
-                      status={summary.uniformStatus}
-                      size="xs"
-                    >
-                      {summary.latestRun.statusLabel}
-                    </RunStatusChip>
+    <div className="@container divide-y rounded-lg border bg-card">
+      {sortedDagNames.map((dagName) => {
+        const runs = groupedDAGRuns[dagName];
+        const latest = runs?.[0];
+        if (!runs || !latest) return null;
+        const counts = new Map<Status, number>();
+        for (const { status } of runs)
+          counts.set(status, (counts.get(status) ?? 0) + 1);
+        const isExpanded = expandedGroups.has(dagName);
+        return (
+          <div key={dagName}>
+            <div
+              onClick={() => toggleGroup(dagName)}
+              className={cn(
+                'flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5 transition-colors hover:bg-muted/50',
+                isExpanded && 'bg-muted/50'
+              )}
+            >
+              <div className="flex min-w-0 basis-full items-center gap-2 @2xl:flex-1">
+                <button
+                  type="button"
+                  className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-expanded={isExpanded}
+                  aria-label={ts(
+                    isExpanded ? 'Collapse {name}' : 'Expand {name}',
+                    { name: dagName }
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleGroup(dagName);
+                  }}
+                >
+                  {isExpanded ? (
+                    <ChevronDown size={16} />
                   ) : (
-                    <StatusChip status={undefined} size="xs">
-                      <I18nText text={'Mixed'} />
-                    </StatusChip>
+                    <ChevronRight size={16} />
+                  )}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      title={dagName}
+                      className="truncate text-[13px] font-semibold"
+                    >
+                      {dagName}
+                    </span>
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
+                      {ts(runs.length === 1 ? '{count} run' : '{count} runs', {
+                        count: runs.length,
+                      })}
+                    </span>
+                  </div>
+                  {counts.size > 1 && (
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums text-muted-foreground">
+                      {[...counts].map(([status, count]) => (
+                        <span
+                          key={status}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              toneClasses(statusTone(status)).dot
+                            )}
+                          />
+                          {count} {ts(runStatusText(status))}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
-
-              {/* Expanded Runs List */}
-              {isExpanded && (
-                <div className="bg-muted/10">
-                  <div className="divide-y divide-border/50">
-                    {runs.map((dagRun) => (
-                      <div
-                        key={dagRun.dagRunId}
-                        tabIndex={0}
-                        data-peek-shown={
-                          isShown({ dag: dagRun.name, run: dagRun.dagRunId }) ||
-                          undefined
-                        }
-                        className={`px-3 py-2 pl-11 hover:bg-muted/20 cursor-pointer transition-colors text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${isBulkSelected(dagRun) ? 'bg-muted/30' : ''} ${isShown({ dag: dagRun.name, run: dagRun.dagRunId }) ? `${PEEK_SHOWN_ROW} bg-muted/20` : ''}`}
-                        onClick={(e) =>
-                          peekOrOpen(
-                            { dag: dagRun.name, run: dagRun.dagRunId },
-                            e
-                          )
-                        }
-                        onKeyDown={(e) => {
-                          // Enter on the run ID link or a control stays theirs.
-                          if (
-                            e.key !== 'Enter' ||
-                            e.target !== e.currentTarget
-                          ) {
-                            return;
-                          }
-                          e.preventDefault();
-                          peekOrOpen(
-                            { dag: dagRun.name, run: dagRun.dagRunId },
-                            e
-                          );
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex flex-1 items-start gap-3 min-w-0">
-                            {onToggleBulkSelect && (
-                              <div
-                                className="pt-0.5"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <Checkbox
-                                  aria-label={`Select DAG run ${dagRun.name} ${dagRun.dagRunId}`}
-                                  checked={isBulkSelected(dagRun)}
-                                  onCheckedChange={() =>
-                                    onToggleBulkSelect({
-                                      name: dagRun.name,
-                                      dagRunId: dagRun.dagRunId,
-                                    })
-                                  }
-                                />
-                              </div>
-                            )}
-                            <div className="flex-1 min-w-0 space-y-1">
-                              <PeekLink
-                                peek={{
-                                  dag: dagRun.name,
-                                  run: dagRun.dagRunId,
-                                }}
-                                className="block truncate font-mono text-muted-foreground hover:underline"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                {dagRun.dagRunId}
-                              </PeekLink>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                                {dagRun.scheduleTime && (
-                                  <div className="whitespace-nowrap">
-                                    <span className="text-muted-foreground">
-                                      <I18nText text={'Scheduled:'} />{' '}
-                                    </span>
-                                    {dagRun.scheduleTime}
-                                  </div>
-                                )}
-                                <div className="whitespace-nowrap">
-                                  <span className="text-muted-foreground">
-                                    <I18nText text={'Queued:'} />{' '}
-                                  </span>
-                                  <RelativeTime
-                                    timestamp={dagRun.queuedAt}
-                                    absolute={dagRun.queuedAt}
-                                  />
-                                </div>
-                                <div className="whitespace-nowrap">
-                                  <span className="text-muted-foreground">
-                                    <I18nText text={'Started:'} />{' '}
-                                  </span>
-                                  <RelativeTime
-                                    timestamp={dagRun.startedAt}
-                                    absolute={dagRun.startedAt}
-                                  />
-                                </div>
-                                <div className="flex items-center gap-1 whitespace-nowrap">
-                                  <span className="text-muted-foreground">
-                                    <I18nText text={'Duration:'} />{' '}
-                                  </span>
-                                  <RunListDuration
-                                    startedAt={dagRun.startedAt}
-                                    finishedAt={dagRun.finishedAt}
-                                    status={dagRun.status}
-                                  />
-                                  {dagRun.status === Status.Running &&
-                                    dagRun.startedAt && (
-                                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-                                    )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          <div className="mt-0.5 flex flex-shrink-0 items-start gap-2">
-                            <DAGRunArtifactsButton dagRun={dagRun} />
-                            <StepDetailsTooltip dagRun={dagRun}>
-                              <div className="flex flex-col items-end gap-1">
-                                <RunStatusChip
-                                  name={dagRun.name}
-                                  dagRunId={dagRun.dagRunId}
-                                  status={dagRun.status}
-                                  size="xs"
-                                >
-                                  {dagRun.statusLabel}
-                                </RunStatusChip>
-                                <AutoRetryBadge
-                                  status={dagRun.status}
-                                  count={dagRun.autoRetryCount}
-                                  limit={dagRun.autoRetryLimit}
-                                  className="text-[10px]"
-                                />
-                              </div>
-                            </StepDetailsTooltip>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-8 text-xs tabular-nums text-muted-foreground @2xl:pl-0">
+                <span>{ts('Latest run')}</span>
+                <div className="@2xl:w-28">
+                  <RunStatusChip
+                    name={latest.name}
+                    dagRunId={latest.dagRunId}
+                    status={latest.status}
+                    size="xs"
+                  >
+                    {latest.statusLabel}
+                  </RunStatusChip>
                 </div>
-              )}
+                <span className="@2xl:w-24">
+                  <span className="sr-only">{ts('Started:')} </span>
+                  <RelativeTime
+                    timestamp={latest.startedAt}
+                    absolute={latest.startedAt}
+                    compact
+                    ago
+                  />
+                </span>
+                <span className="text-right font-medium text-foreground @2xl:w-24">
+                  <span className="sr-only">{ts('Duration:')} </span>
+                  <RunListDuration {...latest} />
+                </span>
+              </div>
             </div>
-          );
-        })}
-      </div>
+            {isExpanded && (
+              <div className="divide-y divide-border/60 border-t">
+                {runs.map((run) => {
+                  const target = { dag: run.name, run: run.dagRunId };
+                  const shown = isShown(target);
+                  return (
+                    <div
+                      key={run.dagRunId}
+                      tabIndex={0}
+                      data-peek-shown={shown || undefined}
+                      className={cn(
+                        'group/run flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @2xl:pl-11',
+                        isBulkSelected(run) && 'bg-muted',
+                        shown && PEEK_SHOWN_ROW
+                      )}
+                      onClick={(e) => peekOrOpen(target, e)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || e.target !== e.currentTarget)
+                          return;
+                        e.preventDefault();
+                        peekOrOpen(target, e);
+                      }}
+                    >
+                      {onToggleBulkSelect && (
+                        <RunCheckbox
+                          run={run}
+                          checked={isBulkSelected(run)}
+                          onToggle={onToggleBulkSelect}
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <RunId run={run} linked />
+                      </div>
+                      <DAGRunArtifactsButton dagRun={run} />
+                      <div className="max-w-[38%] @2xl:w-28">
+                        <RunState run={run} />
+                      </div>
+                      <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground tabular-nums @2xl:basis-auto">
+                        <span className="@2xl:w-24">
+                          <span className="@2xl:sr-only">
+                            {ts('Started:')}{' '}
+                          </span>
+                          <RelativeTime
+                            timestamp={run.startedAt}
+                            absolute={run.startedAt}
+                            compact
+                            ago
+                          />
+                        </span>
+                        <span className="ml-auto text-right font-medium text-foreground @2xl:w-24">
+                          <span className="@2xl:sr-only">
+                            {ts('Duration:')}{' '}
+                          </span>
+                          <RunListDuration {...run} />
+                        </span>
+                      </div>
+                      {(run.scheduleTime || !isUnsetTime(run.queuedAt)) && (
+                        <div className="flex w-full flex-wrap gap-x-3 gap-y-1 text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+                          {run.scheduleTime && (
+                            <span>
+                              {ts('Scheduled:')} {run.scheduleTime}
+                            </span>
+                          )}
+                          {!isUnsetTime(run.queuedAt) && (
+                            <span>
+                              {ts('Queued:')}{' '}
+                              <RelativeTime
+                                timestamp={run.queuedAt}
+                                absolute={run.queuedAt}
+                                compact
+                                ago
+                              />
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

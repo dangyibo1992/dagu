@@ -75,8 +75,6 @@ describe('status classes', () => {
   );
 });
 
-// The status of a step of the run reads at any zoom: a line of two widths
-// and a tint of the card.
 describe('statusCardClass', () => {
   it.each([
     [NodeStatus.Success, '--graph-success'],
@@ -84,16 +82,15 @@ describe('statusCardClass', () => {
     [NodeStatus.Running, '--graph-running'],
     [NodeStatus.Waiting, '--graph-warning'],
     [NodeStatus.Aborted, '--graph-aborted'],
-  ])('rings and tints the card of status %s', (status, token) => {
-    expect(statusCardClass(status).split(' ')).toEqual(
-      expect.arrayContaining([
-        `border-[var(${token})]`,
-        'ring-1',
-        `ring-[var(${token})]`,
-        `bg-[color-mix(in_srgb,var(${token})_10%,var(--card))]`,
-      ])
-    );
-  });
+  ])(
+    'keeps a neutral card and a semantic outline for status %s',
+    (status, token) => {
+      const classes = statusCardClass(status).split(' ');
+      expect(classes).toContain(`border-[var(${token})]`);
+      expect(classes.some((name) => name.startsWith('bg-'))).toBe(false);
+      expect(classes.includes('ring-1')).toBe(status === NodeStatus.Running);
+    }
+  );
 
   it.each([NodeStatus.NotStarted, NodeStatus.Skipped])(
     'keeps the plain card of a step that did not run (%s)',

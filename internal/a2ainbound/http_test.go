@@ -135,19 +135,17 @@ func (b *fakeBackend) Audit(_ context.Context, action string, _ a2apub.Entry, id
 	b.mu.Unlock()
 }
 
-// oneNamespace serves the agents of one namespace, as while namespaces are off.
-type oneNamespace struct{ Namespace }
+// oneProject serves the agents of one project, as while projects are off.
+type oneProject struct{ Project }
 
-func (p oneNamespace) Get(_ context.Context, name string) (Namespace, error) {
+func (p oneProject) Get(_ context.Context, name string) (Project, error) {
 	if name != "" {
-		return Namespace{}, ErrAgentNotFound
+		return Project{}, ErrAgentNotFound
 	}
-	return p.Namespace, nil
+	return p.Project, nil
 }
 
-func (p oneNamespace) List(context.Context) ([]Namespace, error) {
-	return []Namespace{p.Namespace}, nil
-}
+func (p oneProject) List(context.Context) ([]Project, error) { return []Project{p.Project}, nil }
 
 type rig struct {
 	backend *fakeBackend
@@ -177,7 +175,7 @@ func newRig(t *testing.T, maxWait time.Duration) *rig {
 	}
 	backend := newBackend()
 	agents := &Server{
-		Namespaces: oneNamespace{Namespace{Registry: a2apub.New(dir, resolve, nil), Backend: backend}}, MaxWait: maxWait,
+		Projects: oneProject{Project{Registry: a2apub.New(dir, resolve, nil), Backend: backend}}, MaxWait: maxWait,
 		AgentURL: func(_, id string) string { return "https://dagu.example.com/base/a2a/agents/" + id },
 	}
 	r := chi.NewRouter()

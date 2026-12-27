@@ -95,21 +95,21 @@ describe('WorkerList', () => {
     expect(screen.getByText('Version not reported')).toBeInTheDocument();
   });
 
-  // A worker without namespaces gets no run of another namespace, so the page
+  // A worker without projects gets no run of another project, so the page
   // says why its runs never come.
-  it('marks a worker that gets only default-namespace runs', () => {
+  it('marks a worker that gets only default-project runs', () => {
     renderList([
-      { ...worker, defaultNamespaceOnly: true },
+      { ...worker, defaultProjectOnly: true },
       {
         ...worker,
         id: 'worker-2',
         version: undefined,
-        defaultNamespaceOnly: true,
+        defaultProjectOnly: true,
       },
     ]);
 
-    expect(
-      screen.getAllByText('gets only default-namespace runs')
-    ).toHaveLength(2);
+    expect(screen.getAllByText('gets only default-project runs')).toHaveLength(
+      2
+    );
   });
 });

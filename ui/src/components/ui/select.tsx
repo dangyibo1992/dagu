@@ -41,7 +41,7 @@ function SelectTrigger({
         'flex w-fit items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-sm whitespace-nowrap shadow-sm transition-colors outline-none',
         'text-foreground data-[placeholder]:text-muted-foreground',
         'hover:border-border-strong',
-        'focus-visible:outline-none focus-visible:border-ring',
+        'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-muted',
         'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20',
         size === 'default' ? 'h-9' : 'h-8',

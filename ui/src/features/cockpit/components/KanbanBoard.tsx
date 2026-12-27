@@ -13,6 +13,7 @@ type DAGRunSummary = components['schemas']['DAGRunSummary'];
 
 interface Props {
   columns: KanbanColumns;
+  hideEmpty?: boolean;
   onCardClick: (run: DAGRunSummary, event?: React.MouseEvent) => void;
   onArtifactsClick: (run: DAGRunSummary) => void;
   visibleColumns?: readonly ViewColumn[];
@@ -23,6 +24,7 @@ export function KanbanBoard({
   onCardClick,
   onArtifactsClick,
   visibleColumns,
+  hideEmpty = false,
 }: Props): React.ReactElement {
   const isMobile = useIsMobile();
   const columnOrder = useMemo(
@@ -41,9 +43,24 @@ export function KanbanBoard({
     );
   }
 
+  // Keep incomplete columns visible so loading, errors and retry controls
+  // never disappear with the empty states.
+  const shown = hideEmpty
+    ? columnOrder.filter((key) => {
+        const column = columns[key];
+        return (
+          column.runs.length ||
+          column.hasMore ||
+          column.error ||
+          column.loadMoreError ||
+          column.isInitialLoading ||
+          column.isLoadingMore
+        );
+      })
+    : columnOrder;
   return (
-    <div className="flex gap-3 min-h-0 overflow-x-auto p-1 max-h-[50vh] [&>section]:min-w-[180px] [&>section]:max-w-[420px]">
-      {columnOrder.map((column) => (
+    <div className="flex gap-2 min-h-0 overflow-x-auto px-0.5 pb-1 max-h-[50vh] [&>section]:min-w-[180px] [&>section]:max-w-[420px]">
+      {shown.map((column) => (
         <KanbanColumn
           key={column}
           title={VIEW_COLUMN_LABELS[column]}

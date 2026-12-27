@@ -1,7 +1,6 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useChatPanel } from '../../canvas/ChatPanelContext';
 import {
   useCallback,
   useEffect,
@@ -29,10 +28,6 @@ import {
   hasChatHistory,
 } from '@/features/dags/components/chat-history/ChatHistoryTab';
 import {
-  ChatStepConversation,
-  WaitingChatSteps,
-} from '@/features/dags/components/chat-history/ChatStepConversation';
-import {
   SubRunOpenProvider,
   useOpenSubRun,
   type SubRunStackEntry,
@@ -43,6 +38,7 @@ import { HumanTasksTab } from '@/features/dags/components/human-task/HumanTasksT
 import TimelineChart from '@/features/dags/components/visualization/TimelineChart';
 import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
 import { isSubDAGRun } from '@/features/dags/hooks/useStepLogQuery';
+import { StepProgressPanel } from '@/features/dags/components/step-details/StepProgressPanel';
 import { useStepOutputs } from '@/features/visual-editor/api/useStepOutputs';
 import { isRunActive } from '@/features/visual-editor/run/stepRunInfo';
 import { useCaptureStepOutputs } from '@/features/visual-editor/run/useCaptureStepOutputs';
@@ -73,8 +69,8 @@ import { AgentRunSummary } from './AgentRunSummary';
 import { logTargetFromUrl } from './logTarget';
 import { scopeDetailsToStep } from './stepScope';
 import type { DockTabBodyProps, RunTabProps } from './types';
-import { useRequestNamespace } from '@/contexts/NamespaceContext';
-import { namespaceLink } from '@/lib/namespace';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { projectLink } from '@/lib/project';
 
 type AgentEvent = components['schemas']['AgentEvent'];
 
@@ -135,6 +131,27 @@ function runTab(
   return RunTab;
 }
 
+/** Only the selected step can expose a progress tab. */
+export const ProgressTab = runTab(function ProgressBody({
+  run,
+  details,
+  step,
+  selectTab,
+}) {
+  const hidden = useDockHidden();
+  const node = step && run.nodeByStep.get(step);
+  if (!node || hidden) return null;
+  return (
+    <div className={SCROLL}>
+      <StepProgressPanel
+        run={details}
+        node={node}
+        onViewLog={() => selectTab?.('log')}
+      />
+    </div>
+  );
+}, 'ProgressTab');
+
 /**
  * The timeline of a run. Child rows open on the sub-run stack of the
  * workspace; with Ctrl or Cmd they open the run page in a new tab.
@@ -150,7 +167,7 @@ export function RunTimelineWithOpener({
 }) {
   const openOnStack = useOpenSubRun();
   const remoteNode = useRemoteNode();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const hidden = useDockHidden();
   const newTab = useRef(false);
   const note = (event: MouseEvent | KeyboardEvent) => {
@@ -163,19 +180,19 @@ export function RunTimelineWithOpener({
         return;
       }
       window.open(
-        namespaceLink(
+        projectLink(
           buildDAGRunPageURL({
             rootDAGRunName: details.rootDAGRunName || details.name,
             rootDAGRunId: details.rootDAGRunId || details.dagRunId,
             subDAGRunId: entry.dagRunId,
             remoteNode,
           }),
-          namespace
+          project
         ),
         '_blank'
       );
     },
-    [details, openOnStack, namespace, remoteNode]
+    [details, openOnStack, project, remoteNode]
   );
   return (
     <div className={className} onClickCapture={note} onKeyDownCapture={note}>
@@ -357,13 +374,11 @@ function ArtifactsBody({ details, dag, step }: RunTabProps) {
 /** Human tasks and approval gates of the run, as one tab. */
 function ActionsBody({ run, details, step }: RunTabProps) {
   const { ts } = useI18n();
-  const chatPanel = useChatPanel();
   const {
     hasHumanTaskWork,
     waitingApprovalNodes,
     waitingHumanTaskNodes,
     waitingSubRunNodes,
-    waitingChatNodes,
   } = getManualActionState(details);
   if (step) {
     // A host that shows one step: the cards of this step only. An agent that
@@ -374,13 +389,12 @@ function ActionsBody({ run, details, step }: RunTabProps) {
       ...waitingHumanTaskNodes,
       ...waitingSubRunNodes,
     ].some((n) => n.step.name === step);
-    const chat = waitingChatNodes.find((n) => n.step.name === step);
     const waiting = details.status === Status.Waiting;
     const resumePending =
       (waiting || details.status === Status.Queued) &&
       details.approvalResumePending;
     const taskResumePending = waiting && details.humanTaskResumePending;
-    if (!waits && !chat && !resumePending && !taskResumePending) {
+    if (!waits && !resumePending && !taskResumePending) {
       return <RunTabEmpty>{ts('This step needs no action.')}</RunTabEmpty>;
     }
     return (
@@ -394,13 +408,6 @@ function ActionsBody({ run, details, step }: RunTabProps) {
           node={run.nodeByStep.get(step)}
           inSubRun
         />
-        {chat && (
-          <ChatStepConversation
-            dagRun={details}
-            node={chat}
-            onChanged={() => void run.refresh()}
-          />
-        )}
       </div>
     );
   }
@@ -422,37 +429,6 @@ function ActionsBody({ run, details, step }: RunTabProps) {
           onChanged={() => void run.refresh()}
         />
       )}
-      {/* A chat has one place: the right column where the page has it. */}
-      {chatPanel.available &&
-        !isSubDAGRun(details) &&
-        waitingChatNodes.map((node) => (
-          <div
-            key={node.step.name}
-            className="flex items-center justify-between gap-2 text-sm"
-          >
-            <span>
-              {ts('{step} is waiting for your reply.', {
-                step: node.step.name,
-              })}
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => chatPanel.open(node.step.name)}
-            >
-              {ts('Reply')}
-            </Button>
-          </div>
-        ))}
-      {(!chatPanel.available || isSubDAGRun(details)) &&
-        waitingChatNodes.length > 0 && (
-          <WaitingChatSteps
-            dagRun={details}
-            bare
-            onChanged={() => void run.refresh()}
-          />
-        )}
       {/* The actions that wait in the runs that the steps called. */}
       {waitingSubRunNodes.map((node) => (
         <WaitingSubRuns
@@ -546,7 +522,7 @@ function AgentBody({ run, details, step }: RunTabProps) {
   );
 }
 
-function ChatBody({ run, details, step }: RunTabProps) {
+function ChatBody({ details, step }: RunTabProps) {
   const own = step
     ? details.nodes?.find((n) => n.step.name === step)
     : undefined;
@@ -555,7 +531,6 @@ function ChatBody({ run, details, step }: RunTabProps) {
       <ChatHistoryTab
         dagRun={details}
         stepName={own && hasChatHistory(own) ? step : undefined}
-        onChanged={() => void run.refresh()}
       />
     </div>
   );

@@ -11,9 +11,20 @@ import {
 import userEvent from '@/test/userEvent';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { components, QueueType, Status, StatusLabel } from '@/api/v1/schema';
+import {
+  components,
+  ProjectState,
+  QueueType,
+  Status,
+  StatusLabel,
+  UserRole,
+} from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
+import {
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import QueueDetailsPage from '..';
 
 const { clientMock, getMock, serviceDAGs, useQueryMock } = vi.hoisted(() => {
@@ -28,6 +39,11 @@ const { clientMock, getMock, serviceDAGs, useQueryMock } = vi.hoisted(() => {
 
 vi.mock('@/features/service-dags/hooks/useServiceDAGs', () => ({
   useServiceDAGs: () => ({ serviceDAGs: serviceDAGs.current, error: null }),
+}));
+
+vi.mock('@/contexts/AuthContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/AuthContext')>()),
+  useWorkspaceExecuteCheck: () => () => true,
 }));
 
 vi.mock('@/hooks/api', () => ({
@@ -77,7 +93,12 @@ function renderPage(
   {
     missing = false,
     runDags = true,
-  }: { missing?: boolean; runDags?: boolean } = {}
+    projectScope,
+  }: {
+    missing?: boolean;
+    runDags?: boolean;
+    projectScope?: ProjectContextValue;
+  } = {}
 ) {
   useQueryMock.mockReturnValue({
     data: missing ? undefined : queue,
@@ -109,13 +130,19 @@ function renderPage(
     <ConfigContext.Provider
       value={
         {
-          authMode: 'basic',
+          authMode: projectScope ? 'builtin' : 'basic',
           permissions: { runDags: canRunDags, writeDags: false },
           tzOffsetInSec: 0,
         } as Config
       }
     >
-      {router}
+      {projectScope ? (
+        <ProjectContext.Provider value={projectScope}>
+          {router}
+        </ProjectContext.Provider>
+      ) : (
+        router
+      )}
     </ConfigContext.Provider>
   );
   const { rerender } = render(page(runDags));
@@ -223,6 +250,93 @@ describe('QueueDetailsPage', () => {
     );
   });
 
+  it('limits bulk selection to matching loaded runs and clears it on Escape', async () => {
+    getMock.mockResolvedValue({
+      data: {
+        items: [
+          queuedRun,
+          { ...queuedRun, name: 'extract', dagRunId: 'batch-2' },
+        ],
+        nextCursor: 'cursor-2',
+      },
+    });
+    renderPage({ ...activeQueue, queuedCount: 20 });
+    await screen.findByText('queued-1');
+    const search = screen.getByTestId('queue-loaded-search');
+    fireEvent.change(search, { target: { value: 'BATCH-2' } });
+    expect(screen.queryByText('queued-1')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Select matching runs' })
+    );
+    fireEvent.click(screen.getByTestId('queue-dequeue-selected'));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('batch-2')).toBeVisible();
+    expect(dialog.queryByText('queued-1')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.getByTestId('queue-dequeue-selected')).toBeDisabled();
+    expect(screen.getByText('queued-1')).toBeVisible();
+  });
+
+  it('excludes a read-only project from bulk selection even for identical run IDs', async () => {
+    const projects = ['reports', 'finance', 'archive'];
+    getMock.mockResolvedValue({
+      data: { items: projects.map((project) => ({ ...queuedRun, project })) },
+    });
+    renderPage(
+      { ...activeQueue, queuedCount: 3 },
+      {
+        projectScope: {
+          enabled: true,
+          loaded: true,
+          project: 'reports',
+          error: null,
+          refresh: vi.fn(),
+          selectProject: vi.fn(),
+          projects: projects.map((name) => ({
+            name,
+            displayName: name,
+            createdAt: '',
+            state: ProjectState.active,
+            role: name === 'archive' ? UserRole.viewer : UserRole.operator,
+          })),
+        },
+      }
+    );
+    const blockedRow = (await screen.findByText('archive')).closest('tr')!;
+    expect(within(blockedRow).getByRole('checkbox')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('queue-select-visible'));
+    fireEvent.click(screen.getByTestId('queue-dequeue-selected'));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getAllByText('queued-1')).toHaveLength(2);
+    expect(dialog.queryByText('archive')).toBeNull();
+    expect(dialog.getByText('finance')).toBeVisible();
+  });
+
+  it('blocks a stale confirmation when the queue refreshes and the selected run disappears', async () => {
+    getMock.mockResolvedValue({ data: { items: [queuedRun] } });
+    const rerender = renderPage(activeQueue);
+    await screen.findByText('queued-1');
+    fireEvent.click(screen.getByTestId('queue-select-visible'));
+    fireEvent.click(screen.getByTestId('queue-dequeue-selected'));
+    const dialog = within(screen.getByRole('dialog'));
+    const confirm = dialog.getByRole('button', { name: 'Dequeue 1 Run' });
+    expect(confirm).toBeEnabled();
+    useQueryMock.mockReturnValue({
+      data: { ...activeQueue, queuedCount: 2 },
+      error: null,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+    getMock.mockResolvedValue({
+      data: { items: [{ ...queuedRun, dagRunId: 'other-2' }] },
+    });
+    rerender(true);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    expect(dialog.getByRole('alert')).toBeVisible();
+  });
+
   it('loads items when a capped lower-bound count is zero', async () => {
     getMock.mockResolvedValueOnce({
       data: { items: [], nextCursor: 'cursor-1' },
@@ -263,12 +377,12 @@ describe('QueueDetailsPage', () => {
     );
   });
 
-  // Runs of two namespaces may share a DAG name and run ID, so a slot that
+  // Runs of two projects may share a DAG name and run ID, so a slot that
   // passes from one to the other changes the queue's waiting rows.
-  it('reloads items when a slot passes to a run of another namespace', async () => {
-    const holder = (namespace: string): components['schemas']['Queue'] => ({
+  it('reloads items when a slot passes to a run of another project', async () => {
+    const holder = (project: string): components['schemas']['Queue'] => ({
       ...activeQueue,
-      running: activeQueue.running.map((dagRun) => ({ ...dagRun, namespace })),
+      running: activeQueue.running.map((dagRun) => ({ ...dagRun, project })),
     });
     const rerender = renderPage(holder('a'));
     await waitFor(() => {

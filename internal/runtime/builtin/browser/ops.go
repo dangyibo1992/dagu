@@ -68,10 +68,9 @@ type run struct {
 	cfg       config
 	dagName   string
 	dagRunID  string
-	root      ir.DAGRunRef
 	stepName  string
 	workerID  string
-	namespace string
+	project   string
 	library   bool
 	store     *browserhost.Store
 	browser   string
@@ -180,7 +179,7 @@ func newRun(ctx context.Context, e *browserExecutor) (*run, error) {
 	if variables == nil {
 		variables = map[string]string{}
 	}
-	artifacts := browserArtifacts(artifactsDir, stepKey, env.ForeachItem)
+	artifacts := agentstep.NewArtifactStore(artifactsDir, artifactsSubdir, stepKey)
 	r := &run{
 		operator: operator{
 			bridge:         bridge,
@@ -194,10 +193,9 @@ func newRun(ctx context.Context, e *browserExecutor) (*run, error) {
 		cfg:       e.cfg,
 		dagName:   dagName,
 		dagRunID:  env.DAGRunID,
-		root:      env.RootDAGRun,
 		stepName:  e.step.Name,
 		workerID:  env.WorkerID,
-		namespace: env.Namespace,
+		project:   env.Project,
 		library:   env.Library,
 		store:     browserhost.NewStore(browserDir),
 		browser:   browserDir,
@@ -931,9 +929,7 @@ func (r *run) launch(ctx context.Context, recordID string, generation int) error
 		DAGName:          r.dagName,
 		DAGRunID:         r.dagRunID,
 		StepName:         r.stepName,
-		RootDAGName:      r.root.Name,
-		RootDAGRunID:     r.root.ID,
-		Namespace:        r.namespace,
+		Project:          r.project,
 		Library:          r.library,
 		Generation:       generation,
 		State:            browserhost.StateRunning,
@@ -1284,14 +1280,4 @@ func describeActions(actions []recordedAction) string {
 		parts = append(parts, part)
 	}
 	return strings.Join(parts, "; ")
-}
-
-// browserArtifacts isolates every item, including nested items with the
-// same innermost index. The full item path is encoded as a single key.
-func browserArtifacts(root, stepKey, item string) *agentstep.ArtifactStore {
-	step := agentstep.NewArtifactStore(root, artifactsSubdir, stepKey)
-	if item == "" {
-		return step
-	}
-	return agentstep.NewArtifactStore(root, step.RelPath("items"), item)
 }

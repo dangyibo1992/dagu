@@ -26,8 +26,8 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/service/scheduler"
 	"github.com/dagucloud/dagu/v2/internal/test"
 	"github.com/dagucloud/dagu/v2/internal/testutil"
@@ -147,7 +147,7 @@ func waitForStoredDAGRunStatus(
 	t.Helper()
 
 	ref := ir.NewDAGRunRef(dagName, dagRunID)
-	paths, err := server.Config.NamespacePaths(namespace.DefaultName)
+	paths, err := server.Config.ProjectPaths(project.DefaultName)
 	require.NoError(t, err)
 	var status *ir.DAGRunStatus
 	require.Eventually(t, func() bool {
@@ -1268,6 +1268,58 @@ steps:
 	})
 	require.Equal(t, status.Nodes[0].ApprovedAt, latest.Nodes[0].ApprovedAt)
 	require.Equal(t, "reviewer", latest.Nodes[0].ApprovedBy)
+}
+
+func TestReviewedApprovalIteration(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t)
+	ctx := server.Context
+	parent := &ir.DAG{Name: "dispatch", Steps: []ir.Step{{Name: "launch"}}}
+	child := &ir.DAG{Name: "review", Steps: []ir.Step{{Name: "gate", Approval: &ir.ApprovalConfig{Prompt: "Approve?"}}}}
+	seedLatestDAGRunStatus(t, server, parent, "parent-run", ir.Succeeded, seedDAGRunStatusOptions{
+		subRuns: map[string][]ir.SubDAGRun{"launch": {{DAGName: child.Name, DAGRunID: "review-run"}}},
+	})
+	ref := seedLatestDAGRunStatus(t, server, child, "review-run", ir.Waiting, seedDAGRunStatusOptions{
+		nodeStatuses: map[string]ir.NodeStatus{"gate": ir.NodeWaiting},
+	})
+	attempt, err := server.DAGRunRepository.FindAttempt(ctx, ref)
+	require.NoError(t, err)
+	_, swapped, err := server.DAGRunRepository.CompareAndSwapLatestAttemptStatus(ctx, ref, attempt.ID(), ir.Waiting,
+		func(status *ir.DAGRunStatus) error {
+			status.Nodes[0].ApprovalIteration = 1
+			return nil
+		}, persis.DAGRunCompareAndSwapOptions{})
+	require.NoError(t, err)
+	require.True(t, swapped)
+
+	const root = "/api/v1/dag-runs/review/review-run/steps/gate/"
+	const nested = "/api/v1/dag-runs/dispatch/parent-run/sub-dag-runs/review-run/steps/gate/"
+	for _, path := range []string{root, nested} {
+		for _, action := range []string{"approve", "reject", "push-back"} {
+			for _, stale := range []string{
+				"expectedIteration=0",
+				"expectedProjectId=another-project",
+				"expectedAttemptId=another-attempt",
+				"expectedBundleDigest=" + strings.Repeat("a", 64),
+			} {
+				resp := server.Client().Post(path+action+"?"+stale, map[string]any{}).
+					ExpectStatus(http.StatusConflict).Send(t)
+				var body api.Error
+				resp.Unmarshal(t, &body)
+				require.Equal(t, api.ErrorCodeConflict, body.Code)
+				require.Contains(t, body.Message, "review")
+			}
+		}
+	}
+	server.Client().Post(root+"reject?expectedIteration=-1", api.RejectStepRequest{}).
+		ExpectStatus(http.StatusBadRequest).Send(t)
+	current, err := attempt.ReadStatusUncached(ctx)
+	require.NoError(t, err)
+	require.Equal(t, ir.Waiting, current.Status)
+	require.Equal(t, ir.NodeWaiting, current.Nodes[0].Status)
+	require.Equal(t, 1, current.Nodes[0].ApprovalIteration)
+	server.Client().Post(root+"reject?expectedIteration=1&expectedBundleDigest=none&expectedAttemptId="+attempt.ID(), api.RejectStepRequest{}).
+		ExpectStatus(http.StatusOK).Send(t)
 }
 
 func TestApproveDAGRunStep(t *testing.T) {
@@ -3297,6 +3349,31 @@ func seedLatestDAGRunStatus(
 	require.NoError(t, attempt.Close(server.Context))
 
 	return ref
+}
+
+func TestManualStatusRespectsApproval(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t)
+	parent := &ir.DAG{Name: "dispatch", Steps: []ir.Step{{Name: "launch"}}}
+	child := &ir.DAG{Name: "review", Steps: []ir.Step{{Name: "gate", Approval: &ir.ApprovalConfig{Prompt: "Approve?"}}}}
+	seedLatestDAGRunStatus(t, server, parent, "parent-run", ir.Succeeded, seedDAGRunStatusOptions{
+		subRuns: map[string][]ir.SubDAGRun{"launch": {{DAGName: child.Name, DAGRunID: "review-run"}}},
+	})
+	ref := seedLatestDAGRunStatus(t, server, child, "review-run", ir.Failed, seedDAGRunStatusOptions{
+		nodeStatuses: map[string]ir.NodeStatus{"gate": ir.NodeRejected},
+	})
+	for _, path := range []string{
+		"/api/v1/dag-runs/review/review-run/steps/gate/status",
+		"/api/v1/dag-runs/dispatch/parent-run/sub-dag-runs/review-run/steps/gate/status",
+	} {
+		server.Client().Patch(path, api.UpdateDAGRunStepStatusJSONRequestBody{Status: api.NodeStatusSuccess}).
+			ExpectStatus(http.StatusBadRequest).Send(t)
+	}
+	attempt, err := server.DAGRunRepository.FindAttempt(server.Context, ref)
+	require.NoError(t, err)
+	current, err := attempt.ReadStatusUncached(server.Context)
+	require.NoError(t, err)
+	require.Equal(t, ir.NodeRejected, current.Nodes[0].Status)
 }
 
 func TestUpdateDAGRunStepStatusRecomputesAggregateStatus(t *testing.T) {

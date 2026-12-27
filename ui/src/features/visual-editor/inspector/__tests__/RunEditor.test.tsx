@@ -53,6 +53,23 @@ describe('RunEditor layout', () => {
 });
 
 describe('RunEditor', () => {
+  it('keeps the editor and its draft while changing the script height', async () => {
+    const onEdit = setup(runStep);
+    const editor = await findFieldEditor();
+    fireEvent.change(editor, { target: { value: 'make\nmake all' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Expand script editor' })
+    );
+    expect(
+      screen.getByRole('button', { name: 'Collapse script editor' })
+    ).toBeVisible();
+    expect(await findFieldEditor()).toBe(editor);
+    expect(editor).toHaveValue('make\nmake all');
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.blur(editor);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
   it('offers references in a one-line command', () => {
     setup(oneLine);
     typeOpenReference(screen.getByRole('textbox', { name: 'Command' }));

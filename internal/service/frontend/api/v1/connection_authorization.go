@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
@@ -20,15 +19,10 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
 	"github.com/dagucloud/dagu/v2/internal/connection/connect"
 	secretpkg "github.com/dagucloud/dagu/v2/internal/secret"
+	frontendauth "github.com/dagucloud/dagu/v2/internal/service/frontend/auth"
 )
 
 const localhostHost = "localhost"
-
-// forwardingHeaders, and any header that starts with forwardingPrefix, mark
-// a request that a proxy passed on. Keys are in canonical form.
-var forwardingHeaders = []string{http.CanonicalHeaderKey("Forwarded"), http.CanonicalHeaderKey("X-Real-IP")}
-
-const forwardingPrefix = "X-Forwarded-"
 
 // errConnectionAppMissing reports a connection whose app was deleted while
 // a connection was being created on it.
@@ -62,9 +56,6 @@ func (a *API) StartConnectionAuthorization(ctx context.Context, request api.Star
 
 // startAuthorization starts a connect or reconnect of conn.
 func (a *API) startAuthorization(ctx context.Context, conn *connection.Connection, body api.StartConnectionAuthorizationRequest) (api.ConnectionAuthorizationStart, error) {
-	if err := requireSignIn(conn); err != nil {
-		return api.ConnectionAuthorizationStart{}, err
-	}
 	// An empty mode would choose like an omitted one, also when request
 	// validation is off.
 	if body.Mode != nil && *body.Mode == "" {
@@ -192,9 +183,6 @@ func (a *API) confirmAuthorization(ctx context.Context, conn *connection.Connect
 	if body == nil {
 		return api.Connection{}, badConnectionRequest("Request body is required")
 	}
-	if err := requireSignIn(conn); err != nil {
-		return api.Connection{}, err
-	}
 	if err := a.connectEngine.Confirm(ctx, conn, body.Session, connectUser(ctx)); err != nil {
 		return api.Connection{}, connectError(err)
 	}
@@ -227,9 +215,6 @@ func (a *API) CancelConnectionAuthorization(ctx context.Context, request api.Can
 // cancelAuthorization fails conn's session that session names, unless it
 // has ended.
 func (a *API) cancelAuthorization(ctx context.Context, conn *connection.Connection, session string) error {
-	if err := requireSignIn(conn); err != nil {
-		return err
-	}
 	if err := a.connectEngine.Cancel(ctx, conn, session); err != nil {
 		return connectError(err)
 	}
@@ -313,11 +298,16 @@ func localhostOrigin(basePath string) api.StrictMiddlewareFunc {
 // request with a forwarding header, or from a browser page of another
 // origin, does not count.
 func localOrigin(r *http.Request) string {
+	// Tunnel clients choose their Host header and never share this
+	// server's loopback callback, even when the peer address is unknown.
+	if _, tunneled := frontendauth.TunnelClient(r.Context()); tunneled {
+		return ""
+	}
 	if !isLocalhost((&url.URL{Host: r.Host}).Hostname()) {
 		return ""
 	}
 	for key := range r.Header {
-		if strings.HasPrefix(key, forwardingPrefix) || slices.Contains(forwardingHeaders, key) {
+		if frontendauth.IsForwardingHeader(key) {
 			return ""
 		}
 	}
@@ -450,9 +440,9 @@ func connectError(err error) error {
 
 // workspaceFlag returns the CLI's --workspace flag for ws, or "" for the
 // connections of DAGs without a workspace label, the CLI's default, and
-// for those of the API's namespace, which take no workspace.
+// for those of the API's project, which take no workspace.
 func (a *API) workspaceFlag(ws string) string {
-	if ws == secretpkg.GlobalWorkspace || (ws != "" && ws == a.connectionNamespace()) {
+	if ws == secretpkg.GlobalWorkspace || (ws != "" && ws == a.connectionProject()) {
 		return ""
 	}
 	return " --workspace " + ws

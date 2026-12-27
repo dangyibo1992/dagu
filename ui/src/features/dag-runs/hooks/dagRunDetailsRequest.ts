@@ -3,14 +3,13 @@
 
 import { components } from '@/api/v1/schema';
 import fetchJson from '@/lib/fetchJson';
-import { NAMESPACE_PARAM } from '@/lib/namespace';
 
 export type DAGRunDetails = components['schemas']['DAGRunDetails'];
 
 export type DAGRunDetailsRequestTarget = {
   remoteNode: string;
-  /** The namespace of the run while namespaces are on. */
-  namespace?: string;
+  /** The project of the run while projects are on. */
+  project?: string;
   name: string;
   dagRunId: string;
   parentName?: string;
@@ -38,16 +37,16 @@ export function matchesRequestedDAGRunDetails(
   );
 }
 
-function buildQueryString(remoteNode: string, namespace?: string): string {
+function buildQueryString(remoteNode: string, project?: string): string {
   const query = new URLSearchParams({ remoteNode });
-  if (namespace) query.set(NAMESPACE_PARAM, namespace);
+  if (project) query.set('project', project);
   return query.toString();
 }
 
 export function buildDAGRunDetailsPath(
   target: DAGRunDetailsRequestTarget
 ): string {
-  const query = buildQueryString(target.remoteNode, target.namespace);
+  const query = buildQueryString(target.remoteNode, target.project);
 
   if (target.subDAGRunId && target.parentDAGRunId && target.parentName) {
     return `/dag-runs/${encodeURIComponent(target.parentName)}/${encodeURIComponent(target.parentDAGRunId)}/sub-dag-runs/${encodeURIComponent(target.subDAGRunId)}?${query}`;

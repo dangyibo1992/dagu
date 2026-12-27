@@ -10,6 +10,6 @@ import (
 	"os"
 )
 
-func renameNoReplace(source, target string) error {
+func renameDirNoReplace(source, target string) error {
 	return &os.LinkError{Op: "rename", Old: source, New: target, Err: errors.ErrUnsupported}
 }

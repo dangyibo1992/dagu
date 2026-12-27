@@ -127,12 +127,12 @@ func TestTopicWatchOutlivesFailedStream(t *testing.T) {
 }
 
 // A watch holds its topic as a subscription does: the watch of the topic's
-// namespace runs while the watch is open, and the topic retires once it
+// project runs while the watch is open, and the topic retires once it
 // closes.
 func TestTopicWatchHoldsTopic(t *testing.T) {
 	t.Parallel()
 	watches := newScopeWatches()
-	mux, _ := newNamespaceMux(t, StreamConfig{WatchScope: watches.watch})
+	mux, _ := newProjectMux(t, StreamConfig{WatchScope: watches.watch})
 
 	w, err := mux.WatchTopic("id-a", "dag:etl")
 	require.NoError(t, err)
@@ -147,12 +147,12 @@ func TestTopicWatchHoldsTopic(t *testing.T) {
 	mux.mu.RUnlock()
 }
 
-// Ending a namespace ends its watches with the reason, and the namespace's
+// Ending a project ends its watches with the reason, and the project's
 // watch stays stopped.
-func TestTopicWatchEndsWithNamespace(t *testing.T) {
+func TestTopicWatchEndsWithProject(t *testing.T) {
 	t.Parallel()
 	watches := newScopeWatches()
-	mux, _ := newNamespaceMux(t, StreamConfig{WatchScope: watches.watch})
+	mux, _ := newProjectMux(t, StreamConfig{WatchScope: watches.watch})
 	w, err := mux.WatchTopic("id-a", "dag:etl")
 	require.NoError(t, err)
 	defer w.Close()
@@ -160,10 +160,10 @@ func TestTopicWatchEndsWithNamespace(t *testing.T) {
 	watches.mu.Lock()
 	end := watches.ends["id-a"]
 	watches.mu.Unlock()
-	end(errors.New(`namespace "a" not found`))
+	end(errors.New(`project "a" not found`))
 
 	<-w.Done()
-	require.EqualError(t, w.Err(), `namespace "a" not found`)
+	require.EqualError(t, w.Err(), `project "a" not found`)
 	active, starts, _ := watches.state("id-a")
 	assert.Equal(t, 0, active)
 	assert.Equal(t, 1, starts)

@@ -4,10 +4,16 @@
 package mcp
 
 import (
+	"context"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/audit"
+	"github.com/dagucloud/dagu/v2/internal/auth"
+	"github.com/dagucloud/dagu/v2/internal/service/frontend/extauthz"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -19,41 +25,80 @@ const (
 	sessionIDHeader = "Mcp-Session-Id"
 )
 
-// withSessionIdleTimeout ends a session once none of its requests has been in
-// flight for timeout. An open event stream is a request in flight, so a client
+// withSessions binds each session to its caller and ends it after timeout
+// with no requests in flight. An open event stream is a request, so a client
 // listening for notifications keeps its session however long it sends
 // nothing. A client that disappears without ending its session releases it,
 // and with it its resource subscriptions. The SDK's own idle timeout counts
 // only POST requests, so it would end sessions that are still listening.
-func withSessionIdleTimeout(next http.Handler, server *mcpsdk.Server, timeout time.Duration) http.Handler {
+func withSessions(next http.Handler, server *mcpsdk.Server, timeout time.Duration) http.Handler {
 	idle := &idleSessions{server: server, timeout: timeout, sessions: make(map[string]*idleSession)}
+	server.AddReceivingMiddleware(idle.trackInitialized)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get(sessionIDHeader)
+		caller := sessionCallerOf(r)
 		if id == "" {
-			// An initialize request: the session it starts is named in the
-			// response, and its idle time starts once the response is sent.
-			next.ServeHTTP(w, r)
-			if id := w.Header().Get(sessionIDHeader); id != "" {
-				if tracked, _ := idle.begin(id); tracked {
-					idle.end(id)
-				}
-			}
+			ctx := context.WithValue(r.Context(), initializingCaller{}, caller)
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		tracked, ending := idle.begin(id)
-		if ending {
-			// The session is closing; answer as the SDK does for one that has
-			// ended, so the request does not start on it.
+		if !idle.begin(id, caller) {
+			// The SDK retains the initializing request's context for future
+			// calls. Changed access must force a fresh initialization.
 			http.Error(w, "session not found", http.StatusNotFound)
-			return
-		}
-		if !tracked {
-			next.ServeHTTP(w, r)
 			return
 		}
 		defer idle.end(id)
 		next.ServeHTTP(w, r)
 	})
+}
+
+type initializingCaller struct{}
+
+// Only retain access information, never raw credentials or a mutable user.
+// The authentication middleware also sets the effective user for API keys.
+type sessionCaller struct {
+	identity   sessionIdentity
+	projects   []auth.ProjectGrant
+	workspaces *auth.WorkspaceAccess
+}
+
+type sessionIdentity struct {
+	userID, apiKeyID            string
+	hasUser, hasKey             bool
+	role                        auth.Role
+	subject                     extauthz.Subject
+	projectID, projectName      string
+	requestedProject, workspace string
+}
+
+func sessionCallerOf(r *http.Request) sessionCaller {
+	ctx := r.Context()
+	var c sessionCaller
+	if user, _ := auth.UserFromContext(ctx); user != nil {
+		c.identity.hasUser = true
+		c.identity.userID, c.identity.role = user.ID, user.Role
+		c.projects = user.ProjectGrants
+		c.workspaces = user.WorkspaceAccess
+	}
+	if key, _ := auth.APIKeyFromContext(ctx); key != nil {
+		c.identity.hasKey, c.identity.apiKeyID = true, key.ID
+	}
+	c.identity.subject, _ = extauthz.SubjectFromContext(ctx)
+	if src, ok := audit.SourceContextFromContext(ctx); ok {
+		c.identity.projectID, c.identity.projectName = src.ProjectID, src.ProjectName
+		c.identity.workspace = src.ResolvedWorkspace
+	}
+	// A project on the endpoint must stay stable. Tools still authorize
+	// their own project through API.InProject on each call.
+	c.identity.requestedProject = strings.TrimSpace(r.URL.Query().Get(fieldProject))
+	return c
+}
+
+func (c sessionCaller) equal(other sessionCaller) bool {
+	return c.identity == other.identity &&
+		auth.ProjectGrantsEqual(c.projects, other.projects) &&
+		auth.WorkspaceAccessEqual(c.workspaces, other.workspaces)
 }
 
 // idleSessions tracks the requests in flight for each session, keyed by
@@ -67,6 +112,7 @@ type idleSessions struct {
 }
 
 type idleSession struct {
+	caller   sessionCaller
 	inFlight int
 	timer    *time.Timer
 	// gen identifies the current idle period, so a timer that fires after a
@@ -76,22 +122,39 @@ type idleSession struct {
 	ending bool
 }
 
-// begin records a request of session id and reports whether it did. It
-// records nothing when the server has no such session, or when the session is
-// closing, which it reports as ending.
-func (s *idleSessions) begin(id string) (tracked, ending bool) {
+// Register the owner before the SDK sends the session ID. Only the stateful
+// transport sets initializingCaller; the server also handles stateless calls.
+func (s *idleSessions) trackInitialized(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+	return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+		result, err := next(ctx, method, req)
+		if method == "initialize" && err == nil {
+			if caller, ok := ctx.Value(initializingCaller{}).(sessionCaller); ok {
+				s.track(req.GetSession().ID(), caller)
+			}
+		}
+		return result, err
+	}
+}
+
+func (s *idleSessions) track(id string, caller sessionCaller) {
+	caller.projects = slices.Clone(caller.projects)
+	caller.workspaces = auth.CloneWorkspaceAccess(caller.workspaces)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "" || s.sessions[id] != nil {
+		return
+	}
+	session := &idleSession{caller: caller}
+	s.sessions[id] = session
+	s.startIdle(id, session)
+}
+
+func (s *idleSessions) begin(id string, caller sessionCaller) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	session, ok := s.sessions[id]
-	if !ok {
-		if s.find(id) == nil {
-			return false, false
-		}
-		session = &idleSession{}
-		s.sessions[id] = session
-	}
-	if session.ending {
-		return false, true
+	if !ok || session.ending || !session.caller.equal(caller) {
+		return false
 	}
 	if session.timer != nil {
 		session.timer.Stop()
@@ -99,7 +162,7 @@ func (s *idleSessions) begin(id string) (tracked, ending bool) {
 	}
 	session.gen++
 	session.inFlight++
-	return true, false
+	return true
 }
 
 // end records that a request of session id finished, and starts its idle time
@@ -115,6 +178,11 @@ func (s *idleSessions) end(id string) {
 	if session.inFlight > 0 {
 		return
 	}
+	s.startIdle(id, session)
+}
+
+// startIdle must be called with mu held.
+func (s *idleSessions) startIdle(id string, session *idleSession) {
 	gen := session.gen
 	session.timer = time.AfterFunc(s.timeout, func() { s.expire(id, session, gen) })
 }

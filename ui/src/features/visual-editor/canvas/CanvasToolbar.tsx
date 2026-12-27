@@ -26,6 +26,8 @@ export interface CanvasToolbarProps {
    * nearest positioned ancestor.
    */
   compact?: boolean;
+  /** Navigation within the currently visible graph. */
+  finder?: ReactNode;
   /** The controls of the end of the toolbar; used only with `compact`. */
   toolbarEnd?: ReactNode;
   /**
@@ -70,6 +72,7 @@ function ReadOnlyChip() {
 }
 
 function FullToolbar({
+  finder,
   direction,
   onDirectionChange,
   readOnly = false,
@@ -86,6 +89,12 @@ function FullToolbar({
         !floating && 'rounded-md border bg-card p-0.5 shadow-sm'
       )}
     >
+      {finder && (
+        <>
+          {finder}
+          <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+        </>
+      )}
       {directions.map(({ value, label, Icon }) => (
         <button
           key={value}

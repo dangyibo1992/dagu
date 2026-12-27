@@ -137,6 +137,51 @@ describe('StepFacts colours and durations', () => {
     );
   });
 
+  it('keeps the recorded exit code separate from earlier errors in the stderr tail', () => {
+    renderFacts(
+      node('deploy', NodeStatus.Failed, {
+        error:
+          'command failed: exit status 42\r\nrecent stderr:\r\nexit status 1\r\n<script>',
+      }),
+      Status.Failed
+    );
+    const alert = screen.getByRole('alert');
+    expect(screen.getByText('Exit code 42')).toBeVisible();
+    expect(
+      within(alert).getByText('command failed: exit status 42')
+    ).toBeVisible();
+    const detail = within(alert).getByText(/recent stderr/);
+    expect(detail).not.toBeVisible();
+    fireEvent.click(within(alert).getByText('Failure details'));
+    expect(detail).toBeVisible();
+    expect(detail).toHaveTextContent('<script>');
+    expect(alert.querySelector('script')).toBeNull();
+  });
+
+  it('does not infer an exit code from the stderr tail', () => {
+    renderFacts(
+      node('deploy', NodeStatus.Failed, {
+        error: 'disconnected\nprevious attempt: exit status 127',
+      }),
+      Status.Failed
+    );
+    expect(screen.queryByText(/Exit code/)).toBeNull();
+  });
+
+  it('keeps the rejection reason and distinct error without repeating the reason', () => {
+    renderFacts(
+      node('review', NodeStatus.Rejected, {
+        error: 'approval declined',
+        rejectionReason: 'missing inputs',
+      }),
+      Status.Rejected
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Rejection reason');
+    expect(alert).toHaveTextContent('approval declined');
+    expect(screen.getAllByText('missing inputs')).toHaveLength(1);
+  });
+
   // The status was set to Success by hand: the failure is history, not an alert.
   it('labels the error of a step set to Success as a previous error', () => {
     renderFacts(
@@ -149,6 +194,7 @@ describe('StepFacts colours and durations', () => {
 
     expect(screen.queryByRole('alert')).toBeNull();
     const previous = screen.getByTestId('ww-step-previous-error');
+    expect(screen.queryByText('Exit code 3')).toBeNull();
     expect(previous).toHaveTextContent('Previous error');
     expect(previous).toHaveTextContent('exit status 3');
   });

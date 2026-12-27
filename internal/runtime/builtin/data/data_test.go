@@ -169,32 +169,23 @@ func TestDataOutputKeepsHTMLCharacters(t *testing.T) {
 func TestConvertInputFile(t *testing.T) {
 	t.Parallel()
 
-	for name, content := range map[string]string{
-		"Plain":         "name\nAlice\n",
-		"ByteOrderMark": "\ufeff\"name\"\nAlice\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	workDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, "users.csv"), []byte("name\nAlice\n"), 0o600))
 
-			workDir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(workDir, "users.csv"), []byte(content), 0o600))
+	step := dataStep(opConvert, map[string]any{
+		"from":  "csv",
+		"to":    "json",
+		"input": "users.csv",
+	})
+	ctx := dataContext(workDir, step)
 
-			step := dataStep(opConvert, map[string]any{
-				"from":  "csv",
-				"to":    "json",
-				"input": "users.csv",
-			})
-			ctx := dataContext(workDir, step)
+	exec, err := newExecutor(ctx, step)
+	require.NoError(t, err)
 
-			exec, err := newExecutor(ctx, step)
-			require.NoError(t, err)
-
-			out := &bytes.Buffer{}
-			exec.SetStdout(out)
-			require.NoError(t, exec.Run(ctx))
-			assert.JSONEq(t, `[{"name":"Alice"}]`, out.String())
-		})
-	}
+	out := &bytes.Buffer{}
+	exec.SetStdout(out)
+	require.NoError(t, exec.Run(ctx))
+	assert.JSONEq(t, `[{"name":"Alice"}]`, out.String())
 }
 
 // The with object resolves before the executor runs, so the input path is used

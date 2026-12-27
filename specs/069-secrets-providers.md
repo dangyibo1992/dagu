@@ -170,7 +170,7 @@ Provider-specific behavior covered here:
   credential environment variables. A secret Secrets Manager reports as
   missing fails with `AWS Secrets Manager secret "<key>" was not found`.
 - `connection`: resolves `key`, a connection name, to an access token of
-  that connection in the DAG's namespace ([Spec 107](107-connections.md)).
+  that connection in the DAG's project ([Spec 107](107-connections.md)).
   `key` must be a literal connection name, which `dagu validate` checks,
   and the entry declares the connection, so the run checks it before its
   secrets resolve. The token stays valid for at least 50 minutes, or half
@@ -185,10 +185,6 @@ Provider-specific behavior covered here:
   client is created and reports a provider-specific diagnostic for a
   malformed reference (for example, `kubernetes` requires `key` to be
   `secret-name/data-key` or for `options.secret_name` to be set).
-
-[Spec 116](116-workload-identity.md#secrets) defines `options.identity` of the
-`aws`, `gcp`, `azure`, and `vault` providers, and the identity that they read a
-secret with.
 
 ## Errors
 

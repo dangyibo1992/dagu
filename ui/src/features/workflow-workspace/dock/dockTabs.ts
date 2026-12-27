@@ -86,7 +86,7 @@ export function defaultDockTab(opts: {
  */
 export function dockTabsFor(
   facts: DockFacts | null,
-  opts: { loading?: boolean } = {}
+  opts: { loading?: boolean; stepProgress?: boolean } = {}
 ): DockTab[] {
   if (!facts) return opts.loading ? ['log', 'history'] : ['log'];
   const runTabs = visibleRunTabs(facts);
@@ -95,13 +95,10 @@ export function dockTabsFor(
   if (facts.isAgentRun && !runTabs.includes('agent')) {
     runTabs.splice(1, 0, 'agent');
   }
-  // Actions holds the Retry resume of a failed approval resume, the chat
-  // steps that wait for a message, and the actions that wait in the runs
-  // that the steps called.
+  // Actions holds the Retry resume of a failed approval resume, and the
+  // actions that wait in the runs that the steps called.
   if (
-    (facts.approvalResumePending ||
-      facts.chatsWaiting > 0 ||
-      (facts.subRunsWaiting ?? 0) > 0) &&
+    (facts.approvalResumePending || (facts.subRunsWaiting ?? 0) > 0) &&
     !runTabs.includes('human-tasks') &&
     !runTabs.includes('approval')
   ) {
@@ -120,6 +117,7 @@ export function dockTabsFor(
     tabs.splice(tabs.indexOf('log') + 1, 0, 'continuous');
   // Nodes follows the Log tab too: the run's steps fan out over its nodes.
   if (facts.hasNodeRuns) tabs.splice(tabs.indexOf('log') + 1, 0, 'nodes');
+  if (opts.stepProgress) tabs.splice(tabs.indexOf('log') + 1, 0, 'progress');
   return tabs;
 }
 
@@ -136,7 +134,6 @@ export function dockTabBadges(
   const actions =
     facts.waitingApprovals +
     facts.humanTasksWaiting +
-    facts.chatsWaiting +
     (facts.subRunsWaiting ?? 0) +
     (facts.approvalResumePending ? 1 : 0) +
     (facts.humanTaskResumePending ? 1 : 0);

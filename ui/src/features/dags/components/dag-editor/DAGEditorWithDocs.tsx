@@ -20,6 +20,7 @@ import type { StepLensSource } from './stepLenses';
 import { SchemaDocSidebar } from './SchemaDocSidebar';
 import { I18nProps } from '@/i18n/I18nProps';
 import { I18nText } from '@/i18n/I18nText';
+import { useI18n } from '@/i18n/I18nProvider';
 import type { ReferenceEditorState } from '@/features/visual-editor/references/editorState';
 
 const DAGEditor = React.lazy(loadDAGEditor);
@@ -116,6 +117,8 @@ function DAGEditorWithDocs({
   stepLenses,
   shown = true,
 }: DAGEditorWithDocsProps) {
+  const { ts } = useI18n();
+  const containerRef = React.useRef<HTMLDivElement>(null);
   const everShown = React.useRef(shown);
   if (shown) everShown.current = true;
   // Schema documentation sidebar state (remembers user preference)
@@ -169,7 +172,15 @@ function DAGEditorWithDocs({
   // Keyboard shortcut for toggling docs sidebar (Ctrl+Shift+D)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.shiftKey && event.key === 'D') {
+      if (
+        event.ctrlKey &&
+        event.shiftKey &&
+        event.key.toLowerCase() === 'd' &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
+        event.target instanceof Node &&
+        containerRef.current?.contains(event.target)
+      ) {
         event.preventDefault();
         toggleSidebar();
       }
@@ -181,6 +192,38 @@ function DAGEditorWithDocs({
     };
   }, [toggleSidebar]);
 
+  // Show only the path of keys, never a field value or the text of a line.
+  const fieldPath = docsPath.segments
+    .map(({ key, isArrayIndex }, index) =>
+      isArrayIndex ? `[${key}]` : index === 0 ? key : `.${key}`
+    )
+    .join('');
+  const docsControl =
+    !showDocsButton && !readOnly ? (
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        aria-label={ts('Schema Docs')}
+        aria-pressed={sidebarOpen}
+        aria-keyshortcuts="Control+Shift+D"
+        title={[fieldPath, ts('Toggle Schema Documentation (Ctrl+Shift+D)')]
+          .filter(Boolean)
+          .join(' · ')}
+        data-testid="yaml-field-docs"
+        className="min-w-7 max-w-[48%] shrink gap-1.5 px-1.5 font-normal aria-pressed:bg-muted aria-pressed:text-foreground"
+        onClick={toggleSidebar}
+      >
+        <BookOpen aria-hidden />
+        <span
+          dir="ltr"
+          className="hidden truncate font-mono text-[11px] @[25rem]:block"
+        >
+          {fieldPath || ts('Schema Docs')}
+        </span>
+      </Button>
+    ) : undefined;
+
   // A hidden skeleton draws no lenses, so it reads no steps.
   const skeleton = (
     <LoadingSkeleton text={value} stepLenses={shown ? stepLenses : undefined} />
@@ -188,6 +231,7 @@ function DAGEditorWithDocs({
 
   return (
     <div
+      ref={containerRef}
       className={cn(
         // The container of the queries below: a query cannot style the
         // element that it measures.
@@ -226,6 +270,7 @@ function DAGEditorWithDocs({
           <React.Suspense fallback={skeleton}>
             {everShown.current ? (
               <DAGEditor
+                docsControl={docsControl}
                 value={value}
                 readOnly={readOnly}
                 lineNumbers={true}

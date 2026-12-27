@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -19,8 +18,7 @@ import (
 // writes a copy of its MCP config to mcp.<n>.json with the mode of the file
 // in mcp.<n>.mode, and the skills of the folder skills of its config
 // directory to mounted.txt, with that directory in skills_dir.txt and a copy
-// of the SKILL.md of each skill in mounted-<name>.md. Its prompt is its
-// stdin, which it records to stdin.<n>.txt.
+// of the SKILL.md of each skill in mounted-<name>.md. Its prompt follows -p.
 var cli dialect = &claude{}
 
 // claude is the dialect of Claude Code: the MCP config is the file of
@@ -33,10 +31,7 @@ type claude struct {
 func (c *claude) start(n int) string {
 	c.config = copyMCPConfig(n)
 	readSkills(os.Getenv("CLAUDE_CONFIG_DIR"))
-	prompt, err := io.ReadAll(os.Stdin)
-	check(err)
-	record(n, "stdin", string(prompt))
-	return string(prompt)
+	return argValue("-p")
 }
 
 func (c *claude) server(name string) (string, headers) {

@@ -217,7 +217,7 @@ func (s *Service) ProcessLogin(ctx context.Context, claims OIDCClaims) (*auth.Us
 			Username:        username,
 			Role:            access.Role,
 			WorkspaceAccess: auth.CloneWorkspaceAccess(access.WorkspaceAccess),
-			NamespaceGrants: access.NamespaceGrants,
+			ProjectGrants:   access.ProjectGrants,
 			AuthProvider:    "oidc",
 			OIDCIssuer:      s.config.Issuer,
 			OIDCSubject:     claims.Subject,
@@ -246,8 +246,8 @@ func (s *Service) ProcessLogin(ctx context.Context, claims OIDCClaims) (*auth.Us
 		slog.String("role", string(user.Role)),
 		slog.Any("workspace_access", canonicalWorkspaceAccess(user.WorkspaceAccess)),
 	}
-	if snapshot.RoleMapping.Namespaces != nil {
-		attrs = append(attrs, slog.Any("namespace_grants", user.NamespaceGrants))
+	if snapshot.RoleMapping.Projects != nil {
+		attrs = append(attrs, slog.Any("project_grants", user.ProjectGrants))
 	}
 	s.logger.Info("OIDC user created", attrs...)
 
@@ -329,11 +329,11 @@ func (s *Service) syncUserAccess(
 	}
 
 	accessPolicyActive := snapshot.roleMapper.WorkspaceAccessPolicyActive()
-	syncGrants := accessPolicyActive && snapshot.RoleMapping.Namespaces != nil
+	syncGrants := accessPolicyActive && snapshot.RoleMapping.Projects != nil
 	var (
 		newRole   auth.Role
 		newAccess *auth.WorkspaceAccess
-		newGrants *[]auth.NamespaceGrant
+		newGrants *[]auth.ProjectGrant
 		err       error
 	)
 	if accessPolicyActive {
@@ -341,7 +341,7 @@ func (s *Service) syncUserAccess(
 		access, err = s.determineAccess(ctx, snapshot, claims)
 		newRole, newAccess = access.Role, access.WorkspaceAccess
 		if syncGrants {
-			newGrants = &access.NamespaceGrants
+			newGrants = &access.ProjectGrants
 		}
 	} else {
 		newRole, err = snapshot.roleMapper.MapRole(claims.RawClaims)
@@ -368,7 +368,7 @@ func (s *Service) syncUserAccess(
 		user.WorkspaceAccess = auth.CloneWorkspaceAccess(updated.WorkspaceAccess)
 	}
 	if syncGrants {
-		user.NamespaceGrants = updated.NamespaceGrants
+		user.ProjectGrants = updated.ProjectGrants
 	}
 	user.UpdatedAt = updated.UpdatedAt
 	if !syncResult.Changed {
@@ -389,8 +389,8 @@ func (s *Service) syncUserAccess(
 		}
 		if syncGrants {
 			attrs = append(attrs,
-				slog.Any("old_namespace_grants", syncResult.PreviousNamespaceGrants),
-				slog.Any("new_namespace_grants", updated.NamespaceGrants))
+				slog.Any("old_project_grants", syncResult.PreviousProjectGrants),
+				slog.Any("new_project_grants", updated.ProjectGrants))
 		}
 		s.logger.Info("OIDC user authorization updated", attrs...)
 	} else {
@@ -405,8 +405,8 @@ func (s *Service) syncUserAccess(
 }
 
 func (s *Service) warnForDormantGrants(ctx context.Context, access authmapping.Result) {
-	for _, name := range access.UnknownNamespaces {
-		s.logger.Warn("OIDC namespace grant references a nonexistent namespace", slog.String("namespace", name))
+	for _, name := range access.UnknownProjects {
+		s.logger.Warn("OIDC project grant references a nonexistent project", slog.String("project", name))
 	}
 	if s.config.WorkspaceExists == nil {
 		return

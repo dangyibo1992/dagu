@@ -110,8 +110,17 @@ Common step fields:
 | `stdout`, `stderr`, `log_output` | Step log output configuration. `stdout` can also publish DAG/action outputs. |
 | `output` | Captured stdout variable or structured step-scoped output. |
 | `output_schema` | JSON Schema for stdout JSON validation. |
-| `approval` | Human approval gate after step execution. |
+| `approval` | Human approval gate after step execution. See [reviewed files and retries](docs/automation/safe-recovery.md). |
+| `progress` | Set `true` to read [sequential V1 or parallel V2 phase events](docs/automation/step-progress.md) from a command or Kubernetes Job. Defaults to off. |
 | `container` | Container context for a local `run:` command. |
+
+### Progress within a step
+
+The [parallel example](examples/step-progress/parallel.yaml) reports two
+independent phases from one command. Each active phase has its own ID.
+The program starts the parallel work. Reporting progress alone never
+starts a process or changes retry scope. For networked execution, see
+[distributed progress](docs/automation/distributed-step-progress.md).
 
 ## `run:` for Local Commands
 

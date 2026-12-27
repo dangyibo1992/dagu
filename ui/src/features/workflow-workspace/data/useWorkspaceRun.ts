@@ -42,8 +42,6 @@ export function useWorkspaceRun(): WorkspaceRunValue {
 
 const RUN_PARAM = 'run';
 const RUN_NAME_PARAM = 'dagRunName';
-// It is about the run of its link: a write of another run drops it.
-const FOCUS_PARAM = 'focus';
 
 interface NodePatch {
   selKey: string;
@@ -170,10 +168,7 @@ export function useSelectedRun({
   // the other keys stay: a legacy link redirects once its run is known.
   const writeRun = useCallback(
     (runId: string | null, replace?: boolean) => {
-      setParams(
-        { [RUN_PARAM]: runId, [FOCUS_PARAM]: null },
-        { replace: !!replace }
-      );
+      setParams({ [RUN_PARAM]: runId }, { replace: !!replace });
     },
     [setParams]
   );
@@ -181,7 +176,7 @@ export function useSelectedRun({
   const pickRun = useCallback(
     (runId: string | null, state?: unknown) => {
       setParams(
-        { [RUN_PARAM]: runId, [RUN_NAME_PARAM]: null, [FOCUS_PARAM]: null },
+        { [RUN_PARAM]: runId, [RUN_NAME_PARAM]: null },
         { replace: true, state }
       );
     },

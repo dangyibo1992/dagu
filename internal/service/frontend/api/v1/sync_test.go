@@ -5,10 +5,11 @@ package api
 
 import (
 	"context"
-	"errors"
+	"encoding/base64"
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,11 +17,15 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
+	"github.com/dagucloud/dagu/v2/internal/project"
+	"github.com/dagucloud/dagu/v2/internal/service/projectaccess"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type mockSyncService struct {
+	discardFn        func(context.Context, string) error
 	publishFn        func(ctx context.Context, itemID string) (*gitsync.SyncResult, error)
 	publishAllFn     func(ctx context.Context, message string, itemIDs []string) (*gitsync.SyncResult, error)
 	getStatusFn      func(context.Context) (*gitsync.OverallStatus, error)
@@ -31,30 +36,7 @@ type mockSyncService struct {
 	deleteAllMissing func(ctx context.Context, message string) ([]string, error)
 	moveFn           func(ctx context.Context, oldID, newID, message string, force bool) error
 	getSyncItemDiff  func(ctx context.Context, itemID string) (*gitsync.SyncItemDiff, error)
-	publishChanges   func(ctx context.Context, changes gitsync.ChangeSet) (*gitsync.ChangeResult, error)
-}
-
-func (m *mockSyncService) Items(context.Context, []gitsync.ItemSelector) ([]gitsync.ItemView, error) {
-	return nil, nil
-}
-
-func (m *mockSyncService) PlanChanges(context.Context, gitsync.ChangeSet) (*gitsync.ChangePlan, error) {
-	return &gitsync.ChangePlan{}, nil
-}
-
-func (m *mockSyncService) PublishChanges(ctx context.Context, changes gitsync.ChangeSet) (*gitsync.ChangeResult, error) {
-	if m.publishChanges != nil {
-		return m.publishChanges(ctx, changes)
-	}
-	return &gitsync.ChangeResult{}, nil
-}
-
-func (m *mockSyncService) DiscardItems(context.Context, []gitsync.ItemRevision, bool) ([]gitsync.PlannedItem, error) {
-	return nil, nil
-}
-
-func (m *mockSyncService) PreviewPull(context.Context) (*gitsync.PullPreview, error) {
-	return &gitsync.PullPreview{}, nil
+	getConfigFn      func(ctx context.Context) (*gitsync.Config, error)
 }
 
 func (m *mockSyncService) Pull(_ context.Context) (*gitsync.SyncResult, error) {
@@ -75,7 +57,12 @@ func (m *mockSyncService) PublishAll(ctx context.Context, message string, itemID
 	return m.publishAllFn(ctx, message, itemIDs)
 }
 
-func (m *mockSyncService) Discard(_ context.Context, _ string) error { return nil }
+func (m *mockSyncService) Discard(ctx context.Context, item string) error {
+	if m.discardFn != nil {
+		return m.discardFn(ctx, item)
+	}
+	return nil
+}
 
 func (m *mockSyncService) Forget(ctx context.Context, itemIDs []string) ([]string, error) {
 	if m.forgetFn != nil {
@@ -137,7 +124,12 @@ func (m *mockSyncService) GetSyncItemDiff(ctx context.Context, itemID string) (*
 	return nil, nil
 }
 
-func (m *mockSyncService) GetConfig(_ context.Context) (*gitsync.Config, error) { return nil, nil }
+func (m *mockSyncService) GetConfig(ctx context.Context) (*gitsync.Config, error) {
+	if m.getConfigFn != nil {
+		return m.getConfigFn(ctx)
+	}
+	return nil, nil
+}
 
 func (m *mockSyncService) UpdateConfig(_ context.Context, update func(*gitsync.Config) error) (*gitsync.Config, []string, error) {
 	cfg := &gitsync.Config{}
@@ -403,6 +395,52 @@ func TestSyncPublishAll_Validation(t *testing.T) {
 		assert.Equal(t, []string{"alpha", "zeta"}, gotIDs)
 	})
 
+	t.Run("missing item IDs with no publishable items", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name    string
+			status  *gitsync.OverallStatus
+			code    int
+			message string
+		}{
+			{
+				name: "status not read",
+				status: &gitsync.OverallStatus{
+					Summary:   gitsync.SummaryError,
+					LastError: ptrOf("cannot read wiki directory"),
+				},
+				code:    http.StatusInternalServerError,
+				message: "cannot read wiki directory",
+			},
+			{
+				name: "status read with a saved error",
+				status: &gitsync.OverallStatus{
+					Summary:   gitsync.SummaryError,
+					LastError: ptrOf("last pull failed"),
+					Items:     map[string]*gitsync.SyncItemState{},
+				},
+				code:    http.StatusBadRequest,
+				message: "No modified or untracked",
+			},
+		} {
+			a := newSyncAPIForTest(&mockSyncService{
+				getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) {
+					return tc.status, nil
+				},
+			})
+
+			_, err := a.SyncPublishAll(context.Background(), apigen.SyncPublishAllRequestObject{
+				Body: &apigen.SyncPublishAllRequest{},
+			})
+
+			var apiErr *Error
+			require.ErrorAs(t, err, &apiErr, tc.name)
+			assert.Equal(t, tc.code, apiErr.HTTPStatus, tc.name)
+			assert.Contains(t, apiErr.Message, tc.message, tc.name)
+		}
+	})
+
 	t.Run("maps validation error from service to 400", func(t *testing.T) {
 		t.Parallel()
 
@@ -426,27 +464,6 @@ func TestSyncPublishAll_Validation(t *testing.T) {
 		require.ErrorAs(t, err, &apiErr)
 		assert.Equal(t, http.StatusBadRequest, apiErr.HTTPStatus)
 		assert.Contains(t, apiErr.Message, "not tracked")
-	})
-
-	// A namespace's git sync that is off answers with its own message, and is
-	// also gitsync.ErrNotEnabled.
-	t.Run("keeps a namespace's answer for its git sync being off", func(t *testing.T) {
-		t.Parallel()
-
-		off := &Error{Code: apigen.ErrorCodeInternalError, Message: "git sync is off for namespace ops", HTTPStatus: http.StatusServiceUnavailable}
-		a := newSyncAPIForTest(&mockSyncService{
-			publishAllFn: func(_ context.Context, _ string, _ []string) (*gitsync.SyncResult, error) {
-				return nil, errors.Join(off, gitsync.ErrNotEnabled)
-			},
-		})
-
-		_, err := a.SyncPublishAll(context.Background(), apigen.SyncPublishAllRequestObject{
-			Body: &apigen.SyncPublishAllRequest{ItemIds: ptrOf([]string{"etl"})},
-		})
-
-		var apiErr *Error
-		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, off, apiErr)
 	})
 
 	t.Run("maps invalid DAG ID error from service to 400", func(t *testing.T) {
@@ -1160,7 +1177,7 @@ func TestSyncConfigUpdateWarnings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, resp.(apigen.UpdateSyncConfig200JSONResponse).Warnings)
 
-	const warning = "the settings are saved, but these files that git_sync synced to the default namespace could not be removed: ops/etl.yaml (permission denied); delete them, or retry: the next git_sync pull removes them"
+	const warning = "the settings are saved, but these files that git_sync synced to the default project could not be removed: ops/etl.yaml (permission denied); delete them, or retry: the next git_sync pull removes them"
 	svc.warnings = []string{warning}
 	resp, err = a.UpdateSyncConfig(t.Context(), update)
 	require.NoError(t, err)
@@ -1235,13 +1252,60 @@ func TestSyncConfigHidesURLCredentials(t *testing.T) {
 	assert.Equal(t, "https://github.com/acme/ops.git", svc.cfg.Repository)
 }
 
+// A status error never exposes credentials from the repository URL, the
+// service's settings, or an authorization header.
+func TestSyncStatusHidesErrorCredentials(t *testing.T) {
+	t.Parallel()
+	const repo = "https://ci:s3cret@github.com/acme/dags.git"
+	const token = "tok-raw-123"
+	svc := &configSyncService{cfg: gitsync.Config{
+		Enabled:    true,
+		Repository: repo,
+		Branch:     "main",
+		Auth:       gitsync.AuthConfig{Type: gitsync.AuthTypeToken, Token: token},
+	}}
+	lastError := "pull failed: " + repo + ": token " + token +
+		"; Authorization: Bearer bearer-raw; ghp_abcdefghijklmnopqrst"
+	svc.getStatusFn = func(context.Context) (*gitsync.OverallStatus, error) {
+		return &gitsync.OverallStatus{
+			Enabled:    true,
+			Repository: repo,
+			Branch:     "main",
+			Summary:    gitsync.SummaryError,
+			LastError:  &lastError,
+		}, nil
+	}
+	a := newSyncAPIForTest(svc)
+
+	got, err := a.GetSyncStatus(t.Context(), apigen.GetSyncStatusRequestObject{})
+	require.NoError(t, err)
+	status := got.(apigen.GetSyncStatus200JSONResponse)
+	assert.Equal(t, "https://github.com/acme/dags.git", *status.Repository)
+	require.NotNil(t, status.LastError)
+	for _, secret := range []string{"ci:s3cret", token, "bearer-raw", "ghp_abcdefghijklmnopqrst"} {
+		assert.NotContains(t, *status.LastError, secret)
+	}
+	assert.Contains(t, *status.LastError, "REDACTED")
+}
+
 // A write refused while a changed sync path waits for its pull answers 409,
 // which a client retries, with the service's text.
 func TestSyncWritesWaitForPathPull(t *testing.T) {
 	t.Parallel()
 	pending := fmt.Errorf("the sync path changed to %q and a pull of it is running; retry once it finishes: %w",
 		"ops", gitsync.ErrPathPullPending)
+	checkSyncWriteConflict(t, pending)
+}
+
+func TestSyncWritesRequireCurrentBaseline(t *testing.T) {
+	t.Parallel()
+	checkSyncWriteConflict(t, fmt.Errorf("pull again: %w", gitsync.ErrConflict))
+}
+
+func checkSyncWriteConflict(t *testing.T, pending error) {
+	t.Helper()
 	a := newSyncAPIForTest(&mockSyncService{
+		discardFn: func(context.Context, string) error { return pending },
 		publishFn: func(context.Context, string) (*gitsync.SyncResult, error) { return nil, pending },
 		publishAllFn: func(context.Context, string, []string) (*gitsync.SyncResult, error) {
 			return nil, pending
@@ -1279,4 +1343,357 @@ func TestSyncWritesWaitForPathPull(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, apigen.MoveSyncItem409JSONResponse{ItemId: "etl", Message: pending.Error()}, moved)
+	discarded, err := a.DiscardSyncItemChanges(ctx, apigen.DiscardSyncItemChangesRequestObject{ItemId: "etl"})
+	require.NoError(t, err)
+	assert.Equal(t, apigen.DiscardSyncItemChanges409JSONResponse{Code: apigen.ErrorCodeConflict, Message: pending.Error()}, discarded)
+}
+
+// A stale remote must only be disclosed to a caller allowed to publish
+// in that project, even when the same caller writes in another project.
+func TestSyncPublishChecksProjectBeforeConflict(t *testing.T) {
+	t.Parallel()
+	registry := projectregistry.New(t.TempDir())
+	_, err := registry.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	alpha, err := registry.Create(t.Context(), project.CreateInput{Name: "alpha"})
+	require.NoError(t, err)
+	beta, err := registry.Create(t.Context(), project.CreateInput{Name: "beta"})
+	require.NoError(t, err)
+	ctx := auth.WithUser(t.Context(), &auth.User{
+		WorkspaceAccess: &auth.WorkspaceAccess{},
+		ProjectGrants: []auth.ProjectGrant{
+			{ProjectID: alpha.ID, Role: auth.RoleDeveloper},
+			{ProjectID: beta.ID, Role: auth.RoleViewer},
+		},
+	})
+	var called []string
+	a := newSyncAPIForTest(&mockSyncService{
+		publishFn: func(ctx context.Context, itemID string) (*gitsync.SyncResult, error) {
+			access, _ := projectScopeFrom(ctx)
+			called = append(called, access.Project.Name)
+			return nil, &gitsync.ConflictError{DAGID: itemID, RemoteCommit: "abcd1234"}
+		},
+	})
+	a.authService = syncAuthService{}
+	a.projectRequests = projectaccess.New(registry)
+	req := apigen.PublishSyncItemRequestObject{ItemId: "etl"}
+	reader, err := a.projectAccessFor(ctx, beta.Name)
+	require.NoError(t, err)
+	_, err = a.PublishSyncItem(withProjectScope(ctx, reader), req)
+	require.ErrorIs(t, err, errInsufficientPermissions)
+	assert.Empty(t, called)
+
+	writer, err := a.projectAccessFor(ctx, alpha.Name)
+	require.NoError(t, err)
+	resp, err := a.PublishSyncItem(withProjectScope(ctx, writer), req)
+	require.NoError(t, err)
+	assert.Equal(t, []string{alpha.Name}, called)
+	conflict, ok := resp.(apigen.PublishSyncItem409JSONResponse)
+	require.True(t, ok)
+	assert.Equal(t, ptrOf("abcd1234"), conflict.RemoteCommit)
+}
+
+func TestSyncErrorRedactsEmptyPassword(t *testing.T) {
+	t.Parallel()
+	const token = "url-key"
+	basic := base64.StdEncoding.EncodeToString([]byte(token + ":"))
+	cfg := &gitsync.Config{Repository: "https://" + token + ":@example.com/repo"}
+	message := "failed to use " + token + " or " + basic
+	want := "failed to use REDACTED or REDACTED"
+	assert.Equal(t, want, RedactSyncText(message, cfg))
+	a := newSyncAPIForTest(&mockSyncService{
+		getConfigFn: func(context.Context) (*gitsync.Config, error) { return cfg, nil },
+		getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) {
+			return &gitsync.OverallStatus{Enabled: true, LastError: &message}, nil
+		},
+	})
+	_, err := a.SyncPublishAll(t.Context(), apigen.SyncPublishAllRequestObject{Body: &apigen.SyncPublishAllRequest{}})
+	var apiErr *Error
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.HTTPStatus)
+	assert.Equal(t, want, apiErr.Message)
+}
+
+// syncRepositoriesAPI builds the root API that serves SyncRepositories while
+// projects are on, with the default project and two more in a registry and
+// each project's Git sync served by its own API and mock service. statusOf
+// tells what the sync of a project reports, and breakOf makes one fail.
+func syncRepositoriesAPI(
+	t *testing.T,
+	registry *projectregistry.Registry,
+	statusOf func(project string) *gitsync.OverallStatus,
+	breakOf func(project string) error,
+) *API {
+	t.Helper()
+
+	root := newSyncAPIForTest(&mockSyncService{
+		getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) {
+			return statusOf(project.DefaultName), nil
+		},
+		getConfigFn: func(context.Context) (*gitsync.Config, error) {
+			return &gitsync.Config{Path: project.DefaultName}, nil
+		},
+	})
+	root.config.ProjectsEnabled = true
+	root.authService = syncAuthService{}
+	root.projectRequests = projectaccess.New(registry)
+	root.projectAPIs = func(p project.Project) (*API, bool) {
+		target := root
+		if !strings.EqualFold(p.Name, project.DefaultName) {
+			target = newSyncAPIForTest(&mockSyncService{
+				getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) {
+					if err := breakOf(p.Name); err != nil {
+						return nil, err
+					}
+					return statusOf(p.Name), nil
+				},
+				getConfigFn: func(context.Context) (*gitsync.Config, error) {
+					return &gitsync.Config{Path: p.Name}, nil
+				},
+			})
+		}
+		return target, true
+	}
+	return root
+}
+
+// SyncRepositories lists the Git sync of every project the caller has a role
+// in, sorted by project name, and refuses a caller with no role in any.
+func TestSyncRepositoriesAuthorization(t *testing.T) {
+	t.Parallel()
+
+	registry := projectregistry.New(t.TempDir())
+	_, err := registry.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	alpha, err := registry.Create(t.Context(), project.CreateInput{Name: "alpha"})
+	require.NoError(t, err)
+	_, err = registry.Create(t.Context(), project.CreateInput{Name: "beta"})
+	require.NoError(t, err)
+
+	statusOf := func(p string) *gitsync.OverallStatus {
+		return &gitsync.OverallStatus{
+			Enabled:    true,
+			Repository: "https://git.example.com/" + p + ".git",
+			Branch:     "main",
+			Summary:    gitsync.SummarySynced,
+		}
+	}
+	allWorkspaces := auth.AllWorkspaceAccess()
+	tests := []struct {
+		name    string
+		user    *auth.User
+		want    []string
+		wantErr error
+	}{
+		{
+			name: "admin",
+			user: &auth.User{Role: auth.RoleAdmin, WorkspaceAccess: allWorkspaces},
+			want: []string{"alpha", "beta", "default"},
+		},
+		{
+			name: "server-wide viewer",
+			user: &auth.User{Role: auth.RoleViewer, WorkspaceAccess: allWorkspaces},
+			want: []string{"alpha", "beta", "default"},
+		},
+		{
+			name: "grant on one project",
+			user: &auth.User{
+				WorkspaceAccess: &auth.WorkspaceAccess{},
+				ProjectGrants:   []auth.ProjectGrant{{ProjectID: alpha.ID, Role: auth.RoleViewer}},
+			},
+			want: []string{"alpha"},
+		},
+		{
+			name: "no role in any project",
+			user: &auth.User{WorkspaceAccess: &auth.WorkspaceAccess{}},
+			want: []string{},
+		},
+		{name: "unauthenticated", wantErr: errAuthRequired},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := syncRepositoriesAPI(t, registry, statusOf, func(string) error { return nil })
+			ctx := t.Context()
+			if test.user != nil {
+				ctx = auth.WithUser(ctx, test.user)
+			}
+			resp, err := a.SyncRepositories(ctx, apigen.SyncRepositoriesRequestObject{})
+			if test.wantErr != nil {
+				require.ErrorIs(t, err, test.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			list, ok := resp.(apigen.SyncRepositories200JSONResponse)
+			require.True(t, ok)
+			names := make([]string, 0, len(list.Repositories))
+			for _, entry := range list.Repositories {
+				names = append(names, entry.Project)
+			}
+			assert.Equal(t, test.want, names)
+		})
+	}
+}
+
+// A caller with a role in one project reads that project's entry alone, and
+// each entry carries its project's own repository, branch, display name, and
+// folder, without its credentials.
+func TestSyncRepositoryEntry(t *testing.T) {
+	t.Parallel()
+
+	registry := projectregistry.New(t.TempDir())
+	_, err := registry.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	alpha, err := registry.Create(t.Context(), project.CreateInput{Name: "alpha", DisplayName: "Alpha"})
+	require.NoError(t, err)
+	statusOf := func(p string) *gitsync.OverallStatus {
+		lastError := "pull failed: push declined"
+		lastSync := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+		return &gitsync.OverallStatus{
+			Enabled:        true,
+			Repository:     "https://user:secret@git.example.com/" + p + ".git",
+			Branch:         "main",
+			Summary:        gitsync.SummaryError,
+			LastSyncAt:     &lastSync,
+			LastSyncStatus: "error",
+			LastError:      &lastError,
+		}
+	}
+	a := syncRepositoriesAPI(t, registry, statusOf, func(string) error { return nil })
+	ctx := auth.WithUser(t.Context(), &auth.User{
+		WorkspaceAccess: &auth.WorkspaceAccess{},
+		ProjectGrants:   []auth.ProjectGrant{{ProjectID: alpha.ID, Role: auth.RoleViewer}},
+	})
+	resp, err := a.SyncRepositories(ctx, apigen.SyncRepositoriesRequestObject{})
+	require.NoError(t, err)
+	list, ok := resp.(apigen.SyncRepositories200JSONResponse)
+	require.True(t, ok)
+	require.Len(t, list.Repositories, 1)
+	entry := list.Repositories[0]
+
+	assert.Equal(t, "alpha", entry.Project)
+	assert.Equal(t, ptrOf("Alpha"), entry.DisplayName)
+	assert.Equal(t, ptrOf("https://git.example.com/alpha.git"), entry.Repository)
+	assert.Equal(t, ptrOf("main"), entry.Branch)
+	assert.True(t, entry.Enabled)
+	assert.Equal(t, apigen.SyncSummaryError, entry.Summary)
+	assert.NotNil(t, entry.LastSyncAt)
+	assert.NotNil(t, entry.LastError)
+	assert.Equal(t, ptrOf("pull failed: push declined"), entry.LastError)
+	assert.Equal(t, ptrOf("alpha"), entry.Path)
+}
+
+// A repository's error text never exposes credentials from the repository
+// URL, an HTTP authorization header, a key-value secret, or a token prefix.
+func TestSyncRepositoryEntryRedactsCredentials(t *testing.T) {
+	t.Parallel()
+
+	registry := projectregistry.New(t.TempDir())
+	_, err := registry.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	alpha, err := registry.Create(t.Context(), project.CreateInput{Name: "alpha"})
+	require.NoError(t, err)
+	statusOf := func(string) *gitsync.OverallStatus {
+		lastError := "pull failed for https://user:secret@git.example.com/alpha.git: " +
+			"Basic dXNlcjpzZWNyZXQ=; password=hunter2; token=tok-raw; ghp_abcdefghijklmnopqrst"
+		return &gitsync.OverallStatus{
+			Enabled:    true,
+			Repository: "https://user:secret@git.example.com/alpha.git",
+			Branch:     "main",
+			Summary:    gitsync.SummaryError,
+			LastError:  &lastError,
+		}
+	}
+	a := syncRepositoriesAPI(t, registry, statusOf, func(string) error { return nil })
+	ctx := auth.WithUser(t.Context(), &auth.User{
+		WorkspaceAccess: &auth.WorkspaceAccess{},
+		ProjectGrants:   []auth.ProjectGrant{{ProjectID: alpha.ID, Role: auth.RoleViewer}},
+	})
+	resp, err := a.SyncRepositories(ctx, apigen.SyncRepositoriesRequestObject{})
+	require.NoError(t, err)
+	list := resp.(apigen.SyncRepositories200JSONResponse)
+	require.Len(t, list.Repositories, 1)
+	entry := list.Repositories[0]
+
+	assert.Equal(t, ptrOf("https://git.example.com/alpha.git"), entry.Repository)
+	require.NotNil(t, entry.LastError)
+	for _, secret := range []string{"user:secret", "dXNlcjpzZWNyZXQ=", "hunter2", "tok-raw", "ghp_abcdefghijklmnopqrst"} {
+		assert.NotContains(t, *entry.LastError, secret)
+	}
+	assert.Contains(t, *entry.LastError, "https://REDACTED@git.example.com/alpha.git")
+}
+
+// A project whose Git sync cannot be read leaves out only its own entry,
+// and the list still serves the rest.
+func TestSyncRepositoriesSkipsUnreadableProject(t *testing.T) {
+	t.Parallel()
+
+	registry := projectregistry.New(t.TempDir())
+	_, err := registry.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	_, err = registry.Create(t.Context(), project.CreateInput{Name: "alpha"})
+	require.NoError(t, err)
+	_, err = registry.Create(t.Context(), project.CreateInput{Name: "beta"})
+	require.NoError(t, err)
+
+	statusOf := func(p string) *gitsync.OverallStatus {
+		return &gitsync.OverallStatus{
+			Enabled:    true,
+			Repository: "https://git.example.com/" + p + ".git",
+			Branch:     "main",
+			Summary:    gitsync.SummarySynced,
+		}
+	}
+	a := syncRepositoriesAPI(t, registry, statusOf, func(p string) error {
+		if p == "beta" {
+			return fmt.Errorf("beta: stores are closed")
+		}
+		return nil
+	})
+	admin := auth.WithUser(t.Context(), &auth.User{Role: auth.RoleAdmin, WorkspaceAccess: auth.AllWorkspaceAccess()})
+	resp, err := a.SyncRepositories(admin, apigen.SyncRepositoriesRequestObject{})
+	require.NoError(t, err)
+	list, ok := resp.(apigen.SyncRepositories200JSONResponse)
+	require.True(t, ok)
+	names := make([]string, 0, len(list.Repositories))
+	for _, entry := range list.Repositories {
+		names = append(names, entry.Project)
+	}
+	assert.Equal(t, []string{"alpha", "default"}, names)
+}
+
+// While projects are off, the list holds the default Git sync alone, to
+// whoever may read Git sync of the whole workspace.
+func TestSyncRepositoriesWithoutProjects(t *testing.T) {
+	t.Parallel()
+
+	status := &gitsync.OverallStatus{Enabled: true, Repository: "https://git.example.com/ops.git", Branch: "main", Summary: gitsync.SummarySynced}
+	a := newSyncAPIForTest(&mockSyncService{
+		getStatusFn: func(context.Context) (*gitsync.OverallStatus, error) { return status, nil },
+		getConfigFn: func(context.Context) (*gitsync.Config, error) {
+			return &gitsync.Config{Enabled: true, Repository: "https://git.example.com/ops.git", Path: "dags"}, nil
+		},
+	})
+
+	resp, err := a.SyncRepositories(t.Context(), apigen.SyncRepositoriesRequestObject{})
+	require.NoError(t, err)
+	list, ok := resp.(apigen.SyncRepositories200JSONResponse)
+	require.True(t, ok)
+	require.Len(t, list.Repositories, 1)
+	entry := list.Repositories[0]
+	assert.Equal(t, project.DefaultName, entry.Project)
+	assert.True(t, entry.Enabled)
+	assert.Equal(t, ptrOf("https://git.example.com/ops.git"), entry.Repository)
+	assert.Equal(t, ptrOf("dags"), entry.Path)
+
+	// Roles apply to a request with a user: a caller that may not read Git
+	// sync of every workspace reads no entry.
+	a.authService = syncAuthService{}
+	_, err = a.SyncRepositories(t.Context(), apigen.SyncRepositoriesRequestObject{})
+	require.ErrorIs(t, err, errAuthRequired)
+	limited := auth.WithUser(t.Context(), &auth.User{WorkspaceAccess: &auth.WorkspaceAccess{}})
+	_, err = a.SyncRepositories(limited, apigen.SyncRepositoriesRequestObject{})
+	require.ErrorIs(t, err, errInsufficientPermissions)
 }

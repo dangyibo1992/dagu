@@ -25,6 +25,9 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 	if request.StepID == "" {
 		return Result{}, errorf(ErrorInvalid, "human task step ID must not be empty")
 	}
+	if request.ExpectedIteration != nil && *request.ExpectedIteration < 0 {
+		return Result{}, errorf(ErrorInvalid, "expected push-back iteration must not be negative")
+	}
 
 	target, err := s.loadTarget(ctx, request.DAGName, request.DAGRunID, request.StepID)
 	if err != nil {
@@ -32,6 +35,12 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 	}
 	node, err := findNodeByID(target.status.Nodes, request.StepID)
 	if err != nil {
+		return Result{}, err
+	}
+	// Callers without an iteration can decide the current review. Even for
+	// them a concurrent push-back must not move the decision to another one.
+	iteration := node.ApprovalIteration
+	if err := checkExpectedIteration(request.StepID, request.ExpectedIteration, iteration); err != nil {
 		return Result{}, err
 	}
 	completion, outputsValue, err := prepareCompletion(target.dag, node, request.Input)
@@ -63,8 +72,14 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 		target.status.AttemptID,
 		ir.Waiting,
 		func(latest *ir.DAGRunStatus) error {
+			if err := s.checkReview(target, latest); err != nil {
+				return err
+			}
 			latestNode, err := findNodeByID(latest.Nodes, request.StepID)
 			if err != nil {
+				return err
+			}
+			if err := checkExpectedIteration(request.StepID, &iteration, latestNode.ApprovalIteration); err != nil {
 				return err
 			}
 			if nodeCompleted(latestNode) {
@@ -103,7 +118,7 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 		return Result{}, classifyMutationError("failed to complete human task", err)
 	}
 	if !swapped {
-		return s.resolveCompletionConflict(ctx, target, updated, completion.Canonical)
+		return s.resolveCompletionConflict(ctx, target, updated, completion.Canonical, iteration)
 	}
 
 	result := resultFor(updated, request.StepID, false)
@@ -111,6 +126,9 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 }
 
 func (s *Service) queueCompletedTaskResume(ctx context.Context, target *target) (Result, error) {
+	if err := s.checkReview(target, target.status); err != nil {
+		return Result{}, err
+	}
 	result := resultFor(target.status, target.stepID, true)
 	return s.enqueueResume(ctx, target, result)
 }
@@ -120,10 +138,11 @@ func (s *Service) resolveCompletionConflict(
 	target *target,
 	updated *ir.DAGRunStatus,
 	canonical json.RawMessage,
+	iteration int,
 ) (Result, error) {
-	if updated != nil {
+	if updated != nil && updated.AttemptID == target.status.AttemptID {
 		latestNode, err := findNodeByID(updated.Nodes, target.stepID)
-		if err == nil && nodeCompleted(latestNode) {
+		if err == nil && latestNode.ApprovalIteration == iteration && nodeCompleted(latestNode) {
 			if !bytes.Equal(latestNode.HumanTaskInput, canonical) {
 				return Result{}, errorf(ErrorConflict, "human task step %q was already completed with different input", target.stepID)
 			}

@@ -26,7 +26,7 @@ import (
 )
 
 // Spec 091, "The contract": a step on a worker gets every file of each skill
-// that it names, as the skills directory of the run's namespace holds it now.
+// that it names, as the skills directory of the run's project holds it now.
 // The coordinator serves a skill only while the attempt runs, to a step of
 // the attempt's DAG or of a local DAG of its file that names it, after the
 // identity checks of the model relay, and runs them again while it sends.
@@ -73,19 +73,17 @@ type skillTransfer struct {
 }
 
 // FetchSkillFiles sends every file of a skill that a step of the caller's
-// attempt names, as the skills directory of the run's namespace holds it now.
+// attempt names, as the skills directory of the run's project holds it now.
 // When the skill has a version that the caller holds, it sends no file and
 // names that version.
 func (h *Handler) FetchSkillFiles(req *coordinatorv1.FetchSkillFilesRequest, stream coordinatorv1.CoordinatorService_FetchSkillFilesServer) error {
 	ctx, cancel := context.WithTimeout(stream.Context(), skillTransferTimeout)
 	defer cancel()
 	t, release, err := h.authorizeSkillFiles(ctx, req)
-	if release != nil {
-		defer release()
-	}
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer func() { _ = t.store.Close() }()
 	if t.skill == nil {
 		// The answer tells which version is live, so it comes after a check
@@ -133,10 +131,10 @@ func (h *Handler) FetchSkillFiles(req *coordinatorv1.FetchSkillFilesRequest, str
 
 // authorizeSkillFiles runs the identity checks 1 to 3 of the model relay
 // for the caller, checks that a step of the attempt's DAG names the skill,
-// reads the skill from the skills directory of the run's namespace, and
+// reads the skill from the skills directory of the run's project, and
 // counts the transfer of its version against the budget of the attempt. A
-// refusal is a gRPC error. The caller calls the returned func, when not nil,
-// once the transfer ends.
+// refusal is a gRPC error. The caller calls the returned func once the
+// transfer ends.
 func (h *Handler) authorizeSkillFiles(ctx context.Context, req *coordinatorv1.FetchSkillFilesRequest) (*skillTransfer, func(), error) {
 	if req.GetStepName() == "" || req.GetSkillName() == "" {
 		return nil, nil, status.Error(codes.InvalidArgument, "step_name and skill_name are required")
@@ -154,11 +152,11 @@ func (h *Handler) authorizeSkillFiles(ctx context.Context, req *coordinatorv1.Fe
 	if err != nil {
 		return nil, nil, err
 	}
-	if ctx, err = h.inNamespace(ctx, lease.Namespace); err != nil {
+	if ctx, err = h.inProject(ctx, lease.Project); err != nil {
 		return nil, nil, err
 	}
 	if h.stores(ctx).SkillsDir == "" {
-		return nil, nil, status.Error(codes.FailedPrecondition, "the coordinator has no skills directory for the run's namespace")
+		return nil, nil, status.Error(codes.FailedPrecondition, "the coordinator has no skills directory for the run's project")
 	}
 	// The count of open transfers comes before the reads of the attempt and
 	// of the skill, which a refused transfer does not need.
@@ -170,8 +168,17 @@ func (h *Handler) authorizeSkillFiles(ctx context.Context, req *coordinatorv1.Fe
 	if err != nil {
 		return nil, nil, err
 	}
-	t, err := h.authorizeSkill(ctx, id, lease, req.GetSkillName(), held)
-	return t, release, err
+	// Hand the slot to the caller only if every authorization check succeeds.
+	var t *skillTransfer
+	defer func() {
+		if t == nil || err != nil {
+			release()
+		}
+	}()
+	if t, err = h.authorizeSkill(ctx, id, lease, req.GetSkillName(), held); err != nil {
+		return nil, nil, err
+	}
+	return t, release, nil
 }
 
 // authorizeSkill runs the checks of authorizeSkillFiles that read the
@@ -201,12 +208,12 @@ func (h *Handler) authorizeSkill(ctx context.Context, id relayIdentity, lease *d
 		}
 	}
 	// The skill comes from the DAG that the coordinator holds: a request gets
-	// no other skill of the namespace.
+	// no other skill of the project.
 	if !spec.StepNamesSkill(stepDAG, id.stepName, name) {
 		return nil, status.Errorf(codes.PermissionDenied, "%s: the step %q of the DAG %q does not name the skill %q",
 			skillFilesDenied, id.stepName, stepDAG.Name, name)
 	}
-	store, err := namespaceSkills(h.stores(ctx).SkillsDir, name)
+	store, err := projectSkills(h.stores(ctx).SkillsDir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -295,18 +302,18 @@ func heldVersions(raw []byte) ([]string, error) {
 	return held, nil
 }
 
-// namespaceSkills opens the skills directory dir of the run's namespace. Every
+// projectSkills opens the skills directory dir of the run's project. Every
 // read of a skill stays inside it, and a dir that is a link is refused, so
-// a namespace never reads the skills of another.
-func namespaceSkills(dir, name string) (*skill.RootStore, error) {
+// a project never reads the skills of another.
+func projectSkills(dir, name string) (*skill.RootStore, error) {
 	store, err := skill.OpenRootStore(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, status.Errorf(codes.FailedPrecondition, "skill %q no longer exists in the skills directory", name)
 	case errors.Is(err, skill.ErrLinkedDir):
-		return nil, status.Errorf(codes.FailedPrecondition, "skill %q: the skills directory of the run's namespace is a symbolic link", name)
+		return nil, status.Errorf(codes.FailedPrecondition, "skill %q: the skills directory of the run's project is a symbolic link", name)
 	case err != nil:
-		return nil, status.Errorf(codes.FailedPrecondition, "skill %q: the skills directory of the run's namespace cannot be read", name)
+		return nil, status.Errorf(codes.FailedPrecondition, "skill %q: the skills directory of the run's project cannot be read", name)
 	}
 	return store, nil
 }

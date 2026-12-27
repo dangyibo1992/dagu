@@ -745,6 +745,7 @@ func TestNormalizeRelativePathRejectsRootAndDrive(t *testing.T) {
 		`\\server\share\dag.yaml`,
 		`C:\dag.yaml`,
 		`C:dag.yaml`,
+		`C:/../dag.yaml`,
 		`d:/sub/dag.yaml`,
 		`./C:dag.yaml`,
 	} {
@@ -779,6 +780,8 @@ func TestExtractRejectsInvalidDAGPath(t *testing.T) {
 		wantErr string
 	}{
 		{name: "empty", dagPath: "", wantErr: "path is required"},
+		{name: "drive", dagPath: "C:/dag.yaml", wantErr: "path must be relative"},
+		{name: "absolute", dagPath: "/dag.yaml", wantErr: "path must be relative"},
 		{name: "traversal", dagPath: "../outside.yaml", wantErr: "path escapes workspace bundle"},
 		{name: "directory", dagPath: "subdir", wantErr: "must be a regular file"},
 	} {
@@ -788,12 +791,38 @@ func TestExtractRejectsInvalidDAGPath(t *testing.T) {
 			badDesc := *desc
 			badDesc.DAGPath = tc.dagPath
 			dest := filepath.Join(parent, "dest-"+tc.name)
+			require.NoError(t, os.Mkdir(dest, 0o750))
+			existing := filepath.Join(dest, "existing.yaml")
+			require.NoError(t, os.WriteFile(existing, []byte("keep"), 0o600))
 			err := Extract(data, dest, badDesc, DefaultLimits())
 			require.ErrorContains(t, err, tc.wantErr)
-			_, statErr := os.Stat(dest)
-			assert.True(t, os.IsNotExist(statErr), "failed extract must not install destination")
+			contents, err := os.ReadFile(existing)
+			require.NoError(t, err)
+			assert.Equal(t, "keep", string(contents))
 		})
 	}
+}
+
+func TestExtractDAGSize(t *testing.T) {
+	t.Parallel()
+	src, dest := t.TempDir(), t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(src, "data"), []byte("ab"), 0o600))
+	opts := PackOptions{DAGPath: "workflow/run.yaml", DAGData: []byte("steps: []\n")}
+	opts.Limits.MaxUncompressedSize = 12
+	desc, data, err := PackDirectory(src, opts)
+	require.NoError(t, err)
+	desc.DAGPath = `workflow\run.yaml`
+	require.NoError(t, Extract(data, dest, *desc, opts.Limits))
+	wrongSize := *desc
+	wrongSize.Size++
+	require.ErrorContains(t, Extract(data, dest, wrongSize, opts.Limits), "size mismatch")
+	opts.Limits.MaxUncompressedSize--
+	_, _, err = PackDirectory(src, opts)
+	require.ErrorContains(t, err, "exceeds uncompressed size limit")
+	require.ErrorContains(t, Extract(data, dest, *desc, opts.Limits), "exceeds uncompressed size limit")
+	contents, err := os.ReadFile(filepath.Join(dest, "workflow", "run.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, opts.DAGData, contents)
 }
 
 func TestExtractRejectsUncompressedSizeOverflow(t *testing.T) {
@@ -835,4 +864,20 @@ func TestExtractRejectsUncompressedSizeOverflow(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "out")
 	err = Extract(archive, dest, desc, Limits{MaxUncompressedSize: 1024})
 	require.ErrorContains(t, err, "exceeds uncompressed size limit")
+}
+
+func TestExtractRejectsDAGLinks(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []byte{tar.TypeSymlink, tar.TypeLink} {
+		var data bytes.Buffer
+		gz := gzip.NewWriter(&data)
+		tw := tar.NewWriter(gz)
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: "dag.yaml", Typeflag: kind, Linkname: "../other.yaml"}))
+		require.NoError(t, tw.Close())
+		require.NoError(t, gz.Close())
+		desc := Descriptor{Digest: Digest(data.Bytes()), DAGPath: "dag.yaml"}
+		dest := filepath.Join(t.TempDir(), "workspace")
+		require.ErrorContains(t, Extract(data.Bytes(), dest, desc, Limits{}), "unsupported entry")
+		require.NoDirExists(t, dest)
+	}
 }

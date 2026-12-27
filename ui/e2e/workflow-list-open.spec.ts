@@ -11,6 +11,65 @@ import {
   writeLocalDAG,
 } from './helpers/e2e';
 
+test('remembers personal workflow shortcuts, density and visible columns', async ({
+  page,
+  request,
+}) => {
+  const { auth } = await loadStack();
+  const token = await loginViaAPI(
+    request,
+    auth.adminUsername,
+    auth.adminPassword
+  );
+  const name = uniqueName('personal-list');
+  const file = await writeLocalDAG(
+    name,
+    'steps:\n  - name: hello\n    run: echo hello'
+  );
+  await waitForDAGAvailable(request, token, file);
+  await signInAsAdmin(page, { defaultScope: true });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/dags/');
+  const filter = page.getByPlaceholder('Filter by workflow name...');
+  await filter.fill(name);
+  const row = page.getByRole('row').filter({ hasText: name });
+  await row.hover();
+  await row.getByRole('button', { name: `Add ${name} to favorites` }).click();
+  const display = page.getByRole('button', { name: 'Display options' });
+  await display.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Schedule' }).click();
+  await page.getByRole('menuitemradio', { name: 'Compact' }).click();
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
+  await expect(
+    page.getByRole('columnheader', { name: 'Schedule' })
+  ).toHaveCount(0);
+  await expect(
+    row.getByRole('button', { name: `Remove ${name} from favorites` })
+  ).toHaveAttribute('aria-pressed', 'true');
+  await display.click();
+  await page.getByRole('menuitem', { name: 'Show all columns' }).click();
+  await expect(
+    page.getByRole('columnheader', { name: 'Schedule' })
+  ).toBeVisible();
+  const shortcuts = page.getByRole('button', {
+    name: 'Favorites and recently opened',
+  });
+  await shortcuts.click();
+  const link = page.getByRole('menuitem', { name, exact: true });
+  await link.click();
+  const overlay = page.getByRole('dialog', { name: 'Workflow' });
+  await expect(overlay).toBeVisible();
+  await overlay.press('Escape');
+  await expect(overlay).toHaveCount(0);
+  await shortcuts.click();
+  await expect(link).toHaveCount(2);
+  await page.getByRole('menuitem', { name: 'Clear recently opened' }).click();
+  await shortcuts.click();
+  await expect(link).toHaveCount(1);
+});
+
 // A row of the Workflows list opens the workflow page over the list, at the
 // page's own URL; Open workflow keeps it as the page. Ctrl or Cmd opens the
 // page in a new tab, and on a narrow window a row opens the page at once.

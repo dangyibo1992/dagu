@@ -29,7 +29,7 @@ import (
 )
 
 // DAGStatePath is a file or directory that holds state of one DAG in the
-// stores of one namespace, and the path where the stores of another namespace
+// stores of one project, and the path where the stores of another project
 // keep it.
 type DAGStatePath struct {
 	From string
@@ -67,10 +67,10 @@ var legacyArtifactDirPattern = regexp.MustCompile(`^[0-9]{4}$`)
 // DAG name of keys keys in the stores on from, paired with where the stores
 // on to keep it: its runs, ephemeral runs, run work directories, logs,
 // artifacts, queue, the DAG state it keeps for itself and for its sub-DAG
-// runs, and slot index. Both are a namespace's paths while namespaces are on.
+// runs, and slot index. Both are a project's paths while projects are on.
 // A path that does not exist is left out. DAGFileStatePaths returns the
 // state that a DAG's file name keys.
-func DAGStatePaths(from, to config.NamespacePaths, keys DAGStateKeys) ([]DAGStatePath, error) {
+func DAGStatePaths(from, to config.ProjectPaths, keys DAGStateKeys) ([]DAGStatePath, error) {
 	name := keys.Name
 	roots := stateRoots(from, to)
 	var entries []rootEntry
@@ -95,7 +95,7 @@ func DAGStatePaths(from, to config.NamespacePaths, keys DAGStateKeys) ([]DAGStat
 	}
 	// The DAG state of the dag and root_dag scopes is kept by DAG name.
 	for _, scope := range []dagrun.StateScope{dagrun.StateScopeDAG, dagrun.StateScopeRootDAG} {
-		prefix := strings.TrimSuffix(store.DAGStateStoreIDPrefix(scope, name), "/")
+		prefix := strings.TrimSuffix(store.DAGStateNamespaceIDPrefix(scope, name), "/")
 		entries = append(entries, rootEntry{&roots.dagState, recordDirPath(strings.Split(prefix, "/")...)})
 	}
 
@@ -123,12 +123,12 @@ func DAGStatePaths(from, to config.NamespacePaths, keys DAGStateKeys) ([]DAGStat
 // fileName, without its extension, keys in the stores on from, paired with
 // where the stores on to keep it: the DAG's suspend flag, DAG settings,
 // scheduler record, and webhook. A file that does not exist is left out.
-func DAGFileStatePaths(ctx context.Context, from, to config.NamespacePaths, fileName string) ([]DAGStatePath, error) {
+func DAGFileStatePaths(ctx context.Context, from, to config.ProjectPaths, fileName string) ([]DAGStatePath, error) {
 	var paths []DAGStatePath
 	if err := appendExisting(&paths, from.SuspendFlagsDir, to.SuspendFlagsDir, dagindex.SuspendFlagName(fileName)); err != nil {
 		return nil, err
 	}
-	fromSpecs, toSpecs := namespaceCollectionSpecs(from), namespaceCollectionSpecs(to)
+	fromSpecs, toSpecs := projectCollectionSpecs(from), projectCollectionSpecs(to)
 	records := []struct{ collection, id string }{
 		{persis.CollectionDAGSettings, fileName},
 		{persis.CollectionSchedulerState, persis.SchedulerDAGRecordID(fileName)},
@@ -154,18 +154,18 @@ func DAGFileStatePaths(ctx context.Context, from, to config.NamespacePaths, file
 }
 
 // DAGRunPaths returns the run directories of the runs of the DAG called
-// name in the stores on from, the default namespace's, that dest places in
-// another namespace by the labels each run's latest attempt recorded, paired
-// with their places in that namespace's stores. Each such run takes along its
+// name in the stores on from, the default project's, that dest places in
+// another project by the labels each run's latest attempt recorded, paired
+// with their places in that project's stores. Each such run takes along its
 // queue item and, in from's own directories, the logs of every attempt and
 // its artifacts. A directory that holds the logs of other runs as well, as
 // in an older layout, stays; its run's files move one by one.
 func DAGRunPaths(
-	ctx context.Context, cfg *config.Config, from config.NamespacePaths, name string,
-	dest func(labels []string) (config.NamespacePaths, bool),
+	ctx context.Context, cfg *config.Config, from config.ProjectPaths, name string,
+	dest func(labels []string) (config.ProjectPaths, bool),
 ) ([]DAGStatePath, error) {
 	runsRoot := filepath.Join(from.DAGRunsDir, filedagrun.DAGDirName(from.DAGRunsDir, name))
-	runDirs, err := filepath.Glob(filepath.Join(runsRoot, "dag-runs", "*", "*", "*", filedagrun.DAGRunDirPrefix+"*"))
+	runDirs, err := fileutil.GlobIn(runsRoot, "dag-runs/*/*/*/"+filedagrun.DAGRunDirPrefix+"*")
 	if err != nil {
 		return nil, err
 	}
@@ -252,8 +252,8 @@ func queueItemsByRun(dir string) (map[string][]string, error) {
 }
 
 // queueDirOf returns the directory of the queues of the stores on p.
-func queueDirOf(p config.NamespacePaths) string {
-	return namespaceCollectionSpecs(p)[persis.CollectionQueue].dir
+func queueDirOf(p config.ProjectPaths) string {
+	return projectCollectionSpecs(p)[persis.CollectionQueue].dir
 }
 
 // runStatuses returns the status of each attempt of the run in runDir that
@@ -311,7 +311,7 @@ func appendRunLog(paths *[]DAGStatePath, seen map[string]struct{}, fromDir, toDi
 
 // DAGStateRoots returns the directories of the stores on from that DAG
 // state lies in, paired with those of the stores on to.
-func DAGStateRoots(from, to config.NamespacePaths) []DAGStatePath {
+func DAGStateRoots(from, to config.ProjectPaths) []DAGStatePath {
 	roots := stateRoots(from, to)
 	return []DAGStatePath{
 		roots.runs, roots.ephemeral, roots.work, roots.logs, roots.artifacts, roots.queue,
@@ -321,14 +321,14 @@ func DAGStateRoots(from, to config.NamespacePaths) []DAGStatePath {
 }
 
 // dagStateRoots holds the directories of the stores that DAG state lies
-// in, each with its place in the stores of another namespace.
+// in, each with its place in the stores of another project.
 type dagStateRoots struct {
 	runs, ephemeral, work, logs, artifacts, queue, suspend, slots DAGStatePath
 	dagState, settings, scheduler, webhooks, claims               DAGStatePath
 }
 
-func stateRoots(from, to config.NamespacePaths) dagStateRoots {
-	fromSpecs, toSpecs := namespaceCollectionSpecs(from), namespaceCollectionSpecs(to)
+func stateRoots(from, to config.ProjectPaths) dagStateRoots {
+	fromSpecs, toSpecs := projectCollectionSpecs(from), projectCollectionSpecs(to)
 	collection := func(name string) DAGStatePath {
 		return DAGStatePath{From: fromSpecs[name].dir, To: toSpecs[name].dir}
 	}
@@ -411,7 +411,7 @@ func webhookIDOf(ctx context.Context, dir, name string) (string, error) {
 // sidecar moves.
 func datedArtifactPaths(fromDir, toDir, name string) ([]DAGStatePath, error) {
 	segment := artifactpath.DAGNameSegment(name)
-	days, err := filepath.Glob(filepath.Join(fromDir, "[0-9][0-9][0-9][0-9]", "[0-9][0-9]", "[0-9][0-9]"))
+	days, err := fileutil.GlobIn(fromDir, "[0-9][0-9][0-9][0-9]/[0-9][0-9]/[0-9][0-9]")
 	if err != nil {
 		return nil, err
 	}

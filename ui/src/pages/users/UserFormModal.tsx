@@ -4,7 +4,7 @@
 import { useState, useEffect, useContext } from 'react';
 import { useConfig } from '@/contexts/ConfigContext';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjects } from '@/contexts/ProjectContext';
 import { useHasFeature, useLicenseState } from '@/hooks/useLicense';
 import { getSessionHeaders } from '@/lib/authHeaders';
 import { components, UserAuthProvider, UserRole } from '@/api/v1/schema';
@@ -16,17 +16,18 @@ import {
   WorkspaceAccessSummary,
 } from '@/components/WorkspaceAccessEditor';
 import {
-  hasNamespaceAccess,
-  NamespaceAccessEditor,
-  namespaceAccessOf,
-  namespaceAccessPayload,
-  type NamespaceAccess,
-} from '@/components/namespace/NamespaceAccessEditor';
-import { RoleBadge } from '@/components/namespace/RoleBadge';
+  hasProjectAccess,
+  ProjectAccessEditor,
+  projectAccessOf,
+  projectAccessPayload,
+  type ProjectAccess,
+} from '@/components/project/ProjectAccessEditor';
+import { RoleBadge } from '@/components/project/RoleBadge';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -97,7 +98,7 @@ export function UserFormModal({
   const { t, ts } = useI18n();
   const config = useConfig();
   const appBarContext = useContext(AppBarContext);
-  const namespaces = useNamespaces();
+  const projects = useProjects();
   const hasRbac = useHasFeature('rbac');
   const { loading: licenseLoading, error: licenseError } = useLicenseState();
   // Until the license is known, the form cannot tell which access it may set.
@@ -113,7 +114,7 @@ export function UserFormModal({
     managedWorkspaceAccessProviders.includes(user.authProvider);
   const authorizationManaged = roleManaged || workspaceAccessManaged;
   const managedProviderLabel =
-    user?.authProvider === UserAuthProvider.proxy ? 'Proxy' : 'SSO';
+    user?.authProvider === UserAuthProvider.proxy ? ts('Proxy') : 'SSO';
   let managedBadgeLabel = ts('Workspace access managed by {provider}', {
     provider: managedProviderLabel,
   });
@@ -129,7 +130,7 @@ export function UserFormModal({
   const [workspaceAccess, setWorkspaceAccess] = useState<WorkspaceAccess>(
     defaultWorkspaceAccess()
   );
-  const [namespaceAccess, setNamespaceAccess] = useState<NamespaceAccess>({
+  const [projectAccess, setProjectAccess] = useState<ProjectAccess>({
     role: null,
     grants: [],
   });
@@ -142,8 +143,8 @@ export function UserFormModal({
       setUsername(user.username);
       setRole(user.role);
       setWorkspaceAccess(normalizeWorkspaceAccess(user.workspaceAccess));
-      setNamespaceAccess(
-        namespaceAccessOf(user.role, user.workspaceAccess, user.namespaceGrants)
+      setProjectAccess(
+        projectAccessOf(user.role, user.workspaceAccess, user.projectGrants)
       );
       setPassword('');
     } else {
@@ -151,28 +152,29 @@ export function UserFormModal({
       setPassword('');
       setRole('viewer');
       setWorkspaceAccess(emptyWorkspaceAccess());
-      setNamespaceAccess({ role: null, grants: [] });
+      setProjectAccess({ role: null, grants: [] });
     }
     setError(null);
   }, [user, open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || licenseUnknown) return;
     setError(null);
 
     if (!isEditing && password.length < 8) {
-      setError('Password must be at least 8 characters');
+      setError(t('auth.passwordMinLength'));
       return;
     }
     // Only a licensed form sets access, so only it checks access.
-    if (hasRbac && namespaces.enabled) {
+    if (hasRbac && projects.enabled) {
       // An edit that leaves access as saved sends none, so needs no check.
       const changed =
-        Object.keys(namespaceAccessPayload(namespaceAccess, user)).length > 0;
+        Object.keys(projectAccessPayload(projectAccess, user)).length > 0;
       if (
         !workspaceAccessManaged &&
         changed &&
-        !hasNamespaceAccess(namespaceAccess)
+        !hasProjectAccess(projectAccess)
       ) {
         setError(t('common.needRole'));
         return;
@@ -183,7 +185,7 @@ export function UserFormModal({
       !workspaceAccess.all &&
       workspaceAccess.grants.length === 0
     ) {
-      setError('Select at least one workspace');
+      setError(ts('Select at least one workspace'));
       return;
     }
 
@@ -199,25 +201,21 @@ export function UserFormModal({
         ? {
             role: user ? undefined : UserRole.admin,
             workspaceAccess: undefined,
-            namespaceGrants: undefined,
+            projectGrants: undefined,
           }
-        : namespaces.enabled
-          ? namespaceAccessPayload(namespaceAccess, user)
-          : {
-              role: effectiveRole,
-              workspaceAccess,
-              namespaceGrants: undefined,
-            };
+        : projects.enabled
+          ? projectAccessPayload(projectAccess, user)
+          : { role: effectiveRole, workspaceAccess, projectGrants: undefined };
       const payload = {
         username,
         ...(!roleManaged && { role: access.role }),
         ...(!workspaceAccessManaged && {
           workspaceAccess: access.workspaceAccess,
-          namespaceGrants: access.namespaceGrants,
+          projectGrants: access.projectGrants,
         }),
       };
       const endpoint = user
-        ? `${config.apiURL}/users/${user.id}?remoteNode=${remoteNode}`
+        ? `${config.apiURL}/users/${encodeURIComponent(user.id)}?remoteNode=${remoteNode}`
         : `${config.apiURL}/users?remoteNode=${remoteNode}`;
       const response = await fetch(endpoint, {
         method: user ? 'PATCH' : 'POST',
@@ -229,25 +227,36 @@ export function UserFormModal({
       });
 
       if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(
-          data.message || `Failed to ${user ? 'update' : 'create'} user`
-        );
+        if (response.status === 409) {
+          setError(ts('This username is already in use.'));
+          return;
+        }
+        throw new Error();
       }
-
+      setPassword('');
       onSuccess();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Operation failed');
+    } catch {
+      setError(
+        ts(
+          'Could not save this account. Check the username and access settings.'
+        )
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+    <Dialog
+      open={open}
+      onOpenChange={(isOpen) => !isOpen && !isLoading && onClose()}
+    >
+      <DialogContent
+        hideCloseButton={isLoading}
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 pr-6">
             <DialogTitle>
               {isEditing ? (
                 <I18nText text={'Edit user'} />
@@ -256,61 +265,79 @@ export function UserFormModal({
               )}
             </DialogTitle>
             {authorizationManaged && (
-              <Badge variant="info">{managedBadgeLabel}</Badge>
+              <Badge
+                variant="outline"
+                className="h-auto whitespace-normal py-0.5"
+              >
+                {managedBadgeLabel}
+              </Badge>
             )}
           </div>
+          <DialogDescription className="text-xs [overflow-wrap:anywhere]">
+            {ts('Node')} ·{' '}
+            <bdi>{appBarContext.selectedRemoteNode || 'local'}</bdi>
+            {user && (
+              <>
+                {' '}
+                · <bdi>{user.username}</bdi>
+              </>
+            )}
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+        <form onSubmit={handleSubmit} className="space-y-3">
           {error && (
-            <div className="flex items-center gap-2 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-md border p-3 text-sm"
+            >
               <AlertCircle className="h-4 w-4 flex-shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="username" className="text-sm">
-              <I18nText text={'Username'} />
-            </Label>
-            <Input
-              id="username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              autoComplete="off"
-              className="h-9"
-            />
-          </div>
-
-          {!isEditing && (
+          <fieldset
+            disabled={isLoading}
+            className="min-w-0 space-y-3 rounded-md border bg-muted/20 p-3"
+          >
             <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-sm">
-                <I18nText text={'Password'} />
+              <Label htmlFor="username" className="text-sm">
+                <I18nText text={'Username'} />
               </Label>
-              <I18nProps>
-                <Input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  autoComplete="new-password"
-                  className="h-9"
-                  placeholder="Minimum 8 characters"
-                />
-              </I18nProps>
+              <Input
+                id="username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+                autoComplete="off"
+                className="h-9"
+              />
             </div>
-          )}
 
+            {!isEditing && (
+              <div className="space-y-1.5">
+                <Label htmlFor="password" className="text-sm">
+                  <I18nText text={'Password'} />
+                </Label>
+                <I18nProps>
+                  <Input
+                    id="password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    className="h-9"
+                    placeholder="Minimum 8 characters"
+                  />
+                </I18nProps>
+              </div>
+            )}
+          </fieldset>
           {licenseUnknown ? (
             <p role="status" className="text-sm text-muted-foreground">
-              {ts(
-                licenseLoading
-                  ? 'Checking license…'
-                  : 'License status unavailable'
-              )}
+              {licenseLoading ? t('common.loading') : ts('Failed to load data')}
             </p>
           ) : !hasRbac ? (
             <div className="space-y-1.5">
@@ -322,13 +349,18 @@ export function UserFormModal({
                   role={user?.role ?? UserRole.admin}
                   workspaceAccess={user?.workspaceAccess}
                 />
+                {!user && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {ts('This account will have full administrative access.')}
+                  </p>
+                )}
               </div>
             </div>
-          ) : namespaces.enabled ? (
-            <NamespaceAccessEditor
-              value={namespaceAccess}
-              onChange={setNamespaceAccess}
-              namespaces={namespaces.namespaces}
+          ) : projects.enabled ? (
+            <ProjectAccessEditor
+              value={projectAccess}
+              onChange={setProjectAccess}
+              projects={projects.projects}
               managedRole={roleManaged ? user.role : undefined}
               roleDisabled={
                 roleManaged &&
@@ -357,7 +389,10 @@ export function UserFormModal({
                     onValueChange={setRole}
                     disabled={!workspaceAccess.all}
                   >
-                    <SelectTrigger className="h-9">
+                    <SelectTrigger
+                      id="role"
+                      className="min-h-9 h-auto whitespace-normal text-left"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -387,7 +422,7 @@ export function UserFormModal({
                     value={workspaceAccess}
                     workspaces={appBarContext.workspaces}
                   />
-                  <p className="text-xs text-slate-500 dark:text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     {ts(
                       roleManaged
                         ? 'Role and workspace access are updated by {provider} at sign-in.'
@@ -411,8 +446,13 @@ export function UserFormModal({
             </>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
+          <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isLoading}
+              onClick={onClose}
+            >
               <X className="h-4 w-4" />
               <I18nText text={'Cancel'} />
             </Button>

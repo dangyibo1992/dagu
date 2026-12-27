@@ -49,6 +49,32 @@ import (
 
 var _ TaskHandler = (*remoteTaskHandler)(nil)
 
+func TestInitFailureMasksParamList(t *testing.T) {
+	t.Parallel()
+	task := &coordinatorv1.Task{Target: "child", ParentSecrets: []string{"private-value"}}
+	run := remoteRun{task: task}
+	params := []string{"REGION=north", "TOKEN=private-value"}
+	status := run.failureStatus(task.Target, "error", params)
+	assert.True(t, status.MaskedParams)
+	assert.False(t, status.MaskedParallelItem)
+	assert.Equal(t, "REGION=north TOKEN=*******", status.Params)
+	assert.Equal(t, []string{"REGION=north", "TOKEN=*******"}, status.ParamsList)
+	assert.Equal(t, "TOKEN=private-value", params[1])
+
+	run.retry = &retryConfig{target: &ir.DAGRunStatus{MaskedParams: true, MaskedParallelItem: true}}
+	status = run.failureStatus(task.Target, ir.ErrMaskedParams.Error(), nil)
+	assert.True(t, status.MaskedParams)
+	assert.True(t, status.MaskedParallelItem)
+}
+
+func TestTaskErrorMasksParentSecrets(t *testing.T) {
+	t.Parallel()
+	cause := fmt.Errorf("invalid input %q", "private-value")
+	err := maskTaskError([]string{"private-value"}, cause)
+	require.ErrorIs(t, err, cause)
+	assert.EqualError(t, err, `invalid input "*******"`)
+}
+
 func TestSanitizeTaskLoadError(t *testing.T) {
 	t.Parallel()
 
@@ -744,7 +770,7 @@ func TestNewRemoteTaskHandler(t *testing.T) {
 		require.True(t, ok)
 		require.NotNil(t, rh.stateStore)
 
-		ref := dagrun.StateRef{Scope: dagrun.StateScopeDAG, Store: "daily-agent", Key: "cursor"}
+		ref := dagrun.StateRef{Scope: dagrun.StateScopeDAG, Namespace: "daily-agent", Key: "cursor"}
 		_, err := rh.stateStore.Put(context.Background(), ref, json.RawMessage(`{"last_id":123}`), dagrun.StatePutOptions{})
 		require.NoError(t, err)
 
@@ -910,8 +936,9 @@ func TestCreateAgentEnv(t *testing.T) {
 		defer env.cleanup()
 
 		// Should contain the expected path structure
-		expectedPath := filepath.Join(os.TempDir(), "dagu", "worker-logs", "worker-nested", "run-nested")
-		assert.Equal(t, expectedPath, env.logDir)
+		expectedRoot := filepath.Join(os.TempDir(), "dagu", "worker-logs", "worker-nested")
+		assert.Equal(t, expectedRoot, filepath.Dir(env.logDir))
+		assert.True(t, strings.HasPrefix(filepath.Base(env.logDir), "run-nested-"))
 	})
 }
 
@@ -1565,15 +1592,15 @@ func TestHandleRetryLoadErrorRecordsTrigger(t *testing.T) {
 	}
 }
 
-// A task of a namespace other than the default one reports its status to that
-// namespace, even when its run fails before it starts.
-func TestHandleNamespaceTaskReportsInNamespace(t *testing.T) {
+// A task of a project other than the default one reports its status to that
+// project, even when its run fails before it starts.
+func TestHandleProjectTaskReportsInProject(t *testing.T) {
 	t.Parallel()
 
-	var reported *coordinatorv1.NamespaceScope
+	var reported *coordinatorv1.ProjectScope
 	client := newMockRemoteCoordinatorClient()
 	client.ReportStatusFunc = func(_ context.Context, req *coordinatorv1.ReportStatusRequest) (*coordinatorv1.ReportStatusResponse, error) {
-		reported = req.GetNamespace()
+		reported = req.GetProject()
 		return &coordinatorv1.ReportStatusResponse{Accepted: true}, nil
 	}
 	handler := NewRemoteTaskHandler(RemoteTaskHandlerConfig{
@@ -1582,17 +1609,17 @@ func TestHandleNamespaceTaskReportsInNamespace(t *testing.T) {
 		Config:            &config.Config{Paths: config.PathsConfig{DAGsDir: t.TempDir()}},
 	})
 
-	namespace := &coordinatorv1.NamespaceScope{NamespaceId: "weather-id", Library: true}
+	project := &coordinatorv1.ProjectScope{ProjectId: "weather-id", Library: true}
 	err := handler.Handle(context.Background(), &coordinatorv1.Task{
 		Operation:  coordinatorv1.Operation_OPERATION_START,
 		Target:     "forecast",
 		DagRunId:   "run-1",
 		Definition: `invalid: yaml: content: [[[`,
-		Namespace:  namespace,
+		Project:    project,
 	})
 	require.ErrorContains(t, err, "failed to load DAG")
 	require.NotNil(t, reported)
-	assert.Equal(t, "weather-id", reported.GetNamespaceId())
+	assert.Equal(t, "weather-id", reported.GetProjectId())
 	assert.True(t, reported.GetLibrary())
 }
 
@@ -1615,6 +1642,32 @@ func TestRemoteHandler_UniqueLogDirs(t *testing.T) {
 	defer env2.cleanup()
 
 	assert.NotEqual(t, env1.logDir, env2.logDir, "different dagRunIDs should produce different log directories")
+}
+
+// Run IDs are unique only within one DAG. Finishing a second DAG with the
+// same ID must leave the first DAG's step outputs in place.
+func TestCreateAgentEnvSharedRunID(t *testing.T) {
+	t.Parallel()
+	h := &remoteTaskHandler{workerID: "shared-id", project: dispatch.ProjectScope{ID: "ops"}}
+	first, err := h.createAgentEnv(t.Context(), &ir.DAG{Name: "first"}, "daily")
+	require.NoError(t, err)
+	defer first.cleanup()
+	require.Equal(t, "@project-ops", filepath.Base(filepath.Dir(first.logDir)))
+	output := filepath.Join(first.logDir, "step.out")
+	require.NoError(t, os.WriteFile(output, []byte("keep"), 0o600))
+
+	second, err := h.createAgentEnv(t.Context(), &ir.DAG{Name: "second"}, "daily")
+	require.NoError(t, err)
+	second.cleanup()
+	assert.NoDirExists(t, second.logDir)
+	assert.FileExists(t, output)
+
+	h.project.ID = "qa"
+	other, err := h.createAgentEnv(t.Context(), &ir.DAG{Name: "first"}, "daily")
+	require.NoError(t, err)
+	defer other.cleanup()
+	assert.Equal(t, "@project-qa", filepath.Base(filepath.Dir(other.logDir)))
+	assert.FileExists(t, output)
 }
 
 // The worker tracks tasks by attempt, not by run, so a retry dispatched while
@@ -1640,8 +1693,10 @@ func TestCreateAgentEnv_SameRunIDGetsSeparateStaging(t *testing.T) {
 	assert.NotEqual(t, first.artifactDir, second.artifactDir)
 
 	require.NoError(t, os.WriteFile(filepath.Join(first.artifactDir, "kept.txt"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(first.logFile, []byte("x"), 0o600))
 	second.cleanup()
 
+	assert.FileExists(t, first.logFile, "cleaning up one attempt removed the other attempt's logs")
 	assert.FileExists(t, filepath.Join(first.artifactDir, "kept.txt"),
 		"cleaning up one attempt removed the other attempt's artifacts")
 }
@@ -2016,6 +2071,7 @@ steps:
 	loaded, err := handler.loadDAG(context.Background(), &coordinatorv1.Task{
 		Target:                     "rollout",
 		ParentDagRunName:           "rollout",
+		Definition:                 string(definition),
 		DagRunId:                   "run-1",
 		TargetWorkerId:             "tokyo-gw",
 		BoundNode:                  "tokyo-gw",
@@ -2067,18 +2123,25 @@ func TestLoadDAGSelectsInlineTargetFromWorkspace(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "input.txt"), []byte("input"), 0o600))
+	const selected = `name: child
+params:
+  - name: FILE
+    required: true
+steps:
+  - name: child-step
+    run: cat ${params.FILE}
+    dependencies: input.txt
+`
 	definition := []byte(`name: root
 labels: [workspace=ops]
+params:
+  - name: PARENT
+    required: true
 steps:
   - name: root-step
     run: echo root
 ---
-name: child
-steps:
-  - name: child-step
-    run: cat input.txt
-    dependencies: input.txt
-`)
+` + selected)
 	desc, archive, err := workspacebundle.PackDirectory(root, workspacebundle.PackOptions{
 		DAGPath:  "dag.yaml",
 		DAGData:  definition,
@@ -2090,8 +2153,12 @@ steps:
 		data:                        archive,
 	}
 	handler := &remoteTaskHandler{coordinatorClient: client, config: &config.Config{}}
+	workspace := "ops"
 	task := &coordinatorv1.Task{
 		Target:                     "child",
+		Definition:                 selected,
+		Params:                     "FILE=input.txt",
+		BaseConfigWorkspace:        &workspace,
 		DagRunId:                   "run-1",
 		WorkspaceBundleDigest:      desc.Digest,
 		WorkspaceBundleSize:        desc.Size,
@@ -2106,6 +2173,11 @@ steps:
 	require.NotNil(t, loaded.workspaceSeed)
 	require.Len(t, loaded.dag.Steps, 1)
 	assert.Equal(t, "child-step", loaded.dag.Steps[0].Name)
+	assert.Equal(t, []string{"FILE=input.txt"}, loaded.dag.Params)
+	assert.Equal(t, []byte(selected), loaded.dag.YamlData)
+	content, err := os.ReadFile(filepath.Join(loaded.dag.WorkingDir, "input.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "input", string(content))
 	baseDir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(baseDir, "ops"), 0750))
 	require.NoError(t, os.WriteFile(filepath.Join(baseDir, "ops", "base.yaml"), []byte("smtp:\n  host: ops.example\n"), 0600))
@@ -3861,15 +3933,4 @@ func TestExecuteDAGRun_FailedExecutionWithArtifactUploadFailurePreservesFailedSt
 	reportedMu.Unlock()
 	assert.Equal(t, ir.Failed, final.Status)
 	assert.Contains(t, final.Error, "failed to upload artifacts")
-}
-
-// The files of a namespace's runs stay in the directory that a release with
-// projects made for them.
-func TestNamespaceDirReadsLegacyDir(t *testing.T) {
-	root := t.TempDir()
-	handler := &remoteTaskHandler{namespace: dispatch.NamespaceScope{ID: "weather-id", Library: true}}
-	assert.Equal(t, filepath.Join(root, "@namespace-weather-id", "@library"), handler.namespaceDir(root))
-
-	require.NoError(t, os.Mkdir(filepath.Join(root, "@project-weather-id"), 0o750))
-	assert.Equal(t, filepath.Join(root, "@project-weather-id", "@library"), handler.namespaceDir(root))
 }

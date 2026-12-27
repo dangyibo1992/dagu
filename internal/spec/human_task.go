@@ -18,7 +18,6 @@ var humanTaskIncompatibleStepFields = []string{
 	"container",
 	"fail_on",
 	"foreach",
-	"identity",
 	"log_output",
 	"mail_on_error",
 	"output",
@@ -51,7 +50,7 @@ func normalizeHumanTaskAction(normalized map[string]any, with map[string]any) er
 	}
 	for name := range with {
 		if name != "prompt" && name != "form" && name != "artifacts" && name != "push_back" {
-			return unsupportedWithKey(with, fmt.Sprintf("human.task does not support with.%s", name), name, "prompt", "form", "artifacts", "push_back")
+			return ir.NewValidationError("with", with, fmt.Errorf("human.task does not support with.%s", name))
 		}
 	}
 	if form, exists := with["form"]; exists && form == nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	frontendapi "github.com/dagucloud/dagu/v2/internal/service/frontend/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/upgrade"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -59,8 +60,7 @@ var downloadingStatus = daguapi.SelfUpgradeStatus{
 	State:            daguapi.SelfUpgradeStateDownloading,
 }
 
-// action=upgrade starts the upgrade and returns its state, warning that the
-// restart ends runs in progress, and target=upgrade reads the same state.
+// The transport preserves status responses from a supplied API adapter.
 func TestUpgrade(t *testing.T) {
 	t.Parallel()
 	upgrader := &upgraderStub{status: downloadingStatus}
@@ -75,7 +75,7 @@ func TestUpgrade(t *testing.T) {
 	require.Equal(t, downloadingStatus, output["upgrade"])
 	text, ok := result.Content[0].(*mcpsdk.TextContent)
 	require.True(t, ok)
-	require.Contains(t, text.Text, "the restart also ends runs in progress")
+	require.Contains(t, text.Text, "downloading")
 
 	result = callUpgrade(t, ctx, svc.readTool, map[string]any{"target": "upgrade"})
 	require.False(t, result.IsError)
@@ -84,7 +84,7 @@ func TestUpgrade(t *testing.T) {
 
 func TestUpgradeRefused(t *testing.T) {
 	t.Parallel()
-	unavailable := fmt.Errorf("%w: Set allow_web_upgrade: true", frontendapi.ErrSelfUpgradeUnavailable)
+	unavailable := fmt.Errorf("%w: %s", frontendapi.ErrSelfUpgradeUnavailable, upgrade.ManualUpdateReason)
 	tests := map[string]struct {
 		role    auth.Role
 		args    map[string]any

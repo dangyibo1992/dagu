@@ -104,6 +104,39 @@ func TestCompletePersistsTypedInputAndQueuesResume(t *testing.T) {
 	assert.Equal(t, "user-1", fixture.status.Nodes[0].HumanTaskCompletedByID)
 }
 
+func TestCompleteChecksReviewAtWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		expected           *int
+		changedDuringWrite bool
+		kind               ErrorKind
+	}{
+		{"negative", new(-1), false, ErrorInvalid},
+		{"stale page", new(0), false, ErrorConflict},
+		{"pushed back during completion", new(0), true, ErrorConflict},
+		{"older client during push back", nil, true, ErrorConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServiceFixture(t, nil)
+			node := f.status.Nodes[0]
+			if tc.changedDuringWrite {
+				f.backend.beforeCompareAndSwap = func() { node.ApprovalIteration++ }
+			} else {
+				node.ApprovalIteration = 1
+			}
+			_, err := f.service.Complete(t.Context(), CompleteRequest{
+				DAGName: f.dag.Name, DAGRunID: f.status.DAGRunID, StepID: "review",
+				Input: Input{Values: map[string]any{}}, ExpectedIteration: tc.expected,
+			})
+			require.Error(t, err)
+			assert.Equal(t, tc.kind, KindOf(err))
+			assert.Equal(t, ir.NodeWaiting, node.Status)
+			assert.Nil(t, node.HumanTaskInput)
+			assert.Empty(t, f.queue.enqueued)
+		})
+	}
+}
+
 func TestCompleteKeepsCheckpointRecoverableWhenEnqueueFails(t *testing.T) {
 	fixture := newServiceFixture(t, nil)
 	queueErr := errors.New("queue unavailable")
@@ -233,6 +266,11 @@ func TestConcurrentAdmissionRecovery(t *testing.T) {
 }
 
 func TestAdmissionIndexFailure(t *testing.T) {
+	t.Run("resume before listing", func(t *testing.T) { checkAdmissionIndexRecovery(t, false) })
+	t.Run("list before resume", func(t *testing.T) { checkAdmissionIndexRecovery(t, true) })
+}
+
+func checkAdmissionIndexRecovery(t *testing.T, listFirst bool) {
 	fixture, _, queueDir := newFileServiceFixture(t)
 	fixture.service.QueueStore = store.NewQueueStore(&interruptedQueueCollection{Collection: file.NewCollection(queueDir)})
 	require.Panics(t, func() { _, _ = fixture.completeReview(t) })
@@ -265,12 +303,19 @@ func TestAdmissionIndexFailure(t *testing.T) {
 		}},
 	}
 	assert.False(t, ResumePending(approvalOnly))
-
 	fixture.service.QueueStore = store.NewQueueStore(file.NewCollection(queueDir))
+	if listFirst {
+		page, err := fixture.service.QueueStore.ListCursor(t.Context(), fixture.dag.ProcGroup(), "", 10)
+		require.NoError(t, err)
+		require.Len(t, page.Items, 2)
+		unpublished, err = queue.ResumeAdmissionUnpublished(t.Context(), queueStore, fixture.dag, status)
+		require.NoError(t, err)
+		require.False(t, unpublished, "a fresh reader repairs the persisted index")
+	}
 	result, err := fixture.service.Resume(t.Context(), fixture.dag.Name, fixture.status.DAGRunID)
 	require.NoError(t, err)
 	assert.False(t, result.Queued, "reuse the already written item")
-	// Checked before the list below, which repairs a stale index itself.
+	// Observe the result of Resume before a list can repair the index.
 	status, err = attempt.ReadStatusUncached(t.Context())
 	require.NoError(t, err)
 	assert.False(t, status.ResumeAdmission.Admitted)

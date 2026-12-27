@@ -97,6 +97,23 @@ func TestToDAGRunSummaryIncludesScheduleTime(t *testing.T) {
 	assert.Equal(t, "alice", *summary.TriggerActor)
 }
 
+func TestToDAGRunDetailsVersion(t *testing.T) {
+	t.Parallel()
+	status := ir.DAGRunStatus{
+		Name: "display", DefinitionID: "source", DefinitionHash: "sha256:1234",
+		GitCommit: "0123456789abcdef0123456789abcdef01234567",
+	}
+	details := ToDAGRunDetails(status)
+	require.Equal(t, &status.DefinitionID, details.DefinitionId)
+	require.Equal(t, &status.DefinitionHash, details.DefinitionHash)
+	require.Equal(t, &status.GitCommit, details.GitCommit)
+
+	legacy := ToDAGRunDetails(ir.DAGRunStatus{SuspendFlagName: "original"})
+	require.Equal(t, "original", *legacy.DefinitionId)
+	require.Nil(t, legacy.DefinitionHash)
+	require.Nil(t, legacy.GitCommit)
+}
+
 func TestToDAGRunDetailsIncludesScheduleTime(t *testing.T) {
 	t.Parallel()
 	status := ir.DAGRunStatus{
@@ -662,33 +679,6 @@ func TestToDAGRunDetailsIncludesLifecycleHandlers(t *testing.T) {
 	require.NotNil(t, details.OnFailure)
 	require.NotNil(t, details.OnAbort)
 	require.NotNil(t, details.OnExit)
-}
-
-// A chat step's node tells that a message waits and who ended the chat,
-// never the text of the message, and an ask_user step's tells it asks.
-func TestToNodeChat(t *testing.T) {
-	t.Parallel()
-	pending := toNode(&ir.Node{
-		Step: ir.Step{Name: "plan", Chat: true},
-		Chat: &ir.NodeChat{Message: &ir.ChatMessage{Content: "use token s3cr3t", By: "alice"}},
-	})
-	require.NotNil(t, pending.Step.Chat)
-	assert.True(t, *pending.Step.Chat)
-	require.NotNil(t, pending.Chat)
-	assert.Equal(t, openapi.NodeChat{MessagePending: new(true)}, *pending.Chat)
-	data, err := json.Marshal(pending)
-	require.NoError(t, err)
-	assert.NotContains(t, string(data), "s3cr3t")
-
-	ended := toNode(&ir.Node{
-		Step: ir.Step{Name: "plan", Chat: true},
-		Chat: &ir.NodeChat{EndedAt: "2026-12-20T00:00:00Z", EndedBy: "alice"},
-	})
-	assert.Equal(t, openapi.NodeChat{EndedAt: new("2026-12-20T00:00:00Z"), EndedBy: new("alice")}, *ended.Chat)
-
-	asking := toNode(&ir.Node{Step: ir.Step{Name: "fix", AskUser: true}})
-	require.NotNil(t, asking.Step.AskUser)
-	assert.True(t, *asking.Step.AskUser)
 }
 
 func TestToNodeIncludesNormalizedPushBackHistory(t *testing.T) {

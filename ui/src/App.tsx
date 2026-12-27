@@ -13,7 +13,6 @@ import {
 } from 'react-router-dom';
 import { SWRConfig, mutate as globalMutate } from 'swr';
 
-import { LicenseFeaturePrompt } from '@/components/LicenseFeaturePrompt';
 import { hasActiveLicense, type LicensedFeature } from '@/lib/license';
 import { preloadedLazy } from '@/lib/preloadedLazy';
 
@@ -31,12 +30,12 @@ import LegacyRunRedirect from './pages/dag-runs/LegacyRunRedirect';
 import { LogTabs } from './pages/event-logs/LogTabs';
 import { AppBarContext } from './contexts/AppBarContext';
 import {
-  NamespaceProvider,
-  useNamespaces,
-  useRequestNamespace,
-} from './contexts/NamespaceContext';
-import { NamespaceLinkGate } from './components/namespace/NamespaceLinkGate';
-import { NamespaceLinkSync } from './components/namespace/NamespaceLinkSync';
+  ProjectProvider,
+  useProjects,
+  useRequestProject,
+} from './contexts/ProjectContext';
+import { ProjectLinkGate } from './components/project/ProjectLinkGate';
+import { ProjectLinkSync } from './components/project/ProjectLinkSync';
 import {
   AuthProvider,
   useCanAccessGitSync,
@@ -55,7 +54,7 @@ import Layout from './layouts/Layout';
 import fetchJson from './lib/fetchJson';
 import { fetchWithTimeout, shouldRetryQueryError } from './lib/requestTimeout';
 import { useClient } from './hooks/api';
-import { useNamespaceState } from './hooks/useNamespaceState';
+import { useProjectState } from './hooks/useProjectState';
 import { LicenseProvider } from './components/LicenseProvider';
 import { addAuthSessionListener, getAuthToken } from './lib/authSession';
 import { isDesktopSession } from './lib/desktopSession';
@@ -92,6 +91,12 @@ import { cn } from '@/lib/utils';
 import { translateStatic } from '@/i18n/translateStatic';
 import { I18nText } from '@/i18n/I18nText';
 
+const SSOUsersPage = React.lazy(
+  () => import('./pages/administration/sso-users')
+);
+const OperationsPage = React.lazy(
+  () => import('./pages/administration/operations')
+);
 const AdministrationPage = React.lazy(() => import('./pages/administration'));
 const APIKeysPage = React.lazy(() => import('./pages/api-keys'));
 const ServiceAccountsPage = React.lazy(
@@ -103,6 +108,7 @@ const ServiceAccountPage = React.lazy(
 const APIDocsPage = React.lazy(() => import('./pages/api-docs'));
 const ArtifactsPage = React.lazy(() => import('./pages/artifacts'));
 const AuditLogsPage = React.lazy(() => import('./pages/audit-logs'));
+const ApprovalsPage = React.lazy(() => import('./pages/approvals'));
 const BaseConfigPage = React.lazy(() => import('./pages/base-config'));
 const CalendarsPage = React.lazy(() => import('./pages/calendars'));
 const CalendarPage = React.lazy(() => import('./pages/calendars/calendar'));
@@ -141,9 +147,9 @@ const NotificationsPage = React.lazy(() => import('./pages/notifications'));
 const OverviewPage = React.lazy(() => import('./pages/overview'));
 const ViewPage = React.lazy(() => import('./pages/views'));
 const ProfilesPage = React.lazy(() => import('./pages/profiles'));
-const NamespacesPage = React.lazy(() => import('./pages/namespaces'));
+const ProjectsPage = React.lazy(() => import('./pages/projects'));
 const MigrationReportPage = React.lazy(
-  () => import('./pages/namespaces/migration-report')
+  () => import('./pages/projects/migration-report')
 );
 const LibraryPage = React.lazy(() => import('./pages/library'));
 const LibraryDAGPage = React.lazy(() => import('./pages/library/dag'));
@@ -180,7 +186,6 @@ const STATIC_PAGE_TITLES = new Set([
   'Incident Connections',
   'Incident Routing',
   'Incidents',
-  'License',
   'Nodes',
   'Notification Channels',
   'Notification Rules',
@@ -200,7 +205,7 @@ const STATIC_PAGE_TITLES = new Set([
   'Workers',
   'Workflows',
 ]);
-// While namespaces are on, the namespace takes the place of the workspace: no
+// While projects are on, the project takes the place of the workspace: no
 // workspace is offered or filtered by.
 const NO_WORKSPACES: Config['initialWorkspaces'] = [];
 const ALL_WORKSPACES: WorkspaceSelection = { kind: WorkspaceKind.all };
@@ -214,18 +219,6 @@ function LegacyWikiRouteRedirect() {
   const suffix = location.pathname.replace(/^\/docs/, '');
   return (
     <Navigate to={`/wiki${suffix}${location.search}${location.hash}`} replace />
-  );
-}
-
-/** Sends a page of releases with projects to its namespaces page. */
-function LegacyNamespacesRouteRedirect() {
-  const location = useLocation();
-  const suffix = location.pathname.replace(/^\/projects/i, '');
-  return (
-    <Navigate
-      to={`/namespaces${suffix}${location.search}${location.hash}`}
-      replace
-    />
   );
 }
 
@@ -298,26 +291,26 @@ function AdminElement({
 }
 
 /**
- * Guards the pages that manage namespaces: admins only, and only while the
- * selected node serves namespaces.
+ * Guards the pages that manage projects: admins only, and only while the
+ * selected node serves projects.
  */
-function NamespacesAdminElement({
+function ProjectsAdminElement({
   children,
 }: {
   children: React.ReactElement;
 }): React.ReactElement {
-  const { enabled } = useNamespaces();
+  const { enabled } = useProjects();
   if (!enabled) return <NotFoundPage />;
   return <AdminElement>{children}</AdminElement>;
 }
 
-/** Guards the pages that exist only while the selected node serves namespaces. */
-function NamespacesOnElement({
+/** Guards the pages that exist only while the selected node serves projects. */
+function ProjectsOnElement({
   children,
 }: {
   children: React.ReactElement;
 }): React.ReactElement {
-  const { enabled } = useNamespaces();
+  const { enabled } = useProjects();
   if (!enabled) return <NotFoundPage />;
   return children;
 }
@@ -327,10 +320,10 @@ function GitSyncElement({
 }: {
   children: React.ReactElement;
 }): React.ReactElement | null {
-  const { enabled: namespacesOn, loaded } = useNamespaces();
+  const { enabled: projectsOn, loaded } = useProjects();
   const canAccess = useCanAccessGitSync();
-  // The role in the selected namespace decides once the list answers.
-  if (namespacesOn && !loaded) return null;
+  // The role in the selected project decides once the list answers.
+  if (projectsOn && !loaded) return null;
   if (!canAccess) return <Navigate to="/" replace />;
   return children;
 }
@@ -382,37 +375,37 @@ function RemoteNodeNames(): null {
 }
 
 /**
- * Guards the API keys and service accounts pages: admins, and while namespaces
- * are on, managers of a namespace, who manage the keys and accounts limited to
- * the namespaces they manage.
+ * Guards the API keys and service accounts pages: admins, and while projects
+ * are on, managers of a project, who manage the keys and accounts limited to
+ * the projects they manage.
  */
 function APIKeysElement({
   children,
 }: {
   children: React.ReactElement;
 }): React.ReactElement | null {
-  const { enabled: namespacesOn, loaded } = useNamespaces();
+  const { enabled: projectsOn, loaded } = useProjects();
   const canManage = useCanManageAPIKeys();
   if (canManage) return children;
-  // The roles in namespaces decide once the list answers.
-  if (namespacesOn && !loaded) return null;
+  // The roles in projects decide once the list answers.
+  if (projectsOn && !loaded) return null;
   return <Navigate to="/" replace />;
 }
 
 type RoleElementProps = {
   children: React.ReactElement;
-  /** Whether the page works on one namespace; see ProtectedRoute. */
-  namespaceScoped?: boolean;
+  /** Whether the page works on one project; see ProtectedRoute. */
+  projectScoped?: boolean;
 };
 
 function ManagerElement({
   children,
-  namespaceScoped,
+  projectScoped,
 }: RoleElementProps): React.ReactElement {
   return (
     <ProtectedRoute
       requiredRole={UserRole.manager}
-      namespaceScoped={namespaceScoped}
+      projectScoped={projectScoped}
     >
       {children}
     </ProtectedRoute>
@@ -421,12 +414,12 @@ function ManagerElement({
 
 function DeveloperElement({
   children,
-  namespaceScoped,
+  projectScoped,
 }: RoleElementProps): React.ReactElement {
   return (
     <ProtectedRoute
       requiredRole={UserRole.developer}
-      namespaceScoped={namespaceScoped}
+      projectScoped={projectScoped}
     >
       {children}
     </ProtectedRoute>
@@ -434,15 +427,15 @@ function DeveloperElement({
 }
 
 /**
- * Guards the notification channels page. Channels serve every namespace, so
- * while namespaces are on only admins change them.
+ * Guards the notification channels page. Channels serve every project, so
+ * while projects are on only admins change them.
  */
 function NotificationChannelsElement({
   children,
 }: {
   children: React.ReactElement;
 }): React.ReactElement {
-  const { enabled } = useNamespaces();
+  const { enabled } = useProjects();
   return (
     <ProtectedRoute
       requiredRole={enabled ? UserRole.admin : UserRole.developer}
@@ -461,27 +454,24 @@ function LicensedRoute({
 }): React.ReactElement {
   const hasFeature = useHasFeature(feature);
   if (hasFeature) return children;
-  return <LicenseFeaturePrompt feature={feature} headingLevel={1} />;
+  return <NotFoundPage />;
 }
 
 function ActiveLicenseDeveloperElement({
   children,
-  namespaceScoped,
+  projectScoped,
 }: RoleElementProps): React.ReactElement {
   const license = useLicense();
   const licensed = hasActiveLicense(license);
   return (
-    <DeveloperElement namespaceScoped={namespaceScoped}>
-      {licensed ? (
-        children
-      ) : (
-        <LicenseFeaturePrompt feature="incidents" headingLevel={1} />
-      )}
+    <DeveloperElement projectScoped={projectScoped}>
+      {licensed ? children : <NotFoundPage />}
     </DeveloperElement>
   );
 }
 
 type LazyRouteErrorBoundaryProps = {
+  route: string;
   children: React.ReactNode;
 };
 
@@ -495,6 +485,17 @@ class LazyRouteErrorBoundary extends React.Component<
 > {
   state: LazyRouteErrorBoundaryState = { hasError: false };
 
+  // Keep healthy page instances mounted across navigation. A failed chunk
+  // should not prevent another route or project from opening.
+  componentDidUpdate(
+    prev: LazyRouteErrorBoundaryProps,
+    state: LazyRouteErrorBoundaryState
+  ) {
+    if (state.hasError && prev.route !== this.props.route) {
+      this.setState({ hasError: false });
+    }
+  }
+
   static getDerivedStateFromError(): LazyRouteErrorBoundaryState {
     return { hasError: true };
   }
@@ -504,9 +505,9 @@ class LazyRouteErrorBoundary extends React.Component<
       return (
         <div
           role="alert"
-          className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center"
+          className="mx-auto my-6 flex w-full min-w-0 max-w-xl flex-col items-center justify-center gap-3 rounded-xl border bg-card px-5 py-10 text-center [overflow-wrap:anywhere]"
         >
-          <h2 className="text-xl font-semibold">
+          <h2 className="text-base font-semibold">
             <I18nText text={'Unable to load this page'} />
           </h2>
           <p className="max-w-md text-sm text-muted-foreground">
@@ -586,24 +587,24 @@ function LazyRoutes({
   const overlay = useWorkflowOverlay();
   const location = useLocation();
   const shown = overlay?.background ?? location;
-  // A page of another namespace mounts anew, so that no state of the page
+  // A page of another project mounts anew, so that no state of the page
   // shown before, such as an edit, applies to it.
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   // The page below renders again only for its own location: a change of the
   // overlay over it would render the whole page for nothing.
   const routes = React.useMemo(
     () => (
-      <Routes key={namespace} location={shown}>
+      <Routes key={project} location={shown}>
         {children}
       </Routes>
     ),
-    [namespace, shown, children]
+    [project, shown, children]
   );
   return (
-    <LazyRouteErrorBoundary>
+    <LazyRouteErrorBoundary route={JSON.stringify([project, shown.pathname])}>
       <React.Suspense fallback={<RouteFallback />}>
         <div className="contents" inert={overlay?.isOpen || undefined}>
-          <NamespaceLinkGate location={shown}>{routes}</NamespaceLinkGate>
+          <ProjectLinkGate location={shown}>{routes}</ProjectLinkGate>
         </div>
       </React.Suspense>
     </LazyRouteErrorBoundary>
@@ -674,7 +675,7 @@ function WorkflowOverlayHost(): React.ReactElement | null {
     [appBar]
   );
   const location = useLocation();
-  const namespace = useRequestNamespace();
+  const project = useRequestProject();
   const openPage = useOpenPage();
   const panelRef = React.useRef<HTMLElement>(null);
   const overlayWidth = useOverlayWidth();
@@ -808,11 +809,16 @@ function WorkflowOverlayHost(): React.ReactElement | null {
           {/* The frame and the title of the page below stay as they are. */}
           <AppBarContext.Provider value={overlayAppBar}>
             <LayoutChromeContext.Provider value={null}>
-              <LazyRouteErrorBoundary>
+              <LazyRouteErrorBoundary
+                route={JSON.stringify([
+                  project,
+                  isOpen ? location.pathname : shown.panel.pathname,
+                ])}
+              >
                 <React.Suspense fallback={<RouteFallback />}>
-                  <NamespaceLinkGate location={isOpen ? location : shown.panel}>
+                  <ProjectLinkGate location={isOpen ? location : shown.panel}>
                     <Routes
-                      key={namespace}
+                      key={project}
                       location={isOpen ? location : shown.panel}
                     >
                       <Route
@@ -826,7 +832,7 @@ function WorkflowOverlayHost(): React.ReactElement | null {
                         element={<OverlayLoading target={overlay.target} />}
                       />
                     </Routes>
-                  </NamespaceLinkGate>
+                  </ProjectLinkGate>
                 </React.Suspense>
               </LazyRouteErrorBoundary>
             </LayoutChromeContext.Provider>
@@ -876,12 +882,12 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
   const selectedWorkspaceName = workspaceNameForSelection(workspaceSelection);
   const canFetchAuthenticatedResources =
     config.authMode !== 'builtin' || desktopSession || authToken !== null;
-  const namespaceState = useNamespaceState({
-    enabled: !!config.namespacesEnabled,
+  const projectState = useProjectState({
+    enabled: !!config.projectsEnabled,
     remoteNode: selectedRemoteNode,
     canFetch: canFetchAuthenticatedResources,
   });
-  const namespacesOn = namespaceState.enabled;
+  const projectsOn = projectState.enabled;
   const handleSelectWorkspace = React.useCallback(
     (selection: WorkspaceSelection) => {
       const sanitized = sanitizeWorkspaceSelection(selection);
@@ -1051,13 +1057,13 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
   }, [selectableRemoteNodes, selectedRemoteNode, handleSelectRemoteNode]);
 
   React.useEffect(() => {
-    if (namespacesOn) return;
+    if (projectsOn) return;
     void fetchWorkspaces();
-  }, [fetchWorkspaces, namespacesOn]);
+  }, [fetchWorkspaces, projectsOn]);
 
   React.useEffect(() => {
     if (
-      !namespacesOn &&
+      !projectsOn &&
       workspacesLoaded &&
       workspaceSelection.kind === WorkspaceKind.workspace &&
       !workspaces.some((workspace) => workspace.name === selectedWorkspaceName)
@@ -1066,7 +1072,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
     }
   }, [
     handleSelectWorkspace,
-    namespacesOn,
+    projectsOn,
     selectedWorkspaceName,
     workspaceSelection.kind,
     workspaces,
@@ -1110,17 +1116,15 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
           setRemoteNodes,
           selectedRemoteNode,
           selectRemoteNode: handleSelectRemoteNode,
-          workspaces: namespacesOn ? NO_WORKSPACES : workspaces,
+          workspaces: projectsOn ? NO_WORKSPACES : workspaces,
           workspaceError,
-          workspaceSelection: namespacesOn
-            ? ALL_WORKSPACES
-            : workspaceSelection,
+          workspaceSelection: projectsOn ? ALL_WORKSPACES : workspaceSelection,
           selectWorkspace: handleSelectWorkspace,
           createWorkspace: handleCreateWorkspace,
           deleteWorkspace: handleDeleteWorkspace,
         }}
       >
-        <NamespaceProvider value={namespaceState}>
+        <ProjectProvider value={projectState}>
           <ConfigContext.Provider value={config}>
             <LicenseProvider
               enabled={canFetchAuthenticatedResources}
@@ -1192,7 +1196,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/notifications"
                                             element={
-                                              <DeveloperElement namespaceScoped>
+                                              <DeveloperElement projectScoped>
                                                 <NotificationsPage />
                                               </DeveloperElement>
                                             }
@@ -1200,7 +1204,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/notification-rules"
                                             element={
-                                              <DeveloperElement namespaceScoped>
+                                              <DeveloperElement projectScoped>
                                                 <NotificationRulesPage />
                                               </DeveloperElement>
                                             }
@@ -1233,7 +1237,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             path="/incident-policies"
                                             element={
                                               <ActiveLicenseDeveloperElement
-                                                namespaceScoped
+                                                projectScoped
                                               >
                                                 <IncidentPoliciesPage />
                                               </ActiveLicenseDeveloperElement>
@@ -1274,6 +1278,10 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             element={<QueueDetailsPage />}
                                           />
                                           <Route
+                                            path="/approvals"
+                                            element={<ApprovalsPage />}
+                                          />
+                                          <Route
                                             path="/backfills/:backfillId"
                                             element={<BackfillPage />}
                                           />
@@ -1284,17 +1292,17 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/library"
                                             element={
-                                              <NamespacesOnElement>
+                                              <ProjectsOnElement>
                                                 <LibraryPage />
-                                              </NamespacesOnElement>
+                                              </ProjectsOnElement>
                                             }
                                           />
                                           <Route
                                             path="/library/:fileName"
                                             element={
-                                              <NamespacesOnElement>
+                                              <ProjectsOnElement>
                                                 <LibraryDAGPage />
-                                              </NamespacesOnElement>
+                                              </ProjectsOnElement>
                                             }
                                           />
                                           <Route
@@ -1324,7 +1332,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/base-config"
                                             element={
-                                              <DeveloperElement namespaceScoped>
+                                              <DeveloperElement projectScoped>
                                                 <BaseConfigPage />
                                               </DeveloperElement>
                                             }
@@ -1358,25 +1366,39 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             }
                                           />
                                           <Route
-                                            path="/namespaces"
+                                            path="/administration/operations"
                                             element={
-                                              <NamespacesAdminElement>
-                                                <NamespacesPage />
-                                              </NamespacesAdminElement>
+                                              <AdminElement>
+                                                <OperationsPage />
+                                              </AdminElement>
                                             }
                                           />
                                           <Route
-                                            path="/namespaces/migration-report"
+                                            path="/sso-users"
+                                            element={<SSOUsersPage />}
+                                          />
+                                          <Route
+                                            path="/administration/roles"
                                             element={
-                                              <NamespacesAdminElement>
+                                              <AdminElement>
+                                                <OperationsPage roles />
+                                              </AdminElement>
+                                            }
+                                          />
+                                          <Route
+                                            path="/projects"
+                                            element={
+                                              <ProjectsAdminElement>
+                                                <ProjectsPage />
+                                              </ProjectsAdminElement>
+                                            }
+                                          />
+                                          <Route
+                                            path="/projects/migration-report"
+                                            element={
+                                              <ProjectsAdminElement>
                                                 <MigrationReportPage />
-                                              </NamespacesAdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/projects/*"
-                                            element={
-                                              <LegacyNamespacesRouteRedirect />
+                                              </ProjectsAdminElement>
                                             }
                                           />
                                           <Route
@@ -1412,7 +1434,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/webhooks"
                                             element={
-                                              <DeveloperElement namespaceScoped>
+                                              <DeveloperElement projectScoped>
                                                 <WebhooksPage />
                                               </DeveloperElement>
                                             }
@@ -1429,7 +1451,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/profiles"
                                             element={
-                                              <ManagerElement namespaceScoped>
+                                              <ManagerElement projectScoped>
                                                 <ProfilesPage />
                                               </ManagerElement>
                                             }
@@ -1475,10 +1497,6 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             }
                                           />
                                           <Route
-                                            path="/license"
-                                            element={<SettingsRedirect />}
-                                          />
-                                          <Route
                                             path="/git-sync"
                                             element={
                                               <GitSyncElement>
@@ -1498,7 +1516,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                 }
                               />
                             </Routes>
-                            <NamespaceLinkSync />
+                            <ProjectLinkSync />
                             <RunProgressStack />
                           </BrowserRouter>
                         </QueryFeedback>
@@ -1509,7 +1527,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
               </AuthProvider>
             </LicenseProvider>
           </ConfigContext.Provider>
-        </NamespaceProvider>
+        </ProjectProvider>
       </AppBarContext.Provider>
     </SWRConfig>
   );

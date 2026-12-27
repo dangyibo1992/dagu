@@ -44,14 +44,14 @@ export function ImportDialog({
   source,
   existing,
   remoteNode,
-  namespace,
+  project,
   onClose,
   onImported,
 }: {
   source: LoadSource | 'github';
   existing: components['schemas']['SkillSummary'][];
   remoteNode: string;
-  namespace: string;
+  project: string;
   onClose: () => void;
   onImported: (names: string[]) => void;
 }): React.ReactElement {
@@ -190,7 +190,7 @@ export function ImportDialog({
                       'Your browser downloads a snapshot directly from GitHub.'
                     )
                   : ts('Choose the skills to import.')),
-              namespace,
+              project,
               remoteNode !== 'local' && remoteNode,
             ]
               .filter(Boolean)

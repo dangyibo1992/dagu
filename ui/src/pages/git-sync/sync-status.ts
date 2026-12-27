@@ -70,25 +70,6 @@ export const statusMeta: Record<
   },
 };
 
-/**
- * Reports whether the item's file was deleted here while the repository
- * changed it. The server keeps such an item missing, as its file is.
- */
-export function isDeletionConflict(item: SyncItem): boolean {
-  return (
-    item.status === SyncStatus.missing &&
-    item.previousStatus === SyncStatus.conflict
-  );
-}
-
-/**
- * The status the page files and handles an item under. A deletion in
- * conflict needs the decision a conflict does, as the status counts say.
- */
-export function rowStatus(item: SyncItem): SyncStatus {
-  return isDeletionConflict(item) ? SyncStatus.conflict : item.status;
-}
-
 /** Reports whether an item of the status can be published. */
 export function isPublishable(status: SyncStatus): boolean {
   return status === SyncStatus.modified || status === SyncStatus.untracked;
@@ -99,7 +80,7 @@ export function isPublishable(status: SyncStatus): boolean {
  * the conflict, the deletion, or the last sync.
  */
 export function statusTime(item: SyncItem): string | undefined {
-  switch (rowStatus(item)) {
+  switch (item.status) {
     case SyncStatus.conflict:
       return item.conflictDetectedAt ?? item.modifiedAt;
     case SyncStatus.missing:

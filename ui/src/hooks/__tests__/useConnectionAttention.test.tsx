@@ -6,10 +6,10 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
-import type { Namespace } from '@/lib/namespace';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
+import type { Project } from '@/lib/project';
 import { useQuery } from '@/hooks/api';
 import { useConnectionAttention } from '@/hooks/useConnectionAttention';
 import { useSSE } from '@/hooks/useSSE';
@@ -35,25 +35,25 @@ const useSSEMock = vi.mocked(useSSE);
 
 function renderAttention(
   connectionsEnabled: boolean,
-  namespaces?: Partial<NamespaceContextValue>
+  projects?: Partial<ProjectContextValue>
 ) {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <ConfigContext.Provider value={{ connectionsEnabled } as Config}>
-      {namespaces ? (
-        <NamespaceContext.Provider
+      {projects ? (
+        <ProjectContext.Provider
           value={{
             enabled: true,
-            namespaces: [{ name: 'ops', displayName: 'ops' } as Namespace],
+            projects: [{ name: 'ops', displayName: 'ops' } as Project],
             loaded: true,
             error: null,
-            namespace: 'ops',
-            selectNamespace: vi.fn(),
+            project: 'ops',
+            selectProject: vi.fn(),
             refresh: vi.fn(),
-            ...namespaces,
+            ...projects,
           }}
         >
           {children}
-        </NamespaceContext.Provider>
+        </ProjectContext.Provider>
       ) : (
         children
       )}
@@ -107,15 +107,11 @@ describe('useConnectionAttention', () => {
     });
   });
 
-  // Until the namespace list answers, the selected namespace is a guess, such
-  // as the default namespace, which a user with roles in other namespaces only
+  // Until the project list answers, the selected project is a guess, such
+  // as the default project, which a user with roles in other projects only
   // cannot read.
-  it('waits for the namespace list before it streams or reads', () => {
-    renderAttention(true, {
-      loaded: false,
-      namespaces: [],
-      namespace: 'default',
-    });
+  it('waits for the project list before it streams or reads', () => {
+    renderAttention(true, { loaded: false, projects: [], project: 'default' });
 
     expect(useSSEMock).toHaveBeenCalledWith(
       '/events/connection-attention',
@@ -125,16 +121,16 @@ describe('useConnectionAttention', () => {
     expect(useQueryMock.mock.calls[0]?.[1]).toBeNull();
   });
 
-  // A user with a role in no namespace can read no namespace's count.
-  it('reads nothing for a user who sees no namespace', () => {
-    renderAttention(true, { namespaces: [] });
+  // A user with a role in no project can read no project's count.
+  it('reads nothing for a user who sees no project', () => {
+    renderAttention(true, { projects: [] });
 
     expect(useQueryMock.mock.calls[0]?.[1]).toBeNull();
   });
 
-  // A failed reload of the namespace list keeps the namespaces read before, so
-  // the selected namespace is still one the user can read.
-  it('keeps reading when a reload of the namespace list fails', () => {
+  // A failed reload of the project list keeps the projects read before, so
+  // the selected project is still one the user can read.
+  it('keeps reading when a reload of the project list fails', () => {
     renderAttention(true, { loaded: false, error: new Error('timeout') });
 
     expect(useQueryMock.mock.calls[0]?.[1]).toEqual({
@@ -142,20 +138,20 @@ describe('useConnectionAttention', () => {
     });
   });
 
-  // The count of another node names this server's default namespace, so it
-  // does not wait for that node's namespace list.
-  it('reads the default namespace while another node lists its namespaces', () => {
+  // The count of another node names this server's default project, so it
+  // does not wait for that node's project list.
+  it('reads the default project while another node lists its projects', () => {
     node.selected = 'remote-1';
     renderAttention(true, { loaded: false });
 
     expect(useQueryMock.mock.calls[0]?.[1]).toEqual({
-      params: { query: { remoteNode: 'local', namespace: 'default' } },
+      params: { query: { remoteNode: 'local', project: 'default' } },
     });
   });
 
-  // The namespace selected for another node may not exist on this server, so
-  // the polled count names this server's default namespace.
-  it('reads the default namespace while another node is selected', () => {
+  // The project selected for another node may not exist on this server, so
+  // the polled count names this server's default project.
+  it('reads the default project while another node is selected', () => {
     node.selected = 'remote-1';
     renderAttention(true);
 
@@ -165,7 +161,7 @@ describe('useConnectionAttention', () => {
       'local'
     );
     expect(useQueryMock.mock.calls[0]?.[1]).toEqual({
-      params: { query: { remoteNode: 'local', namespace: 'default' } },
+      params: { query: { remoteNode: 'local', project: 'default' } },
     });
   });
 });

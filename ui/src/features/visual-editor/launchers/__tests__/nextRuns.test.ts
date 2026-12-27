@@ -49,4 +49,15 @@ describe('nextRuns', () => {
   it('gives null for an expression that the parser does not read', () => {
     expect(nextRuns('not cron', 1, FROM, 'UTC')).toBeNull();
   });
+  it.each(['', '  ', '* * * *', '* * * * * *', 'TZ=UTC  '])(
+    'does not infer missing fields or seconds for "%s"',
+    (expression) => {
+      expect(nextRuns(expression, 1, FROM, 'UTC')).toBeNull();
+    }
+  );
+  it('normalizes whitespace around a prefixed schedule and supports descriptors', () => {
+    expect(
+      nextRuns('  TZ=Asia/Tokyo   @daily  ', 1, FROM, 'UTC')?.[0]?.toISOString()
+    ).toBe('2026-10-30T15:00:00.000Z');
+  });
 });

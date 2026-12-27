@@ -227,7 +227,7 @@ func TestBuild_KeepsTheQueueOfEveryDAG(t *testing.T) {
 	}
 }
 
-// A DAG read from the index is disabled as its file is, so a listing namespaces
+// A DAG read from the index is disabled as its file is, so a listing projects
 // no next run for it.
 func TestBuild_KeepsDisabled(t *testing.T) {
 	dir := t.TempDir()

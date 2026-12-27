@@ -89,8 +89,7 @@ Examples:
 
 This command parses the DAG definition, resolves parameters, and initiates the DAG-run execution.
 `,
-			Args:       cobra.MinimumNArgs(1),
-			SuggestFor: []string{"run"},
+			Args: cobra.MinimumNArgs(1),
 		}, startFlags, runStart,
 	)
 }
@@ -575,12 +574,12 @@ func loadDAGWithParams(ctx *Context, args []string, isSubDAGRun bool, extraOpts 
 	}
 
 	// The file is checked before a full load, which may evaluate its
-	// parameters. With namespaces off the check passes every file.
+	// parameters. With projects off the check passes every file.
 	checked := false
-	if !isSubDAGRun && ctx.Config.NamespacesEnabled {
+	if !isSubDAGRun && ctx.Config.ProjectsEnabled {
 		meta, err := ctx.loadDAGArg(args[0], spec.OnlyMetadata(), spec.WithoutEval(), spec.SkipSchemaValidation())
 		if err == nil {
-			if err := ctx.namespaceStores.CheckStart(ctx, meta.Location); err != nil {
+			if err := ctx.projectStores.CheckStart(ctx, meta.Location); err != nil {
 				return nil, "", err
 			}
 			checked = true
@@ -592,7 +591,7 @@ func loadDAGWithParams(ctx *Context, args []string, isSubDAGRun bool, extraOpts 
 	}
 	// A child that dag.run started was resolved by its caller.
 	if !isSubDAGRun && !checked {
-		if err := ctx.namespaceStores.CheckStart(ctx, dag.Location); err != nil {
+		if err := ctx.projectStores.CheckStart(ctx, dag.Location); err != nil {
 			return nil, "", err
 		}
 	}
@@ -638,7 +637,7 @@ func determineRootDAGRun(isSubDAGRun bool, rootDAGRun string, dag *ir.DAG, dagRu
 // handleSubDAGRun processes a sub dag-run, checking for previous runs.
 func handleSubDAGRun(ctx *Context, dag *ir.DAG, dagRunID string, params string, opts runOptions) error {
 	logger.Info(ctx, "Executing sub dag-run",
-		slog.String("params", params),
+		slog.Int("paramCount", len(dag.Params)),
 		slog.Any("root", opts.root),
 		slog.Any("parent", opts.parent),
 		slog.String("workerID", opts.workerID),
@@ -702,12 +701,17 @@ func handleSubDAGRun(ctx *Context, dag *ir.DAG, dagRunID string, params string, 
 	if err != nil {
 		return fmt.Errorf("failed to read previous run status for dag-run ID %s: %w", dagRunID, err)
 	}
+	if err := status.ValidateRetryInputs(params, opts.parallelItem); err != nil {
+		return err
+	}
 
 	retry := opts
 	retry.parent = status.Parent
 	retry.triggerType = queue.PreservedQueueTriggerType(status)
 	retry.triggerActor = status.TriggerActor
-	retry.parallelItem = status.ParallelItem
+	if !status.MaskedParallelItem {
+		retry.parallelItem = status.ParallelItem
+	}
 	retry.scheduleTime = status.ScheduleTime
 
 	return withPreparedLocalExecution(
@@ -797,7 +801,6 @@ func withDAGRunAgent(ctx *Context, d *ir.DAG, dagRunID string, opts runOptions, 
 			QueuedRun:                queuedRun,
 			RunStateStore:            runState,
 			StateStore:               ctx.Persistence.StateStore,
-			Conversations:            ctx.Persistence.DAGRunRepository.Conversations(),
 			MaterializationStore:     as.MaterializationStore,
 			NoReuse:                  opts.noReuse,
 			SecretStore:              as.SecretStore,
@@ -823,9 +826,9 @@ func withDAGRunAgent(ctx *Context, d *ir.DAG, dagRunID string, opts runOptions, 
 			Dates:                    opts.dates,
 			DefaultSlot:              opts.defaultSlot,
 			ArtifactDir:              artifactDir,
-			SkillsDir:                ctx.namespaceSkillsDir(),
-			DAGRunLogDir:             ctx.namespacePaths().LogDir,
-			DAGRunArtifactDir:        ctx.namespacePaths().ArtifactDir,
+			SkillsDir:                ctx.projectSkillsDir(),
+			DAGRunLogDir:             ctx.projectPaths().LogDir,
+			DAGRunArtifactDir:        ctx.projectPaths().ArtifactDir,
 			ExpandSubRuns:            opts.recursiveOutput,
 		}),
 	)
@@ -915,7 +918,7 @@ func dispatchToCoordinatorAndWait(ctx *Context, d *ir.DAG, dagRunID string, opts
 	)
 
 	taskOpts := []executor.TaskOption{
-		executor.WithBaseConfig(executor.ResolveBaseConfig(d.BaseConfigData, ctx.namespaceBaseConfigFile()), d.BaseConfigWorkspace),
+		executor.WithBaseConfig(executor.ResolveBaseConfig(d.BaseConfigData, ctx.projectBaseConfigFile()), d.BaseConfigWorkspace),
 	}
 	if len(d.WorkerSelector) > 0 {
 		taskOpts = append(taskOpts, executor.WithWorkerSelector(d.WorkerSelector))

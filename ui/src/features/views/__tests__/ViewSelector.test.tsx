@@ -46,6 +46,35 @@ function renderSelector(
 }
 
 describe('ViewSelector', () => {
+  it('keeps shared workflow actions in the compact view menu and confirms deletion', async () => {
+    const user = userEvent.setup();
+    const props = renderSelector({
+      compact: true,
+      kind: 'workflow',
+      activeViewId: 'failed-runs',
+      isAllView: false,
+      isActiveViewEdited: true,
+      onRenameView: vi.fn(),
+    });
+    expect(screen.queryByRole('group', { name: 'View actions' })).toBeNull();
+    const trigger = screen.getByRole('button', {
+      name: 'Workflow view: Failed runs',
+    });
+    await user.click(trigger);
+    expect(
+      screen.getByRole('menuitem', { name: /Update.*Failed runs/ })
+    ).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'Rename view' })).toBeVisible();
+    await user.click(screen.getByRole('menuitem', { name: 'Delete view' }));
+    expect(props.onDeleteView).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Delete view' })
+    );
+    expect(props.onDeleteView).toHaveBeenCalledWith('failed-runs');
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it('selects saved views and keeps All runs available', async () => {
     const user = userEvent.setup();
     const props = renderSelector();
@@ -194,7 +223,9 @@ describe('ViewSelector', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Delete run view?',
     });
-    await user.click(within(dialog).getByRole('button', { name: 'Delete view' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Delete view' })
+    );
     expect(props.onDeleteView).toHaveBeenCalledWith('failed-runs');
   });
 

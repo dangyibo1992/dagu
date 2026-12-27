@@ -236,7 +236,6 @@ func resetStepRetryNode(node *Node, template ir.Step, resumeRetry bool) {
 	step.HumanTask = template.HumanTask
 	clearNodeForRetry(node, step)
 	node.SetRetryCount(retryCount)
-	node.resumesRetry = resumeRetry
 	if resumeRetry {
 		node.setDoneCount(doneCount)
 		return
@@ -710,7 +709,6 @@ type PlanNodeStates struct {
 	HasWaiting    bool
 	HasNotStarted bool
 	HasRejected   bool
-	HasFailed     bool
 }
 
 // NodeStates returns whether any nodes are running, waiting, not started, or rejected.
@@ -731,9 +729,7 @@ func (p *Plan) NodeStates() PlanNodeStates {
 			states.HasNotStarted = true
 		case ir.NodeRejected:
 			states.HasRejected = true
-		case ir.NodeFailed:
-			states.HasFailed = true
-		case ir.NodeSucceeded, ir.NodeAborted, ir.NodeSkipped, ir.NodePartiallySucceeded:
+		case ir.NodeSucceeded, ir.NodeFailed, ir.NodeAborted, ir.NodeSkipped, ir.NodePartiallySucceeded:
 			// Terminal states
 		}
 	}

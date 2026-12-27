@@ -41,10 +41,10 @@ type Context struct {
 	BypassPreconditions bool
 	AttemptID           string
 	WorkerID            string
-	// Namespace names the run's namespace while namespaces are on. It is empty
+	// Project names the run's project while projects are on. It is empty
 	// for a run on a worker.
-	Namespace string
-	// Library reports that the run is a run of a library DAG of Namespace.
+	Project string
+	// Library reports that the run is a run of a library DAG of Project.
 	Library      bool
 	TriggerType  ir.TriggerType
 	TriggerActor string
@@ -75,15 +75,6 @@ type Context struct {
 	CoordinatorCli       dispatch.Dispatcher
 	RunStateStore        runstate.Store
 	StateStore           dagrun.StateStore
-	// Conversations keeps the agent conversations of chat steps (RFC 040),
-	// and RunConversations are those of the root DAG-run of the run. Both
-	// are nil where no chat step runs, such as on a worker. Attempts tells
-	// whether an attempt of a DAG-run of the root DAG-run still runs, and
-	// RunStatuses reads the status of the root DAG-run.
-	Conversations        dagrun.ConversationStore
-	RunConversations     dagrun.RunConversations
-	Attempts             dagrun.AttemptLiveness
-	RunStatuses          dagrun.RunStatuses
 	MaterializationStore build.MaterializationStore
 	DAGRunLogDir         string
 	DAGRunArtifactDir    string
@@ -110,7 +101,7 @@ type Context struct {
 	RunSecrets *RunSecrets
 	// fetchedStep names the step whose fetched secrets the scope holds.
 	fetchedStep string
-	// SkillsDir is the skills directory of the run's namespace (Spec 096),
+	// SkillsDir is the skills directory of the run's project (Spec 096),
 	// from which a step reads its skills. It is empty when the run has none.
 	SkillsDir string
 	// SkillFiles gives the skills of a step in place of SkillsDir. A run on
@@ -311,7 +302,7 @@ type contextOptions struct {
 	workDir            string
 	webhookPayloadFile string
 	artifactDir        string
-	// wikiDir is the wiki directory of the run's namespace, or empty for the
+	// wikiDir is the wiki directory of the run's project, or empty for the
 	// configured one.
 	wikiDir string
 }
@@ -370,22 +361,22 @@ func WithWorkerID(workerID string) ContextOption {
 	}
 }
 
-// WithNamespace sets the name of the run's namespace, which every step gets as
-// DAGU_NAMESPACE.
-func WithNamespace(name string) ContextOption {
+// WithProject sets the name of the run's project, which every step gets as
+// DAGU_PROJECT.
+func WithProject(name string) ContextOption {
 	return func(o *contextOptions) {
-		o.Namespace = name
+		o.Project = name
 	}
 }
 
-// WithLibrary records that the run is a run of a library DAG of its namespace.
+// WithLibrary records that the run is a run of a library DAG of its project.
 func WithLibrary(library bool) ContextOption {
 	return func(o *contextOptions) {
 		o.Library = library
 	}
 }
 
-// WithWikiDir sets the wiki directory of the run's namespace. Each step gets
+// WithWikiDir sets the wiki directory of the run's project. Each step gets
 // its DAG's directory there as DAG_WIKI_DIR, in place of the one under the
 // configured wiki directory. An empty dir keeps the configured one.
 func WithWikiDir(dir string) ContextOption {
@@ -593,29 +584,6 @@ func WithStateStore(store dagrun.StateStore) ContextOption {
 	}
 }
 
-// WithConversations sets the store of the agent conversations, and run,
-// the conversations of the root DAG-run of the run.
-func WithConversations(store dagrun.ConversationStore, run dagrun.RunConversations) ContextOption {
-	return func(o *contextOptions) {
-		o.Conversations, o.RunConversations = store, run
-	}
-}
-
-// WithAttemptLiveness sets what tells whether an attempt of a DAG-run of
-// the root DAG-run still runs.
-func WithAttemptLiveness(attempts dagrun.AttemptLiveness) ContextOption {
-	return func(o *contextOptions) {
-		o.Attempts = attempts
-	}
-}
-
-// WithRunStatuses sets what reads the status of the root DAG-run.
-func WithRunStatuses(statuses dagrun.RunStatuses) ContextOption {
-	return func(o *contextOptions) {
-		o.RunStatuses = statuses
-	}
-}
-
 // WithMaterializationStore sets the build materialization store.
 func WithMaterializationStore(store build.MaterializationStore) ContextOption {
 	return func(o *contextOptions) {
@@ -623,7 +591,7 @@ func WithMaterializationStore(store build.MaterializationStore) ContextOption {
 	}
 }
 
-// NodeSelector finds the namespace's inventory nodes.
+// NodeSelector finds the project's inventory nodes.
 type NodeSelector interface {
 	// Select returns the nodes a selector matches, in name order.
 	Select(ctx context.Context, selector string) ([]inventory.ResolvedNode, error)
@@ -820,7 +788,7 @@ func WithMCPGateway(gateway MCPGateway) ContextOption {
 	}
 }
 
-// WithSkillsDir sets the skills directory of the run's namespace.
+// WithSkillsDir sets the skills directory of the run's project.
 func WithSkillsDir(dir string) ContextOption {
 	return func(o *contextOptions) {
 		o.SkillsDir = dir
@@ -987,7 +955,9 @@ func NewContext(
 	maps.Copy(baseForDAGEnv, managedEnvs)
 
 	runBuiltinContext := buildDAGRunBuiltinContext(dag, dagRunID, managedEnvs, options)
-	evaluatedDAGEnvs := evaluateDAGEnvRuntime(ctx, dag, params, baseForDAGEnv, runScoped, managedEnvs, runBuiltinContext, options.Dates, options.Node)
+	defaultSecrets := slices.Concat(options.profileDefaultSec, options.defaultSecretEnvs)
+	secretMasks := runSecretMasks(slices.Concat(defaultSecrets, options.profileSelectedSec, options.secretEnvs))
+	evaluatedDAGEnvs := evaluateDAGEnvRuntime(ctx, dag, params, baseForDAGEnv, runScoped, secretMasks, managedEnvs, runBuiltinContext, options.Dates, options.Node)
 
 	secretEnvs := stringutil.KeyValuesToMap(options.secretEnvs)
 
@@ -1016,6 +986,8 @@ func NewContext(
 	scope = scope.WithEntriesOrigin(profileDefaultSecrets, cmnvalue.EnvSourceSecret, runtimeProfileOrigin)
 	scope = scope.WithEntries(defaultEnvs, cmnvalue.EnvSourceDAGEnv)
 	scope = scope.WithEntries(defaultSecretEnvs, cmnvalue.EnvSourceSecret)
+	// The DAG env may hold a default secret that another of its name hides.
+	scope = scope.WithMaskedSecrets(runSecretMasks(defaultSecrets))
 	scope = scope.WithEntries(params, cmnvalue.EnvSourceParam)
 	scope = scope.WithEntries(managedEnvs, cmnvalue.EnvSourceDAGEnv)
 	scope = scope.WithEntries(evaluatedDAGEnvs, cmnvalue.EnvSourceDAGEnv)
@@ -1077,6 +1049,7 @@ func evaluateDAGEnvRuntime(
 	runtimeParams map[string]string,
 	base map[string]string,
 	runScoped map[string]string,
+	secretMasks map[string]string,
 	protected map[string]string,
 	runBuiltinContext cmnvalue.BuiltinContext,
 	dates cmnvalue.Values,
@@ -1115,8 +1088,10 @@ func evaluateDAGEnvRuntime(
 	if host := hostEnv(ctx); host != nil {
 		scope = scope.WithEntries(host, cmnvalue.EnvSourceOS)
 	}
-	scope = scope.WithEntries(base, cmnvalue.EnvSourceDAGEnv)
-	completionScope := cmnvalue.NewEnvScope(nil, false).WithEntries(runScoped, cmnvalue.EnvSourceDAGEnv)
+	// The entries to evaluate, base and runScoped do not tell which of their
+	// values are secrets.
+	scope = scope.WithEntries(base, cmnvalue.EnvSourceDAGEnv).WithMaskedSecrets(secretMasks)
+	completionScope := cmnvalue.NewEnvScope(nil, false).WithEntries(runScoped, cmnvalue.EnvSourceDAGEnv).WithMaskedSecrets(secretMasks)
 
 	for i, entry := range envList {
 		key, value, found := strings.Cut(entry, "=")

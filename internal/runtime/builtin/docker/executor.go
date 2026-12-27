@@ -650,7 +650,6 @@ func init() {
 		Command:          true,
 		MultipleCommands: true,
 		Container:        true,
-		Identity:         true,
 		CommandContext: func(ctx context.Context, step ir.Step) cmnvalue.CommandContext {
 			return cmnvalue.CommandContext{
 				Target:          cmnvalue.CommandTargetDocker,
@@ -658,7 +657,6 @@ func init() {
 			}
 		},
 		// Env vars are expanded on host before passing to container (default behavior)
-		ConfigWarnings: configWarnings,
 	}
 	executor.RegisterExecutor("docker", newDocker, nil, caps)
 	executor.RegisterExecutor("container", newDocker, nil, caps)

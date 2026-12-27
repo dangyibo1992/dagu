@@ -12,6 +12,9 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/ir"
 )
 
+// ErrMissingWaitingBundle blocks resuming a distributed checkpoint with unreviewed files.
+var ErrMissingWaitingBundle = errors.New("the reviewed files are missing or corrupt; restore the snapshot or start a new run")
+
 // DispatchOperation identifies the operation requested for a distributed DAG run.
 type DispatchOperation int32
 
@@ -123,19 +126,18 @@ type DispatchTask struct {
 	Owner      CoordinatorEndpoint
 	ClaimToken string
 
-	// Namespace is the namespace whose run the task starts or retries. Its
-	// key keeps its old name, which stored tasks and older releases use.
-	Namespace NamespaceScope `json:"Project,omitzero"`
+	// Project is the project whose run the task starts or retries.
+	Project ProjectScope `json:",omitzero"`
 }
 
-// NamespaceScope addresses the runs of one namespace: those of its own DAGs, or
+// ProjectScope addresses the runs of one project: those of its own DAGs, or
 // those of the library DAGs that run in it. The zero value addresses the
-// runs of the default namespace's own DAGs.
-type NamespaceScope struct {
-	// ID is the namespace's ID. It is empty for the default namespace.
+// runs of the default project's own DAGs.
+type ProjectScope struct {
+	// ID is the project's ID. It is empty for the default project.
 	ID string `json:"id,omitempty"`
 	// Library addresses the runs of the library DAGs that run in the
-	// namespace.
+	// project.
 	Library bool `json:"library,omitempty"`
 }
 

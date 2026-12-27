@@ -860,6 +860,8 @@ describe('registerFieldReferenceCompletion', () => {
     const [env, param] = complete(2, TRIGGER);
     expect(env?.documentation).toContain('${env.NAME}');
     expect(param?.documentation).toBeUndefined();
+    expect(env?.detail).toBe('Environment variables · HOME');
+    expect(param?.detail).toBe('Parameters · API_URL');
   });
 
   // A pick in a form field edits another step through the host.

@@ -12,12 +12,14 @@ interface Props {
   selectedWorkspace: string;
   workspaceKey?: string;
   suspendLoadMore?: boolean;
+  hideEmpty?: boolean;
 }
 
 export function DateKanbanList({
   selectedWorkspace,
   workspaceKey = selectedWorkspace,
   suspendLoadMore = false,
+  hideEmpty,
 }: Props): React.ReactElement {
   const { loadedDates, todayStr, hasMore, loadNextDate } =
     useInfiniteKanban(workspaceKey);
@@ -97,13 +99,14 @@ export function DateKanbanList({
     <>
       <div
         ref={containerRef}
-        className="flex flex-col overflow-y-auto flex-1 min-h-0 gap-6 p-1"
+        className="flex flex-col min-w-0 overflow-y-auto flex-1 min-h-0 gap-4 px-0.5 py-1"
       >
         {loadedDates.map((date) => (
           <DateKanbanSection
             key={date}
             date={date}
             todayStr={todayStr}
+            hideEmpty={hideEmpty}
             onCardClick={handleCardClick}
             onArtifactsClick={handleArtifactsClick}
           />

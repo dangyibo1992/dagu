@@ -14,6 +14,9 @@ import {
 } from '@/api/v1/schema';
 import { connectionHint } from '@/features/dags/components/dag-editor/__tests__/connectionHint';
 import type { ConnectionTool } from '@/features/dags/components/dag-editor/connectionSchema';
+import stepParamsUi, {
+  httpHelp,
+} from '@/features/workflow-workspace/messages/stepParamsUi';
 import type {
   DagEditOp,
   EditorConnections,
@@ -28,6 +31,7 @@ import {
   PARAMETERS_DEBOUNCE_MS,
   ParametersSection,
 } from '../sections/Parameters';
+import { getActionWithSchema } from '../withSchema';
 import {
   httpStep,
   httpStepWithHeaders,
@@ -157,6 +161,19 @@ const rowsStep = (withValue: Record<string, unknown>): StepView => ({
 });
 
 describe('ParametersSection', () => {
+  it.skipIf(!realSchema)(
+    'matches translated HTTP help to the built-in schema',
+    () => {
+      const schema = getActionWithSchema(realSchema!, 'http.request', []);
+      for (const [field, help] of Object.entries(httpHelp)) {
+        expect(schema?.properties?.[field]?.description).toBe(help);
+        for (const locale of ['zh-CN', 'ja', 'de', 'fr'] as const) {
+          expect(stepParamsUi[locale][help]).not.toBe(help);
+        }
+      }
+    }
+  );
+
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -169,6 +186,31 @@ describe('ParametersSection', () => {
     expect(FORM_CONTROLS).toContain(':h-7');
     expect(FORM_CONTROLS).toContain('select-trigger');
     expect(FORM_CONTROLS).toContain('__description');
+  });
+
+  it('jumps to a parameter without writing to the step', () => {
+    const { onEdit } = setup(httpStep);
+    expect(screen.getByText('Required fields 2/2')).toBeVisible();
+    const jump = screen.getByRole('button', { name: 'Jump to parameter' });
+    fireEvent.keyDown(jump, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'timeout' }));
+    wait();
+    expect(document.querySelector('input[type="number"]')).toHaveFocus();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('counts missing required fields without creating a default', () => {
+    const { onEdit } = setup({
+      ...httpStep,
+      value: { ...httpStep.value, with: { method: 'GET' } },
+    });
+    expect(screen.getByText('Required fields 1/2')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('url'), {
+      target: { value: 'https://example.com' },
+    });
+    expect(screen.getByText('Required fields 2/2')).toBeVisible();
+    wait();
+    expect(onEdit).toHaveBeenCalledTimes(1);
   });
 
   it('emits one setStepField for one changed field', () => {

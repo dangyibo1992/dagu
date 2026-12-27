@@ -1,8 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package migration moves v2 state into the state directories of namespaces
-// on the first start with namespaces on, and on the first start of a release
+// Package migration moves v2 state into the state directories of projects
+// on the first start with projects on, and on the first start of a release
 // that plans more moves. One process migrates under a lock; every other
 // process waits for it.
 //
@@ -33,10 +33,10 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/dirlock"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
 	filedagrun "github.com/dagucloud/dagu/v2/internal/persis/file/dagrun"
-	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/serviceregistry"
 	"github.com/dagucloud/dagu/v2/internal/workspace"
 )
@@ -56,14 +56,14 @@ const (
 	// planVersion identifies the moves that this release plans. A release
 	// that plans moves an earlier one did not make raises it, so the
 	// migration runs again where the earlier one finished. Version 1 planned
-	// no moves; version 2 moves the default namespace's state; version 3
-	// makes each workspace a namespace and moves its DAGs' state on into it;
-	// version 4 gives each such namespace its workspace's settings and grants
+	// no moves; version 2 moves the default project's state; version 3
+	// makes each workspace a project and moves its DAGs' state on into it;
+	// version 4 gives each such project its workspace's settings and grants
 	// and puts the logs of sub-DAG runs beside their records; version 5
 	// moves the items of the queues defined in config.yaml from the default
-	// namespace's queues into the server-wide store; version 6 moves each
-	// workspace's connections into its namespace, and those of DAGs without
-	// a workspace label into the default namespace.
+	// project's queues into the server-wide store; version 6 moves each
+	// workspace's connections into its project, and those of DAGs without
+	// a workspace label into the default project.
 	planVersion = 6
 	// firstPlanVersion is the first version that plans moves. Each version
 	// from it to planVersion is planned in turn, once the one before it is
@@ -153,14 +153,8 @@ type Migrator struct {
 	hasV2Records func(context.Context) bool
 	// runsDirs are v2's directories of run records, ephemeral ones too.
 	runsDirs []string
-	// dataDir holds the namespace registry.
+	// dataDir holds the project registry.
 	dataDir string
-	// renameLegacy gives the state that a release with projects left the
-	// names of namespaces.
-	renameLegacy func(ctx context.Context, held func() error) error
-	// legacyRuns lists the runs whose process is live in the state that a
-	// release with projects left.
-	legacyRuns func(ctx context.Context) ([]string, error)
 	// report builds the report of the migration from the install as it is;
 	// runs lists the runs that the migration cancelled.
 	report func(ctx context.Context, runs AttentionGroup) (*Report, error)
@@ -194,7 +188,7 @@ func StopRuns(stop func(context.Context) (live, cancelled []string, err error)) 
 	return Runs{
 		check:   stop,
 		phase:   phaseStoppingRuns,
-		waiting: "Waiting for cancelled runs to exit before migrating state to namespaces",
+		waiting: "Waiting for cancelled runs to exit before migrating state to projects",
 	}
 }
 
@@ -207,7 +201,7 @@ func AwaitRuns(live func(context.Context) ([]string, error)) Runs {
 			return runs, nil, err
 		},
 		phase:   phaseWaitingForRuns,
-		waiting: "Waiting for runs to finish before migrating state to namespaces",
+		waiting: "Waiting for runs to finish before migrating state to projects",
 	}
 }
 
@@ -240,12 +234,6 @@ func New(cfg *config.Config, services serviceregistry.ServiceRegistry, runs Runs
 		hasV2Records: v2RecordsReader(cfg),
 		runsDirs:     v2RunsDirs(cfg),
 		dataDir:      cfg.Paths.DataDir,
-		renameLegacy: func(ctx context.Context, held func() error) error {
-			return renameLegacyLayout(ctx, cfg, held)
-		},
-		legacyRuns: func(ctx context.Context) ([]string, error) {
-			return legacyLiveRuns(ctx, cfg)
-		},
 		report: func(ctx context.Context, runs AttentionGroup) (*Report, error) {
 			return buildReport(ctx, cfg, runs)
 		},
@@ -269,15 +257,13 @@ func newPollTicker() (<-chan time.Time, func()) {
 }
 
 // Done reports whether the state is migrated, up to the moves that this
-// release plans and the names it gives the state. It changes nothing on
-// disk.
+// release plans. It changes nothing on disk.
 func (m *Migrator) Done() (bool, error) {
 	status, found, err := m.journal.readStatus()
-	if err != nil || !found || !status.done() {
+	if err != nil || !found {
 		return false, err
 	}
-	legacy, err := legacyLayout(m.dataDir)
-	return !legacy, err
+	return status.done(), nil
 }
 
 // Progress returns the progress of the migration, whichever process runs it.
@@ -313,7 +299,7 @@ func (m *Migrator) Run(ctx context.Context) error {
 		}
 		m.claim()
 		if !waitLogged {
-			logger.Info(ctx, "Waiting for another process to migrate state to namespaces",
+			logger.Info(ctx, "Waiting for another process to migrate state to projects",
 				tag.Dir(m.journal.dir))
 			waitLogged = true
 		}
@@ -347,11 +333,7 @@ func (m *Migrator) checkDone() (bool, error) {
 		return false, err
 	}
 	m.setProgress(status.Progress)
-	if !status.done() {
-		return false, nil
-	}
-	legacy, err := legacyLayout(m.dataDir)
-	return !legacy, err
+	return status.done(), nil
 }
 
 func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) error {
@@ -372,10 +354,10 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 		return err
 	}
 	m.finished, m.fromV2 = status.Version, status.FromV2
-	// A release with namespaces that finished a migration here before the
-	// moves of the default namespace's state were planned ran with namespaces
+	// A release with projects that finished a migration here before the
+	// moves of the default project's state were planned ran with projects
 	// on, so the accounts and runs since then are no v2 evidence: the
-	// origin is unknown, and access stays as namespaces give it.
+	// origin is unknown, and access stays as projects give it.
 	if found && status.Phase == phaseDone && status.Version < firstPlanVersion && m.fromV2 == nil {
 		unknown := false
 		m.fromV2 = &unknown
@@ -386,17 +368,6 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 	if err := m.waitForRuns(ctx, ticks, held); err != nil {
 		return err
 	}
-	if err := m.waitForLegacyRuns(ctx, ticks, held); err != nil {
-		return err
-	}
-	// A release with projects finished the moves; only their names are left.
-	if found && status.done() {
-		if err := m.renameLegacy(ctx, held); err != nil {
-			return err
-		}
-		// A wait above published its progress in place of the finished status.
-		return m.publishHeld(status.Progress, held)
-	}
 	if err := m.recordReport(ctx, held); err != nil {
 		return err
 	}
@@ -405,10 +376,10 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 		if err != nil {
 			return err
 		}
-		// The plan of the default namespace's state records whether v2 left
+		// The plan of the default project's state records whether v2 left
 		// state here. A plan an earlier release recorded without it shows
 		// an upgrade only through the runs it moves: accounts made since
-		// may come from a release with namespaces.
+		// may come from a release with projects.
 		if plan.Version == firstPlanVersion && m.fromV2 == nil {
 			m.fromV2 = plan.FromV2
 			if plan.FromV2 == nil {
@@ -416,7 +387,7 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 				if err != nil {
 					return err
 				}
-				// Without runs the origin stays unknown, and the namespaces
+				// Without runs the origin stays unknown, and the projects
 				// made of v2 workspaces decide it.
 				if held {
 					m.fromV2 = &held
@@ -429,15 +400,10 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 		}
 		m.finished = plan.Version
 		if plan.Version >= planVersion {
-			// The plan may be one a release with projects left, whose
-			// moves kept its names.
-			if err := m.renameLegacy(ctx, held); err != nil {
-				return err
-			}
-			// The origin is fixed when migration finishes, so a namespace
+			// The origin is fixed when migration finishes, so a project
 			// deleted later does not change it.
 			if m.fromV2 == nil {
-				migrated, err := hasMigratedNamespace(ctx, m.dataDir)
+				migrated, err := hasMigratedProject(ctx, m.dataDir)
 				if err != nil {
 					return err
 				}
@@ -447,7 +413,7 @@ func (m *Migrator) migrateLocked(ctx context.Context, ticks <-chan time.Time) er
 			if err := m.publishHeld(progress, held); err != nil {
 				return err
 			}
-			logger.Info(ctx, "Migrated state to namespaces", slog.Int("moves", len(plan.Moves)))
+			logger.Info(ctx, "Migrated state to projects", slog.Int("moves", len(plan.Moves)))
 			m.logReport(ctx)
 			return nil
 		}
@@ -486,7 +452,7 @@ func (m *Migrator) makeMoves(ctx context.Context, ticks <-chan time.Time, moves 
 	if err := m.publishHeld(progress, held); err != nil {
 		return Progress{}, err
 	}
-	logger.Info(ctx, "Migrating state to namespaces",
+	logger.Info(ctx, "Migrating state to projects",
 		slog.Int("moves", len(moves)), slog.Int("done", len(moved)))
 
 	for i := 0; i < len(moves); {
@@ -606,7 +572,7 @@ func (m *Migrator) waitForV2(ctx context.Context, ticks <-chan time.Time, held f
 			return nil
 		}
 		if !slices.Equal(live, reported) {
-			logger.Info(ctx, "Waiting for v2 processes to stop before migrating state to namespaces",
+			logger.Info(ctx, "Waiting for v2 processes to stop before migrating state to projects",
 				slog.Any("processes", live))
 			if err := m.publishHeld(Progress{Phase: phaseWaitingForV2, WaitingFor: live}, held); err != nil {
 				return err
@@ -649,37 +615,6 @@ func (m *Migrator) waitForRuns(ctx context.Context, ticks <-chan time.Time, held
 	}
 }
 
-// waitForLegacyRuns returns once no run is live in the state that a release
-// with projects left, so no run writes under a name that the migration
-// replaces. It cancels none, since this release cannot address them.
-func (m *Migrator) waitForLegacyRuns(ctx context.Context, ticks <-chan time.Time, held func() error) error {
-	var reported []string
-	for {
-		if err := held(); err != nil {
-			return err
-		}
-		live, err := m.legacyRuns(ctx)
-		if err != nil {
-			return fmt.Errorf("check the runs whose process is live: %w", err)
-		}
-		if len(live) == 0 {
-			return ctx.Err()
-		}
-		if !slices.Equal(live, reported) {
-			logger.Info(ctx, "Waiting for runs that a release with projects started to finish before "+
-				"renaming their state to namespaces; stopping a run's process lets migration go on",
-				slog.Any("runs", live))
-			if err := m.publishHeld(Progress{Phase: phaseWaitingForRuns, WaitingFor: live}, held); err != nil {
-				return err
-			}
-			reported = live
-		}
-		if err := waitTick(ctx, ticks); err != nil {
-			return err
-		}
-	}
-}
-
 func (m *Migrator) liveV2(ctx context.Context) ([]string, error) {
 	var live []string
 	for _, name := range []serviceregistry.ServiceName{
@@ -705,11 +640,6 @@ func (m *Migrator) loadOrPlan(ctx context.Context, version int, held func() erro
 	plan, found, err := m.journal.readPlan()
 	if err != nil || found {
 		return plan, err
-	}
-	// The moves are planned in the layout of namespaces, so a release with
-	// projects that left no plan has its names replaced first.
-	if err := m.renameLegacy(ctx, held); err != nil {
-		return planFile{}, err
 	}
 	moves, err := m.planMoves(ctx, version)
 	if err != nil {
@@ -886,7 +816,7 @@ func (m *Migrator) publishHeld(progress Progress, held func() error) error {
 // migration started: a run that plan moves, or, when accounts is set, a
 // user, API key, or v2 workspace, which a fresh install creates only after
 // migration. A move's destination counts only when destinations is set: a
-// release with namespaces may have written runs there since.
+// release with projects may have written runs there since.
 func (m *Migrator) heldV2State(ctx context.Context, plan planFile, accounts, destinations bool) (bool, error) {
 	if accounts && m.hasV2Records(ctx) {
 		return true, nil
@@ -989,7 +919,7 @@ func hasReadableAttempt(ctx context.Context, dir string) bool {
 
 // v2RecordsReader returns a check for a user, API key, or v2 workspace in
 // the stores of cfg. Only a record the store reads counts, and an account
-// with a namespace grant, which only a release with namespaces gives, does
+// with a project grant, which only a release with projects gives, does
 // not; a stray or
 // unreadable file, or a store that cannot open, counts as none, so the
 // check never stops migration.
@@ -999,7 +929,7 @@ func v2RecordsReader(cfg *config.Config) func(context.Context) bool {
 		if cfg.Paths.UsersDir != "" {
 			if users, err := server.UserStore(); err == nil {
 				list, err := users.List(ctx)
-				if err == nil && slices.ContainsFunc(list, func(u *auth.User) bool { return u.ID != "" && u.Username != "" && len(u.NamespaceGrants) == 0 }) {
+				if err == nil && slices.ContainsFunc(list, func(u *auth.User) bool { return u.ID != "" && u.Username != "" && len(u.ProjectGrants) == 0 }) {
 					return true
 				}
 			}
@@ -1007,7 +937,7 @@ func v2RecordsReader(cfg *config.Config) func(context.Context) bool {
 		if cfg.Paths.APIKeysDir != "" {
 			if keys, err := server.APIKeyStore(); err == nil {
 				list, err := keys.List(ctx)
-				if err == nil && slices.ContainsFunc(list, func(k *auth.APIKey) bool { return k.ID != "" && k.Name != "" && len(k.NamespaceGrants) == 0 }) {
+				if err == nil && slices.ContainsFunc(list, func(k *auth.APIKey) bool { return k.ID != "" && k.Name != "" && len(k.ProjectGrants) == 0 }) {
 					return true
 				}
 			}
@@ -1035,7 +965,7 @@ func v2RunsDirs(cfg *config.Config) []string {
 }
 
 // UpgradedFromV2 reports whether the data directory of cfg was migrated
-// from a v2 install, as opposed to made by a release with namespaces. It is
+// from a v2 install, as opposed to made by a release with projects. It is
 // false until migration finishes.
 func UpgradedFromV2(cfg *config.Config) (bool, error) {
 	status, found, err := (journal{dir: filepath.Join(cfg.Paths.DataDir, dirName)}).readStatus()
@@ -1045,19 +975,19 @@ func UpgradedFromV2(cfg *config.Config) (bool, error) {
 	if status.FromV2 != nil {
 		return *status.FromV2, nil
 	}
-	// A release that did not record it migrated this directory; a namespace
+	// A release that did not record it migrated this directory; a project
 	// made from a v2 workspace marks the upgrade.
-	return hasMigratedNamespace(context.Background(), cfg.Paths.DataDir)
+	return hasMigratedProject(context.Background(), cfg.Paths.DataDir)
 }
 
-// hasMigratedNamespace reports whether the registry in dataDir holds a
-// namespace made from a v2 workspace.
-func hasMigratedNamespace(ctx context.Context, dataDir string) (bool, error) {
-	namespaces, err := namespaceregistry.New(dataDir).List(ctx)
+// hasMigratedProject reports whether the registry in dataDir holds a
+// project made from a v2 workspace.
+func hasMigratedProject(ctx context.Context, dataDir string) (bool, error) {
+	projects, err := projectregistry.New(dataDir).List(ctx)
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(namespaces, func(p namespace.Namespace) bool { return p.MigratedFrom != "" }), nil
+	return slices.ContainsFunc(projects, func(p project.Project) bool { return p.MigratedFrom != "" }), nil
 }
 
 func (m *Migrator) setProgress(progress Progress) {

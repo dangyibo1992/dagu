@@ -7,10 +7,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AppBarContext } from '@/contexts/AppBarContext';
 import {
-  NamespaceContext,
-  type NamespaceContextValue,
-} from '@/contexts/NamespaceContext';
-import type { Namespace } from '@/lib/namespace';
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
+import type { Project } from '@/lib/project';
 
 vi.hoisted(() => {
   vi.stubGlobal('getConfig', () => ({
@@ -30,7 +30,7 @@ vi.mock('@/components/ui/simple-toast', async (importOriginal) => ({
 }));
 
 import IncidentsPage, { IncidentPoliciesPage, IncidentProvidersPage } from '..';
-import { WithNamespacesOn } from '@/test/namespaces';
+import { WithProjectsOn } from '@/test/projects';
 
 function renderPage() {
   const setTitle = vi.fn();
@@ -72,18 +72,18 @@ describe('IncidentsPage', () => {
 });
 
 describe('IncidentPoliciesPage', () => {
-  // While namespaces are on, the selected namespace's routing stands in for
+  // While projects are on, the selected project's routing stands in for
   // Global routing, and no workspace layer exists.
-  it('names the selected namespace while namespaces are on', () => {
-    const namespaces = {
+  it('names the selected project while projects are on', () => {
+    const projects = {
       enabled: true,
-      namespaces: [{ name: 'payments', displayName: 'Payments' } as Namespace],
+      projects: [{ name: 'payments', displayName: 'Payments' } as Project],
       loaded: true,
       error: null,
-      namespace: 'payments',
-      selectNamespace: () => undefined,
+      project: 'payments',
+      selectProject: () => undefined,
       refresh: () => undefined,
-    } satisfies NamespaceContextValue;
+    } satisfies ProjectContextValue;
 
     render(
       <MemoryRouter>
@@ -96,41 +96,41 @@ describe('IncidentPoliciesPage', () => {
             } as never
           }
         >
-          <NamespaceContext.Provider value={namespaces}>
+          <ProjectContext.Provider value={projects}>
             <IncidentPoliciesPage />
-          </NamespaceContext.Provider>
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </MemoryRouter>
     );
 
     expect(
-      screen.getByText('Effective order is workflow, then namespace.')
+      screen.getByText('Effective order is workflow, then project.')
     ).toBeVisible();
     // The scope card and the routing editor both name it.
-    expect(screen.getAllByText('Payments namespace')).toHaveLength(2);
+    expect(screen.getAllByText('Payments project')).toHaveLength(2);
     expect(screen.queryByText('Global')).not.toBeInTheDocument();
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 });
 
 describe('IncidentProvidersPage', () => {
-  // While namespaces are on, namespace and workflow routing select connections.
-  it('leaves Global and workspace routing out while namespaces are on', () => {
+  // While projects are on, project and workflow routing select connections.
+  it('leaves Global and workspace routing out while projects are on', () => {
     render(
       <MemoryRouter>
         <AppBarContext.Provider
           value={{ setTitle: vi.fn(), selectedRemoteNode: 'local' } as never}
         >
-          <WithNamespacesOn>
+          <WithProjectsOn>
             <IncidentProvidersPage />
-          </WithNamespacesOn>
+          </WithProjectsOn>
         </AppBarContext.Provider>
       </MemoryRouter>
     );
 
     expect(
       screen.getByText(
-        'Connections are configured once, then selected by namespace or workflow incident routing.'
+        'Connections are configured once, then selected by project or workflow incident routing.'
       )
     ).toBeVisible();
   });

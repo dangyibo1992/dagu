@@ -19,18 +19,18 @@ var errInvalidWorkspaceLabel = errors.New("invalid workspace label")
 type dagProfileResolver struct {
 	settingsStore dagsettings.Store
 	profileStore  profile.Store
-	// namespacesEnabled keeps a workspace from choosing a DAG's default
+	// projectsEnabled keeps a workspace from choosing a DAG's default
 	// profile.
-	namespacesEnabled bool
+	projectsEnabled bool
 }
 
 // NewDAGProfileResolver returns a resolver of the profile a DAG's runs use
-// by default. While namespaces are on, the workspace a DAG names chooses none.
-func NewDAGProfileResolver(settingsStore dagsettings.Store, profileStore profile.Store, namespacesEnabled bool) DAGProfileResolver {
+// by default. While projects are on, the workspace a DAG names chooses none.
+func NewDAGProfileResolver(settingsStore dagsettings.Store, profileStore profile.Store, projectsEnabled bool) DAGProfileResolver {
 	return &dagProfileResolver{
-		settingsStore:     settingsStore,
-		profileStore:      profileStore,
-		namespacesEnabled: namespacesEnabled,
+		settingsStore:   settingsStore,
+		profileStore:    profileStore,
+		projectsEnabled: projectsEnabled,
 	}
 }
 
@@ -38,7 +38,7 @@ func (r *dagProfileResolver) ResolveProfile(ctx context.Context, dagName string,
 	if r == nil {
 		return "", nil
 	}
-	if r.namespacesEnabled {
+	if r.projectsEnabled {
 		workspaceName = ""
 	}
 	return dagsettings.ResolveProfile(ctx, r.settingsStore, r.profileStore, dagName, workspaceName)

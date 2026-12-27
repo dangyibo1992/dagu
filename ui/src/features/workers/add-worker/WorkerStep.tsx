@@ -45,11 +45,11 @@ export interface CreatedInvite {
 
 const LOCAL_NODE = 'local';
 const TAB_PREFIX = 'add-worker-tab';
-const INSTALL_DOCS_URL = 'https://docs.dagu.sh/getting-started/installation/';
 
 // Where each tab's command runs.
 const RUN_WHERE: Record<WorkerTab, string> = {
-  [WorkerTab.linux]: 'Install Dagu on the worker host, then run this there.',
+  [WorkerTab.linux]:
+    'Run this on the worker host with the same reviewed build as the server.',
   [WorkerTab.docker]:
     'Run this on the worker host, which needs Docker. For another worker on the same host, change the volume dagu-worker to one of its own and use a new invite, or a reusable one.',
   [WorkerTab.kubernetes]:
@@ -186,7 +186,7 @@ export function WorkerStep({
         role="tabpanel"
         id={panelId}
         aria-labelledby={tabStripTabId(TAB_PREFIX, tab)}
-        // Only text shows on a development build's container tabs, so the
+        // Only text shows when no verified image is available, so the
         // panel itself takes the focus after the tab.
         tabIndex={showsForm ? undefined : 0}
         className="space-y-3"
@@ -206,7 +206,7 @@ export function WorkerStep({
         ) : (
           <p className="text-sm">
             <I18nText
-              text="This server is a development build ({version}), so no published image matches it. Run a released Dagu to add a worker with Docker or Kubernetes, or use the Linux tab."
+              text="No verified image is configured for this build ({version}). Use the Linux tab or ask your administrator for an approved fork image pinned by digest."
               values={{ version }}
             />
           </p>
@@ -347,20 +347,17 @@ function InviteItem({
           <>
             <p>
               <I18nText text={RUN_WHERE[made.tab]} />
-              {made.tab === WorkerTab.linux && (
-                <>
-                  {' '}
-                  <a
-                    href={INSTALL_DOCS_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline underline-offset-2"
-                  >
-                    <I18nText text="Installation guide" />
-                  </a>
-                </>
-              )}
             </p>
+            {made.tab === WorkerTab.linux && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer underline underline-offset-2">
+                  <I18nText text="Installation guide" />
+                </summary>
+                <p className="mt-1">
+                  <I18nText text="Get the binary for this fork from your administrator. Verify its checksum, put dagu on PATH and check dagu version before joining." />
+                </p>
+              </details>
+            )}
             <CommandBlock
               text={command}
               label="Copy the command"

@@ -3,6 +3,6 @@
 
 package fileutil
 
-func renameNoReplace(source, target string) error {
+func renameDirNoReplace(source, target string) error {
 	return installFileNoReplace(source, target)
 }

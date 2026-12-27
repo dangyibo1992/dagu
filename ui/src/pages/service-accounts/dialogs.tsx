@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useIsAdmin } from '@/contexts/AuthContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjects } from '@/contexts/ProjectContext';
 import { useClient } from '@/hooks/api';
 import { I18nProps } from '@/i18n/I18nProps';
 import { I18nText } from '@/i18n/I18nText';
@@ -183,7 +183,7 @@ export function AccountDialog({
   const client = useClient();
   const { t } = useI18n();
   const isAdmin = useIsAdmin();
-  const { enabled: namespacesOn } = useNamespaces();
+  const { enabled: projectsOn } = useProjects();
   const remoteNode = useContext(AppBarContext).selectedRemoteNode || 'local';
   const [name, setName] = useState(account?.name ?? '');
   const [description, setDescription] = useState(account?.description ?? '');
@@ -196,7 +196,7 @@ export function AccountDialog({
   const submit = async () => {
     const invalid = accessError(
       access,
-      namespacesOn,
+      projectsOn,
       t('common.needRole'),
       account
     );
@@ -209,7 +209,7 @@ export function AccountDialog({
     const fields = {
       name,
       description,
-      ...accessPayload(access, namespacesOn, account),
+      ...accessPayload(access, projectsOn, account),
     };
     const result = await orFailure(
       account

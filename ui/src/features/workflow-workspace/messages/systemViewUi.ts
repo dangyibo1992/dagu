@@ -1,0 +1,73 @@
+// Copyright The Dagu Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { defineMessages } from './define';
+
+export default defineMessages({
+  en: {
+    'System status sections': 'System status sections',
+    'Resource history range': 'Resource history range',
+    'Workers needing attention · {count}':
+      'Workers needing attention · {count}',
+    'Auto-refresh on': 'Auto-refresh on',
+    'Auto-refresh off': 'Auto-refresh off',
+    'Pause scheduling': 'Pause scheduling',
+    'Resume scheduling': 'Resume scheduling',
+    'Scheduler state unavailable': 'Scheduler state unavailable',
+    'Monitoring node': 'Monitoring node',
+    'Last 5 minutes': 'Last 5 minutes',
+    'Last 15 minutes': 'Last 15 minutes',
+  },
+  'zh-CN': {
+    'System status sections': '系统状态分区',
+    'Resource history range': '资源历史范围',
+    'Workers needing attention · {count}': '需关注的 Worker · {count}',
+    'Auto-refresh on': '自动刷新已开启',
+    'Auto-refresh off': '自动刷新已关闭',
+    'Pause scheduling': '暂停调度',
+    'Resume scheduling': '恢复调度',
+    'Scheduler state unavailable': '调度器状态不可用',
+    'Monitoring node': '监控节点',
+    'Last 5 minutes': '近 5 分钟',
+    'Last 15 minutes': '近 15 分钟',
+  },
+  ja: {
+    'System status sections': 'システム状態の表示',
+    'Resource history range': 'リソース履歴の期間',
+    'Workers needing attention · {count}': '要確認のワーカー · {count}',
+    'Auto-refresh on': '自動更新中',
+    'Auto-refresh off': '自動更新オフ',
+    'Pause scheduling': 'スケジュールを一時停止',
+    'Resume scheduling': 'スケジュールを再開',
+    'Scheduler state unavailable': 'スケジューラーの状態を取得できません',
+    'Monitoring node': '監視ノード',
+    'Last 5 minutes': '過去 5 分',
+    'Last 15 minutes': '過去 15 分',
+  },
+  de: {
+    'System status sections': 'Bereiche des Systemstatus',
+    'Resource history range': 'Zeitraum der Ressourcenwerte',
+    'Workers needing attention · {count}': 'Worker mit Prüfbedarf · {count}',
+    'Auto-refresh on': 'Automatisch aktualisieren',
+    'Auto-refresh off': 'Auto-Aktualisierung aus',
+    'Pause scheduling': 'Planung pausieren',
+    'Resume scheduling': 'Planung fortsetzen',
+    'Scheduler state unavailable': 'Planerstatus nicht verfügbar',
+    'Monitoring node': 'Überwachter Knoten',
+    'Last 5 minutes': 'Letzte 5 Minuten',
+    'Last 15 minutes': 'Letzte 15 Minuten',
+  },
+  fr: {
+    'System status sections': 'Sections de l’état du système',
+    'Resource history range': 'Période des mesures',
+    'Workers needing attention · {count}': 'Workers à vérifier · {count}',
+    'Auto-refresh on': 'Actualisation automatique',
+    'Auto-refresh off': 'Actualisation désactivée',
+    'Pause scheduling': 'Suspendre la planification',
+    'Resume scheduling': 'Reprendre la planification',
+    'Scheduler state unavailable': 'État du planificateur indisponible',
+    'Monitoring node': 'Nœud surveillé',
+    'Last 5 minutes': '5 dernières minutes',
+    'Last 15 minutes': '15 dernières minutes',
+  },
+});

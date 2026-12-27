@@ -81,18 +81,15 @@ describe('downloadBlob', () => {
 // Blob needs Blob.stream, which the CI jsdom/Node combination lacks.
 function fetchResponse({
   ok = true,
-  status = 200,
   statusText = 'OK',
   disposition,
 }: {
   ok?: boolean;
-  status?: number;
   statusText?: string;
   disposition?: string;
 } = {}) {
   return {
     ok,
-    status,
     statusText,
     headers: {
       get: (name: string) =>
@@ -133,23 +130,18 @@ describe('downloadFile', () => {
     expect(anchor.download).toBe('fallback.log');
   });
 
-  // HTTP/2 has no status text.
-  it.each([
-    ['Internal Server Error', 'Download failed: Internal Server Error'],
-    ['', 'Download failed: 500'],
-  ])(
-    'rejects on a non-OK response with status text "%s"',
-    async (statusText, message) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => fetchResponse({ ok: false, status: 500, statusText }))
-      );
+  it('rejects on a non-OK response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        fetchResponse({ ok: false, statusText: 'Internal Server Error' })
+      )
+    );
 
-      await expect(
-        downloadFile('/api/v1/log/download', 'fallback.log')
-      ).rejects.toThrow(message);
-    }
-  );
+    await expect(
+      downloadFile('/api/v1/log/download', 'fallback.log')
+    ).rejects.toThrow('Download failed');
+  });
 
   it.each(['token-1', null])(
     'submits a form download with token %s',

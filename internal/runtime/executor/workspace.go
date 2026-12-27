@@ -162,12 +162,12 @@ func workspaceDAGPath(root, sourceFile string) (string, error) {
 // HasDAGFileDependencies reports whether a DAG or any inline child declares
 // files that must be included in its execution workspace.
 func HasDAGFileDependencies(dag *ir.DAG) bool {
-	return len(dagFileDependencies(dag)) > 0
+	return dag.HasFileDependencies()
 }
 
 func dagFileDependencies(dag *ir.DAG) []string {
 	var dependencies []string
-	walkDAGFileSteps(dag, func(step *ir.Step) {
+	dag.WalkFileSteps(func(step *ir.Step) {
 		dependencies = append(dependencies, step.Dependencies...)
 	})
 	return dependencies
@@ -175,42 +175,8 @@ func dagFileDependencies(dag *ir.DAG) []string {
 
 func dagHasHarnessPromptFiles(dag *ir.DAG) bool {
 	found := false
-	walkDAGFileSteps(dag, func(step *ir.Step) {
+	dag.WalkFileSteps(func(step *ir.Step) {
 		found = found || len(step.HarnessPromptFiles) > 0
 	})
 	return found
-}
-
-func walkDAGFileSteps(dag *ir.DAG, visit func(*ir.Step)) {
-	if dag == nil {
-		return
-	}
-	var collect func(*ir.Step)
-	collect = func(step *ir.Step) {
-		if step == nil {
-			return
-		}
-		visit(step)
-		if step.Foreach != nil {
-			for i := range step.Foreach.Steps {
-				collect(&step.Foreach.Steps[i])
-			}
-		}
-	}
-	for i := range dag.Steps {
-		collect(&dag.Steps[i])
-	}
-	for _, handler := range []*ir.Step{
-		dag.HandlerOn.Init,
-		dag.HandlerOn.Failure,
-		dag.HandlerOn.Success,
-		dag.HandlerOn.Abort,
-		dag.HandlerOn.Exit,
-		dag.HandlerOn.Wait,
-	} {
-		collect(handler)
-	}
-	for _, localDAG := range dag.LocalDAGs {
-		walkDAGFileSteps(localDAG, visit)
-	}
 }

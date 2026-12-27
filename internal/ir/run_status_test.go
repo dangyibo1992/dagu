@@ -14,6 +14,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestValidateRetryInputs(t *testing.T) {
+	t.Parallel()
+	var status *ir.DAGRunStatus
+	require.NoError(t, status.ValidateRetryInputs("", ""))
+	status = &ir.DAGRunStatus{MaskedParams: true, MaskedParallelItem: true}
+	data, err := json.Marshal(status)
+	require.NoError(t, err)
+	var saved ir.DAGRunStatus
+	require.NoError(t, json.Unmarshal(data, &saved))
+	require.ErrorIs(t, saved.ValidateRetryInputs(" \t", "west"), ir.ErrMaskedParams)
+	require.ErrorIs(t, saved.ValidateRetryInputs("X=1", ""), ir.ErrMaskedParams)
+	require.NoError(t, saved.ValidateRetryInputs("X=*******", "west"))
+}
+
 func TestInitialStatusSnapshotsDAGRetryMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -933,6 +947,7 @@ func TestAwaitsAutoRetry(t *testing.T) {
 		"retries left":      {status: ir.DAGRunStatus{Status: ir.Failed, AutoRetryCount: 1, AutoRetryLimit: 2}, want: true},
 		"retries spent":     {status: ir.DAGRunStatus{Status: ir.Failed, AutoRetryCount: 2, AutoRetryLimit: 2}},
 		"no retry policy":   {status: ir.DAGRunStatus{Status: ir.Failed}},
+		"retry disabled":    {status: ir.DAGRunStatus{Status: ir.Failed, AutoRetryLimit: 2, RetryDisabled: true}},
 		"not failed":        {status: ir.DAGRunStatus{Status: ir.Succeeded, AutoRetryLimit: 2}},
 		"unsettled failure": {status: ir.DAGRunStatus{Status: ir.Failed, AutoRetryLimit: 2, Nodes: unsettled}},
 	} {

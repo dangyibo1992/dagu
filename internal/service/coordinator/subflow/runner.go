@@ -148,7 +148,7 @@ func (r *Runner) ShouldRun(_ context.Context, req executor.SubWorkflowRequest) b
 	if req.TargetWorkerID != "" {
 		return true
 	}
-	if req.DAG.ForceLocal {
+	if req.DAG.ForceLocal || req.DAG.HasChatSteps() {
 		return false
 	}
 	// A run bound to an SSH node runs on the host that runs its parent.
@@ -274,20 +274,36 @@ func (r *Runner) validate(req executor.SubWorkflowRequest) error {
 	return nil
 }
 
-func (r *Runner) dispatchStart(ctx context.Context, req executor.SubWorkflowRequest) error {
-	if req.Workspace != nil {
-		client, ok := r.dispatcher.(workspacebundle.Client)
-		if !ok {
-			return fmt.Errorf("dispatcher does not support workspace bundles")
-		}
-		if err := client.PutWorkspaceBundle(ctx, req.Workspace.Descriptor, req.Workspace.Archive); err != nil {
-			return fmt.Errorf("upload workspace bundle: %w", err)
-		}
+// prepareWorkspace attaches only files that were uploaded successfully.
+// On a resume the coordinator restores the attempt's retained copy instead.
+func (r *Runner) prepareWorkspace(ctx context.Context, task *dispatch.DispatchTask, files *executor.SubWorkflowWorkspace) error {
+	if files == nil {
+		return nil
 	}
+	if workspacebundle.ResumesReview(task.PreviousStatus) {
+		if task.PreviousStatus.WaitingBundle == nil {
+			return dispatch.ErrMissingWaitingBundle
+		}
+		return nil
+	}
+	client, ok := r.dispatcher.(workspacebundle.Client)
+	if !ok {
+		return fmt.Errorf("dispatcher does not support workspace bundles")
+	}
+	if err := client.PutWorkspaceBundle(ctx, files.Descriptor, files.Archive); err != nil {
+		return fmt.Errorf("upload workspace bundle: %w", err)
+	}
+	executor.WithWorkspaceBundle(files.Descriptor)(task)
+	return nil
+}
 
+func (r *Runner) dispatchStart(ctx context.Context, req executor.SubWorkflowRequest) error {
 	task, err := r.buildStartTask(req)
 	if err != nil {
 		return fmt.Errorf("failed to build coordinator task: %w", err)
+	}
+	if err := r.prepareWorkspace(ctx, task, req.Workspace); err != nil {
+		return err
 	}
 
 	taskCtx := logger.WithValues(ctx,
@@ -324,6 +340,9 @@ func (r *Runner) dispatchRetryWithStatus(
 	if err != nil {
 		return fmt.Errorf("failed to build retry coordinator task: %w", err)
 	}
+	if err := r.prepareWorkspace(ctx, task, req.Workspace); err != nil {
+		return err
+	}
 
 	taskCtx := logger.WithValues(ctx,
 		tag.RunID(task.DAGRunID),
@@ -340,14 +359,17 @@ func (r *Runner) dispatchRetryWithStatus(
 	return nil
 }
 
-func (r *Runner) buildStartTask(req executor.SubWorkflowRequest) (*dispatch.DispatchTask, error) {
-	params := req.Params
+func childTaskParams(req executor.SubWorkflowRequest) string {
 	// A command step's child loads the parent's definition, so it takes the
 	// parent run's param values.
 	if req.NodeStep != "" && req.ParentDAG != nil {
-		params = strings.Join(spec.QuoteRuntimeParams(req.ParentDAG.Params, req.ParentDAG.ParamDefs), " ")
+		return strings.Join(spec.QuoteRuntimeParams(req.ParentDAG.Params, req.ParentDAG.ParamDefs), " ")
 	}
-	opts, err := r.taskOptions(req, executor.WithTaskParams(params), executor.WithTriggerType(ir.TriggerTypeSubDAG))
+	return req.Params
+}
+
+func (r *Runner) buildStartTask(req executor.SubWorkflowRequest) (*dispatch.DispatchTask, error) {
+	opts, err := r.taskOptions(req, executor.WithTaskParams(childTaskParams(req)), executor.WithTriggerType(ir.TriggerTypeSubDAG))
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +390,14 @@ func (r *Runner) buildRetryTask(
 	bypassPreconditions bool,
 ) (*dispatch.DispatchTask, error) {
 	extra := []executor.TaskOption{executor.WithPreviousStatus(previousStatus)}
+	params := childTaskParams(req)
+	if err := previousStatus.ValidateRetryInputs(params, req.ParallelItem); err != nil {
+		return nil, err
+	}
+	if previousStatus != nil && previousStatus.MaskedParams {
+		// Keep the display-only ParamsList intact and send fresh inputs separately.
+		extra = append(extra, executor.WithTaskParams(params))
+	}
 	if stepName != "" {
 		extra = append(extra, executor.WithStep(stepName))
 	}
@@ -397,15 +427,16 @@ func (r *Runner) buildRetryTask(
 // values with the task anyway, and no other secret of the parent run
 // (Spec 103).
 func withCarriedSecrets(task *dispatch.DispatchTask, req executor.SubWorkflowRequest) *dispatch.DispatchTask {
-	texts := append([]string{task.Params, task.ParallelItem, req.Params}, task.PassedEnv...)
-	if req.NodeStep != "" && req.ParentDAG != nil {
+	texts := append([]string{task.Params, task.ParallelItem}, task.PassedEnv...)
+	if task.Params != "" && req.NodeStep != "" && req.ParentDAG != nil {
 		texts = append(texts, req.ParentDAG.Params...)
 	}
-	if task.PreviousStatus != nil {
-		texts = append(texts, task.PreviousStatus.Params)
+	if prev := task.PreviousStatus; prev != nil {
+		texts = append(texts, prev.Params, prev.ParallelItem)
+		texts = append(texts, prev.ParamsList...)
 	}
 	for _, secret := range req.ParentSecrets {
-		masker := masking.NewValueMasker([]string{secret})
+		masker := masking.NewValueMaskerWithJSON([]string{secret})
 		if slices.ContainsFunc(texts, masker.Matches) {
 			task.ParentSecrets = append(task.ParentSecrets, secret)
 		}
@@ -460,7 +491,9 @@ func (r *Runner) taskOptions(
 	if len(req.PassedEnv) > 0 {
 		options = append(options, executor.WithPassedEnv(req.PassedEnv))
 	}
-	if baseConfig := subWorkflowBaseConfig(req); len(baseConfig) > 0 {
+	// An inline task can inherit a workspace label even when the workspace
+	// has no base config yet. Its own definition omits that label.
+	if baseConfig := subWorkflowBaseConfig(req); len(baseConfig) > 0 || (req.Workspace != nil && req.DAG.BaseConfigWorkspace != nil) {
 		options = append(options, executor.WithBaseConfig(string(baseConfig), subWorkflowBaseWorkspace(req)))
 	}
 	if req.DAG.SourceFile != "" {
@@ -483,10 +516,6 @@ func (r *Runner) taskOptions(
 			executor.WithScheduleTime(req.ScheduleTime),
 			executor.WithScheduleWindow(req.ScheduleWindow),
 		)
-	}
-
-	if req.Workspace != nil {
-		options = append(options, executor.WithWorkspaceBundle(req.Workspace.Descriptor))
 	}
 
 	options = append(options, extra...)
@@ -564,7 +593,7 @@ func (r *Runner) waitCompletion(ctx context.Context, req executor.SubWorkflowReq
 				// The child's outcome is unknown, not failed, so the wait
 				// outlasts a coordinator restart. An outage past the limit
 				// has made the child's worker cancel it, or has a lasting
-				// cause, such as a namespace the coordinator never opens, so
+				// cause, such as a project the coordinator never opens, so
 				// it ends the wait. A child whose worker still reaches a
 				// coordinator may run on, which the error reports. Each
 				// poll that reaches no coordinator logs in the client, so

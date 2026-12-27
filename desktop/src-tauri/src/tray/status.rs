@@ -82,8 +82,7 @@ pub(super) struct View {
     pub(super) update: Offer,
     /// Whether the server waits to migrate its state.
     pub(super) migrating: bool,
-    /// The release that the menu offers in place of an update that is not
-    /// ready.
+    /// The previous version shown for troubleshooting a failed handoff.
     pub(super) previous_release: Option<String>,
     /// The runs that need the user, while Dagu runs.
     pub(super) runs: Attention,
@@ -312,8 +311,8 @@ pub(super) fn describe(seen: &Observation<'_>) -> View {
 }
 
 /// Adds to view what a handoff from previous calls for once it is overdue
-/// and Dagu is still starting or failed: a notice, and an offer of the
-/// previous release unless Dagu may have migrated its data since the
+/// and Dagu is still starting or failed: a notice and the previous
+/// version unless Dagu may have migrated its data since the
 /// handoff, as that release cannot read migrated data. A migration that
 /// waits, and a stop, are no failure.
 pub(super) fn after_handoff(view: &mut View, previous: &str, overdue: bool, migrated: bool) {
@@ -332,10 +331,10 @@ mod tests {
 
     use super::*;
 
-    // An update whose Dagu is not ready a minute after the handoff offers
-    // the previous release, unless its data was migrated meanwhile.
+    // Show the previous version if Dagu is not ready a minute after the
+    // handoff, unless its data was migrated meanwhile.
     #[test]
-    fn after_handoff_offers_the_previous_release() {
+    fn after_handoff_reports_the_previous_release() {
         let failed = View {
             web: Web::Failed,
             ..View::default()
@@ -447,7 +446,7 @@ mod tests {
         let migrating = server(json!({
             "status": "migrating",
             "admission": "closed",
-            "admissionReason": "Dagu is migrating state to namespaces; retry later",
+            "admissionReason": "Dagu is migrating state to projects; retry later",
             "migration": {"waitingFor": ["a:1", "b:2", "c:3"]}
         }));
         let isolation = server(json!({

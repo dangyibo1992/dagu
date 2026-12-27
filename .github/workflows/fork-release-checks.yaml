@@ -1,0 +1,89 @@
+name: Fork release checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/fork-release-checks.yaml"
+      - "scripts/fork-release/**"
+      - "cmd/VERSION"
+      - "charts/dagu/**"
+      - "deploy/docker/compose.minimal.yaml"
+      - "deploy/k8s/*-deployment.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310
+        with:
+          version: v4.3.1
+      - name: Test the offline tool
+        run: |
+          go test ./scripts/fork-release
+          go build -o "$RUNNER_TEMP/fork-release" ./scripts/fork-release
+
+      - name: Render and check application images with a fixture digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=ghcr.io/dangyibo1992/dagu
+          image="$repo@sha256:$(printf '%s' 'render fixture' | sha256sum | cut -d' ' -f1)"
+          out="$RUNNER_TEMP"
+          printf 'services:\n  dagu:\n    image: %s\n' "$image" > "$out/override.yaml"
+          docker compose -f deploy/docker/compose.minimal.yaml -f "$out/override.yaml" config > "$out/compose.yaml"
+          for role in server worker; do
+            sed "s|ghcr.io/dagucloud/dagu:latest|$image|g" "deploy/k8s/$role-deployment.yaml" > "$out/$role.yaml"
+          done
+          # The chart requires a tag for labels. Pin the rendered image separately.
+          for mode in standalone distributed; do
+            helm template dagu ./charts/dagu --skip-tests --kube-version 1.35.0 \
+              --set "deploymentMode=$mode" --set persistence.accessMode=ReadWriteMany \
+              --set persistence.storageClass=nfs-client --set-string "image.repository=$repo" \
+              --set-string image.tag=fork-check | sed "s|$repo:fork-check|$image|g" > "$out/$mode.yaml"
+          done
+          "$out/fork-release" check-images -image "$image" \
+            "$out"/{compose,server,worker,standalone,distributed}.yaml
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      # This local-only exercise uses two IDs at the same revision. A real
+      # release must provide the previous tested artifact and its backup.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          version: 10
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          node-version: "22"
+      - name: Rehearse packaging without publication
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd ui && pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=8192 pnpm build)
+          make cp-assets
+          out="$RUNNER_TEMP"
+          for id in first second; do
+            go build -buildvcs=true -ldflags="-X main.version=0.0.0-fork.ci.$id-next" -o "$out/$id" ./cmd
+          done
+          echo "Local packaging fixture only. No release approval." > "$out/evidence.md"
+          "$out/fork-release" prepare -binary "$out/second" -rollback "$out/first" \
+            -out "$out/package" -compatibility 'Fixture only' -evidence "$out/evidence.md"
+          pin="$(sha256sum "$out/package/manifest.json" | cut -d' ' -f1)"
+          "$out/fork-release" verify -package "$out/package" -rollback "$out/first" -manifest-sha256 "$pin"
+          echo 'changed' >> "$out/package/EVIDENCE.md"
+          if "$out/fork-release" verify -package "$out/package" -rollback "$out/first" -manifest-sha256 "$pin"; then
+            echo "Tampered package accepted" >&2
+            exit 1
+          fi

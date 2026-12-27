@@ -48,7 +48,7 @@ function getStatusText(
     case 'connected':
       return 'Connected';
     case 'connecting':
-      return 'Connecting...';
+      return 'Connecting…';
     case 'error':
       return errorMessage || 'Error';
     case 'disconnected':
@@ -277,7 +277,15 @@ export default function TerminalPage() {
         description={
           <I18nTemplate
             text="Set {setting} on the server to enable it."
-            values={{ setting: <code>DAGU_TERMINAL_ENABLED=true</code> }}
+            values={{
+              setting: (
+                <code>
+                  {config.tunnelBlocksTerminal
+                    ? 'DAGU_TUNNEL_ALLOW_TERMINAL=true'
+                    : 'DAGU_TERMINAL_ENABLED=true'}
+                </code>
+              ),
+            }}
           />
         }
       />

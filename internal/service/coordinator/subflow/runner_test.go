@@ -5,7 +5,10 @@ package subflow_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -104,6 +107,16 @@ func TestRunnerShouldRun(t *testing.T) {
 			runner: subflow.New(dispatcher, config.ExecutionModeDistributed),
 			req:    validReq,
 			want:   true,
+		},
+		{
+			name:   "child with chat steps stays local in distributed mode",
+			runner: subflow.New(dispatcher, config.ExecutionModeDistributed),
+			req: runtimeexec.SubWorkflowRequest{
+				DAG:        &ir.DAG{Name: "child", Steps: []ir.Step{{Name: "plan", Chat: true}}},
+				RootDAGRun: ir.NewDAGRunRef("parent", "root-1"),
+				RunID:      "child-1",
+			},
+			want: false,
 		},
 		{
 			name:   "bound child stays local in distributed mode",
@@ -268,15 +281,15 @@ func TestRunnerRunCarriesParentSecrets(t *testing.T) {
 		RootDAGRun:    ir.NewDAGRunRef("parent", "root-1"),
 		ParentDAGRun:  ir.NewDAGRunRef("parent", "parent-1"),
 		RunID:         "child-1",
-		Params:        "TOKEN=in-params",
+		Params:        `TOKEN=in-params JSON="{\"value\":\"a\\u003cb\"}"`,
 		PassedEnv:     []string{`BODY={"key":"in-\"env\""}`},
 		ParallelItem:  "in-item",
-		ParentSecrets: []string{"in-params", `in-"env"`, "in-item", "not-sent"},
+		ParentSecrets: []string{"in-params", `in-"env"`, "in-item", "a<b", "not-sent"},
 	})
 	require.NoError(t, err)
 
 	require.Len(t, dispatcher.dispatches, 1)
-	assert.Equal(t, []string{"in-params", `in-"env"`, "in-item"}, dispatcher.dispatches[0].ParentSecrets)
+	assert.Equal(t, []string{"in-params", `in-"env"`, "in-item", "a<b"}, dispatcher.dispatches[0].ParentSecrets)
 }
 
 // A child bound to a worker node is dispatched to that worker with its node,
@@ -522,7 +535,7 @@ func TestRunnerRunReturnsFailedChildError(t *testing.T) {
 // child's outcome unknown, so the parent waits for the child through each
 // outage shorter than the unavailable limit, and an answer between outages
 // restarts the limit. An outage past the limit has a lasting cause, such as
-// a namespace the coordinator never opens, and ends the wait, also when the
+// a project the coordinator never opens, and ends the wait, also when the
 // coordinator accepts lookups but never answers them.
 func TestRunnerRunCoordinatorOutage(t *testing.T) {
 	t.Parallel()
@@ -662,6 +675,27 @@ func TestRunnerRunBaseWorkspace(t *testing.T) {
 	}
 }
 
+// The inline definition has no workspace label of its own. The worker
+// still needs to know which base config to refresh if none existed yet.
+func TestInlineWorkspaceLabel(t *testing.T) {
+	t.Parallel()
+
+	dispatcher := &mockDispatcher{statuses: []*dispatch.DAGRunStatusResult{
+		{Found: false}, {Found: true, Status: &ir.DAGRunStatus{Status: ir.Succeeded}},
+	}}
+	label := "ops"
+	child := &ir.DAG{Name: "child", YamlData: []byte("name: child\nsteps: []\n"), BaseConfigWorkspace: &label}
+	parent := &ir.DAG{Name: "parent", LocalDAGs: map[string]*ir.DAG{"child": child}, BaseConfigWorkspace: &label}
+	_, err := newFastRunner(dispatcher).Run(context.Background(), runtimeexec.SubWorkflowRequest{
+		DAG: child, ParentDAG: parent, RootDAGRun: ir.NewDAGRunRef(parent.Name, "root-1"), RunID: "child-1",
+		Workspace: &runtimeexec.SubWorkflowWorkspace{Descriptor: workspacebundle.Descriptor{DAGPath: "main.yaml"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, dispatcher.dispatches, 1)
+	assert.Empty(t, dispatcher.dispatches[0].BaseConfig)
+	assert.Equal(t, &label, dispatcher.dispatches[0].BaseConfigWorkspace)
+}
+
 func TestRunnerRunRejectsBuildWorkflow(t *testing.T) {
 	t.Parallel()
 
@@ -731,6 +765,180 @@ func TestRunnerRunDispatchesRetryWhenChildRunExists(t *testing.T) {
 	assert.Equal(t, previous, task.PreviousStatus)
 	assert.Equal(t, "queue-a", task.QueueName)
 	assert.Equal(t, ir.Succeeded, result.Status)
+}
+
+func TestChildRetryWorkspace(t *testing.T) {
+	t.Parallel()
+
+	src := t.TempDir()
+	opts := workspacebundle.PackOptions{DAGPath: "child.yaml", DAGData: []byte("name: child"), OriginalRef: "current-ref"}
+	pack := func(content string) *runtimeexec.SubWorkflowWorkspace {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(src, "report.txt"), []byte(content), 0o600))
+		desc, data, err := workspacebundle.PackDirectory(src, opts)
+		require.NoError(t, err)
+		return &runtimeexec.SubWorkflowWorkspace{Descriptor: *desc, Archive: data}
+	}
+	reviewed, workspace := pack("original"), pack("changed")
+	require.NotEqual(t, reviewed.Descriptor.Digest, workspace.Descriptor.Digest)
+	uploadErr := errors.New("upload failed")
+	for _, tc := range []struct {
+		name        string
+		status      ir.DAGRunStatus
+		step        bool
+		retained    bool
+		uploadFails bool
+		wantUpload  bool
+		wantErr     error
+	}{
+		{name: "ordinary", status: ir.DAGRunStatus{Status: ir.Failed}, wantUpload: true},
+		{name: "explicit step", status: ir.DAGRunStatus{Status: ir.Failed}, step: true, wantUpload: true},
+		{name: "completed review", status: ir.DAGRunStatus{Status: ir.Failed}, retained: true, wantUpload: true},
+		{name: "upload failure", status: ir.DAGRunStatus{Status: ir.Failed}, uploadFails: true, wantUpload: true, wantErr: uploadErr},
+		{name: "invalid params", status: ir.DAGRunStatus{Status: ir.Failed, MaskedParams: true}, wantErr: ir.ErrMaskedParams},
+		{name: "waiting", status: ir.DAGRunStatus{Status: ir.Waiting}, retained: true},
+		{name: "queued resume", status: ir.DAGRunStatus{Status: ir.Queued, Resume: true}, retained: true},
+		{name: "waiting step", status: ir.DAGRunStatus{Status: ir.Failed, Nodes: []*ir.Node{{Status: ir.NodeWaiting}}}, retained: true},
+		{name: "pending after review", status: ir.DAGRunStatus{Status: ir.Failed, PendingStepRetries: []ir.PendingStepRetry{{StepName: "report"}}}, retained: true, step: true},
+		{name: "legacy wait", status: ir.DAGRunStatus{Status: ir.Waiting}, wantErr: dispatch.ErrMissingWaitingBundle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := tc.status
+			previous.Name, previous.DAGRunID = "child", "child-1"
+			if tc.retained {
+				previous.WaitingBundle = &ir.WaitingBundle{Digest: reviewed.Descriptor.Digest, DAGPath: reviewed.Descriptor.DAGPath}
+			}
+			dispatcher := &mockDispatcher{statuses: []*dispatch.DAGRunStatusResult{
+				{Found: true, Status: &previous},
+				{Found: true, Status: &ir.DAGRunStatus{Name: "child", DAGRunID: "child-1", Status: ir.Succeeded}},
+			}}
+			if tc.uploadFails {
+				dispatcher.uploadErr = uploadErr
+			}
+			req := runtimeexec.SubWorkflowRequest{
+				DAG:          &ir.DAG{Name: "child", YamlData: opts.DAGData},
+				RootDAGRun:   ir.NewDAGRunRef("parent", "root-1"),
+				ParentDAGRun: ir.NewDAGRunRef("parent", "root-1"),
+				RunID:        "child-1",
+				Workspace:    workspace,
+			}
+			runner := newFastRunner(dispatcher)
+			var err error
+			if tc.step {
+				_, err = runner.Retry(t.Context(), runtimeexec.SubWorkflowRetryRequest{SubWorkflowRequest: req, StepName: "report"})
+			} else {
+				_, err = runner.Run(t.Context(), req)
+			}
+			if tc.wantUpload {
+				require.Equal(t, []runtimeexec.SubWorkflowWorkspace{*workspace}, dispatcher.uploads)
+			} else {
+				require.Empty(t, dispatcher.uploads)
+			}
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Empty(t, dispatcher.dispatches)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, dispatcher.dispatches, 1)
+			task := dispatcher.dispatches[0]
+			require.Equal(t, dispatch.DispatchOperationRetry, task.Operation)
+			if tc.wantUpload {
+				require.Equal(t, workspace.Descriptor.Digest, task.WorkspaceBundleDigest)
+			} else {
+				require.Empty(t, task.WorkspaceBundleDigest)
+				require.Empty(t, task.WorkspaceBundleDAGPath)
+				require.Empty(t, task.WorkspaceBundleOriginalRef)
+				require.Equal(t, reviewed.Descriptor.Digest, task.PreviousStatus.WaitingBundle.Digest)
+			}
+		})
+	}
+}
+
+func TestChildRetryParams(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		masked    bool
+		stepRetry bool
+		nodeStep  bool
+		noItem    bool
+		params    string
+		want      string
+		wantErr   bool
+	}{
+		{name: "existing run", masked: true, params: "key=fresh", want: "key=fresh"},
+		{name: "step retry", masked: true, stepRetry: true, params: "key=fresh", want: "key=fresh"},
+		{name: "bound command", masked: true, nodeStep: true, want: `key="fresh"`},
+		{name: "missing", masked: true, wantErr: true},
+		{name: "literal asterisks", masked: true, stepRetry: true, params: "key=fresh*******", want: "key=fresh*******"},
+		{name: "item only missing", noItem: true, wantErr: true},
+		{name: "fresh params but missing item", masked: true, noItem: true, stepRetry: true, params: "key=fresh", wantErr: true},
+		{name: "ordinary retry with masked item", params: "key=unused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := &ir.DAGRunStatus{
+				Name:               "child",
+				DAGRunID:           "child-1",
+				Status:             ir.Failed,
+				Params:             "key=original",
+				ParamsList:         []string{"key=original"},
+				ParallelItem:       "*******",
+				MaskedParams:       tc.masked,
+				MaskedParallelItem: true,
+			}
+			if tc.masked {
+				previous.Params, previous.ParamsList[0] = "key=*******", "key=*******"
+			}
+			dispatcher := &mockDispatcher{statuses: []*dispatch.DAGRunStatusResult{
+				{Found: true, Status: previous},
+				{Found: true, Status: &ir.DAGRunStatus{Name: "child", DAGRunID: "child-1", Status: ir.Succeeded}},
+			}}
+			runner := newFastRunner(dispatcher)
+			req := runtimeexec.SubWorkflowRequest{
+				DAG:           &ir.DAG{Name: "child", YamlData: []byte("name: child")},
+				RootDAGRun:    ir.NewDAGRunRef("parent", "root-1"),
+				ParentDAGRun:  ir.NewDAGRunRef("parent", "root-1"),
+				RunID:         "child-1",
+				Params:        tc.params,
+				ParallelItem:  "current-item",
+				ParentSecrets: []string{"fresh", "current-item", "unused"},
+			}
+			if tc.noItem {
+				req.ParallelItem = ""
+			}
+			if tc.nodeStep {
+				req.ParentDAG = &ir.DAG{Name: "parent", Params: []string{"key=fresh"}}
+				req.NodeStep, req.TargetWorkerID = "deploy", "worker"
+			}
+
+			var err error
+			if tc.stepRetry {
+				_, err = runner.Retry(t.Context(), runtimeexec.SubWorkflowRetryRequest{SubWorkflowRequest: req, StepName: "deploy"})
+			} else {
+				_, err = runner.Run(t.Context(), req)
+			}
+			if tc.wantErr {
+				require.ErrorIs(t, err, ir.ErrMaskedParams)
+				require.Empty(t, dispatcher.dispatches)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, dispatcher.dispatches, 1)
+			task := dispatcher.dispatches[0]
+			require.Equal(t, tc.want, task.Params)
+			require.Equal(t, "current-item", task.ParallelItem)
+			require.Equal(t, "*******", task.PreviousStatus.ParallelItem)
+			if tc.masked {
+				require.Equal(t, "key=*******", task.PreviousStatus.Params)
+				require.Equal(t, []string{"key=*******"}, task.PreviousStatus.ParamsList)
+				require.Equal(t, []string{"fresh", "current-item"}, task.ParentSecrets)
+			} else {
+				require.Equal(t, []string{"key=original"}, task.PreviousStatus.ParamsList)
+				require.Equal(t, []string{"current-item"}, task.ParentSecrets)
+			}
+		})
+	}
 }
 
 func TestRunnerRunReusesSucceededChildForExternalStepRetry(t *testing.T) {
@@ -952,6 +1160,8 @@ func newFastRunner(dispatcher dispatch.Dispatcher) *subflow.Runner {
 
 type mockDispatcher struct {
 	dispatches   []*dispatch.DispatchTask
+	uploads      []runtimeexec.SubWorkflowWorkspace
+	uploadErr    error
 	statuses     []*dispatch.DAGRunStatusResult
 	cancels      []cancelRequest
 	cleanupCalls int
@@ -964,12 +1174,16 @@ type cancelRequest struct {
 }
 
 func (m *mockDispatcher) Dispatch(_ context.Context, req dispatch.DispatchRequest) error {
+	if digest := req.Task.WorkspaceBundleDigest; digest != "" && (len(m.uploads) == 0 || m.uploads[len(m.uploads)-1].Descriptor.Digest != digest) {
+		return errors.New("workspace missing before dispatch")
+	}
 	m.dispatches = append(m.dispatches, req.Task)
 	return nil
 }
 
-func (m *mockDispatcher) PutWorkspaceBundle(context.Context, workspacebundle.Descriptor, []byte) error {
-	return nil
+func (m *mockDispatcher) PutWorkspaceBundle(_ context.Context, desc workspacebundle.Descriptor, data []byte) error {
+	m.uploads = append(m.uploads, runtimeexec.SubWorkflowWorkspace{Descriptor: desc, Archive: data})
+	return m.uploadErr
 }
 
 func (m *mockDispatcher) GetWorkspaceBundle(context.Context, string) ([]byte, error) {

@@ -59,6 +59,11 @@ export type DeliveryDraft = {
     allowInsecureHttp: boolean;
     allowPrivateNetwork: boolean;
   };
+  feishu: components['schemas']['NotificationFeishuTarget'] & {
+    webhookUrl: string;
+    signingSecret: string;
+    clearSigningSecret: boolean;
+  };
   slack: {
     webhookUrl: string;
     messageTemplate: string;
@@ -94,6 +99,7 @@ export type DraftChannel = DeliveryDraft & {
 };
 
 export type DraftSubscription = {
+  approvalStep?: string;
   id?: string;
   channelId: string;
   enabled: boolean;
@@ -141,6 +147,12 @@ export const PROVIDER_OPTIONS = [
 
 export const CHANNEL_PROVIDER_OPTIONS = [
   ...PROVIDER_OPTIONS,
+  {
+    value: NotificationProviderType.feishu,
+    label: 'Feishu',
+    icon: MessagesSquare,
+  },
+  { value: NotificationProviderType.lark, label: 'Lark', icon: MessagesSquare },
   {
     value: NotificationProviderType.command,
     label: 'Local command',
@@ -218,6 +230,14 @@ export function blankDelivery(type: NotificationProviderType): DeliveryDraft {
       clearHmacSecret: false,
       allowInsecureHttp: false,
       allowPrivateNetwork: false,
+    },
+    feishu: {
+      mode: 'app',
+      format: 'text',
+      recipientType: 'chat_id',
+      webhookUrl: '',
+      signingSecret: '',
+      clearSigningSecret: false,
     },
     slack: {
       webhookUrl: '',
@@ -387,9 +407,7 @@ function applyCommandDraft(
 }
 
 function draftTargetFromAPI(target: NotificationTarget): DraftTarget {
-  const draft = blankTarget(
-    target.type as unknown as NotificationProviderType
-  );
+  const draft = blankTarget(target.type as unknown as NotificationProviderType);
   draft.id = target.id;
   draft.name = target.name || '';
   draft.enabled = target.enabled;
@@ -415,6 +433,14 @@ export function draftChannelFromAPI(
   applyTelegramDraft(draft, channel.telegram);
   applyTeamsDraft(draft, channel.teams);
   applyCommandDraft(draft, channel.command);
+  if (channel.feishu) {
+    draft.feishu = {
+      ...channel.feishu,
+      webhookUrl: '',
+      signingSecret: '',
+      clearSigningSecret: false,
+    };
+  }
   return draft;
 }
 
@@ -422,6 +448,9 @@ function draftSubscriptionFromAPI(
   subscription: NotificationSubscription
 ): DraftSubscription {
   return {
+    ...(subscription.approvalStep?.trim()
+      ? { approvalStep: subscription.approvalStep.trim() }
+      : {}),
     id: subscription.id,
     channelId: subscription.channelId,
     enabled: subscription.enabled,
@@ -444,6 +473,34 @@ function deliveryInput(target: DeliveryDraft) {
     type: target.type,
     enabled: target.enabled,
   };
+  if (isFeishu(target)) {
+    const f = target.feishu;
+    const fields =
+      f.mode === 'app'
+        ? {
+            appId: f.appId?.trim(),
+            tenantKey: f.tenantKey?.trim(),
+            recipientType: f.recipientType,
+            recipientId: f.recipientId?.trim(),
+          }
+        : {
+            webhookUrl: f.webhookUrl.trim() || undefined,
+            signingSecret: f.signingSecret || undefined,
+            clearSigningSecret: f.clearSigningSecret || undefined,
+          };
+    return {
+      ...input,
+      feishu: {
+        mode: f.mode,
+        format: f.format,
+        template:
+          f.format === 'approval'
+            ? undefined
+            : optionalTemplate(f.template || ''),
+        ...fields,
+      },
+    };
+  }
   if (target.type === NotificationProviderType.email) {
     return {
       ...input,
@@ -531,6 +588,9 @@ export function subscriptionInput(
   subscription: DraftSubscription
 ): NotificationSubscriptionInput {
   return {
+    ...(subscription.approvalStep?.trim()
+      ? { approvalStep: subscription.approvalStep.trim() }
+      : {}),
     id: subscription.id,
     channelId: subscription.channelId,
     enabled: subscription.enabled,
@@ -580,4 +640,87 @@ export function testEventForTarget(
 
 export function deliveryLabel(target: DeliveryDraft): string {
   return target.name.trim() || providerLabel(target.type);
+}
+
+export function isFeishu(channel?: DeliveryDraft): boolean {
+  return (
+    channel?.type === NotificationProviderType.feishu ||
+    channel?.type === NotificationProviderType.lark
+  );
+}
+
+export function isApprovalChannel(channel?: DeliveryDraft): boolean {
+  return isFeishu(channel) && channel?.feishu.format === 'approval';
+}
+
+export function botPrefix(type: NotificationProviderType): string {
+  return type === NotificationProviderType.lark
+    ? 'https://open.larksuite.com/open-apis/bot/v2/hook/'
+    : 'https://open.feishu.cn/open-apis/bot/v2/hook/';
+}
+
+export const previewTokens: Record<string, string> = {
+  workflow: 'Sample workflow',
+  run: 'demo-001',
+  event: 'dag.run.failed',
+  time: '2026-01-01 12:00 UTC',
+  url: 'https://dagu.example/runs/demo-001',
+};
+
+export function previewTemplate(text: string): string {
+  return text.replace(
+    /\{(workflow|run|event|time|url)\}/g,
+    (_, key: string) => previewTokens[key]!
+  );
+}
+
+export function feishuError(
+  channel?: DeliveryDraft | null
+): string | undefined {
+  if (!channel || !isFeishu(channel)) return;
+  const f = channel.feishu;
+  const validID = (value?: string) =>
+    /^[A-Za-z0-9_-]{1,128}$/.test(value?.trim() || '');
+  if (f.mode === 'app') {
+    if (!validID(f.appId) || !validID(f.tenantKey))
+      return 'Enter the app ID and tenant key from Operations.';
+    const prefix = f.recipientType === 'chat_id' ? 'oc_' : 'ou_';
+    if (
+      !validID(f.recipientId) ||
+      !f.recipientId?.trim().startsWith(prefix) ||
+      f.recipientId.trim().length <= 3
+    )
+      return prefix === 'oc_'
+        ? 'Enter a group chat ID starting with oc_.'
+        : 'Enter a personal Open ID starting with ou_.';
+  } else {
+    if (f.format === 'approval')
+      return 'Custom bots cannot receive approval actions.';
+    const url = f.webhookUrl.trim();
+    const prefix = botPrefix(channel.type);
+    if (
+      (url || !f.webhookConfigured) &&
+      (!url.startsWith(prefix) ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(url.slice(prefix.length)))
+    )
+      return 'Enter an official bot URL for this platform.';
+    if (
+      new TextEncoder().encode(f.signingSecret).length > 512 ||
+      /[\r\n]/.test(f.signingSecret)
+    )
+      return 'Invalid signing secret.';
+  }
+  if (
+    f.format !== 'approval' &&
+    (/[{}]/.test(previewTemplate(f.template || '')) ||
+      new TextEncoder().encode(f.template || '').length > 4096)
+  )
+    return 'Use only the listed variables and up to 4096 bytes.';
+}
+
+export function feishuDestination(channel: DraftChannel): string {
+  const provider = providerLabel(channel.type);
+  const id =
+    channel.feishu.mode === 'app' ? channel.feishu.recipientId : undefined;
+  return [provider, channel.name, id].filter(Boolean).join(' · ');
 }

@@ -1,7 +1,0 @@
-steps:
-  - id: pod
-    identity: backup-s3
-    action: kubernetes.run
-    with:
-      image: alpine
-      command: ./load.sh

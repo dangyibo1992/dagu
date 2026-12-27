@@ -164,13 +164,6 @@ type RunParams struct {
 	// ConfirmRecord asks the runner to confirm the record of the child run,
 	// as SubWorkflowRequest.ConfirmRecord states.
 	ConfirmRecord bool
-	// Retried reports that the step's retry policy runs it again after an
-	// attempt that failed, so the child run of that attempt has ended.
-	Retried bool
-	// ContinuesRun reports that the child run is in progress, such as one an
-	// approval resumes, so a sub DAG that sets disabled: true refuses neither
-	// it nor the step retries that the parent schedules for it.
-	ContinuesRun bool
 }
 
 // ChatMessageHandler is an interface for executors that handle chat session messages.
@@ -201,13 +194,6 @@ type ProgressCallbackAware interface {
 // takes it as its prompt in place of the step's own.
 type ChatTurnAware interface {
 	SetChatMessage(message ir.ChatMessage)
-}
-
-// QuestionAsker is implemented by executors of steps with ask_user (RFC
-// 040). AskedQuestion reports whether the turn that ran put a question to
-// the person, which the step then waits to be answered.
-type QuestionAsker interface {
-	AskedQuestion() bool
 }
 
 // PushBackAware is implemented by executors that can incorporate

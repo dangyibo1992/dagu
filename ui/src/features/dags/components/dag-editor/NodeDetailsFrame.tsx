@@ -107,9 +107,11 @@ export function ndvLayout(
 /** The width of the element, once it is shown; undefined before. */
 function useElementWidth(
   ref: React.RefObject<HTMLElement | null>,
-  active: boolean
+  active: boolean,
+  layer: HTMLElement | null
 ): number | undefined {
   const [width, setWidth] = React.useState<number | undefined>(undefined);
+  // The workspace may move the frame into a portal after the first render.
   React.useLayoutEffect(() => {
     const element = ref.current;
     if (!active || !element) return;
@@ -122,7 +124,7 @@ function useElementWidth(
     const observer = new ResizeObserver(read);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, active]);
+  }, [ref, active, layer]);
   return width;
 }
 
@@ -359,15 +361,14 @@ export function NodeDetailsFrame({
   const wide = useMediaQuery(NDV_WIDE_QUERY, true);
   const medium = useMediaQuery(NDV_MEDIUM_QUERY, true);
   // The columns need room: the frame, not the viewport, decides.
-  const frameWidth = useElementWidth(sectionRef, state === 'expanded');
+  const frameWidth = useElementWidth(sectionRef, open, layer);
   const layout = ndvLayout(
     wide ? 'wide' : medium ? 'medium' : 'narrow',
     state,
     frameWidth
   );
-  const shownWidth = useElementWidth(sectionRef, open);
   const compactHeader =
-    shownWidth !== undefined && shownWidth < NDV_COMPACT_HEADER_WIDTH;
+    frameWidth !== undefined && frameWidth < NDV_COMPACT_HEADER_WIDTH;
   const [sideTab, setSideTab] = React.useState<SideTab>(
     hasRunFacts ? 'output' : 'input'
   );
@@ -433,7 +434,7 @@ export function NodeDetailsFrame({
     const section = sectionRef.current;
     if (!open || !expanded || !section) return;
     if (!section.contains(document.activeElement)) section.focus();
-  }, [open, expanded]);
+  }, [open, expanded, layer]);
 
   // Escape closes the expanded frame from inside it and from the page body.
   // A handler that took the key, or an open menu, dialog or editor widget,

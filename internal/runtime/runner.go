@@ -29,6 +29,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	cmnvalue "github.com/dagucloud/dagu/v2/internal/cmn/value"
+	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runtime/executor"
 	"github.com/dagucloud/dagu/v2/internal/samples"
@@ -47,6 +48,9 @@ var (
 	// ErrNoListedNode fails a narrowed run whose node list left every step
 	// with nodes that matched nodes without a node (RFC 013).
 	ErrNoListedNode = errors.New("no listed node was selected")
+	// errChatStepOnWorker fails a chat step that a worker runs: its turns and
+	// messages stay on the server's host.
+	errChatStepOnWorker = errors.New("chat steps run only on the server's host, not on a worker")
 	// errChatTurnMessages fails an attempt of a chat step's turn whose stored
 	// messages could not be read or saved. continue_on.mark_success never
 	// promotes it, since the turn's messages are not stored.
@@ -328,14 +332,6 @@ func (r *Runner) Run(ctx context.Context, plan *Plan, progressCh chan ProgressUp
 		}
 	}()
 
-	// The run can end here, waiting, and a later attempt that keeps a failed step
-	// can no longer decide whether its continue_on matched.
-	for _, node := range plan.Nodes() {
-		if node.State().Status == ir.NodeFailed {
-			node.ShouldContinue(ctx)
-		}
-	}
-
 	// A step retry can keep the failed or aborted upstream of a step it selected,
 	// which then never runs and records no failure. This waits for every step to
 	// end, since a repeating step clears the last error.
@@ -367,9 +363,6 @@ func (r *Runner) Run(ctx context.Context, plan *Plan, progressCh chan ProgressUp
 	var eventHandlers []ir.HandlerType
 	deferredFailureHandler := false
 	finalStatus := r.Status(ctx, plan)
-	if finalStatus == ir.Failed && !r.isError() {
-		r.setLastError(failedStepError(ctx, plan))
-	}
 	switch finalStatus {
 	case ir.Succeeded:
 		eventHandlers = append(eventHandlers, ir.HandlerOnSuccess)
@@ -588,10 +581,7 @@ func (r *Runner) runGraphLoop(ctx context.Context, plan *Plan, nodes []*Node, pr
 				var err error
 				ctx, err = r.setupVariables(ctx, plan, n)
 				if err != nil {
-					err = preferMaskedRead(ctx, n, err)
-					r.setLastError(err)
-					n.MarkError(err)
-					n.SetStatus(ir.NodeFailed)
+					r.reportSetupFailure(ctx, n, progressCh, err)
 					return
 				}
 				if n.Step().HumanTask != nil {
@@ -601,19 +591,13 @@ func (r *Runner) runGraphLoop(ctx context.Context, plan *Plan, nodes []*Node, pr
 				}
 				if !r.dry {
 					if err := validateBuildRuntimeRedirectAliases(ctx, plan, n); err != nil {
-						err = preferMaskedRead(ctx, n, err)
-						r.setLastError(err)
-						n.MarkError(err)
-						n.SetStatus(ir.NodeFailed)
+						r.reportSetupFailure(ctx, n, progressCh, err)
 						return
 					}
 				}
 
 				if err := r.prepareNode(ctx, n); err != nil {
-					err = preferMaskedRead(ctx, n, err)
-					r.setLastError(err)
-					n.MarkError(err)
-					n.SetStatus(ir.NodeFailed)
+					r.reportSetupFailure(ctx, n, progressCh, err)
 					return
 				}
 
@@ -987,11 +971,10 @@ ExecRepeat: // repeat execution
 	if node.State().Status == ir.NodeRunning {
 		if !isRepetitive && r.isCanceled() {
 			node.SetStatus(ir.NodeAborted)
-		} else if node.Step().Approval != nil || node.Step().Chat || node.askedQuestion.Load() {
+		} else if node.Step().Approval != nil || node.Step().Chat {
 			// Step has approval config — enter waiting state for human review.
 			// Push-back is human-controlled, no iteration limit. A chat step
-			// waits for a person's message after each turn, and an ask_user
-			// step after a turn that asked.
+			// waits for a person's message after each turn.
 			node.SetStatus(ir.NodeWaiting)
 		} else {
 			node.SetStatus(ir.NodeSucceeded)
@@ -1139,6 +1122,16 @@ func (r *Runner) PreconditionResults() []ir.ConditionResult {
 	return slices.Clone(r.preconditions)
 }
 
+// Setup failures bypass execution's status updates. Publish the failure now
+// so a retry does not appear queued until an unrelated step finishes.
+func (r *Runner) reportSetupFailure(ctx context.Context, node *Node, progressCh chan ProgressUpdate, err error) {
+	err = preferMaskedRead(ctx, node, err)
+	r.setLastError(err)
+	node.MarkError(err)
+	node.SetStatus(ir.NodeFailed)
+	r.report(ctx, progressCh, node)
+}
+
 func (r *Runner) prepareNode(ctx context.Context, node *Node) error {
 	if r.dry {
 		return nil
@@ -1245,21 +1238,24 @@ func (r *Runner) teardownPreparedNode(node *Node) {
 }
 
 // setupChatContext loads the messages that a step's execution continues. A
-// step that talks with a person loads them on each attempt instead
-// (loadChatTurn).
+// chat step loads them on each attempt instead (loadChatTurn), and fails
+// when a worker runs it.
 func (r *Runner) setupChatContext(ctx context.Context, node *Node) error {
-	if node.Step().TalksWithPerson() {
-		return nil
+	if !node.Step().Chat {
+		r.setupChatMessages(ctx, node)
+		return r.setupPushBackConversation(ctx, node)
 	}
-	r.setupChatMessages(ctx, node)
-	return r.setupPushBackConversation(ctx, node)
+	if dispatch.IsRemoteWorkerID(GetDAGContext(ctx).WorkerID) {
+		return errChatStepOnWorker
+	}
+	return nil
 }
 
 // loadChatTurn loads the messages that an attempt of a chat step's turn
 // continues, so a retry never answers without them. An error fails the
 // attempt, which the step's retry policy may retry.
 func (r *Runner) loadChatTurn(ctx context.Context, node *Node) error {
-	if !node.Step().TalksWithPerson() {
+	if !node.Step().Chat {
 		return nil
 	}
 	// A failed attempt leaves the messages it had, which the next one
@@ -1276,7 +1272,7 @@ func (r *Runner) loadChatTurn(ctx context.Context, node *Node) error {
 // ends only once they are saved: an error fails the attempt, and the step
 // keeps the message that the turn answered.
 func (r *Runner) saveChatTurn(ctx context.Context, node *Node) error {
-	if !node.Step().TalksWithPerson() {
+	if !node.Step().Chat {
 		return nil
 	}
 	if err := r.saveChatMessages(ctx, node); err != nil {
@@ -1285,15 +1281,11 @@ func (r *Runner) saveChatTurn(ctx context.Context, node *Node) error {
 	return nil
 }
 
-// finishChatMessages saves the messages of a step that ran. The attempt of
-// a step that talks with a person saved them already, so its turn answered
-// its message. An ask_user turn that asked nothing ends the conversation.
+// finishChatMessages saves the messages of a step that ran. A chat step's
+// attempt saved them already, so its waiting turn answered its message.
 func (r *Runner) finishChatMessages(ctx context.Context, node *Node) {
-	if step := node.Step(); step.TalksWithPerson() {
-		switch {
-		case step.AskUser && !node.askedQuestion.Load():
-			node.endConversation(time.Now())
-		case node.State().Status == ir.NodeWaiting:
+	if node.Step().Chat {
+		if node.State().Status == ir.NodeWaiting {
 			node.finishChatTurn()
 		}
 		return
@@ -1354,12 +1346,11 @@ func (r *Runner) saveChatMessages(ctx context.Context, node *Node) error {
 }
 
 // setupPushBackConversation loads the step's own previous conversation for
-// AI steps being re-executed after push-back, and for every turn of a step
-// that talks with a person, so a retry continues its conversation too. The
-// step's own messages REPLACE any dependency messages, which they already
-// hold from the first execution. Non-AI steps are unaffected. An error
-// means such a step's earlier messages could not be read; another step goes
-// on without them.
+// AI steps being re-executed after push-back, and for every turn of a chat
+// step, so a retry continues its conversation too. The step's own messages
+// REPLACE any dependency messages, which they already hold from the first
+// execution. Non-AI steps are unaffected. An error means a chat step's
+// earlier messages could not be read; another step goes on without them.
 func (r *Runner) setupPushBackConversation(ctx context.Context, node *Node) error {
 	if r.messagesHandler == nil {
 		return nil
@@ -1368,13 +1359,13 @@ func (r *Runner) setupPushBackConversation(ctx context.Context, node *Node) erro
 	if !stepSupportsChatMessages(step) {
 		return nil
 	}
-	if !step.TalksWithPerson() && node.State().ApprovalIteration == 0 {
+	if !step.Chat && node.State().ApprovalIteration == 0 {
 		return nil
 	}
 
 	ownMessages, err := r.messagesHandler.ReadStepMessages(ctx, step.Name)
 	if err != nil {
-		if step.TalksWithPerson() {
+		if step.Chat {
 			return fmt.Errorf("reading the step's earlier messages: %w", err)
 		}
 		logger.Warn(ctx, "Failed to read own messages for push-back",
@@ -1751,8 +1742,7 @@ func (r *Runner) Status(ctx context.Context, p *Plan) ir.Status {
 		return ir.PartiallySucceeded
 	}
 
-	// A step that an earlier attempt left failed set no error in this one.
-	if r.isError() || states.HasFailed {
+	if r.isError() {
 		return ir.Failed
 	}
 
@@ -1843,30 +1833,6 @@ func upstreamBlock(plan *Plan) error {
 		block = err
 	}
 	return block
-}
-
-// failedStepError returns the error of a failed step, preferring one that
-// continue_on does not cover, or nil if no step failed.
-func failedStepError(ctx context.Context, plan *Plan) error {
-	var failure error
-	for _, node := range plan.Nodes() {
-		state := node.State()
-		if state.Status != ir.NodeFailed {
-			continue
-		}
-		covered := node.ShouldContinue(ctx)
-		if failure != nil && covered {
-			continue
-		}
-		failure = fmt.Errorf("step %q failed", node.Name())
-		if state.Error != nil {
-			failure = fmt.Errorf("%w: %w", failure, state.Error)
-		}
-		if !covered {
-			return failure
-		}
-	}
-	return failure
 }
 
 // noListedNode reports a narrowed run whose node list skipped a step with

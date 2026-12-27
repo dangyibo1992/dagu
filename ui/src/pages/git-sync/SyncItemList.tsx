@@ -1,25 +1,70 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen, TriangleAlert } from 'lucide-react';
 import React from 'react';
 import { SyncStatus, type components } from '@/api/v1/schema';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RelativeTime } from '@/components/ui/relative-time';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
-import { syncKindIcons, syncKindLabels, type SyncKind } from './sync-kind';
+import { SyncFileIcon } from './SyncFileIcon';
+import type { SyncKind } from './sync-kind';
 import { STATUS_ORDER, statusMeta, statusTime } from './sync-status';
 
 type SyncItem = components['schemas']['SyncItem'];
 
-export type SyncRow = {
-  itemId: string;
-  item: SyncItem;
-  kind: SyncKind;
-  /** The status the page files and handles the item under. */
-  status: SyncStatus;
+export type SyncRow = { itemId: string; item: SyncItem; kind: SyncKind };
+
+type FolderNode = {
+  folders: Map<string, FolderNode>;
+  files: SyncRow[];
+  count: number;
 };
+
+function folder(): FolderNode {
+  return { folders: new Map(), files: [], count: 0 };
+}
+
+function fileTree(rows: SyncRow[]) {
+  const root = folder();
+  for (const row of rows) {
+    let parent = root;
+    for (const part of row.item.filePath.split('/').slice(0, -1)) {
+      const child = parent.folders.get(part) ?? folder();
+      parent.folders.set(part, child);
+      child.count++;
+      parent = child;
+    }
+    parent.files.push(row);
+  }
+  return root;
+}
+
+type Entry =
+  | { depth: number; row: SyncRow }
+  | { depth: number; id: string; name: string; count: number; open: boolean };
+
+function visibleEntries(
+  root: FolderNode,
+  status: SyncStatus,
+  isFolderOpen: (id: string) => boolean
+) {
+  const entries: Entry[] = [];
+  function visit(node: FolderNode, prefix: string, depth: number) {
+    for (const [name, child] of [...node.folders].sort(([a], [b]) =>
+      a.localeCompare(b)
+    )) {
+      const id = prefix + '/' + name;
+      const open = isFolderOpen(id);
+      entries.push({ id, name, depth, open, count: child.count });
+      if (open) visit(child, id, depth + 1);
+    }
+    for (const row of node.files) entries.push({ depth, row });
+  }
+  visit(root, status, 0);
+  return entries;
+}
 
 /** The keys that move between rows, by the step each takes. */
 const ROW_STEP: Record<string, 1 | -1> = {
@@ -41,6 +86,8 @@ type SyncItemListProps = {
     onToggle: (itemId: string) => void;
     onToggleMany: (itemIds: string[], select: boolean) => void;
   } | null;
+  isFolderOpen: (id: string) => boolean;
+  onToggleFolder: (id: string) => void;
   /** Whether a section shows its rows. */
   isExpanded: (status: SyncStatus) => boolean;
   /** Absent while every section shows, as during a search. */
@@ -63,31 +110,44 @@ export function SyncItemList({
   onActivate,
   selection,
   isExpanded,
+  isFolderOpen,
+  onToggleFolder,
   onToggleSection,
   sectionActions,
   empty,
 }: SyncItemListProps): React.ReactElement {
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
   const buttons = React.useRef(new Map<string, HTMLButtonElement>());
-
   const sections = React.useMemo(() => {
     const byStatus = new Map<SyncStatus, SyncRow[]>();
     for (const row of rows) {
-      const list = byStatus.get(row.status) ?? [];
+      const list = byStatus.get(row.item.status) ?? [];
       list.push(row);
-      byStatus.set(row.status, list);
+      byStatus.set(row.item.status, list);
     }
     return STATUS_ORDER.flatMap((status) => {
       const list = byStatus.get(status);
       if (!list) return [];
-      list.sort((a, b) => a.item.displayName.localeCompare(b.item.displayName));
-      return [{ status, rows: list }];
+      list.sort((a, b) => a.item.filePath.localeCompare(b.item.filePath));
+      return [
+        { status, ids: list.map((row) => row.itemId), root: fileTree(list) },
+      ];
     });
   }, [rows]);
 
   // The rows that show, in the order the keys move through them.
-  const shown = sections.flatMap((section) =>
-    isExpanded(section.status) ? section.rows : []
+  const groups = React.useMemo(
+    () =>
+      sections.map((section) => ({
+        ...section,
+        entries: isExpanded(section.status)
+          ? visibleEntries(section.root, section.status, isFolderOpen)
+          : [],
+      })),
+    [sections, isExpanded, isFolderOpen]
+  );
+  const shown = groups.flatMap(({ entries }) =>
+    entries.flatMap((entry) => ('row' in entry ? [entry.row] : []))
   );
   const tabStop =
     shown.find((row) => row.itemId === activeId)?.itemId ?? shown[0]?.itemId;
@@ -122,20 +182,25 @@ export function SyncItemList({
   }
 
   return (
-    <div className="pb-2">
-      {sections.map(({ status, rows: sectionRows }) => {
+    <div className="min-w-0 divide-y divide-border pb-2">
+      {groups.map(({ status, ids, entries }) => {
         const meta = statusMeta[status];
         const open = isExpanded(status);
-        const ids = sectionRows.map((row) => row.itemId);
         const picked = selection
           ? ids.filter((id) => selection.selected.has(id)).length
           : 0;
         const listId = `sync-section-${status}`;
+        const total = ids.length.toLocaleString(locale);
+        const selectedCount = picked.toLocaleString(locale);
+        const countLabel = picked
+          ? ts('{picked} of {total} selected', { picked: selectedCount, total })
+          : total;
         return (
           <section key={status} aria-label={ts(meta.section)}>
-            <div className="sticky top-0 z-10 flex h-8 items-center gap-2 border-b border-border/60 bg-card px-3">
+            <div className="sticky top-0 z-10 flex min-h-9 items-center gap-2 border-b border-border/60 bg-muted px-3">
               {selection && (
                 <Checkbox
+                  className="data-[state=indeterminate]:[&_svg]:hidden data-[state=indeterminate]:after:mx-auto data-[state=indeterminate]:after:block data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:bg-foreground"
                   checked={
                     picked === 0
                       ? false
@@ -158,7 +223,7 @@ export function SyncItemList({
                 disabled={!onToggleSection}
                 onClick={() => onToggleSection?.(status)}
                 title={ts(meta.hint)}
-                className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-foreground outline-none focus-visible:underline"
+                className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1 text-left text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <ChevronRight
                   className={cn(
@@ -167,34 +232,95 @@ export function SyncItemList({
                   )}
                   aria-hidden
                 />
+                {status === SyncStatus.conflict ? (
+                  <TriangleAlert
+                    className="size-3.5 shrink-0 text-[var(--status-error)]"
+                    aria-hidden
+                  />
+                ) : (
+                  <span
+                    className={cn('size-1.5 shrink-0 rounded-full', meta.dot)}
+                    aria-hidden
+                  />
+                )}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {ts(meta.section)}
+                </span>{' '}
                 <span
-                  className={cn('size-1.5 shrink-0 rounded-full', meta.dot)}
-                  aria-hidden
-                />
-                <span className="truncate">{ts(meta.section)}</span>
-                <span className="font-normal tabular-nums text-muted-foreground">
-                  {sectionRows.length}
+                  title={picked ? countLabel : undefined}
+                  className={cn(
+                    'shrink-0 rounded border px-1.5 py-px text-[11px] font-medium tabular-nums',
+                    picked
+                      ? 'border-foreground bg-foreground text-background'
+                      : 'border-border bg-card text-muted-foreground'
+                  )}
+                >
+                  <span aria-hidden>
+                    {picked ? `${selectedCount}/${total}` : total}
+                  </span>
+                  <span className="sr-only">{countLabel}</span>
                 </span>
               </button>
               {sectionActions?.(status)}
             </div>
             {open && (
-              <ul id={listId} className="py-0.5">
-                {sectionRows.map((row) => (
-                  <SyncItemRow
-                    key={row.itemId}
-                    row={row}
-                    active={row.itemId === activeId}
-                    tabStop={row.itemId === tabStop}
-                    selection={selection}
-                    buttonRef={(element) => {
-                      if (element) buttons.current.set(row.itemId, element);
-                      else buttons.current.delete(row.itemId);
-                    }}
-                    onClick={() => onActivate(row.itemId, true)}
-                    onKeyDown={(event) => onRowKeyDown(event, row)}
-                  />
-                ))}
+              <ul id={listId} className="py-1">
+                {entries.map((entry) => {
+                  // A deeply nested tree still leaves space for the file name.
+                  const paddingLeft = `min(${12 + entry.depth * 14}px, 20%)`;
+                  if (!('row' in entry)) {
+                    const Icon = entry.open ? FolderOpen : Folder;
+                    return (
+                      <li key={'dir:' + entry.id}>
+                        <button
+                          type="button"
+                          aria-expanded={entry.open}
+                          disabled={!onToggleSection}
+                          onClick={() => onToggleFolder(entry.id)}
+                          title={entry.id.slice(status.length + 1)}
+                          style={{ paddingLeft }}
+                          className="flex min-h-9 w-full items-center gap-1.5 py-1 pr-3 text-left text-xs font-medium hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-8"
+                        >
+                          <ChevronRight
+                            aria-hidden
+                            className={cn(
+                              'size-3 shrink-0',
+                              entry.open && 'rotate-90'
+                            )}
+                          />
+                          <Icon
+                            aria-hidden
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                          <span className="min-w-0 [overflow-wrap:anywhere]">
+                            {entry.name}
+                          </span>{' '}
+                          <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
+                            {entry.count.toLocaleString(locale)}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  }
+                  const { row } = entry;
+                  return (
+                    <SyncItemRow
+                      key={'file:' + row.itemId}
+                      paddingLeft={paddingLeft}
+                      showPath={!onToggleSection}
+                      row={row}
+                      active={row.itemId === activeId}
+                      tabStop={row.itemId === tabStop}
+                      selection={selection}
+                      buttonRef={(element) => {
+                        if (element) buttons.current.set(row.itemId, element);
+                        else buttons.current.delete(row.itemId);
+                      }}
+                      onClick={() => onActivate(row.itemId, true)}
+                      onKeyDown={(event) => onRowKeyDown(event, row)}
+                    />
+                  );
+                })}
               </ul>
             )}
           </section>
@@ -205,6 +331,8 @@ export function SyncItemList({
 }
 
 function SyncItemRow({
+  paddingLeft,
+  showPath,
   row,
   active,
   tabStop,
@@ -213,6 +341,8 @@ function SyncItemRow({
   onClick,
   onKeyDown,
 }: {
+  paddingLeft: string;
+  showPath: boolean;
   row: SyncRow;
   active: boolean;
   tabStop: boolean;
@@ -223,20 +353,24 @@ function SyncItemRow({
 }): React.ReactElement {
   const { ts } = useI18n();
   const { itemId, item, kind } = row;
-  const Icon = syncKindIcons[kind];
+  const selected = selection?.selected.has(itemId) ?? false;
+  const separator = item.filePath.lastIndexOf('/');
   return (
     <li
+      style={{ paddingLeft }}
       className={cn(
-        'relative flex h-7 items-center gap-2 px-3 text-xs',
+        'relative flex min-w-0 items-center gap-2 pr-3 text-xs',
         active
-          ? 'bg-primary/10 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary'
-          : 'hover:bg-muted/60'
+          ? 'bg-foreground/10 font-semibold before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground'
+          : selected
+            ? 'bg-foreground/5 hover:bg-foreground/10'
+            : 'hover:bg-muted/60'
       )}
     >
       {selection && (
         <Checkbox
           tabIndex={-1}
-          checked={selection.selected.has(itemId)}
+          checked={selected}
           onCheckedChange={() => selection.onToggle(itemId)}
           aria-label={ts('Select {item}', { item: itemId })}
         />
@@ -249,42 +383,28 @@ function SyncItemRow({
         onClick={onClick}
         onKeyDown={onKeyDown}
         title={item.filePath}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-h-10 min-w-0 flex-1 scroll-mt-12 items-center gap-2 rounded-sm py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-8"
       >
-        <Icon
-          className="size-3.5 shrink-0 text-muted-foreground"
-          aria-label={ts(syncKindLabels[kind].singular)}
-          role="img"
-        />
-        <PathName path={item.displayName} />
+        <SyncFileIcon path={item.filePath} kind={kind} />{' '}
+        <span className="min-w-0 font-mono [overflow-wrap:anywhere]">
+          {item.filePath.slice(separator + 1)}
+          {showPath && separator > 0 && (
+            <span
+              aria-hidden
+              className="block text-[11px] font-normal text-muted-foreground"
+            >
+              {item.filePath.slice(0, separator)}
+            </span>
+          )}
+        </span>
       </button>
       <RelativeTime
         timestamp={statusTime(item)}
         fallback=""
         compact
         ago
-        className="shrink-0 tabular-nums text-muted-foreground"
+        className="shrink-0 text-[11px] font-normal tabular-nums text-muted-foreground"
       />
     </li>
-  );
-}
-
-/**
- * A path with its folder dimmed. The folder gives way first when the row is
- * too narrow, so the file name stays readable.
- */
-function PathName({ path }: { path: string }): React.ReactElement {
-  const slash = path.lastIndexOf('/');
-  const folder = slash >= 0 ? path.slice(0, slash + 1) : '';
-  const name = path.slice(slash + 1);
-  return (
-    <span className="flex min-w-0 font-mono">
-      {folder && (
-        <span className="shrink-[10] truncate text-muted-foreground">
-          {folder}
-        </span>
-      )}
-      <span className="min-w-[3ch] truncate text-foreground">{name}</span>
-    </span>
   );
 }

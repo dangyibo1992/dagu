@@ -14,18 +14,18 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/a2apub"
 	"github.com/dagucloud/dagu/v2/internal/ir"
-	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	filedagrun "github.com/dagucloud/dagu/v2/internal/persis/file/dagrun"
-	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
+	"github.com/dagucloud/dagu/v2/internal/project"
 )
 
 // publishingArg is an argument that names a publishing folder, or a file
 // directly in it.
 type publishingArg struct {
 	path string
-	// namespace is the namespace whose agents the folder publishes.
-	namespace string
+	// project is the project whose agents the folder publishes.
+	project string
 }
 
 // splitA2AArgs separates the arguments that name a publishing folder, or a
@@ -37,8 +37,8 @@ func splitA2AArgs(ctx *Context, args []string) (a2a []publishingArg, dags []stri
 		return nil, nil, err
 	}
 	for _, arg := range args {
-		if name, ok := publishingNamespaceOf(folders, arg); ok {
-			a2a = append(a2a, publishingArg{path: arg, namespace: name})
+		if name, ok := publishingProjectOf(folders, arg); ok {
+			a2a = append(a2a, publishingArg{path: arg, project: name})
 			continue
 		}
 		dags = append(dags, arg)
@@ -46,46 +46,46 @@ func splitA2AArgs(ctx *Context, args []string) (a2a []publishingArg, dags []stri
 	return a2a, dags, nil
 }
 
-// publishingFolder is the publishing folder of a namespace.
+// publishingFolder is the publishing folder of a project.
 type publishingFolder struct {
-	namespace string
-	info      os.FileInfo
+	project string
+	info    os.FileInfo
 }
 
 // publishingFolders returns the publishing folders that exist: the default
-// namespace's, paths.a2a_dir, first, then with namespaces on the a2a folder of
-// each other namespace's DAG directory. A folder is known by its identity on
+// project's, paths.a2a_dir, first, then with projects on the a2a folder of
+// each other project's DAG directory. A folder is known by its identity on
 // disk, so a path that reaches it through a link names it too.
 func (c *Context) publishingFolders() ([]publishingFolder, error) {
 	var folders []publishingFolder
 	if info, err := os.Stat(c.Config.Paths.A2ADir); err == nil {
-		folders = append(folders, publishingFolder{namespace: namespace.DefaultName, info: info})
+		folders = append(folders, publishingFolder{project: project.DefaultName, info: info})
 	}
-	if !c.Config.NamespacesEnabled || c.namespaceStores == nil {
+	if !c.Config.ProjectsEnabled || c.projectStores == nil {
 		return folders, nil
 	}
-	namespaces, err := namespaceregistry.New(c.Config.Paths.DataDir).List(c)
+	projects, err := projectregistry.New(c.Config.Paths.DataDir).List(c)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range namespaces {
-		if strings.EqualFold(p.Name, namespace.DefaultName) {
+	for _, p := range projects {
+		if strings.EqualFold(p.Name, project.DefaultName) {
 			continue
 		}
-		dir, err := c.Config.NamespaceA2ADir(p.Name)
+		dir, err := c.Config.ProjectA2ADir(p.Name)
 		if err != nil {
 			return nil, err
 		}
 		if info, err := os.Stat(dir); err == nil {
-			folders = append(folders, publishingFolder{namespace: p.Name, info: info})
+			folders = append(folders, publishingFolder{project: p.Name, info: info})
 		}
 	}
 	return folders, nil
 }
 
-// publishingNamespaceOf returns the namespace of the publishing folder that arg
+// publishingProjectOf returns the project of the publishing folder that arg
 // is, or that directly holds arg, and false when there is none.
-func publishingNamespaceOf(folders []publishingFolder, arg string) (string, bool) {
+func publishingProjectOf(folders []publishingFolder, arg string) (string, bool) {
 	info, err := os.Stat(arg)
 	if err != nil || !info.IsDir() {
 		// A name that is no existing path stays a DAG name.
@@ -98,7 +98,7 @@ func publishingNamespaceOf(folders []publishingFolder, arg string) (string, bool
 	}
 	for _, folder := range folders {
 		if os.SameFile(folder.info, info) {
-			return folder.namespace, true
+			return folder.project, true
 		}
 	}
 	return "", false
@@ -119,7 +119,7 @@ func selectPublishing(ctx *Context, args []publishingArg) ([]publishingFile, err
 	sets := make(map[string][]publishingFile)
 	var selected []publishingFile
 	for _, arg := range args {
-		key := strings.ToLower(arg.namespace)
+		key := strings.ToLower(arg.project)
 		all, ok := sets[key]
 		if !ok {
 			var err error
@@ -149,31 +149,31 @@ func selectPublishing(ctx *Context, args []publishingArg) ([]publishingFile, err
 }
 
 // loadPublishing returns every publishing file of the folder that arg
-// names, checked against the DAGs of its namespace as the server checks
+// names, checked against the DAGs of its project as the server checks
 // them: a library DAG publishes nothing.
 func loadPublishing(ctx *Context, arg publishingArg) ([]publishingFile, error) {
-	p := defaultNamespace()
-	if !strings.EqualFold(arg.namespace, namespace.DefaultName) {
+	p := defaultProject()
+	if !strings.EqualFold(arg.project, project.DefaultName) {
 		var err error
-		if p, err = namespaceregistry.New(ctx.Config.Paths.DataDir).Get(ctx, arg.namespace); err != nil {
+		if p, err = projectregistry.New(ctx.Config.Paths.DataDir).Get(ctx, arg.project); err != nil {
 			return nil, err
 		}
 	}
-	namespaceCtx, err := ctx.inNamespace(p)
+	projectCtx, err := ctx.inProject(p)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := ctx.Config.NamespaceA2ADir(arg.namespace)
+	dir, err := ctx.Config.ProjectA2ADir(arg.project)
 	if err != nil {
 		return nil, err
 	}
-	dags := namespaceCtx.Persistence.DAGRepository
+	dags := projectCtx.Persistence.DAGRepository
 	load := func(ctx context.Context, name string) (*ir.DAG, error) {
 		dag, err := dags.GetDetails(ctx, name, persis.DAGLoadOptions{})
 		if err != nil || dag.Location == "" {
 			return dag, err
 		}
-		library, err := namespaceCtx.libraryDAGFile(dag.Location)
+		library, err := projectCtx.libraryDAGFile(dag.Location)
 		if err != nil {
 			return nil, err
 		}
@@ -187,7 +187,7 @@ func loadPublishing(ctx *Context, arg publishingArg) ([]publishingFile, error) {
 		if err != nil {
 			return "", "", "", err
 		}
-		return "", dag.Location, filedagrun.DAGDirName(namespaceCtx.namespacePaths().DAGRunsDir, dag.Name), nil
+		return "", dag.Location, filedagrun.DAGDirName(projectCtx.projectPaths().DAGRunsDir, dag.Name), nil
 	}
 	result, err := a2apub.New(dir, a2apub.ValidatingResolver(load), identify).Load(ctx)
 	if err != nil {

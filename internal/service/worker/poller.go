@@ -36,9 +36,9 @@ type Poller struct {
 	// removal is canceled once a coordinator refused the worker's
 	// certificate as revoked; nil is never canceled.
 	removal context.Context
-	// namespaces is set for a worker with namespaces on: it claims the tasks
-	// of every namespace, from coordinators that serve every namespace.
-	namespaces bool
+	// projects is set for a worker with projects on: it claims the tasks
+	// of every project, from coordinators that serve every project.
+	projects bool
 }
 
 // NewPoller creates a new poller instance
@@ -221,7 +221,7 @@ func (p *Poller) pollForTask(ctx context.Context, policy backoff.RetryPolicy) (*
 		// tokens, for each consumer the DAG loader recognizes.
 		ConnectionTokens:    true,
 		ConnectionConsumers: spec.SupportedConnectionConsumers(),
-		Namespaces:          p.namespaces,
+		Projects:            p.projects,
 	}
 
 	// Use coordinator client's Poll method which handles retries and failover

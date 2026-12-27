@@ -21,10 +21,7 @@ import type { ApiDAGRunDetails } from '../../contracts';
 import { InputsUsed } from '../InputsUsed';
 
 const h = vi.hoisted(() => ({
-  results: {} as Record<
-    string,
-    { data?: StepOutputs; error?: unknown; mutate?: () => void }
-  >,
+  results: {} as Record<string, { data?: StepOutputs; error?: unknown }>,
   asked: [] as [string | null, string | null][],
   select: vi.fn(),
 }));
@@ -251,18 +248,6 @@ describe('InputsUsed', () => {
     render(<InputsUsed details={details(['dagu.input=cache/5/fetch'])} />);
     expect(screen.getByTestId('inputs-used-fetch')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Show values' })).toBeNull();
-  });
-
-  it('shows the error of values that could not be read', () => {
-    const mutate = vi.fn();
-    h.results['fetch'] = {
-      error: { code: 'internal_error', message: 'permission denied' },
-      mutate,
-    };
-    render(<InputsUsed details={details(['dagu.input=cache/5/fetch'])} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('permission denied');
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(mutate).toHaveBeenCalledTimes(1);
   });
 
   it('selects a source run that the history holds', () => {

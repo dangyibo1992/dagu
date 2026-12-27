@@ -6,7 +6,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { getSessionHeaders } from '@/lib/authHeaders';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useAuth, useIsAdmin } from '@/contexts/AuthContext';
-import { useNamespaces } from '@/contexts/NamespaceContext';
+import { useProjects } from '@/contexts/ProjectContext';
 import {
   APIKeyAllowedSurfaces,
   APIKeyAttributionClass,
@@ -40,6 +40,7 @@ import {
   CreatedKeyDialog,
   DEFAULT_SURFACES,
   SurfaceFields,
+  surfaceLabel,
   type AccessDraft,
 } from './keyForm';
 import { AccountDialog } from '../service-accounts/dialogs';
@@ -80,11 +81,12 @@ export function APIKeyFormModal({
   const client = useClient();
   const { t, ts } = useI18n();
   const appBarContext = useContext(AppBarContext);
-  const namespaces = useNamespaces();
+  const projects = useProjects();
   const isAdmin = useIsAdmin();
   const { user } = useAuth();
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
   const isEditing = !!apiKey;
+  const [lifetime, setLifetime] = useState('0');
   const [ownerKind, setOwnerKind] = useState<Owner>('user');
   const [accountId, setAccountId] = useState('');
   const [name, setName] = useState('');
@@ -123,13 +125,14 @@ export function APIKeyFormModal({
             : ''
       );
       setOwnerKind('user');
+      setLifetime('0');
       setAccountId('');
       setError(null);
       setCreatedKey(null);
     }
   }, [open, apiKey, isAdmin, user?.id, remoteNode]);
 
-  const createAccountKey = async () => {
+  const createAccountKey = async (expiresAt?: string) => {
     if (accountId === '') {
       setError('Select a service account');
       return;
@@ -143,29 +146,44 @@ export function APIKeyFormModal({
         body: {
           name,
           description: description || undefined,
+          ...(expiresAt ? { expiresAt } : {}),
           // Each request names its own surface enum; the values are the same.
           allowedSurfaces:
             allowedSurfaces as string[] as CreateServiceAccountKeyRequestAllowedSurfaces[],
         },
       })
     );
-    if (result.data) {
+    if (result.data?.key) {
       setCreatedKey(result.data.key);
+    } else if (result.data) {
+      setError(
+        'No key was returned. Check the list before creating another key.'
+      );
     } else {
-      setError(ts(refusalMessage(result, 'key')));
+      setError(
+        [404, 409].includes(result.response.status)
+          ? refusalMessage(result, 'key')
+          : 'Could not create the API key. Check the owner and access.'
+      );
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || !name.trim()) return;
     setIsLoading(true);
     setError(null);
 
+    // Editing must preserve an existing expiry, including an expired key.
+    const expiresAt =
+      !isEditing && lifetime !== '0'
+        ? new Date(Date.now() + Number(lifetime) * 86_400_000).toISOString()
+        : undefined;
     if (!isEditing && ownerKind === 'service_account') {
       if (allowedSurfaces.length === 0) {
         setError('Select at least one accepted surface');
       } else {
-        await createAccountKey();
+        await createAccountKey(expiresAt);
       }
       setIsLoading(false);
       return;
@@ -173,7 +191,7 @@ export function APIKeyFormModal({
 
     const invalid = accessError(
       access,
-      namespaces.enabled,
+      projects.enabled,
       t('common.needRole'),
       apiKey
     );
@@ -195,8 +213,8 @@ export function APIKeyFormModal({
 
     try {
       const url = isEditing
-        ? `${config.apiURL}/api-keys/${apiKey.id}?remoteNode=${remoteNode}`
-        : `${config.apiURL}/api-keys?remoteNode=${remoteNode}`;
+        ? `${config.apiURL}/api-keys/${encodeURIComponent(apiKey.id)}?remoteNode=${encodeURIComponent(remoteNode)}`
+        : `${config.apiURL}/api-keys?remoteNode=${encodeURIComponent(remoteNode)}`;
 
       const response = await fetch(url, {
         method: isEditing ? 'PATCH' : 'POST',
@@ -207,7 +225,8 @@ export function APIKeyFormModal({
         body: JSON.stringify({
           name,
           description: description || undefined,
-          ...accessPayload(access, namespaces.enabled, apiKey),
+          ...accessPayload(access, projects.enabled, apiKey),
+          expiresAt,
           allowedSurfaces,
           // Only a new key names its class; the server refuses a change.
           attributionClass: isEditing
@@ -218,21 +237,31 @@ export function APIKeyFormModal({
       });
 
       if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(
-          data.message || `Failed to ${isEditing ? 'update' : 'create'} API key`
+        setError(
+          isEditing
+            ? 'Could not update the API key. Check the owner and access.'
+            : 'Could not create the API key. Check the owner and access.'
         );
+        return;
       }
 
       if (!isEditing) {
         const data = await response.json();
-        setCreatedKey(data.key);
+        if (typeof data.key === 'string' && data.key) setCreatedKey(data.key);
+        else
+          setError(
+            'No key was returned. Check the list before creating another key.'
+          );
       } else {
         onSuccess();
         onClose();
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+    } catch {
+      setError(
+        isEditing
+          ? 'Could not update the API key. Check the owner and access.'
+          : 'No key was returned. Check the list before creating another key.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -263,7 +292,7 @@ export function APIKeyFormModal({
         if (!isLoading) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl p-4 sm:max-w-lg sm:p-6">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? (
@@ -272,107 +301,146 @@ export function APIKeyFormModal({
               <I18nText text={'Create API Key'} />
             )}
           </DialogTitle>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <code className="break-all rounded border bg-muted/50 px-1.5 py-0.5">
+              {remoteNode}
+            </code>
+            {apiKey && <code>{apiKey.keyPrefix}…</code>}
+            <span>
+              {allowedSurfaces
+                .map((surface) => surfaceLabel(surface))
+                .join(' · ') || ts('Select at least one accepted surface')}
+            </span>
+          </div>
         </DialogHeader>
-        <form onSubmit={handleSubmit}>
-          <div className="space-y-4 py-4">
-            {error && (
-              <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-                {error}
-              </div>
-            )}
-
-            {!isEditing && (
-              <div className="space-y-2">
-                <Label>
-                  <I18nText text={'Owner'} />
-                </Label>
-                <div>
-                  <ToggleGroup aria-label={ts('Owner')} className="p-0.5">
-                    <ToggleButton
-                      value="user"
-                      groupValue={ownerKind}
-                      onClick={() => setOwnerKind('user')}
-                    >
-                      <I18nText text={'User owned'} />
-                    </ToggleButton>
-                    <ToggleButton
-                      value="service_account"
-                      groupValue={ownerKind}
-                      onClick={() => setOwnerKind('service_account')}
-                    >
-                      <I18nText text={'Service account'} />
-                    </ToggleButton>
-                  </ToggleGroup>
+        <form onSubmit={handleSubmit} className="min-w-0">
+          <fieldset className="min-w-0" disabled={isLoading}>
+            <div className="space-y-3 pb-4">
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 text-sm text-destructive bg-destructive/10 rounded-md"
+                >
+                  {ts(error)}
                 </div>
-              </div>
-            )}
+              )}
 
-            {!isEditing && ownerKind === 'service_account' && (
-              <ServiceAccountPicker value={accountId} onChange={setAccountId} />
-            )}
+              {!isEditing && (
+                <div className="space-y-2">
+                  <Label>
+                    <I18nText text={'Owner'} />
+                  </Label>
+                  <div>
+                    <ToggleGroup
+                      aria-label={ts('Owner')}
+                      className="max-w-full flex-wrap p-0.5"
+                    >
+                      <ToggleButton
+                        value="user"
+                        groupValue={ownerKind}
+                        onClick={() => setOwnerKind('user')}
+                      >
+                        <I18nText text={'User owned'} />
+                      </ToggleButton>
+                      <ToggleButton
+                        value="service_account"
+                        groupValue={ownerKind}
+                        onClick={() => setOwnerKind('service_account')}
+                      >
+                        <I18nText text={'Service account'} />
+                      </ToggleButton>
+                    </ToggleGroup>
+                  </div>
+                </div>
+              )}
 
-            <div className="space-y-2">
-              <Label htmlFor="name">
-                <I18nText text={'Name'} />
-              </Label>
-              <I18nProps>
-                <Input
-                  id="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="My API Key"
-                  required
+              {!isEditing && ownerKind === 'service_account' && (
+                <ServiceAccountPicker
+                  value={accountId}
+                  onChange={setAccountId}
                 />
-              </I18nProps>
-            </div>
+              )}
 
-            <div className="space-y-2">
-              <Label htmlFor="description">
-                <I18nText text={'Description (optional)'} />
-              </Label>
-              <I18nProps>
-                <Input
-                  id="description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Used for CI/CD pipeline"
-                />
-              </I18nProps>
-            </div>
-
-            {ownerKind === 'user' && (
-              <AccessFields value={access} onChange={setAccess} />
-            )}
-
-            <SurfaceFields
-              value={allowedSurfaces}
-              onChange={setAllowedSurfaces}
-            />
-
-            {ownerKind === 'user' && (
               <div className="space-y-2">
-                <Label htmlFor="ownerUserId">
-                  <I18nText text={'Owner User ID'} />
+                <Label htmlFor="name">
+                  <I18nText text={'Name'} />
                 </Label>
                 <I18nProps>
                   <Input
-                    id="ownerUserId"
-                    value={isAdmin ? ownerUserId : owner}
-                    onChange={(e) => setOwnerUserId(e.target.value)}
-                    readOnly={!isAdmin}
-                    placeholder="User ID"
+                    id="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="My API Key"
                     required
                   />
                 </I18nProps>
-                {ownerName && (
-                  <p className="text-xs text-muted-foreground">
-                    <I18nText text={'Current owner:'} /> {ownerName}
-                  </p>
-                )}
               </div>
-            )}
-          </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="description">
+                  <I18nText text={'Description (optional)'} />
+                </Label>
+                <I18nProps>
+                  <Input
+                    id="description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Used for CI/CD pipeline"
+                  />
+                </I18nProps>
+              </div>
+
+              {ownerKind === 'user' && (
+                <AccessFields value={access} onChange={setAccess} />
+              )}
+
+              {!isEditing && (
+                <div className="space-y-2">
+                  <Label htmlFor="key-lifetime">{ts('Expires')}</Label>
+                  <Select value={lifetime} onValueChange={setLifetime}>
+                    <SelectTrigger id="key-lifetime">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">{ts('No expiry')}</SelectItem>
+                      {[7, 30, 90].map((days) => (
+                        <SelectItem key={days} value={String(days)}>
+                          {ts('Expires in {count} days', { count: days })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <SurfaceFields
+                value={allowedSurfaces}
+                onChange={setAllowedSurfaces}
+              />
+
+              {ownerKind === 'user' && (
+                <div className="space-y-2">
+                  <Label htmlFor="ownerUserId">
+                    <I18nText text={'Owner User ID'} />
+                  </Label>
+                  <I18nProps>
+                    <Input
+                      id="ownerUserId"
+                      value={isAdmin ? ownerUserId : owner}
+                      onChange={(e) => setOwnerUserId(e.target.value)}
+                      readOnly={!isAdmin}
+                      placeholder="User ID"
+                      required
+                    />
+                  </I18nProps>
+                  {ownerName && (
+                    <p className="text-xs text-muted-foreground">
+                      <I18nText text={'Current owner:'} /> {ownerName}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </fieldset>
           <DialogFooter>
             <Button
               type="button"
@@ -385,7 +453,12 @@ export function APIKeyFormModal({
             <Button
               type="submit"
               variant="primary"
-              disabled={isLoading || !name}
+              disabled={
+                isLoading ||
+                !name.trim() ||
+                allowedSurfaces.length === 0 ||
+                (ownerKind === 'service_account' && !accountId)
+              }
             >
               {isLoading ? (
                 <I18nText text={'Saving...'} />
@@ -440,7 +513,7 @@ function ServiceAccountPicker({
         );
       } else {
         setAccounts((prev) => prev ?? []);
-        setError(result.error?.message || 'Failed to load service accounts');
+        setError('Failed to load service accounts');
       }
     });
     return () => {
@@ -455,7 +528,7 @@ function ServiceAccountPicker({
       <Label htmlFor="serviceAccount">
         <I18nText text={'Service account'} />
       </Label>
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row">
         <Select
           value={value}
           // An account created here is picked in the same render that adds
@@ -466,7 +539,7 @@ function ServiceAccountPicker({
           }}
           disabled={!accounts?.length}
         >
-          <SelectTrigger id="serviceAccount" className="flex-1">
+          <SelectTrigger id="serviceAccount" className="min-w-0 sm:flex-1">
             <SelectValue
               placeholder={
                 accounts === null

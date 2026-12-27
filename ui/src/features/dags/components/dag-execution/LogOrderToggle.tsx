@@ -6,6 +6,7 @@ import React from 'react';
 import { Button } from '@/components/ui/button';
 import { useUserPreferences } from '@/contexts/UserPreference';
 import { useI18n } from '@/i18n/I18nProvider';
+import { cn } from '@/lib/utils';
 
 /**
  * The order of the lines of a log viewer, from the user preference: the
@@ -55,15 +56,17 @@ export function distanceFromLiveEnd(
  * The button that reverses the order of the lines. It names the current
  * order; the arrow points down for old to new (the log reads downward) and
  * turns up for new to old. The label sits in a slot of fixed width, so the
- * toolbar does not move when the order changes. In a toolbar narrower than
- * 25rem (@container/logbar) only the arrow shows, so the row fits a phone.
+ * toolbar does not move when the order changes. The label yields its space
+ * earlier in a toolbar that also switches between stdout and stderr.
  */
 export function LogOrderToggle({
   newestFirst,
   onToggle,
+  withStreams = false,
 }: {
   newestFirst: boolean;
   onToggle: () => void;
+  withStreams?: boolean;
 }): React.ReactElement {
   const { ts } = useI18n();
   return (
@@ -74,9 +77,17 @@ export function LogOrderToggle({
       data-order={newestFirst ? 'newToOld' : 'oldToNew'}
       title={ts('Reverse the order of the lines')}
       onClick={onToggle}
-      className="w-28 shrink-0 justify-between whitespace-nowrap @max-[25rem]/logbar:w-auto"
+      className={cn(
+        'w-28 shrink-0 justify-between whitespace-nowrap @max-[25rem]/logbar:w-auto',
+        withStreams && '@max-[66rem]/logbar:w-auto'
+      )}
     >
-      <span className="truncate @max-[25rem]/logbar:sr-only">
+      <span
+        className={cn(
+          'truncate @max-[25rem]/logbar:sr-only',
+          withStreams && '@max-[66rem]/logbar:sr-only'
+        )}
+      >
         {newestFirst ? ts('New to old') : ts('Old to new')}
       </span>
       <ArrowDown

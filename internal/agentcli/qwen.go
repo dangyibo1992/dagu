@@ -166,12 +166,12 @@ func qwenCommand(in Input) (Command, error) {
 		return Command{}, err
 	}
 	authType, _ := in.Attempt.Options[qwenAuthTypeFlag].(string)
-	args := append(slices.Clone(in.Args),
+	args := []string{
 		"--output-format", "stream-json",
-		"--"+qwenAuthTypeFlag, authType,
-		"--"+qwenBareFlag,
+		"--" + qwenAuthTypeFlag, authType,
+		"--" + qwenBareFlag,
 		"--chat-recording=false",
-	)
+	}
 	if in.Model != "" {
 		args = append(args, "--model", in.Model)
 	}

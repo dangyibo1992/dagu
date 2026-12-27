@@ -167,7 +167,7 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
   };
 }
 
-function pageTree(config: Partial<Config> = {}) {
+function pageTree(config: Partial<Config> = {}, workspace?: string) {
   return (
     <MemoryRouter initialEntries={['/']}>
       <ConfigContext.Provider value={makeConfig(config)}>
@@ -180,7 +180,9 @@ function pageTree(config: Partial<Config> = {}) {
             selectedRemoteNode: 'local',
             selectRemoteNode: () => undefined,
             workspaces: [],
-            workspaceSelection: { kind: WorkspaceKind.all },
+            workspaceSelection: workspace
+              ? { kind: WorkspaceKind.workspace, workspace }
+              : { kind: WorkspaceKind.all },
             selectWorkspace: () => undefined,
           }}
         >
@@ -302,6 +304,193 @@ describe('DashboardPage', () => {
     );
   });
 
+  // The todo reads top down: the failure that finished most recently first,
+  // then the wait that has held out longest, whatever order the model listed
+  // them in.
+  it('orders the todo by urgency', () => {
+    const olderFailure = {
+      name: 'ingest',
+      dagRunId: 'ingest-2',
+      status: Status.Failed,
+      startedAt: NOW - 7200,
+      finishedAt: NOW - 7000,
+      failedStep: 'load',
+      error: 'exit status 1',
+    };
+    mockActivity({
+      activity: makeActivity({
+        runs: [...reportRuns, billingFailure, olderFailure],
+        attention: [olderFailure, { ...billingFailure, finishedAt: NOW - 300 }],
+        active: [
+          {
+            name: 'sign',
+            dagRunId: 's-1',
+            status: Status.Waiting,
+            startedAt: NOW - 3600,
+          },
+          {
+            name: 'approve',
+            dagRunId: 'a-1',
+            status: Status.Waiting,
+            startedAt: NOW - 120,
+          },
+        ],
+      }),
+    });
+
+    renderPage();
+
+    const attention = screen.getByRole('region', { name: /Needs attention/ });
+    const items = within(attention).getAllByRole('listitem');
+    expect(
+      items.map((item) => within(item).getAllByRole('link')[0]!.textContent)
+    ).toEqual(['billing', 'ingest', 'sign', 'approve']);
+    // The failure shows when it finished, not when it started.
+    expect(within(items[0]!).getByText('5m')).toBeVisible();
+  });
+
+  // A slow run sorts by how long it has held out: the oldest start first,
+  // whatever order the model listed the runs in.
+  it('orders slow runs by how long they have held out', () => {
+    // Running status text animates and reads the reduced-motion preference.
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
+    const usual = ['backfill', 'export'].flatMap((name) =>
+      [1, 2, 3].map((index) => ({
+        name,
+        dagRunId: `${name}-${index}`,
+        status: Status.Success,
+        startedAt: NOW - 2000 - index * 120,
+        finishedAt: NOW - 1940 - index * 120,
+      }))
+    );
+    mockActivity({
+      activity: makeActivity({
+        runs: usual,
+        active: [
+          {
+            name: 'export',
+            dagRunId: 'export-run',
+            status: Status.Running,
+            startedAt: NOW - 300,
+          },
+          {
+            name: 'backfill',
+            dagRunId: 'backfill-run',
+            status: Status.Running,
+            startedAt: NOW - 1000,
+          },
+        ],
+      }),
+    });
+
+    renderPage();
+
+    const attention = screen.getByRole('region', { name: /Needs attention/ });
+    const items = within(attention).getAllByRole('listitem');
+    expect(
+      items.map((item) => within(item).getAllByRole('link')[0]!.textContent)
+    ).toEqual(['backfill', 'export']);
+  });
+
+  // A failure sorts by when it finished and a wait by when it paused for
+  // input — never by when the run started — and entries without those times
+  // stay last, saying when they started instead of a wait they did not
+  // measure.
+  it('sorts the todo by real times and keeps missing times last', () => {
+    const failedLast = {
+      name: 'archiver',
+      dagRunId: 'archiver-1',
+      status: Status.Failed,
+      startedAt: NOW - 900,
+      failedStep: 'load',
+      error: 'exit status 1',
+    };
+    const failedSkewed = {
+      name: 'trimmer',
+      dagRunId: 'trimmer-1',
+      status: Status.Failed,
+      startedAt: NOW - 500,
+      finishedAt: NOW - 900,
+      failedStep: 'load',
+      error: 'exit status 2',
+    };
+    mockActivity({
+      activity: makeActivity({
+        attention: [
+          failedLast,
+          failedSkewed,
+          {
+            name: 'export',
+            dagRunId: 'export-1',
+            status: Status.Failed,
+            startedAt: NOW - 900,
+            finishedAt: NOW - 600,
+          },
+          {
+            name: 'load',
+            dagRunId: 'load-1',
+            status: Status.Failed,
+            startedAt: NOW - 3600,
+            finishedAt: NOW - 120,
+          },
+        ],
+        active: [
+          // Paused most recently, so it comes after the run that paused
+          // long ago — by run start alone it would come first.
+          {
+            name: 'approve',
+            dagRunId: 'a-1',
+            status: Status.Waiting,
+            startedAt: NOW - 600,
+            finishedAt: NOW - 100,
+          },
+          {
+            name: 'sign',
+            dagRunId: 's-1',
+            status: Status.Waiting,
+            startedAt: NOW - 3600,
+            finishedAt: NOW - 2400,
+          },
+          {
+            name: 'review',
+            dagRunId: 'r-1',
+            status: Status.Waiting,
+            startedAt: NOW - 3600,
+          },
+        ],
+      }),
+    });
+
+    renderPage();
+
+    const attention = screen.getByRole('region', { name: /Needs attention/ });
+    const items = within(attention).getAllByRole('listitem');
+    expect(
+      items.map((item) => within(item).getAllByRole('link')[0]!.textContent)
+    ).toEqual([
+      'load',
+      'export',
+      'archiver',
+      'trimmer',
+      'sign',
+      'approve',
+      'review',
+    ]);
+    // The run with no pause time tells when it started instead.
+    expect(within(items[6]!).getByText('Started')).toBeVisible();
+    for (const item of items.slice(0, 6)) {
+      expect(within(item).queryByText('Started')).not.toBeInTheDocument();
+    }
+  });
+
   // The Overview mounts a peek host above the dashboard. Review opens the
   // full page, where a waiting run can be acted on.
   it('shows the runs and workflows of the panels in the peek', () => {
@@ -341,6 +530,57 @@ describe('DashboardPage', () => {
       toDate: String(NOW + 600),
     });
     expect(screen.getByRole('link', { name: /^4\s*runs$/ })).toBeVisible();
+  });
+
+  // Scheduled runs are not in the window, so their stat jumps to the list
+  // below instead of the runs of the window.
+  it('counts the upcoming runs in the stats row', () => {
+    mockActivity({ activity: busyActivity });
+
+    renderPage();
+
+    expect(
+      new URL(
+        screen
+          .getByRole('link', { name: /^1\s*upcoming$/ })
+          .getAttribute('href')!,
+        'http://localhost'
+      ).hash
+    ).toBe('#up-next');
+  });
+
+  // The router scrolls to a hash only inside a data router, so the stat
+  // brings the panel into view itself.
+  it('jumps to the up-next panel from the upcoming stat', () => {
+    mockActivity({ activity: busyActivity });
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole('link', { name: /^1\s*upcoming$/ }));
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(document.getElementById('up-next')).toBeVisible();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  // A picked day has no "next" runs, so the stat belongs to the live view
+  // only.
+  it('drops the upcoming stat when a day is picked', () => {
+    mockActivity({ activity: busyActivity });
+
+    renderPage();
+    expect(screen.getByRole('link', { name: /^1\s*upcoming$/ })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: new Date(NOW * 1000).toISOString().slice(0, 10) },
+    });
+
+    expect(
+      screen.queryByRole('link', { name: /upcoming/ })
+    ).not.toBeInTheDocument();
   });
 
   // With older runs left to load, the counts cover only the loaded ones.
@@ -586,6 +826,78 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('link', { name: 'etl' })).not.toBeInTheDocument();
   });
 
+  it('locates active runs by ID or queue without hiding independent queues', () => {
+    const active = [
+      { name: 'sync', dagRunId: 'unknown', status: Status.Queued },
+      {
+        name: 'sync',
+        dagRunId: 'first',
+        status: Status.Queued,
+        startedAt: NOW - 360,
+        queue: 'slow group',
+      },
+      {
+        name: 'verify',
+        dagRunId: 'second',
+        status: Status.Queued,
+        startedAt: NOW - 30,
+      },
+    ];
+    mockActivity({
+      activity: makeActivity({
+        runs: reportRuns,
+        active,
+        queues: [
+          {
+            name: 'gpu',
+            running: 0,
+            queued: 1,
+            maxConcurrency: 2,
+            nextQueuedAt: NOW - 600,
+          },
+        ],
+      }),
+    });
+    renderPage();
+    const panel = within(screen.getByTestId('activity-in-progress'));
+    const rows = () => panel.getAllByTestId('live-run-row');
+    expect(rows()[0]).toHaveTextContent('first');
+    expect(rows()[2]).toHaveTextContent('Queue time unknown');
+    fireEvent.change(panel.getByTestId('live-run-order'), {
+      target: { value: 'newest' },
+    });
+    expect(rows()[0]).toHaveTextContent('second');
+    expect(rows()[2]).toHaveTextContent('unknown');
+    const search = panel.getByTestId('live-run-search');
+    fireEvent.change(search, { target: { value: 'SLOW group' } });
+    expect(rows()).toHaveLength(1);
+    expect(panel.getByRole('link', { name: 'slow group' })).toHaveAttribute(
+      'href',
+      '/queues/slow%20group'
+    );
+    fireEvent.change(search, { target: { value: 'FIRST' } });
+    expect(rows()[0]).toHaveTextContent('first');
+    fireEvent.change(search, { target: { value: 'missing' } });
+    expect(panel.queryByTestId('live-run-row')).toBeNull();
+    expect(panel.getByText('Long queue wait')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(rows()).toHaveLength(3);
+    expect(active[0]!.dagRunId).toBe('unknown');
+  });
+
+  it('relates status counts to loaded runs only, excluding upcoming starts', () => {
+    mockActivity({ activity: busyActivity, hasMore: true });
+    renderPage();
+    const metrics = within(screen.getByTestId('activity-counts'));
+    expect(metrics.getByRole('link', { name: /^1\s*failed$/ })).toHaveAttribute(
+      'title',
+      '25% of loaded runs'
+    );
+    expect(
+      metrics.getByRole('link', { name: /^1\s*upcoming$/ })
+    ).not.toHaveAttribute('title');
+  });
+
   it('marks a running count that is a lower bound', () => {
     mockActivity({
       activity: makeActivity({
@@ -701,6 +1013,113 @@ describe('DashboardPage', () => {
     renderPage();
 
     expect(screen.getByText(/All clear/)).toBeVisible();
+  });
+
+  it('filters only attention runs and keeps system alerts and timeline visible', () => {
+    mockActivity({ activity: busyActivity });
+    mockScheduler(false);
+    renderPage();
+    const attention = within(
+      screen.getByRole('region', { name: /Needs attention/ })
+    );
+    const waiting = attention.getByRole('button', { name: 'Waiting 1' });
+    fireEvent.click(waiting);
+    expect(waiting).toHaveAttribute('aria-pressed', 'true');
+    expect(attention.getByText(/The scheduler is not running/)).toBeVisible();
+    expect(attention.getByRole('link', { name: 'approve' })).toBeVisible();
+    expect(attention.queryByText('billing')).toBeNull();
+    expect(
+      screen.getByRole('list', { name: 'Runs by workflow' })
+    ).toHaveTextContent('billing');
+    fireEvent.click(attention.getByRole('button', { name: 'All 2' }));
+    expect(attention.getByText('billing')).toBeVisible();
+  });
+
+  it('finds an alert by failed step or run ID and keeps system alerts pinned', () => {
+    mockActivity({ activity: busyActivity });
+    mockScheduler(false);
+    renderPage();
+    const panel = within(screen.getByTestId('activity-attention'));
+    const search = panel.getByRole('searchbox', {
+      name: 'Run ID or failed step',
+    });
+    fireEvent.change(search, { target: { value: ' RECONCILE ' } });
+    expect(panel.getByText('billing-9')).toBeVisible();
+    expect(panel.queryByText('approve')).toBeNull();
+    fireEvent.change(search, { target: { value: 'a-1' } });
+    expect(panel.getByText('approve')).toBeVisible();
+    expect(panel.queryByText('billing')).toBeNull();
+    fireEvent.change(search, { target: { value: 'missing' } });
+    expect(panel.getByText('No matching runs loaded')).toBeVisible();
+    expect(panel.getByText(/The scheduler is not running/)).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(panel.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('opens the failed step log and review in their original runs', () => {
+    mockActivity({ activity: busyActivity });
+    render(pageTree({}, 'operations'));
+    const panel = within(screen.getByTestId('activity-attention'));
+    const log = panel.getByRole('link', { name: 'Step log' });
+    const review = panel.getByRole('link', { name: /Review/ });
+    const url = new URL(log.getAttribute('href')!, 'http://localhost');
+    expect(url.pathname).toBe('/dags/billing');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      remoteNode: 'local',
+      workspace: 'operations',
+      run: 'billing-9',
+      step: 'reconcile',
+      dock: 'log',
+    });
+    expect(review.getAttribute('href')).toContain('run=a-1&dock=actions');
+  });
+
+  it('sorts attention by the event time, with missing times always last', () => {
+    mockActivity({
+      activity: makeActivity({
+        attention: [{ ...billingFailure, finishedAt: NOW - 30 }],
+        active: [
+          ...busyActivity.active,
+          {
+            name: 'check',
+            dagRunId: 'check-2',
+            status: Status.Waiting,
+            finishedAt: NOW - 60,
+          },
+        ],
+      }),
+    });
+    renderPage();
+    const panel = within(screen.getByTestId('activity-attention'));
+    const order = panel.getByRole('combobox', {
+      name: 'Sort runs needing attention',
+    });
+    const names = () =>
+      panel
+        .getAllByRole('listitem')
+        .map((item) => within(item).getAllByRole('link')[0]!.textContent);
+    fireEvent.change(order, { target: { value: 'oldest' } });
+    expect(names()).toEqual(['check', 'billing', 'approve']);
+    fireEvent.change(order, { target: { value: 'newest' } });
+    expect(names()).toEqual(['billing', 'check', 'approve']);
+  });
+
+  it('clears a workflow search on Escape or click and restores the status legend', () => {
+    mockActivity({ activity: busyActivity });
+    renderPage();
+    const search = screen.getByLabelText('Filter workflows');
+    const legend = screen.getByRole('group', { name: 'Run status legend' });
+    expect(legend).toHaveTextContent('Failed');
+    fireEvent.change(search, { target: { value: 'rep' } });
+    expect(legend).not.toHaveTextContent('Failed');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(legend).toHaveTextContent('Failed');
+    fireEvent.change(search, { target: { value: 'billing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search (Esc)' }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
   });
 
   it('filters workflows by name', () => {
@@ -871,6 +1290,54 @@ describe('DashboardPage', () => {
       screen
         .getByRole('region', { name: 'Getting started' })
         .compareDocumentPosition(lanes) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  // Narrow screens stack the panels in DOM order, so the first screen reads
+  // from the todo down to the history, with the services last.
+  it('orders the first screen from the todo down to the timeline', () => {
+    serviceDAGs.current = [
+      {
+        fileName: 'worker',
+        name: 'worker',
+        restartPolicy: RestartPolicy.always,
+        restartWaitSec: 5,
+        queue: 'worker',
+        state: ServiceDAGState.running,
+        suspended: false,
+        consecutiveFailures: 0,
+        latestRun: { dagRunId: 'w-1', status: Status.Running },
+      },
+    ];
+    mockActivity({ activity: busyActivity });
+
+    renderPage();
+
+    const counts = screen.getByRole('link', { name: /^4\s*runs$/ });
+    const attention = screen.getByRole('region', { name: /Needs attention/ });
+    const upNext = screen.getByRole('heading', { name: 'Up next' });
+    const inProgress = screen.getByRole('heading', { name: /In progress/ });
+    const timeline = screen.getByRole('heading', { name: 'Runs over time' });
+    const services = screen.getByRole('region', { name: 'Service DAGs' });
+    expect(
+      counts.compareDocumentPosition(attention) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      attention.compareDocumentPosition(upNext) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      upNext.compareDocumentPosition(inProgress) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      inProgress.compareDocumentPosition(timeline) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      timeline.compareDocumentPosition(services) &
+        Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 

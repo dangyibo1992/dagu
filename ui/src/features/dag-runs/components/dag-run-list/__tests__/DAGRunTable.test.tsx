@@ -97,6 +97,70 @@ const queuedRun = {
 };
 
 describe('DAGRunTable', () => {
+  it('keeps an unqueued run compact and copies its ID without opening the row', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    try {
+      render(
+        <MemoryRouter initialEntries={['/dag-runs']}>
+          <ConfigContext.Provider value={config}>
+            <DAGRunTable dagRuns={[{ ...queuedRun, queuedAt: '-' }]} />
+            <LocationProbe />
+          </ConfigContext.Provider>
+        </MemoryRouter>
+      );
+      expect(screen.queryByText('Queued At')).toBeNull();
+      expect(screen.queryByText('Worker')).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy run ID' }));
+      });
+      expect(writeText).toHaveBeenCalledWith(queuedRun.dagRunId);
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/dag-runs$/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses cards in a narrow container while keeping selection and run links distinct', () => {
+    const size = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(360);
+    const onToggleBulkSelect = vi.fn();
+    try {
+      render(
+        <MemoryRouter initialEntries={['/dag-runs']}>
+          <ConfigContext.Provider value={config}>
+            <DAGRunTable
+              dagRuns={[
+                {
+                  ...queuedRun,
+                  workerId: 'worker-east',
+                  profileName: 'production',
+                  triggerActor: 'alice',
+                },
+              ]}
+              onToggleBulkSelect={onToggleBulkSelect}
+            />
+            <LocationProbe />
+          </ConfigContext.Provider>
+        </MemoryRouter>
+      );
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.getByText(/worker-east/)).toBeVisible();
+      expect(screen.getByText('production')).toBeVisible();
+      expect(screen.getByText('(alice)')).toBeVisible();
+      fireEvent.click(screen.getByRole('checkbox'));
+      expect(onToggleBulkSelect).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/dag-runs$/);
+      expect(screen.getByRole('link', { name: 'alpha' })).toHaveAttribute(
+        'href',
+        '/dags/alpha?remoteNode=local&run=run-1'
+      );
+    } finally {
+      size.mockRestore();
+    }
+  });
+
   it('shows a loading row instead of the empty state while the first page loads', () => {
     render(
       <MemoryRouter>

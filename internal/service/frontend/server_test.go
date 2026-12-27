@@ -1097,62 +1097,18 @@ func TestLocalURL(t *testing.T) {
 	}
 }
 
-type staticUpgradeCacheStore struct {
-	cache *upgrade.UpgradeCheckCache
-}
-
-func (s staticUpgradeCacheStore) Load() (*upgrade.UpgradeCheckCache, error) {
-	return s.cache, nil
-}
-
-func (s staticUpgradeCacheStore) Save(*upgrade.UpgradeCheckCache) error {
-	return nil
-}
-
 func TestUpdateCheckerStatus(t *testing.T) {
 	t.Parallel()
 
-	wantCommand := upgrade.DetectInstallMethod().UpgradeCommand()
-
-	t.Run("cached release", func(t *testing.T) {
-		t.Parallel()
-
-		checker := newUpdateChecker(context.Background(), staticUpgradeCacheStore{cache: &upgrade.UpgradeCheckCache{
-			LastCheck:       time.Now(),
-			LatestVersion:   "v9.9.9",
-			UpdateAvailable: true,
-		}}, false)
-
-		status := checker.UpdateStatus()
-		assert.True(t, status.UpdateAvailable)
-		assert.Equal(t, "v9.9.9", status.LatestVersion)
-		assert.Equal(t, wantCommand, status.UpgradeCommand)
-		assert.False(t, status.RestartRequired)
-		assert.False(t, status.WebUpgradeAvailable)
-	})
-
-	// The web UI offers the upgrade only while there is one to install.
-	t.Run("web upgrade", func(t *testing.T) {
-		t.Parallel()
-
-		cache := &upgrade.UpgradeCheckCache{LastCheck: time.Now(), LatestVersion: "v9.9.9", UpdateAvailable: true}
-		assert.True(t, newUpdateChecker(context.Background(), staticUpgradeCacheStore{cache: cache}, true).UpdateStatus().WebUpgradeAvailable)
-
-		upToDate := &upgrade.UpgradeCheckCache{LastCheck: time.Now(), LatestVersion: "v1.0.0"}
-		assert.False(t, newUpdateChecker(context.Background(), staticUpgradeCacheStore{cache: upToDate}, true).UpdateStatus().WebUpgradeAvailable)
-		assert.False(t, newUpdateChecker(context.Background(), nil, true).UpdateStatus().WebUpgradeAvailable)
-	})
-
-	// Restart detection is local, so it stays on when update checks are disabled.
-	t.Run("update checks disabled", func(t *testing.T) {
-		t.Parallel()
-
-		status := newUpdateChecker(context.Background(), nil, false).UpdateStatus()
-		assert.False(t, status.UpdateAvailable)
-		assert.Empty(t, status.LatestVersion)
-		assert.Equal(t, wantCommand, status.UpgradeCommand)
-		assert.False(t, status.RestartRequired)
-	})
+	checker := newUpdateChecker(t.Context())
+	require.NotNil(t, checker.binary, "local binary replacement detection is still active")
+	status := checker.UpdateStatus()
+	assert.Equal(t, upgrade.DetectInstallMethod().String(), status.InstallMethod)
+	assert.False(t, status.RestartRequired)
+	assert.False(t, status.UpdateAvailable)
+	assert.False(t, status.WebUpgradeAvailable)
+	assert.Empty(t, status.LatestVersion)
+	assert.Empty(t, status.UpgradeCommand)
 }
 
 func TestEvaluateConfiguredBasePathKeepsRedirectsLocal(t *testing.T) {
@@ -1289,10 +1245,12 @@ func TestRunShutdownSequence_OrderAndBudgets(t *testing.T) {
 
 	var (
 		calls            []string
+		feishuDeadline   time.Time
 		httpDeadline     time.Time
 		terminalDeadline time.Time
 	)
 
+	feishuErr := errors.New("Feishu shutdown failed")
 	httpErr := errors.New("http shutdown failed")
 	terminalErr := errors.New("terminal shutdown failed")
 	auditErr := errors.New("audit close failed")
@@ -1304,6 +1262,13 @@ func TestRunShutdownSequence_OrderAndBudgets(t *testing.T) {
 		},
 		shutdownSSEMultiplexer: func() {
 			calls = append(calls, "sse_multiplexer")
+		},
+		stopFeishu: func(ctx context.Context) error {
+			calls = append(calls, "feishu")
+			var ok bool
+			feishuDeadline, ok = ctx.Deadline()
+			require.True(t, ok)
+			return feishuErr
 		},
 		beforeHTTPShutdown: func() {
 			calls = append(calls, "http_prepare")
@@ -1332,18 +1297,21 @@ func TestRunShutdownSequence_OrderAndBudgets(t *testing.T) {
 	})
 
 	require.Error(t, err)
+	require.ErrorIs(t, err, feishuErr)
 	require.ErrorIs(t, err, httpErr)
 	require.ErrorIs(t, err, terminalErr)
 	assert.NotErrorIs(t, err, auditErr)
 	assert.Equal(t, []string{
 		"sync",
 		"sse_multiplexer",
+		"feishu",
 		"http_prepare",
 		"keepalives_off",
 		"http",
 		"terminal",
 		"audit",
 	}, calls)
+	assert.Equal(t, overallDeadline, feishuDeadline)
 	assert.WithinDuration(t, start.Add(httpShutdownBudget), httpDeadline, 500*time.Millisecond)
 	assert.WithinDuration(t, overallDeadline, terminalDeadline, 500*time.Millisecond)
 	assert.True(t, httpDeadline.Before(terminalDeadline))

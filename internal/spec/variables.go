@@ -113,13 +113,11 @@ func evaluatePairs(ctx buildContext, pairs []pair) ([]evaluatedEnvEntry, map[str
 	var params cmnvalue.Values
 	var paramsJSON string
 	var paramDeclarations cmnvalue.Values
-	var acceptedParams []string
 	if ctx.envScope != nil {
 		consts = ctx.envScope.consts
 		params = ctx.envScope.params
 		paramsJSON = ctx.envScope.paramsJSON
 		paramDeclarations = ctx.envScope.paramDeclarations
-		acceptedParams = ctx.envScope.acceptedParams
 	}
 
 	for i, p := range pairs {
@@ -141,7 +139,7 @@ func evaluatePairs(ctx buildContext, pairs []pair) ([]evaluatedEnvEntry, map[str
 			resolver := cmnvalue.NewResolver(
 				cmnvalue.StaticScope{Consts: cmnvalue.Values(consts), Params: paramDeclarations},
 				cmnvalue.RuntimeScope{Consts: cmnvalue.Values(consts), Params: params, ParamsJSON: paramsJSON, Env: scope},
-				cmnvalue.WithValueReferenceNotices(buildNoticeSink(ctx.valueReferenceNotices, acceptedParams)),
+				cmnvalue.WithValueReferenceNotices(buildNoticeSink(ctx.valueReferenceNotices)),
 			)
 			value, err = resolver.String(evalCtx, value, cmnvalue.DAGEnvField(fmt.Sprintf("env[%d]", i)))
 			if err != nil {
