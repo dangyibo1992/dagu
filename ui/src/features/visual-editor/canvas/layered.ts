@@ -370,17 +370,30 @@ function positionsOf(layers: Layers): Int32Array {
  * so the input order stays when no sweep improves it.
  */
 function orderLayers(layers: Layers): void {
-  const pos = positionsOf(layers);
-  let best = layers.order.map((layer) => [...layer]);
+  let pos = positionsOf(layers);
   let fewest = crossings(layers, pos);
-  for (let i = 0; i < ORDER_SWEEPS && fewest > 0; i++) {
-    sweep(layers, pos, i % 2 === 0);
+  if (fewest === 0) return;
+  const initial = layers.order.map((layer) => [...layer]);
+  let best = initial;
+  const refine = (down: boolean) => {
+    sweep(layers, pos, down);
     transpose(layers, pos);
     const count = crossings(layers, pos);
     if (count < fewest) {
       fewest = count;
       best = layers.order.map((layer) => [...layer]);
     }
+  };
+  for (let i = 0; i < ORDER_SWEEPS && fewest > 0; i++) {
+    refine(i % 2 === 0);
+  }
+  // A fork and several joins can lock each other in place. Try the opposite
+  // starting rank when there are no long-edge lanes to displace.
+  if (fewest > 0 && layers.rank.length === layers.real) {
+    layers.order = initial.map((layer) => [...layer]);
+    pos = positionsOf(layers);
+    refine(false);
+    if (fewest > 0) refine(true);
   }
   layers.order = best;
 }

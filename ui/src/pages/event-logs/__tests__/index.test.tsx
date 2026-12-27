@@ -11,6 +11,8 @@ import {
 import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProjectState, UserRole } from '@/api/v1/schema';
+import { ProjectContext } from '@/contexts/ProjectContext';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
@@ -164,6 +166,152 @@ describe('EventLogsPage', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  it('restricts the action feed to the selected project and drops it on lost access', () => {
+    const calls: QueryCall[] = [];
+    useQueryMock.mockImplementation((path, init) => {
+      calls.push({ path, init });
+      return mockQueryResult({ data: { entries: [] } });
+    });
+    const renderProject = (project: string, role: UserRole) => (
+      <MemoryRouter initialEntries={['/event-logs?view=actions']}>
+        <ConfigContext.Provider value={makeConfig()}>
+          <AuthProvider>
+            <ProjectContext.Provider
+              value={{
+                enabled: true,
+                loaded: true,
+                error: null,
+                selectProject: vi.fn(),
+                refresh: vi.fn(),
+                project,
+                projects: [
+                  {
+                    name: project,
+                    displayName: project,
+                    role,
+                    createdAt: '2026-02-01',
+                    state: ProjectState.active,
+                  },
+                ],
+              }}
+            >
+              <EventLogsPage />
+            </ProjectContext.Provider>
+          </AuthProvider>
+        </ConfigContext.Provider>
+      </MemoryRouter>
+    );
+    const view = render(renderProject('infra', UserRole.manager));
+    fireEvent.change(screen.getByLabelText('Workflow'), {
+      target: { value: 'private' },
+    });
+    view.rerender(renderProject('payments', UserRole.manager));
+    expect(screen.getByLabelText('Workflow')).toHaveValue('');
+    expect(latestEventLogsCall(calls)?.init).toMatchObject({
+      params: { query: { project: 'payments', remoteNode: 'local' } },
+    });
+    const count = calls.length;
+    view.rerender(renderProject('payments', UserRole.viewer));
+    expect(
+      screen.getByText('You do not have permission to access this page.')
+    ).toBeVisible();
+    expect(calls).toHaveLength(count);
+  });
+
+  it('shows only recorded actions and never infers a missing actor from run metadata', () => {
+    const calls: QueryCall[] = [];
+    const entries = [
+      {
+        id: '1',
+        kind: 'workflow_action',
+        type: 'workflow.updated',
+        dagName: 'deploy',
+        occurredAt: '2026-04-02T07:00:00Z',
+        userId: 'editor-1',
+        data: { actor: 'Alex', params: 'hidden-secret' },
+      },
+      {
+        id: '2',
+        kind: 'workflow_action',
+        type: 'workflow.approved',
+        dagName: 'gate',
+        dagRunId: 'run-7',
+        occurredAt: '2026-04-01T07:00:00Z',
+        data: { triggerActor: 'wrong-user' },
+      },
+      {
+        id: '3',
+        kind: 'llm_usage',
+        type: 'llm.usage.recorded',
+        dagName: 'irrelevant',
+      },
+    ];
+    useQueryMock.mockImplementation((path, init) => {
+      calls.push({ path, init });
+      return mockQueryResult({ data: { entries, nextCursor: 'next' } });
+    });
+    renderPage({ initialEntry: '/event-logs?view=actions' });
+    expect(screen.getByText('Alex')).toBeVisible();
+    expect(screen.getByText('Unknown')).toBeVisible();
+    expect(
+      screen.getByText('Step approved', { selector: 'span' })
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(
+      /wrong-user|irrelevant|hidden-secret/
+    );
+    expect(
+      screen.getByText('gate').closest('a')?.getAttribute('href')
+    ).toContain('run=run-7');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(latestEventLogsCall(calls)?.init).toMatchObject({
+      params: {
+        query: {
+          remoteNode: 'remote-a',
+          kind: 'workflow_action',
+          cursor: 'next',
+        },
+      },
+    });
+    fireEvent.change(screen.getByLabelText('User ID'), {
+      target: { value: ' editor-1 ' },
+    });
+    fireEvent.change(screen.getByLabelText('Workflow'), {
+      target: { value: 'deploy' },
+    });
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: 'workflow.updated' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(latestEventLogsCall(calls)?.init).toMatchObject({
+      params: {
+        query: {
+          type: 'workflow.updated',
+          userId: 'editor-1',
+          dagName: 'deploy',
+          cursor: undefined,
+        },
+      },
+    });
+  });
+
+  it('does not expose stale data on a denied or unavailable action feed', () => {
+    useQueryMock.mockImplementation(() =>
+      mockQueryResult({
+        error: new Error('sensitive failure'),
+        data: {
+          entries: [{ kind: 'workflow_action', dagName: 'old-project' }],
+        },
+      })
+    );
+    renderPage({ initialEntry: '/event-logs?view=actions' });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Action history unavailable'
+    );
+    expect(document.body.textContent).not.toMatch(
+      /sensitive failure|old-project/
+    );
   });
 
   it('shows a loading state while the event feed request is pending', async () => {

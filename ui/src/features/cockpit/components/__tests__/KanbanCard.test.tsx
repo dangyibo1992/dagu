@@ -5,6 +5,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Status, StatusLabel, TriggerType } from '@/api/v1/schema';
+import { loadStaticMessages, translateStatic } from '@/i18n/translateStatic';
 import { KanbanCard } from '../KanbanCard';
 
 vi.mock('framer-motion', () => ({
@@ -26,6 +27,30 @@ vi.mock('framer-motion', () => ({
 }));
 
 describe('KanbanCard', () => {
+  it.each(['en', 'zh-CN', 'ja', 'de', 'fr'] as const)(
+    'translates the board controls in %s',
+    async (locale) => {
+      await loadStaticMessages(locale);
+      const artifactLabel = translateStatic(
+        locale,
+        'View artifacts for {name}',
+        { name: 'demo' }
+      );
+      const count = translateStatic(locale, 'Runs loaded: {count}', {
+        count: 8,
+      });
+      expect(artifactLabel).toContain('demo');
+      expect(count).toContain('8');
+      if (locale !== 'en') {
+        expect(artifactLabel).not.toContain('View artifacts');
+        expect(count).not.toContain('Runs loaded');
+        expect(translateStatic(locale, 'Hide empty columns')).not.toBe(
+          'Hide empty columns'
+        );
+      }
+    }
+  );
+
   it('shows the auto retry label when a retry policy exists', () => {
     render(
       <KanbanCard
@@ -47,6 +72,8 @@ describe('KanbanCard', () => {
       />
     );
 
+    expect(screen.getByText('run-1')).toBeVisible();
+    expect(screen.getByText('1m 0s')).toBeVisible();
     expect(screen.getByText('1/3 auto retries')).toBeInTheDocument();
   });
 

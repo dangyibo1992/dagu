@@ -326,7 +326,11 @@ function renderActions(
   run: WorkspaceRunValue,
   openOnStack = vi.fn(),
   url = '/'
-): { openOnStack: ReturnType<typeof vi.fn>; container: HTMLElement } {
+): {
+  openOnStack: ReturnType<typeof vi.fn>;
+  container: HTMLElement;
+  rerender: () => void;
+} {
   const wrap = (children: ReactNode) => (
     <MemoryRouter initialEntries={[url]}>
       <LocationProbe />
@@ -351,16 +355,16 @@ function renderActions(
       </RemoteNodeProvider>
     </MemoryRouter>
   );
-  const { container } = render(
+  const tree = () =>
     wrap(
       <Routes>
         <Route path="/dags/:fileName/:tab" element={<Probe />} />
         <Route path="/dags/:fileName" element={<Probe />} />
         <Route path="*" element={<Probe />} />
       </Routes>
-    )
-  );
-  return { openOnStack, container };
+    );
+  const { container, rerender } = render(tree());
+  return { openOnStack, container, rerender: () => rerender(tree()) };
 }
 
 beforeEach(() => {
@@ -504,6 +508,30 @@ describe('useStepRunActions dialogs', () => {
     );
     expect(run.applyNodeStatus).not.toHaveBeenCalled();
     expect(run.refresh).not.toHaveBeenCalled();
+  });
+
+  it('prevents repeated status writes and closes the reviewed target on a permission change', async () => {
+    let release!: () => void;
+    api.patch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve({});
+      })
+    );
+    const run = runValue(details());
+    const view = renderActions(run);
+    act(() => actions.setStatus('build'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('run-1');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    const success = screen.getByRole('button', { name: 'Success' });
+    fireEvent.click(success);
+    fireEvent.click(success);
+    expect(api.patch).toHaveBeenCalledTimes(1);
+    expect(success).toBeDisabled();
+    perms.value = { ...perms.value, canRunDags: false };
+    view.rerender();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => release());
+    expect(run.applyNodeStatus).not.toHaveBeenCalled();
   });
 
   it('opens no status dialog when the gate is closed', () => {
@@ -1799,6 +1827,36 @@ describe('useStepRunActions with the check of the server', () => {
         allowChangedSteps: ['extract orders'],
       })
     );
+  });
+
+  it('shows which target and upstream steps each choice runs before any request', async () => {
+    reuseCheck.value = checked(
+      fromRun1({
+        seed: [StepChangeKind.step],
+        'extract orders': [StepChangeKind.dependency],
+      })
+    );
+    await open();
+
+    expect(screen.getByTestId('run-step-target')).toHaveTextContent('merge');
+    expect(
+      screen.getByText(/commands run for real and may change/)
+    ).toBeVisible();
+    expect(screen.getByTestId('step-run-only')).toHaveAccessibleDescription(
+      'Reuse available outputs'
+    );
+    expect(screen.getByTestId('step-run-changed')).toHaveAccessibleDescription(
+      'Target + 2 checked'
+    );
+    expect(screen.getByTestId('step-run-run')).toHaveAccessibleDescription(
+      'Target + all upstream (3)'
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'rerun · seed' }));
+    expect(screen.getByTestId('step-run-changed')).toHaveAccessibleDescription(
+      'Target + 1 checked'
+    );
+    expect(screen.getByText(/Unchecked steps keep/)).toBeVisible();
+    expect(editorRun.runSteps).not.toHaveBeenCalled();
   });
 
   it('runs the steps that the server found changed with Changed steps', async () => {

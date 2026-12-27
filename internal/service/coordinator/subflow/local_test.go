@@ -306,6 +306,55 @@ steps:
 	require.Equal(t, ir.Succeeded, result.Status)
 }
 
+func TestLocalInlineWorkspace(t *testing.T) {
+	t.Parallel()
+
+	th := test.Setup(t)
+	dir, out := t.TempDir(), t.TempDir()
+	source := filepath.Join(dir, "main.yaml")
+	input := filepath.Join(dir, "input.txt")
+	require.NoError(t, os.WriteFile(input, []byte("original"), 0o600))
+	require.NoError(t, os.WriteFile(source, []byte(`name: parent
+params:
+  - name: PARENT
+    required: true
+steps:
+  - run: echo parent
+---
+name: child
+params:
+  - name: SUFFIX
+    required: true
+steps:
+  - action: file.copy
+    dependencies: input.txt
+    with:
+      source: input.txt
+      destination: "`+filepath.ToSlash(out)+`/${params.SUFFIX}.txt"
+`), 0o600))
+	parent, err := spec.Load(th.Context, source, spec.WithParams("PARENT=start"))
+	require.NoError(t, err)
+	seed, err := executor.PrepareLocalDAGWorkspace(th.Context, parent)
+	require.NoError(t, err)
+	require.NotNil(t, seed)
+	require.NoError(t, os.WriteFile(source, []byte("steps: []\n"), 0o600))
+	require.NoError(t, os.WriteFile(input, []byte("edited"), 0o600))
+
+	root := ir.NewDAGRunRef(parent.Name, uuid.Must(uuid.NewV7()).String())
+	ctx := runctx.NewContext(th.Context, parent, root.ID, filepath.Join(dir, "parent.log"), runctx.WithRootDAGRun(root))
+	ctx = executor.WithWorkspaceSeed(ctx, *seed)
+	ctx = executor.WithSubWorkflowRunner(ctx, subflow.NewLocal(th.DAGRunMgr, th.DAGRepository))
+	child, err := executor.NewSubDAGExecutor(ctx, "child")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, child.Cleanup(ctx)) }()
+	result, err := child.Execute(ctx, executor.RunParams{RunID: uuid.Must(uuid.NewV7()).String(), Params: "SUFFIX=given"}, dir)
+	require.NoError(t, err)
+	require.Equal(t, ir.Succeeded, result.Status)
+	content, err := os.ReadFile(filepath.Join(out, "given.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "original", string(content))
+}
+
 func TestLocalRunPreservesDAGBaseConfigWithWorkspace(t *testing.T) {
 	t.Parallel()
 
@@ -828,6 +877,49 @@ func (s *localDAGRunStore) FindSubAttempt(_ context.Context, root ir.DAGRunRef, 
 		return nil, dagrun.ErrDAGRunIDNotFound
 	}
 	return s.subAttempt, nil
+}
+
+func TestNodeStepSnapshot(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "deploy.yaml")
+	definition := []byte(`name: rollout
+params:
+  - name: VERSION
+    required: true
+steps:
+  - name: prepare
+    run: echo setup
+  - name: deploy
+    run: echo original
+    nodes: web
+`)
+	require.NoError(t, os.WriteFile(source, definition, 0o600))
+	parent, err := spec.Load(ctx, source, spec.WithParams("VERSION=one"))
+	require.NoError(t, err)
+	step, err := parent.NodeStepChild("deploy")
+	require.NoError(t, err)
+	for _, tc := range []struct{ name, file string }{
+		{"Edited", strings.Replace(string(definition), "echo original", "echo edited", 1)},
+		// On a worker, an inline run's path points to the enclosing workflow.
+		{"Inline", "name: root\nsteps:\n  - run: echo root\n---\n" + string(definition)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(source, []byte(tc.file), 0o600))
+			dag, err := subflow.LoadInProcessDAG(ctx, executor.SubWorkflowRequest{
+				ParentDAG: parent, DAG: step, NodeStep: "deploy",
+			})
+			require.NoError(t, err)
+			require.Equal(t, parent.Params, dag.Params)
+			require.Equal(t, dir, dag.WorkingDir)
+			require.Equal(t, source, dag.Location)
+			require.Len(t, dag.Steps, 1)
+			require.Nil(t, dag.Steps[0].Nodes)
+			require.Equal(t, step.Steps[0].Commands, dag.Steps[0].Commands)
+		})
+	}
 }
 
 // An in-memory child definition with the file it was written at loads with the

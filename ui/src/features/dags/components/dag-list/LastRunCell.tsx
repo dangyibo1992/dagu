@@ -1,12 +1,23 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { ServiceDAGState, components } from '@/api/v1/schema';
+import { Status, type ServiceDAGState, type components } from '@/api/v1/schema';
 import RelativeTime from '@/components/ui/relative-time';
 import StatusChip from '@/components/ui/status-chip';
 import { StatusDot } from '@/components/ui/status-dot';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { SERVICE_STATE_CHIP } from '@/features/service-dags/components/ServiceDAGState';
+import { useClock } from '@/hooks/useClock';
 import { useI18n } from '@/i18n/I18nProvider';
+import {
+  formatAbsoluteTime,
+  formatElapsed,
+  isUnsetTime,
+} from '@/lib/dagRunTiming';
 import { runStatusText } from '@/lib/status-utils';
 
 type DAGFile = components['schemas']['DAGFile'];
@@ -21,20 +32,38 @@ export function ServiceStateChip({ state }: { state: ServiceDAGState }) {
   );
 }
 
-/**
- * The last run of a workflow in the list: the dot of its status and the time
- * since it started, in the compact form of the workflow header ("3d ago"). A
- * run that has not started, such as a queued one, shows its status in place
- * of the time. A dash when the workflow never ran.
- * A service DAG, when its state is known, shows this state in the chip of the
- * Runs page: the time since its last start resets at each restart.
- */
+/** A running row shares the clock of RelativeTime. Finished rows never tick here. */
+export function RunDuration({ run }: { run: DAGFile['latestDAGRun'] }) {
+  const { ts } = useI18n();
+  const live = run.status === Status.Running && isUnsetTime(run.finishedAt);
+  const duration = useClock(live ? 1000 : null, (now) =>
+    formatElapsed(run.startedAt, run.finishedAt, { live, now })
+  );
+  if (!duration) return null;
+  return (
+    <span className="shrink-0 tabular-nums">
+      <span aria-hidden="true" className="mx-1 text-muted-foreground/60">
+        ·
+      </span>
+      <span className="sr-only">{ts('Duration')} </span>
+      {duration}
+    </span>
+  );
+}
+
+/** Service workflows keep their service state across restarts. */
 export function LastRunCell({
   dag,
   serviceState,
+  onOpenRun,
 }: {
   dag: DAGFile;
   serviceState?: ServiceDAGState;
+  onOpenRun?: (
+    fileName: string,
+    runId: string,
+    event: React.MouseEvent
+  ) => void;
 }) {
   const { ts } = useI18n();
   const run = dag.latestDAGRun;
@@ -49,29 +78,78 @@ export function LastRunCell({
       </span>
     );
   }
-  const started = !!run?.startedAt && run.startedAt !== '-';
+  const started = formatAbsoluteTime(run?.startedAt);
   if (!run || (!started && !run.dagRunId)) {
     return <span className="font-normal text-muted-foreground">-</span>;
   }
-  return (
+  const finished = formatAbsoluteTime(run.finishedAt);
+  const status = ts(runStatusText(run.status));
+  const content = (
     <span
       data-testid="dag-last-run"
-      className="flex min-w-0 items-center gap-1.5 text-xs"
+      className="block min-w-0 text-xs leading-4"
     >
-      {/* Without a time, the text names the status, so the dot stays silent. */}
-      <StatusDot kind="run" status={run.status} decorative={!started} />
-      <span className="truncate text-foreground/70">
-        {started ? (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <StatusDot kind="run" status={run.status} decorative={!started} />
+        <span
+          aria-hidden={!!started}
+          className="truncate font-medium text-foreground"
+        >
+          {status}
+        </span>
+      </span>
+      {started && (
+        <span className="flex items-baseline text-muted-foreground tabular-nums">
           <RelativeTime
+            className="truncate"
             timestamp={run.startedAt}
-            absolute={run.startedAt}
+            absolute=""
             compact
             ago
           />
-        ) : (
-          ts(runStatusText(run.status))
-        )}
-      </span>
+          <RunDuration run={run} />
+        </span>
+      )}
     </span>
+  );
+  if (!onOpenRun || !run.dagRunId) return content;
+  return (
+    <Tooltip delayDuration={300}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className="block w-full cursor-pointer rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenRun(dag.fileName, run.dagRunId, event);
+          }}
+        >
+          <span className="sr-only">
+            {ts('Open run')} · {dag.dag.name}{' '}
+          </span>
+          {content}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="bottom"
+        sideOffset={4}
+        className="max-w-xs space-y-1 tabular-nums"
+      >
+        <div className="font-medium">{status}</div>
+        {started && (
+          <div>
+            {ts('Started')} · {started}
+          </div>
+        )}
+        {finished && (
+          <div>
+            {ts('Finished')} · {finished}
+          </div>
+        )}
+        <div className="text-muted-foreground [overflow-wrap:anywhere]">
+          {ts('Run ID')} · <bdi className="font-mono">{run.dagRunId}</bdi>
+        </div>
+      </TooltipContent>
+    </Tooltip>
   );
 }

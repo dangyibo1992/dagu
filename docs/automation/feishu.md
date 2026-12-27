@@ -18,19 +18,58 @@ before acting on the card again.
 
 1. Sign in as a local administrator. Open **Administration → Security → Settings → Feishu approvals** at `/administration/operations`.
 2. Choose the platform and enter the identifiers and the app secret. Leave **Default approval chat ID (optional)** blank to use [explicit channel routes](feishu-channels.md) only. The secret is write-only. Leave the field blank to retain it on edits, and supply a replacement when changing the platform, app or tenant. Use **Validate settings** to check the draft. The credential probe sends no chat message.
-3. Add an exact workflow and approval-step name, and add each identity mapping. Keep the allowlist empty until each prompt has been reviewed for display to the whole chat. A group can read its cards even if only one member may decide.
+3. Choose a project, enter the exact workflow and approval-step names, and add each identity mapping. Keep the allowlist empty until each prompt has been reviewed for display to the whole chat. A group can read its cards even if only one member may decide.
 4. Save and enable the integration. Check the connection status. Use a new, harmless waiting workflow for a rollout check after deployment is authorized. Check the prompt, confirmation, destination, run link and Dagu audit actor. Test rejection and a new request before considering workflows with side effects.
 5. For a charge, put the account, product, quantity, exact amount or ceiling and a clear charge warning in a short plain-text approval prompt. Never put credentials, arbitrary output or logs there. If any required detail is missing, use the web UI and keep the step off the allowlist.
 
 Only supported approval steps offer buttons. Prompts longer than 500 characters, required inputs, open chats and human tasks need a web decision. Nested workflows are excluded. Cards normally expire after 24 hours. Check the run in Dagu for the authoritative status. Acknowledging a click, recording a decision, queueing a continuation and completing the run are separate events.
 
+## Project boundaries and reviewed versions
+
+One receiver follows each allowlisted project's own event stream and keeps
+separate positions in the card database. On first enablement it starts at
+the current end of the stream. Use the web UI for earlier waits. Existing
+allowlist rows without a project continue to cover only the default project.
+An administrator can choose an active project in Operations. The saved
+entry includes both its name and immutable ID. A deleted project stays
+inactive even if someone creates another with the same name. Remove the
+obsolete entry and review the replacement project's destination separately.
+
+The following example illustrates entries in the encrypted allowlist.
+The project ID comes from the server's project picker.
+
+```json
+[
+  {"dag":"release","step":"deploy"},
+  {"project":"alpha","projectId":"example-alpha-id","dag":"release","step":"deploy","chatId":"oc_alpha"},
+  {"project":"beta","projectId":"example-beta-id","dag":"release","step":"deploy"}
+]
+```
+
+Here the default project can use the default group. Alpha has a separate
+fallback group. Beta needs an explicit [approval subscription](feishu-channels.md)
+in its project. A disabled or broken subscription suppresses fallback.
+Use a different group for each audience. Dagu checks approvers' permissions
+but cannot restrict who reads a group message.
+
+Check the project, run, attempt, review iteration, runtime profile, workflow
+hash, Git commit and reviewed file digest before confirming. The prompt is
+the workflow author's change summary. Dagu marks unavailable metadata and
+never infers a commit from the current checkout. Review missing details in
+Dagu. A distributed wait with unverifiable files gets a read-only card.
+Restore the retained snapshot or start a new run to review different files.
+The web UI can still reject the original wait.
+
 ## Recovery and rollback
 
-With projects enabled, the receiver watches the default project's run store.
-The mapped user must have execution rights there. Grants on other projects
-or old workspace labels cannot authorize a click. After a push-back or retry,
-review the new card. A previous card cannot approve the new result or display
-its terms. Duplicate clicks after a restart use the stored decision.
+The mapped user must have current execution rights in the original project.
+The server rechecks the mapping, destination, project, role and waiting
+instance before writing the decision. Grants on other projects or old
+workspace labels cannot authorize a click. After a push-back, retry or
+snapshot change, review the new card. Duplicate clicks after a restart use
+the stored decision. A recorded approval may still be waiting for other
+steps or blocked during resume. Check for queued, running or terminal status
+on the original run before taking further action.
 
 If a card is missing, check the connection, application publication, bot membership, exact workflow and step names, event storage and the intended recipient. On a refused click check the tenant, original message, identity binding, current Dagu role and whether the step still waits. A disconnected bot leaves web approval available. For an ambiguous result inspect the existing run and audit history before taking any further action. Never replay a purchase or payment from a notification.
 

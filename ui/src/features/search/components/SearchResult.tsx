@@ -11,6 +11,7 @@ import {
   workspaceWikiQueryForWorkspace,
 } from '@/lib/workspace';
 import React from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { components } from '../../../api/v1/schema';
 import { AppBarContext } from '../../../contexts/AppBarContext';
@@ -37,19 +38,23 @@ type SearchMatchesRequest = () => Promise<{
   error?: { message?: string };
 }>;
 
-type Props =
+type Props = { compact?: boolean } & (
   | {
       type: 'dag';
       query: string;
       results: DagResult[];
       workspaceQuery?: DAGWorkspaceQuery;
     }
-  | { type: 'wiki'; query: string; results: WikiPageResult[] };
+  | { type: 'wiki'; query: string; results: WikiPageResult[] }
+);
 
 type SearchResultItemProps = {
   kind: 'Workflow' | 'Wiki';
   title: string;
   link: string;
+  source: string;
+  workspace?: string;
+  compact: boolean;
   query: string;
   initialMatches: SearchMatch[];
   initialHasMoreMatches: boolean;
@@ -63,22 +68,45 @@ async function fetchSearchMatches(
   try {
     const response = await request();
     return {
-      error: response.error?.message || undefined,
+      error: response.error ? 'Failed to load more matches' : undefined,
       matches: response.data?.matches ?? [],
       hasMore: response.data?.hasMore ?? false,
       nextCursor: response.data?.nextCursor,
     };
-  } catch (error) {
+  } catch {
     return {
-      error:
-        error instanceof Error ? error.message : 'Failed to load more matches',
+      error: 'Failed to load more matches',
       matches: [],
       hasMore: false,
     };
   }
 }
 
-function SearchSnippet({ match }: { match: SearchMatch }) {
+function hitText(line: string, query: string) {
+  if (!query || query.length > line.length) return line;
+  // Highlight literal text only. A query can be a server-side pattern.
+  const index = line.indexOf(query);
+  if (index < 0) return line;
+  return (
+    <>
+      {line.slice(0, index)}
+      <mark className="rounded-sm bg-foreground px-px text-background">
+        {line.slice(index, index + query.length)}
+      </mark>
+      {line.slice(index + query.length)}
+    </>
+  );
+}
+
+function SearchSnippet({
+  match,
+  compact,
+  query,
+}: {
+  match: SearchMatch;
+  compact: boolean;
+  query: string;
+}) {
   const lines = match.line.split('\n');
   const [scrollRef, scrollTabIndex] = useOverflowFocusable<HTMLPreElement>();
 
@@ -86,18 +114,19 @@ function SearchSnippet({ match }: { match: SearchMatch }) {
     <pre
       ref={scrollRef}
       tabIndex={scrollTabIndex}
-      className="overflow-x-auto rounded-md border bg-muted/25 p-3 text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="min-w-0 max-w-full overflow-x-auto rounded-md border bg-muted/25 py-1.5 text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {lines.map((line, index) => {
         const lineNumber = match.startLine + index;
         const isHit = lineNumber === match.lineNumber;
+        if (compact && !isHit) return null;
 
         return (
           <span
             key={`${match.startLine}-${lineNumber}-${index}`}
             className={cn(
-              'grid min-w-full w-max grid-cols-[max-content_minmax(0,max-content)] gap-3 px-1',
-              isHit && 'rounded bg-primary/10'
+              'grid min-w-full w-max grid-cols-[max-content_minmax(0,max-content)] gap-3 border-l-2 border-transparent pr-2',
+              isHit && 'border-l-foreground bg-foreground/5'
             )}
           >
             <span
@@ -109,7 +138,7 @@ function SearchSnippet({ match }: { match: SearchMatch }) {
               {lineNumber}
             </span>
             <code className="whitespace-pre font-mono text-foreground">
-              {line || ' '}
+              {isHit && line ? hitText(line, query) : line || ' '}
             </code>
           </span>
         );
@@ -122,6 +151,9 @@ function SearchResultItem({
   kind,
   title,
   link,
+  source,
+  workspace,
+  compact,
   query,
   initialMatches,
   initialHasMoreMatches,
@@ -171,18 +203,33 @@ function SearchResultItem({
   }, [hasMoreMatches, isLoadingMore, loadMore, nextCursor]);
 
   return (
-    <li className="px-4 py-4">
-      <div className="flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-4">
-          <Link to={link} className="block min-w-0">
-            <h3 className="text-lg font-semibold text-foreground whitespace-normal break-words">
-              {title}
-              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                {ts(kind)}
-              </span>
-            </h3>
-          </Link>
-          <span className="shrink-0 text-xs text-muted-foreground">
+    <li className="min-w-0 p-3">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <Link
+              to={link}
+              data-search-result=""
+              className="group flex min-w-0 max-w-full items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <h3 className="text-sm font-semibold text-foreground group-hover:underline [overflow-wrap:anywhere]">
+                <bdi>{title}</bdi>
+              </h3>
+              <ArrowUpRight
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+            </Link>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              {ts(kind)}
+            </span>
+            {workspace && (
+              <bdi className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {workspace}
+              </bdi>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">
             {ts(
               matches.length === 1
                 ? '{count} match shown'
@@ -192,15 +239,24 @@ function SearchResultItem({
           </span>
         </div>
 
+        {source !== title && (
+          <bdi className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {source}
+          </bdi>
+        )}
         {matches.map((match, index) => (
           <SearchSnippet
             key={`${link}-${match.lineNumber}-${match.startLine}-${index}`}
             match={match}
+            query={query}
+            compact={compact}
           />
         ))}
 
         {loadError && (
-          <div className="text-sm text-destructive">{loadError}</div>
+          <div role="alert" className="text-sm text-destructive">
+            {ts(loadError)}
+          </div>
         )}
 
         {hasMoreMatches && (
@@ -213,7 +269,11 @@ function SearchResultItem({
                 void loadMoreMatches();
               }}
             >
-              {isLoadingMore ? <I18nText text={"Loading..."} /> : <I18nText text={"Show more matches"} />}
+              {isLoadingMore ? (
+                <I18nText text={'Loading...'} />
+              ) : (
+                <I18nText text={'Show more matches'} />
+              )}
             </Button>
           </div>
         )}
@@ -237,7 +297,7 @@ function resultLinkSearch(workspace?: string, project?: string): string {
 }
 
 function SearchResult(props: Props) {
-  const { type, query, results } = props;
+  const { type, query, results, compact = false } = props;
   const client = useClient();
   const appBarContext = React.useContext(AppBarContext);
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
@@ -247,12 +307,16 @@ function SearchResult(props: Props) {
     type === 'dag'
       ? results.map((result) => {
           const linkSearch = resultLinkSearch(result.workspace, result.project);
-          const projectQuery = result.project ? { project: result.project } : {};
+          const projectQuery = result.project
+            ? { project: result.project }
+            : {};
           return {
             key: `dag-${result.project ?? ''}-${result.fileName}-${result.workspace ?? ''}-${query}`,
             kind: 'Workflow' as const,
             title: result.name,
-            link: `/dags/${encodeURI(result.fileName)}/spec${linkSearch}`,
+            source: result.fileName,
+            workspace: result.workspace,
+            link: `/dags/${encodeURIComponent(result.fileName)}/spec${linkSearch}`,
             initialMatches: result.matches ?? [],
             initialHasMoreMatches: result.hasMoreMatches,
             initialNextCursor: result.nextMatchesCursor,
@@ -282,11 +346,15 @@ function SearchResult(props: Props) {
             result.workspace
           );
           const linkSearch = resultLinkSearch(result.workspace, result.project);
-          const projectQuery = result.project ? { project: result.project } : {};
+          const projectQuery = result.project
+            ? { project: result.project }
+            : {};
           return {
             key: `wiki-${result.project ?? ''}-${result.id}-${result.workspace ?? ''}-${query}`,
             kind: 'Wiki' as const,
             title: result.title,
+            source: wikiPagePath,
+            workspace: result.workspace,
             link: `/wiki/${encodeWikiPagePathForURL(wikiPagePath)}${linkSearch}`,
             initialMatches: result.matches ?? [],
             initialHasMoreMatches: result.hasMoreMatches,
@@ -310,10 +378,13 @@ function SearchResult(props: Props) {
         });
 
   return (
-    <ul className="divide-y rounded-md border">
+    <ul className="min-w-0 divide-y rounded-lg border bg-card">
       {items.map((item) => (
         <SearchResultItem
-          key={item.key}
+          key={JSON.stringify([remoteNode, item.key])}
+          compact={compact}
+          workspace={item.workspace}
+          source={item.source}
           kind={item.kind}
           title={item.title}
           link={item.link}

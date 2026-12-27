@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactElement,
@@ -51,7 +52,12 @@ import { LAUNCHER_ICONS, LAUNCHER_LABELS } from './LauncherNode';
 import type { LauncherId } from './model';
 import { nextRuns, SCHEDULE_PRESETS } from './nextRuns';
 import { ParamOverrideFields, type OverrideValue } from './ParamOverrideFields';
-import { ScheduleBuilder, ScheduleSummary } from './ScheduleBuilder';
+import {
+  CronFields,
+  cronHint,
+  ScheduleBuilder,
+  ScheduleSummary,
+} from './ScheduleBuilder';
 import { UpcomingRuns } from './UpcomingRuns';
 
 type ParamDef = components['schemas']['ParamDef'];
@@ -157,6 +163,11 @@ function NextRunsPreview({ expression }: { expression: string }): ReactElement {
       className="text-xs text-muted-foreground"
       data-testid="ve-launcher-next-runs"
     >
+      <span className="block">
+        {ts('Preview in {tz}', {
+          tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        })}
+      </span>
       {ts('Next runs:')}{' '}
       {runs
         .map(
@@ -203,6 +214,8 @@ function ExpressionRow({
   const [draft, setDraft] = useState(expression);
   const [formOpen, setFormOpen] = useState(false);
   const [duplicate, setDuplicate] = useState(false);
+  const hintId = useId();
+  const hint = cronHint(draft, ts);
   // The row stays mounted when its expression changes, so that an edit in
   // the form keeps the form open. A new expression replaces the draft.
   const [shown, setShown] = useState(expression);
@@ -219,13 +232,15 @@ function ExpressionRow({
     if (next === '' || refused) setDraft(expression);
   };
   return (
-    <li className="space-y-1">
+    <li className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-2.5">
       <div className="flex items-center gap-2">
         <input
           type="text"
           value={draft}
           readOnly={!editable}
           aria-label={ts('Cron expression')}
+          aria-invalid={!!hint || undefined}
+          aria-describedby={hint ? hintId : undefined}
           spellCheck={false}
           onChange={(event) => {
             setDraft(event.target.value);
@@ -235,7 +250,11 @@ function ExpressionRow({
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === 'Enter') commit();
-            if (event.key === 'Escape') setDraft(expression);
+            if (event.key === 'Escape' && draft !== expression) {
+              event.preventDefault();
+              event.stopPropagation();
+              setDraft(expression);
+            }
           }}
           className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
@@ -246,6 +265,7 @@ function ExpressionRow({
             size="icon-sm"
             aria-label={ts('Edit with the form')}
             title={ts('Edit with the form')}
+            className="aria-expanded:bg-foreground aria-expanded:text-background"
             aria-expanded={formOpen}
             onClick={() => setFormOpen((open) => !open)}
           >
@@ -276,10 +296,15 @@ function ExpressionRow({
           }}
         />
       )}
-      <ScheduleSummary expression={draft} />
+      {(formOpen || hint || draft !== expression) && (
+        <CronFields expression={draft} hint={hint} hintId={hintId} />
+      )}
+      {!hint && <ScheduleSummary expression={draft} />}
       <CoincidenceWarning text={row.coincidence} />
       <RowParams params={params} {...row} />
-      {previewed && <NextRunsPreview expression={draft.trim()} />}
+      {previewed && !hint && draft.trim() && (
+        <NextRunsPreview expression={draft.trim()} />
+      )}
     </li>
   );
 }
@@ -294,7 +319,7 @@ function EntryRow({
 }: RowContext & { entry: ScheduleEntryView }): ReactElement {
   const { ts } = useI18n();
   return (
-    <li className="space-y-1">
+    <li className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-2.5">
       <p className="break-all rounded-md border bg-muted px-2 py-1 font-mono text-sm text-foreground">
         {getScheduleSummary(entry.schedule)}
       </p>
@@ -420,6 +445,8 @@ function CronBody({
   const [removals, setRemovals] = useState(0);
   const { expressions } = schedule;
   const addedDuplicate = expressions.includes(added.trim());
+  const addedHint = cronHint(added, ts);
+  const addedHintId = useId();
   const add = (expression: string) => {
     const next = expression.trim();
     if (next === '' || expressions.includes(next)) return;
@@ -451,7 +478,13 @@ function CronBody({
     );
   return (
     <>
-      <p className="text-sm text-muted-foreground">
+      <div className="flex items-center gap-2">
+        <h3 className="text-sm font-semibold">{ts('Schedules')}</h3>
+        <span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">
+          {schedule.entries.length}
+        </span>
+      </div>
+      <p className="text-xs text-muted-foreground">
         {ts('The workflow starts on each of these schedules.')}
       </p>
       {schedule.entries.length === 0 ? (
@@ -511,7 +544,11 @@ function CronBody({
         />
       )}
       {editable && (
-        <section className="space-y-2" aria-label={ts('Add an expression')}>
+        <section
+          className="min-w-0 space-y-2.5 rounded-lg border border-border bg-card p-2.5"
+          aria-label={ts('Add an expression')}
+        >
+          <h3 className="text-sm font-semibold">{ts('Add an expression')}</h3>
           <ScheduleBuilder expression={added} onChange={setAdded} />
           <div className="flex items-center gap-2">
             <input
@@ -520,7 +557,8 @@ function CronBody({
               spellCheck={false}
               placeholder="0 * * * *"
               aria-label={ts('New cron expression')}
-              aria-invalid={addedDuplicate || undefined}
+              aria-invalid={addedDuplicate || !!addedHint || undefined}
+              aria-describedby={addedHint ? addedHintId : undefined}
               onChange={(event) => setAdded(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -529,12 +567,16 @@ function CronBody({
               }}
               className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
-            <IconButton
-              icon={Plus}
-              label={ts('Add schedule')}
+            <Button
+              type="button"
+              size="xs"
+              className="h-auto min-h-8 max-w-[48%] whitespace-normal bg-foreground text-background hover:bg-foreground/90"
               disabled={added.trim() === '' || addedDuplicate}
               onClick={() => add(added)}
-            />
+            >
+              <Plus aria-hidden="true" />
+              {ts('Add schedule')}
+            </Button>
           </div>
           {addedDuplicate && (
             <p role="alert" className="text-xs text-destructive">
@@ -543,18 +585,27 @@ function CronBody({
           )}
           {added.trim() !== '' && (
             <>
-              <ScheduleSummary expression={added} />
-              <NextRunsPreview expression={added.trim()} />
+              <CronFields
+                expression={added}
+                hint={addedHint}
+                hintId={addedHintId}
+              />
+              {!addedHint && <ScheduleSummary expression={added} />}
+              {!addedHint && <NextRunsPreview expression={added.trim()} />}
             </>
           )}
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 border-t pt-2">
+            <span className="text-xs text-muted-foreground">
+              {ts('Quick add')}
+            </span>
             {SCHEDULE_PRESETS.map((preset) => (
               <button
                 key={preset.expression}
                 type="button"
                 title={preset.expression}
+                disabled={expressions.includes(preset.expression)}
                 onClick={() => add(preset.expression)}
-                className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-accent"
+                className="min-h-7 rounded-md border bg-background px-2 py-1 text-xs text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {ts(preset.label)}
               </button>

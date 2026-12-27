@@ -10,6 +10,7 @@ import (
 
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	"github.com/dagucloud/dagu/v2/internal/project"
 )
 
 // feishuLink is the live Feishu connection that a later task installs on the
@@ -37,6 +38,51 @@ func validateFeishu(v *opssettings.Item, users []*model.User) error {
 		}
 	}
 	return nil
+}
+
+// Only the existing admin settings surface may enumerate project IDs.
+func (o *operations) serveFeishuProjects(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if o.admin(w, r) == nil {
+		return
+	}
+	projects := []map[string]string{}
+	if o.session != nil && o.session.approvalProjects != nil {
+		list, err := o.session.approvalProjects.List(r.Context())
+		if err != nil {
+			opsError(w, 503, "Project registry unavailable")
+			return
+		}
+		for _, p := range list {
+			if !p.Deleting && p.Name != project.DefaultName && p.ID != "" {
+				projects = append(projects, map[string]string{"name": p.Name, "id": p.ID, "displayName": p.DisplayName})
+			}
+		}
+	}
+	replyOps(w, 200, map[string]any{"projects": projects})
+}
+
+func (o *operations) validFeishuProjects(ctx context.Context, item, old opssettings.Item) bool {
+	settings, err := opssettings.Feishu(item)
+	if err != nil {
+		return false
+	}
+	before, _ := opssettings.Feishu(old)
+	for _, r := range settings.Routes {
+		// An obsolete route may be retained verbatim during unrelated edits.
+		// It can never authorize a replacement project with the same name.
+		if r.ProjectID == "" || slices.Contains(before.Routes, r) {
+			continue
+		}
+		if o.session == nil || o.session.approvalProjects == nil {
+			return false
+		}
+		p, err := o.session.approvalProjects.GetByID(ctx, r.ProjectID)
+		if err != nil || p.ID != r.ProjectID || p.Name != r.Project || p.Deleting {
+			return false
+		}
+	}
+	return true
 }
 
 // probeFeishu tests a feishu draft, which already carries the stored secret

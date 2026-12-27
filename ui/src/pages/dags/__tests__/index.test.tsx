@@ -84,6 +84,7 @@ vi.mock('@/contexts/UserPreference', () => ({
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({user:{id:'viewer'}}),
   useCanWriteForWorkspace: () => permissions.write,
   useCanManageViews: () => permissions.views,
   useWorkspaceWriteCheck: () => workspaceWriteCheckMock,

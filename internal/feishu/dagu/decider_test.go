@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -395,6 +396,33 @@ func TestCardRechecksProjectGrant(t *testing.T) {
 	assert.Equal(t, user.ID, f.node("charge").ApprovedByID)
 }
 
+func TestCardRechecksRouteUnderDecisionLock(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	store, err := feishu.NewFileStore(filepath.Join(t.TempDir(), "cards.json"))
+	require.NoError(t, err)
+	checks := 0
+	service, err := feishu.NewDecisionService(feishu.Config{
+		Store: store, Approvals: f.source, Directory: f.source, Permissions: f.source, Decider: f.decider,
+		Active: func(context.Context, feishu.Binding) bool {
+			checks++
+			return checks == 1
+		},
+	})
+	require.NoError(t, err)
+	scope := feishu.DefaultScope(f.settings.AppID, f.settings.TenantKey, f.settings.ChatID, "")
+	card, err := service.Issue(ctx, scope, f.wait("charge").Instance, 0)
+	require.NoError(t, err)
+	require.NoError(t, store.MarkSent(ctx, card.Reference, "msg"))
+	res, err := service.HandleAction(ctx, feishu.Callback{Card: card, Action: feishu.ActionApprove, Identity: feishu.Identity{
+		AppID: scope.AppID, TenantKey: scope.TenantKey, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: "msg",
+	}})
+	require.NoError(t, err)
+	require.Equal(t, 2, checks)
+	require.Equal(t, feishu.StatusSuperseded, res.Status)
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
+}
+
 func TestCardDeniesMissingProjectRegistry(t *testing.T) {
 	f := newFixture(t)
 	f.cfg.ProjectsEnabled = true
@@ -534,6 +562,32 @@ func (f *fixture) pushBack(t *testing.T, step string) {
 	require.NoError(t, attempt.Open(ctx))
 	require.NoError(t, attempt.Write(ctx, *status))
 	require.NoError(t, attempt.Close(ctx))
+}
+
+func TestDeciderRejectsReplacedSnapshotAndMissingFiles(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	old := f.wait("charge")
+	a, err := f.runs.FindAttempt(ctx, f.ref())
+	require.NoError(t, err)
+	status, err := a.ReadStatusUncached(ctx)
+	require.NoError(t, err)
+	status.WaitingBundle = &ir.WaitingBundle{Digest: strings.Repeat("a", 64), DAGPath: "original.yaml"}
+	require.NoError(t, a.Open(ctx))
+	require.NoError(t, a.Write(ctx, *status))
+	require.NoError(t, a.Close(ctx))
+	replaced := f.wait("charge")
+	require.NotEmpty(t, replaced.WebOnly)
+	require.NotEqual(t, old.Instance.ID, replaced.Instance.ID)
+	// Even rejection, which does not need the archive, cannot target a
+	// different review. Approval also requires the retained bytes.
+	for _, action := range []feishu.Action{feishu.ActionApprove, feishu.ActionReject} {
+		_, err = f.decide(f.decider, old, action, fixtureBob)
+		require.ErrorIs(t, err, feishu.ErrAlreadyDecided)
+	}
+	_, err = f.decide(f.decider, replaced, feishu.ActionApprove, fixtureBob)
+	require.ErrorIs(t, err, feishu.ErrAlreadyDecided)
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
 }
 
 // The wait a card stands for can end between the service's check and the

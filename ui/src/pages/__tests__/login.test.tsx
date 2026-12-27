@@ -99,11 +99,11 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
   };
 }
 
-function renderLogin(config: Config) {
+function renderLogin(config: Config, path = '/login') {
   render(
     <UserPreferencesProvider>
       <I18nProvider>
-        <MemoryRouter initialEntries={['/login']}>
+        <MemoryRouter initialEntries={[path]}>
           <ConfigContext.Provider value={config}>
             <LoginPage />
           </ConfigContext.Provider>
@@ -169,6 +169,34 @@ describe('LoginPage', () => {
     localStorage.clear();
     document.documentElement.lang = 'en';
     session.authenticated = false;
+  });
+
+  it('only reveals a password on request and hides it on Escape or leaving the field', async () => {
+    renderLogin(makeConfig());
+    const user = userEvent.setup();
+    const password = screen.getByLabelText('Password');
+    await user.type(password, 'example');
+    expect(password).toHaveAttribute('type', 'password');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Show password' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(password).toHaveAttribute('type', 'text');
+    await user.keyboard('{Enter}');
+    expect(password).toHaveAttribute('type', 'password');
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Escape}');
+    expect(password).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: 'Show password' }));
+    await user.click(screen.getByLabelText('Username'));
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveValue('example');
+  });
+
+  it('does not echo arbitrary SSO callback text and dismisses the alert on editing', async () => {
+    renderLogin(makeConfig(), '/login?error=token%3Dprivate');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('private');
+    await userEvent.type(screen.getByLabelText('Username'), 'admin');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   // Links such as the startup banner's point at a section of a page.

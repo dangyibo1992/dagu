@@ -1,7 +1,9 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, type ReactElement } from 'react';
+import { useId, useState, type ReactElement } from 'react';
+import { CalendarClock, ChevronDown, Clock3, PauseCircle } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { UpcomingRunsHold, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -36,11 +38,16 @@ function holdMessage(hold: UpcomingRunsHold): string {
   }
 }
 
+function scheduleLabel(schedule: Schedule, ts: Translate): string {
+  if (schedule.kind !== 'at' || !schedule.at)
+    return getScheduleSummary(schedule);
+  const label = ts('Once at {time}', { time: schedule.at });
+  return schedule.profile ? `${label} (${schedule.profile})` : label;
+}
+
 /**
- * The next times the start schedules fire, as the server computes them. A
- * time reads in the zone of its schedule; the zone heads the list when all
- * runs share it. A run placed by a business calendar says why, and a run of
- * a DAG with dates tells the first date it loads.
+ * Keep the server's order, timezone offsets and calendar decisions. A filter
+ * narrows this preview, never infers more runs from the cron expression.
  */
 export function UpcomingRuns({
   runs,
@@ -48,87 +55,229 @@ export function UpcomingRuns({
   schedules,
 }: {
   runs: UpcomingRun[];
-  /** Why none of the runs will start, if they will not. */
   hold?: UpcomingRunsHold;
-  /** The schedules that runs index. */
   schedules: Schedule[];
 }): ReactElement {
   const { ts, locale } = useI18n();
   const dayjsLocale = locale === 'zh-CN' ? 'zh-cn' : locale;
+  const listId = useId();
   const [expanded, setExpanded] = useState(false);
-  const zones = new Set(runs.map((run) => run.timezone));
-  const sharedZone = zones.size === 1 ? runs[0]?.timezone : undefined;
-  const visibleRuns = expanded ? runs : runs.slice(0, COLLAPSED_UPCOMING_RUNS);
+  const [showUTC, setShowUTC] = useState(false);
+  const [filter, setFilter] = useState<number | null>(null);
+  const selected =
+    filter !== null && schedules.length > 1 && schedules[filter]
+      ? filter
+      : null;
+  const matching =
+    selected === null
+      ? runs
+      : runs.filter((run) => run.scheduleIndex === selected);
+  const sharedZone =
+    matching.length &&
+    matching.every((run) => run.timezone === matching[0]?.timezone)
+      ? matching[0]?.timezone
+      : undefined;
+  const visibleRuns = expanded
+    ? matching
+    : matching.slice(0, COLLAPSED_UPCOMING_RUNS);
+  const collapsible = matching.length > COLLAPSED_UPCOMING_RUNS;
 
   return (
-    <section className="space-y-1" aria-label={ts('Upcoming runs')}>
-      <h3 className="text-sm font-medium text-foreground">
-        {ts('Upcoming runs')}
+    <section
+      className="min-w-0 space-y-2"
+      aria-label={ts('Upcoming runs')}
+      data-testid="upcoming-runs"
+    >
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <CalendarClock
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <h3 className="text-sm font-medium text-foreground">
+          {ts('Upcoming runs')}
+        </h3>
         {sharedZone && (
-          <span className="ml-1 font-normal text-muted-foreground">
+          <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             ({sharedZone})
           </span>
         )}
-      </h3>
-      <ScheduleCalendarLinks schedules={schedules} />
-      {hold && <p className="text-sm text-warning">{ts(holdMessage(hold))}</p>}
-      {runs.length === 0 ? (
-        <p className="text-sm italic text-muted-foreground">
-          {ts('No upcoming run')}
+        {matching.some((run) => run.timezone !== 'UTC') && (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="ml-auto gap-1 px-2 font-mono aria-pressed:bg-foreground aria-pressed:text-background"
+            title={ts('Also show times in UTC')}
+            aria-label={ts('Also show times in UTC')}
+            aria-pressed={showUTC}
+            onClick={() => setShowUTC((v) => !v)}
+          >
+            <Clock3 aria-hidden className="size-3.5" />
+            UTC
+          </Button>
+        )}
+      </div>
+      {hold && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-2 text-xs leading-5"
+        >
+          <PauseCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <p>{ts(holdMessage(hold))}</p>
+        </div>
+      )}
+      {schedules.length > 1 && runs.length > 0 && (
+        <select
+          aria-label={ts('Filter upcoming runs by schedule')}
+          data-testid="upcoming-schedule-filter"
+          value={selected ?? ''}
+          onChange={(e) => {
+            setFilter(
+              e.currentTarget.value ? Number(e.currentTarget.value) : null
+            );
+            setExpanded(false);
+          }}
+          className="h-8 w-full min-w-0 max-w-full truncate rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <option value="">{ts('All schedules')}</option>
+          {schedules.map((schedule, index) => (
+            <option key={index} value={index}>
+              {ts('Schedule {number}', { number: index + 1 })} ·{' '}
+              {scheduleLabel(schedule, ts)}
+            </option>
+          ))}
+        </select>
+      )}
+      <ScheduleCalendarLinks
+        schedules={selected === null ? schedules : [schedules[selected]!]}
+      />
+      {matching.length === 0 ? (
+        <p
+          role="status"
+          className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-3 text-xs text-muted-foreground"
+        >
+          {selected !== null && runs.length
+            ? ts('No times for this schedule in the current preview.')
+            : ts('No upcoming run')}
         </p>
       ) : (
-        <ol className="space-y-0.5 whitespace-normal break-words text-sm text-muted-foreground tabular-nums">
-          {visibleRuns.map((run) => {
-            const schedule = schedules[run.scheduleIndex];
-            const notes = upcomingRunNotes(run, dayjsLocale, ts);
-            const params = formatParamOverrides(schedule?.paramOverrides);
-            return (
-              <li key={`${run.time}-${run.scheduleIndex}`}>
-                {formatFireTime(run.time, 'ddd YYYY-MM-DD HH:mm', dayjsLocale)}
-                {!sharedZone && ` ${run.timezone}`}
-                {run.dates?.[0] && (
-                  <span
-                    className="text-foreground/80"
-                    title={run.dates
-                      .map((date) => `${date.name}: ${dateText(date)}`)
-                      .join('\n')}
-                  >
-                    {' · '}
-                    {ts('loads {date}', { date: dateSummary(run.dates[0]) })}
-                  </span>
-                )}
-                {schedules.length > 1 && schedule && (
-                  <span className="text-muted-foreground/80">
-                    {' · '}
-                    {getScheduleSummary(schedule)}
-                  </span>
-                )}
-                {params && (
-                  <span className="font-mono text-foreground/80">
-                    {' · '}
-                    {params}
-                  </span>
-                )}
-                {notes.length > 0 && (
-                  <span className="text-foreground/80">
-                    {' · '}
-                    {notes.join('; ')}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {runs.length > COLLAPSED_UPCOMING_RUNS && (
-        <Button
-          variant="link"
-          size="xs"
-          className="px-0"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {ts(expanded ? 'Show less' : 'Show more')}
-        </Button>
+        <div className="overflow-hidden rounded-md border border-border bg-card">
+          <ol
+            id={listId}
+            className="divide-y divide-border whitespace-normal text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]"
+          >
+            {visibleRuns.map((run, i) => {
+              const schedule = schedules[run.scheduleIndex];
+              const notes = upcomingRunNotes(run, dayjsLocale, ts);
+              const params = formatParamOverrides(schedule?.paramOverrides);
+              const pattern = dayjs(run.time).second()
+                ? 'ddd YYYY-MM-DD HH:mm:ss'
+                : 'ddd YYYY-MM-DD HH:mm';
+              return (
+                <li
+                  key={`${run.time}-${run.scheduleIndex}`}
+                  className={cn(
+                    'px-2.5 py-1.5 leading-5',
+                    i === 0 && 'bg-muted/40'
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <time
+                      dateTime={run.time}
+                      title={run.time}
+                      className={cn(
+                        'text-foreground',
+                        i === 0 && 'font-semibold'
+                      )}
+                    >
+                      {formatFireTime(run.time, pattern, dayjsLocale)}
+                      {!sharedZone && ` ${run.timezone}`}
+                    </time>
+                    {i === 0 && (
+                      <span
+                        className={cn(
+                          'ml-auto rounded px-1.5 text-[11px] font-medium',
+                          hold
+                            ? 'border border-border text-muted-foreground'
+                            : 'bg-foreground text-background'
+                        )}
+                      >
+                        {hold ? ts('Preview only') : ts('Next run')}
+                      </span>
+                    )}
+                  </div>
+                  {showUTC && run.timezone !== 'UTC' && (
+                    <div>
+                      {dayjs(run.time)
+                        .utc()
+                        .locale(dayjsLocale)
+                        .format(pattern)}{' '}
+                      UTC
+                    </div>
+                  )}
+                  {schedules.length > 1 && schedule && selected === null && (
+                    <div>
+                      <span>
+                        {ts('Schedule {number}', {
+                          number: run.scheduleIndex + 1,
+                        })}
+                      </span>
+                      <span className="font-mono">
+                        {' · '}
+                        {scheduleLabel(schedule, ts)}
+                      </span>
+                    </div>
+                  )}
+                  {run.dates?.[0] && (
+                    <span
+                      title={run.dates
+                        .map((date) => `${date.name}: ${dateText(date)}`)
+                        .join('\n')}
+                    >
+                      {' · '}
+                      {ts('loads {date}', { date: dateSummary(run.dates[0]) })}
+                    </span>
+                  )}
+                  {params && (
+                    <span className="font-mono">
+                      {' · '}
+                      {params}
+                    </span>
+                  )}
+                  {notes.length > 0 && (
+                    <span>
+                      {' · '}
+                      {notes.join('; ')}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {collapsible && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-expanded={expanded}
+              aria-controls={listId}
+              className="h-8 w-full justify-start gap-1.5 rounded-none border-t border-border px-2.5 text-xs"
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <ChevronDown
+                aria-hidden
+                className={cn('size-3.5', expanded && 'rotate-180')}
+              />
+              {ts(expanded ? 'Show less' : 'Show more')}
+              <span
+                aria-hidden
+                className="ml-auto text-muted-foreground tabular-nums"
+              >
+                {visibleRuns.length}/{matching.length}
+              </span>
+            </Button>
+          )}
+        </div>
       )}
     </section>
   );

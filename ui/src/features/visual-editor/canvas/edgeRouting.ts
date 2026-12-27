@@ -78,6 +78,7 @@ function firstHit(
 ): { index: number; box: Obstacle } | null {
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index]!;
+    const extent = bounds(segment);
     const near = obstacles.filter((box) =>
       overlaps(
         {
@@ -86,7 +87,7 @@ function firstHit(
           width: box.width + 2 * margin,
           height: box.height + 2 * margin,
         },
-        bounds(segment)
+        extent
       )
     );
     if (near.length === 0) {
@@ -177,6 +178,40 @@ function loopPoints(
 /** Free columns that a run tries, nearest to the ideal one first. */
 const COLUMN_TRIES = 12;
 
+/** Columns clear of every card along the given span, nearest first. */
+function freeColumns(
+  obstacles: readonly Obstacle[],
+  vertical: boolean,
+  lo: number,
+  hi: number,
+  margin: number,
+  ideal: number
+): number[] {
+  const pad = margin + SIDE_GAP;
+  const blocked = obstacles
+    .filter((box) => {
+      const from = vertical ? box.y : box.x;
+      const size = vertical ? box.height : box.width;
+      return from < hi + margin && from + size > lo - margin;
+    })
+    .map((box): [number, number] => {
+      const from = vertical ? box.x : box.y;
+      const size = vertical ? box.width : box.height;
+      return [from - pad, from + size + pad];
+    })
+    .sort((x, y) => x[0] - y[0]);
+  const candidates: number[] = [];
+  let from = -Infinity;
+  for (const [low, high] of blocked) {
+    if (low > from) candidates.push(Math.min(Math.max(ideal, from), low));
+    from = Math.max(from, high);
+  }
+  candidates.push(Math.max(ideal, from));
+  return candidates
+    .sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal))
+    .slice(0, COLUMN_TRIES);
+}
+
 /**
  * A straight run along the flow, in the free column that is nearest to the
  * middle of the edge, with a smooth S at each end. A column is free when no
@@ -203,44 +238,8 @@ function columnRoute(
       : { x: alongValue, y: crossValue };
   const lo = Math.min(a(start), a(finish));
   const hi = Math.max(a(start), a(finish));
-  const pad = margin + SIDE_GAP;
-  const blocked = obstacles
-    .filter((box) => {
-      const from = vertical ? box.y : box.x;
-      const size = vertical ? box.height : box.width;
-      return from < hi + margin && from + size > lo - margin;
-    })
-    .map((box): [number, number] => {
-      const from = vertical ? box.x : box.y;
-      const size = vertical ? box.width : box.height;
-      return [from - pad, from + size + pad];
-    })
-    .sort((x, y) => x[0] - y[0]);
-  const merged: [number, number][] = [];
-  for (const interval of blocked) {
-    const last = merged[merged.length - 1];
-    if (last && interval[0] <= last[1]) {
-      last[1] = Math.max(last[1], interval[1]);
-    } else {
-      merged.push([...interval]);
-    }
-  }
   const ideal = (b(start) + b(finish)) / 2;
-  const free: Array<[number, number]> = [];
-  let from = -Infinity;
-  for (const [low, high] of [
-    ...merged,
-    [Infinity, Infinity] as [number, number],
-  ]) {
-    if (low > from) {
-      free.push([from, low]);
-    }
-    from = Math.max(from, high);
-  }
-  const candidates = free
-    .map(([low, high]) => Math.min(Math.max(ideal, low), high))
-    .sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal))
-    .slice(0, COLUMN_TRIES);
+  const candidates = freeColumns(obstacles, vertical, lo, hi, margin, ideal);
   for (const column of candidates) {
     // The port of a router lies inside its box: the run starts beyond it.
     const clear = ends?.source
@@ -349,11 +348,8 @@ export function routeAround(
     const box = hit.box;
     const low = vertical ? box.y : box.x;
     const high = low + (vertical ? box.height : box.width);
-    const lowSide = (vertical ? box.x : box.y) - margin - SIDE_GAP;
-    const highSide =
-      (vertical ? box.x + box.width : box.y + box.height) + margin + SIDE_GAP;
-    const centre = (lowSide + highSide) / 2;
-    const side = (b(from) + b(to)) / 2 < centre ? lowSide : highSide;
+    const lo = Math.min(a(from), a(to));
+    const hi = Math.max(a(from), a(to));
     // A straight run between two waypoints moves aside as a whole: the
     // curves before and after it keep their room.
     if (
@@ -361,15 +357,27 @@ export function routeAround(
       hit.index >= 1 &&
       hit.index < waypoints.length
     ) {
+      // Moving around only the hit card can oscillate between neighbours.
+      const side = freeColumns(
+        obstacles,
+        vertical,
+        lo,
+        hi,
+        margin,
+        b(from)
+      )[0]!;
       for (const j of [hit.index - 1, hit.index]) {
         const moved = waypoints[j]!;
         waypoints[j] = { ...moved, ...at(a(moved), side) };
       }
       continue;
     }
+    const lowSide = (vertical ? box.x : box.y) - margin - SIDE_GAP;
+    const highSide =
+      (vertical ? box.x + box.width : box.y + box.height) + margin + SIDE_GAP;
+    const centre = (lowSide + highSide) / 2;
+    const side = (b(from) + b(to)) / 2 < centre ? lowSide : highSide;
     const forward = a(to) >= a(from);
-    const lo = Math.min(a(from), a(to));
-    const hi = Math.max(a(from), a(to));
     const first = forward ? low - margin - LEAD : high + margin + LEAD;
     const last = forward ? high + margin + LEAD : low - margin - LEAD;
     // The curve needs room before the card, and after it, for a smooth

@@ -65,7 +65,7 @@ type WorkspaceDAGPageURLInput = {
   rootDAGRunName?: never;
   rootDAGRunId?: never;
   subDAGRunId?: never;
-  stream?: never;
+  stream?: 'stdout' | 'stderr';
 };
 
 type DAGPageURLInput = LegacyDAGPageURLInput | WorkspaceDAGPageURLInput;
@@ -182,6 +182,7 @@ function buildWorkspaceDAGPageURL({
   subRun,
   step,
   dock,
+  stream,
   yaml,
 }: WorkspaceDAGPageURLInput): string {
   const params = new URLSearchParams();
@@ -203,6 +204,9 @@ function buildWorkspaceDAGPageURL({
   }
   if (dock) {
     params.set('dock', dock);
+  }
+  if (step && dock === 'log' && stream) {
+    params.set('stream', stream);
   }
   if (yaml) {
     params.set('ndv', 'docked');

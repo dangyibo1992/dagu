@@ -411,6 +411,45 @@ describe.skipIf(realSchema === null)('mergeIssues', () => {
   const names = resolveStepNames(model);
   const client = collectClientIssues(input(fixture));
 
+  it('keeps the loader location for the same missing dependency only', () => {
+    const draft = input(
+      'steps:\n  - name: verify\n    run: echo\n    depends: [collect, copy]\n  - name: report\n    run: echo\n    depends: collect\n'
+    );
+    const server = serverIssue({
+      message:
+        "field 'depends': step verify depends on non-existent step collect (value: collect)",
+      stepName: 'verify',
+      stepPath: 'steps[0]',
+      fieldPath: 'steps[0].depends',
+      line: 4,
+      column: 15,
+    });
+    const local = collectClientIssues(draft);
+    const merged = mergeIssues(draft.model, draft.names, [server], local);
+    expect(merged).toContain(server);
+    expect(merged).toHaveLength(3);
+    expect(merged).toContainEqual(
+      expect.objectContaining({
+        stepName: 'report',
+        message: 'Depends on the unknown step "collect".',
+      })
+    );
+    expect(merged).toContainEqual(
+      expect.objectContaining({
+        stepName: 'verify',
+        message: 'Depends on the unknown step "copy".',
+      })
+    );
+    expect(
+      mergeIssues(
+        draft.model,
+        draft.names,
+        [{ ...server, severity: ValidationIssueSeverity.warning }],
+        local
+      )
+    ).toHaveLength(4);
+  });
+
   it('merges one server error and the client errors without duplicates', () => {
     // The server stops at the first error: the missing field of the request.
     const server = [

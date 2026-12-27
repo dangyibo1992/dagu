@@ -13,6 +13,8 @@ import (
 
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -60,6 +62,7 @@ func TestFeishuSettings(t *testing.T) {
 		return w.Body.String()
 	}
 	const status = "/ops-settings/feishu/status"
+	const projects = "/ops-settings/feishu/projects"
 	statusOf := func() map[string]any {
 		t.Helper()
 		var m map[string]any
@@ -95,10 +98,12 @@ func TestFeishuSettings(t *testing.T) {
 
 	// Status is for active administrators only.
 	require.Contains(t, call("GET", status, "", 403), "Administrator access required")
+	call("GET", projects, "", 403)
 	admin.Role = model.RoleAdmin
 	admin.IsDisabled = true
 	call("GET", status, "", 403)
 	admin.IsDisabled = false
+	require.JSONEq(t, `{"projects":[]}`, call("GET", projects, "", 200))
 	st := statusOf()
 	require.Equal(t, false, st["enabled"])
 	require.Equal(t, false, st["configured"])
@@ -225,6 +230,32 @@ func TestFeishuSettings(t *testing.T) {
 	_, err = opssettings.LoadFeishu()
 	require.Error(t, err)
 	require.Equal(t, map[string]any{"state": "disabled"}, statusOf()["connection"])
+
+	// A route must point to the exact active registry entry. A deleted
+	// entry can be retained unchanged while editing other settings.
+	reg := projectregistry.New(t.TempDir())
+	_, err = reg.EnsureDefault(t.Context())
+	require.NoError(t, err)
+	p, err := reg.Create(t.Context(), project.CreateInput{Name: "payments"})
+	require.NoError(t, err)
+	forProject := func(id, chat string) map[string]string {
+		return fields(func(f map[string]string) {
+			f["allowlist"] = `[{"project":"payments","projectId":"` + id + `","chatId":"` + chat + `","dag":"payments","step":"pay"}]`
+		})
+	}
+	keyFields := map[string]string{"app_secret": "topsecret"}
+	put("PUT", 6, &yes, forProject(p.ID, "oc_new"), keyFields, 400)
+	op.session.approvalProjects = reg
+	body = call("GET", projects, "", 200)
+	require.Contains(t, body, p.ID)
+	require.NotContains(t, body, "default")
+	put("PUT", 6, &yes, forProject("wrong", "oc_new"), keyFields, 400)
+	put("PUT", 6, &yes, forProject(p.ID, "oc_new"), keyFields, 200)
+	_, err = reg.SetDeleting(t.Context(), p.ID, true)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"projects":[]}`, call("GET", projects, "", 200))
+	put("PUT", 7, &no, forProject(p.ID, "oc_other"), nil, 400)
+	put("PUT", 7, &no, forProject(p.ID, "oc_new"), nil, 200)
 
 	// Without the key file the status cannot be read.
 	require.NoError(t, os.WriteFile(key, []byte(strings.Repeat("Y", 40)), 0600))

@@ -202,6 +202,74 @@ describe('ProjectsPage', () => {
     ).toBeVisible();
   });
 
+  it('matches both names, marks the selected project and lists the caller role', async () => {
+    const user = userEvent.setup();
+    answer(
+      {
+        data: {
+          projects: [
+            project('default', 'Main'),
+            { ...project('edge-w1', 'Cloud West'), role: UserRole.operator },
+          ],
+        },
+      },
+      { error: NOT_FOUND }
+    );
+    renderPage();
+
+    const current = screen.getByText('Current project').closest('tr');
+    expect(current).toHaveAttribute('aria-current', 'true');
+    expect(current).toHaveTextContent('Main');
+    const input = screen.getByRole('textbox', { name: 'Search projects' });
+    await user.type(input, 'EDGE');
+    expect(screen.queryByText('Main')).toBeNull();
+    expect(screen.getByText('Cloud West')).toBeVisible();
+    expect(screen.getByText('Operator')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('Main')).toBeVisible();
+    await user.type(input, 'west');
+    expect(screen.getByText('edge-w1')).toBeVisible();
+    expect(screen.queryByText('Main')).toBeNull();
+  });
+
+  it('filters missing and deleting projects without hiding warnings or changing actions', async () => {
+    const user = userEvent.setup();
+    answer(
+      {
+        data: {
+          projects: [
+            project('default', 'Main'),
+            project('ops', 'Ops', ProjectState.missing),
+            project('old', 'Legacy', ProjectState.deleting),
+          ],
+          warnings: ['Check the project directory'],
+        },
+      },
+      { error: NOT_FOUND }
+    );
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Needs attention 2' }));
+    expect(screen.queryByText('Main')).toBeNull();
+    expect(screen.getByText('Ops')).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Actions for Legacy' })
+    );
+    expect(
+      screen.getByRole('menuitem', { name: 'Finish delete' })
+    ).toBeVisible();
+    expect(screen.queryByText('Change display name')).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search projects' }),
+      'Main'
+    );
+    expect(screen.getByText('No matching projects')).toBeVisible();
+    expect(screen.getByText('Check the project directory')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByText('Main')).toBeVisible();
+    expect(screen.getByText('Legacy')).toBeVisible();
+  });
+
   it('offers no delete of the default project', async () => {
     answer(
       { data: { projects: [project('default', 'Default')] } },

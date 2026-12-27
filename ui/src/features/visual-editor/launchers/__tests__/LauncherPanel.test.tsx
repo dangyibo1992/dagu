@@ -209,6 +209,63 @@ describe('CronLauncherPanel', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith(['30 18 31 * *']);
   });
 
+  it('shows each cron field and keeps draft shortcuts local until added', () => {
+    const change = vi.fn();
+    renderPanel([], change);
+    const draft = screen.getByLabelText('New cron expression');
+    fireEvent.change(draft, { target: { value: '15 10 * * 1-5' } });
+    expect(
+      screen.getByRole('button', { name: 'Monday to Friday' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Saturday and Sunday' })
+    );
+    expect(draft).toHaveValue('15 10 * * 0,6');
+    fireEvent.click(screen.getByRole('button', { name: '18:00' }));
+    expect(draft).toHaveValue('0 18 * * 0,6');
+    expect(
+      within(screen.getByLabelText('Cron fields'))
+        .getAllByRole('definition')
+        .map((item) => item.textContent)
+    ).toEqual(['0', '18', '*', '*', '0,6']);
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add schedule' }));
+    expect(change).toHaveBeenCalledExactlyOnceWith(['0 18 * * 0,6']);
+  });
+
+  it('explains numeric ranges and incomplete fields without rejecting custom expressions', () => {
+    const change = vi.fn();
+    renderPanel([], change);
+    const draft = screen.getByLabelText('New cron expression');
+    fireEvent.change(draft, { target: { value: '15 26 * * 1' } });
+    expect(draft).toHaveAccessibleDescription('Hour must be between 0 and 23.');
+    expect(screen.queryByTestId('ve-launcher-next-runs')).toBeNull();
+    fireEvent.change(draft, { target: { value: 'TZ=Asia/Tokyo 15 9 * *' } });
+    expect(draft).toHaveAccessibleDescription('Use five cron fields. Found 4.');
+    fireEvent.change(draft, {
+      target: { value: 'TZ=Asia/Tokyo 15 9 * * 1-5' },
+    });
+    expect(draft).not.toHaveAttribute('aria-invalid');
+    fireEvent.change(draft, { target: { value: '@every 15m' } });
+    expect(draft).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByLabelText('Cron fields')).toBeNull();
+    fireEvent.keyDown(draft, { key: 'Enter' });
+    expect(change).toHaveBeenCalledExactlyOnceWith(['@every 15m']);
+  });
+
+  it('restores the row on Escape before closing the panel', () => {
+    const change = vi.fn();
+    renderPanel(['0 9 * * *'], change);
+    const row = screen.getByLabelText('Cron expression');
+    fireEvent.change(row, { target: { value: '79 9 * * *' } });
+    expect(row).toHaveAttribute('aria-invalid', 'true');
+    expect(fireEvent.keyDown(row, { key: 'Escape' })).toBe(false);
+    expect(row).toHaveValue('0 9 * * *');
+    expect(row).not.toHaveAttribute('aria-invalid');
+    expect(fireEvent.keyDown(row, { key: 'Escape' })).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('keeps the last day of a weekly schedule', () => {
     renderPanel([]);
     fireEvent.change(screen.getByLabelText('Frequency'), {

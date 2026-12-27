@@ -28,6 +28,15 @@ var errNoActiveUser = errors.New("no active user has that ID")
 // source names, in the audit log, where the decision came from; it
 // records no credential.
 func (a *API) TrustedUserContext(ctx context.Context, userID string, source audit.SourceContext) (context.Context, error) {
+	return a.TrustedProjectUserContext(ctx, userID, source, project.DefaultName, "")
+}
+
+// TrustedProjectUserContext resolves the current grant for a callback to
+// the API of the original project. A recycled name cannot restore a grant.
+func (a *API) TrustedProjectUserContext(ctx context.Context, userID string, source audit.SourceContext, name, id string) (context.Context, error) {
+	if name != project.DefaultName && (id == "" || a.config == nil || !a.config.ProjectsEnabled) {
+		return nil, errInsufficientPermissions
+	}
 	if a.authService == nil {
 		return nil, errUserManagementDisabled
 	}
@@ -35,14 +44,17 @@ func (a *API) TrustedUserContext(ctx context.Context, userID string, source audi
 	if err != nil || user == nil || user.ID != userID || user.IsDisabled {
 		return nil, errNoActiveUser
 	}
-	// Card callbacks use the default project's run store directly, without
-	// HTTP project dispatch. Resolve its grant again for the bound account.
+	if len(user.OpsPermissions) > 0 {
+		// Custom Operations grants do not cover manual decision endpoints.
+		return nil, errInsufficientPermissions
+	}
+	// Direct callbacks bypass HTTP routing and need a fresh project scope.
 	if a.config != nil && a.config.ProjectsEnabled {
 		if a.projectAccess == nil {
 			return nil, errInsufficientPermissions
 		}
-		access, err := a.projectAccess.Get(ctx, user, project.DefaultName)
-		if err != nil || access.Project.Deleting {
+		access, err := a.projectAccess.Get(ctx, user, name)
+		if err != nil || access.Project.Deleting || access.Project.Name != name || (id != "" && access.Project.ID != id) {
 			return nil, errInsufficientPermissions
 		}
 		ctx = withProjectScope(ctx, access)

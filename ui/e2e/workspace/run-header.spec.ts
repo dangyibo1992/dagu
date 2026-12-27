@@ -36,6 +36,7 @@ const MAX_GAP_PX = 12;
 
 // The second keeps each run in its own start second: the order is fixed.
 const FINISHED = `
+shell: sh
 steps:
   - name: hello
     run: |
@@ -558,9 +559,7 @@ test.describe('workspace run header', { tag: '@desktop' }, () => {
     await sameAsReference('stale run');
   });
 
-  // The Run details button of the compact bar (the wide bar has none) opens
-  // a popover with what the bar does not show: the time of the reused steps
-  // and the inputs used. Esc closes it and the focus returns to the button.
+  // Both bars show step health, time reused and inputs. Esc returns focus.
   test('opens the run details popover and closes it', async ({
     page,
     request,
@@ -573,6 +572,7 @@ test.describe('workspace run header', { tag: '@desktop' }, () => {
       token,
       created,
       `
+shell: sh
 steps:
   - name: slow
     run: |
@@ -594,6 +594,12 @@ steps:
     // The chip shows at the default width; the compact bar replaces it at 900.
     await openWorkflow(page, gotoWorkspace, fileName);
     await expect.poll(() => query(page, 'run')).toBe(reuse);
+    await page.setViewportSize({ width: 1520, height: 900 });
+    const wide = page.getByTestId('ww-run-details');
+    await wide.click();
+    await expect(page.getByTestId('ww-run-vitals')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(wide).toBeFocused();
     await page.setViewportSize({ width: 900, height: 900 });
 
     const button = page

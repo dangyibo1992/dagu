@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { translateStatic } from '@/i18n/translateStatic';
-import { REFERENCE_GROUP_LABELS } from './candidates';
+import { REFERENCE_GROUP_LABELS, SHELL_RISK_NOTE } from './candidates';
 import {
   candidatesAt,
   editorLocale,
@@ -69,6 +69,9 @@ export function computeReferenceHover(
         : candidate.label,
       t(REFERENCE_GROUP_LABELS[candidate.group]),
     ];
+    if (candidate.modelOutput && isInRunField(text, offset)) {
+      lines.push(t(SHELL_RISK_NOTE));
+    }
     if (candidate.known === 'runtime') {
       lines.push(t('Known after run'));
     }

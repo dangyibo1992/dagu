@@ -87,7 +87,14 @@ func TestWaitingBundleReportAndRestore(t *testing.T) {
 	} {
 		t.Run(tc.content, func(t *testing.T) {
 			attempt, running := waitingAttempt(t, tc.repo, root, tc.run)
-			digest := workspaceBundleDigest([]byte(tc.content))
+			src := t.TempDir()
+			reportFile := filepath.Join(src, "report.txt")
+			require.NoError(t, os.WriteFile(reportFile, []byte(tc.content), 0o600))
+			desc, archive, err := workspacebundle.PackDirectory(src, workspacebundle.PackOptions{
+				DAGPath: "folder/dag.yaml", DAGData: []byte(waitingDefinition), Includes: []string{"report.txt"},
+			})
+			require.NoError(t, err)
+			digest := desc.Digest
 			lease := h.attemptOwnership().leaseFromTask(&coordinatorv1.Task{
 				Target: tc.run.Name, DagRunId: tc.run.ID, AttemptId: running.AttemptID, AttemptKey: running.AttemptKey,
 				RootDagRunId: root.ID, RootDagRunName: root.Name, Project: convert.ProjectScopeToProto(tc.scope),
@@ -109,7 +116,7 @@ func TestWaitingBundleReportAndRestore(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, ir.Running, before.Status)
 
-			require.NoError(t, h.workspaceBundleStore.Put(ctx, workspacebundle.Descriptor{Digest: digest}, []byte(tc.content)))
+			require.NoError(t, h.workspaceBundleStore.Put(ctx, *desc, archive))
 			reply, err := h.ReportStatus(ctx, request)
 			require.NoError(t, err)
 			require.True(t, reply.Accepted, reply.Error)
@@ -119,6 +126,7 @@ func TestWaitingBundleReportAndRestore(t *testing.T) {
 			require.Equal(t, digest, waiting.WaitingBundle.Digest)
 
 			// A fresh cache and handler must recover the stored bytes and path.
+			require.NoError(t, os.WriteFile(reportFile, []byte("edited after review"), 0o600))
 			fresh := config
 			fresh.WorkspaceBundleDir = t.TempDir()
 			restarted := NewHandler(fresh)
@@ -130,10 +138,16 @@ func TestWaitingBundleReportAndRestore(t *testing.T) {
 			require.Equal(t, digest, task.WorkspaceBundleDigest)
 			require.Equal(t, "folder/dag.yaml", task.WorkspaceBundleDagPath)
 			require.Empty(t, task.WorkspaceBundleResolvedRef)
-			require.Equal(t, int64(len(tc.content)), task.WorkspaceBundleSize)
+			require.Equal(t, desc.Size, task.WorkspaceBundleSize)
 			restored, err := restarted.workspaceBundleStore.Get(ctx, digest)
 			require.NoError(t, err)
-			require.Equal(t, tc.content, string(restored))
+			dest := filepath.Join(t.TempDir(), "workspace")
+			require.NoError(t, workspacebundle.Extract(restored, dest, workspacebundle.Descriptor{
+				Digest: task.WorkspaceBundleDigest, DAGPath: task.WorkspaceBundleDagPath, Size: task.WorkspaceBundleSize,
+			}, workspacebundle.DefaultLimits()))
+			reviewed, err := os.ReadFile(filepath.Join(dest, "report.txt"))
+			require.NoError(t, err)
+			require.Equal(t, tc.content, string(reviewed))
 
 			if tc.scope == scope {
 				require.Error(t, restarted.restoreWaitingBundle(ctx, waitingTask(t, *waiting)))

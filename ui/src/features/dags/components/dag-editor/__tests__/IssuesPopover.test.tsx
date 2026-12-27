@@ -345,6 +345,73 @@ describe('IssuesPopover with the issues of the client', () => {
   ];
   const lineOf = (issue: ValidationIssue) => issue.line ?? null;
 
+  it('puts errors first and reveals the field of the filtered issue', () => {
+    const onRevealStep = vi.fn();
+    render(
+      <IssuesPopover
+        warnings={[]}
+        errors={[]}
+        issues={found}
+        valueReferences={[unknownStep]}
+        onRevealStep={onRevealStep}
+      />
+    );
+    const panel = within(openPopover());
+    expect(panel.getAllByRole('region')[0]).toHaveAccessibleName('Errors (2)');
+    const filters = within(
+      panel.getByRole('group', { name: 'Filter by issue type' })
+    );
+    const warnings = filters.getByRole('button', { name: 'Warnings 1' });
+    fireEvent.click(warnings);
+    expect(warnings).toHaveAttribute('aria-pressed', 'true');
+    expect(panel.getAllByRole('region')).toHaveLength(1);
+    expect(panel.getByText(/late · line 10/)).toBeVisible();
+    fireEvent.click(filters.getByRole('button', { name: 'Errors 2' }));
+    fireEvent.click(
+      panel.getByRole('button', { name: /early · action · line 4/ })
+    );
+    expect(onRevealStep).toHaveBeenCalledWith('early', 'action');
+    expect(within(openPopover()).getAllByRole('region')).toHaveLength(3);
+  });
+
+  it('shows all remaining groups if a correction clears the filtered type', () => {
+    const view = render(
+      <IssuesPopover
+        warnings={['warning']}
+        errors={['error']}
+        valueReferences={[unknownStep]}
+      />
+    );
+    const panel = within(openPopover());
+    fireEvent.click(panel.getByRole('button', { name: 'Errors 1' }));
+    view.rerender(
+      <IssuesPopover
+        warnings={['warning']}
+        errors={[]}
+        valueReferences={[unknownStep]}
+      />
+    );
+    expect(
+      panel.getByRole('button', { name: 'All 2', pressed: true })
+    ).toBeVisible();
+    expect(panel.getAllByRole('region')).toHaveLength(2);
+    expect(panel.queryByText('Fix errors before saving.')).toBeNull();
+  });
+
+  it('opens above a low toolbar and stays inside the left viewport edge', () => {
+    render(<IssuesPopover warnings={[]} errors={['error']} />);
+    const anchor = screen.getByTestId('issues-slot');
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, window.innerHeight - 32, 24, 24)
+    );
+    const panel = openPopover();
+    expect(panel.style.bottom).toBe('36px');
+    expect(panel.style.top).toBe('');
+    Object.defineProperty(panel, 'offsetWidth', { value: 320 });
+    fireEvent(window, new Event('resize'));
+    expect(panel.style.right).toBe(`${window.innerWidth - 328}px`);
+  });
+
   it('lists an issue that no message says, sorted by line, with its line', () => {
     render(
       <IssuesPopover
@@ -535,8 +602,12 @@ describe('IssuesPopover quick fixes', () => {
   function renderFixable(list: ValidationIssue[], onQuickFix = vi.fn()) {
     render(
       <IssuesPopover
-        warnings={[]}
-        errors={list.map((issue) => issue.message)}
+        warnings={list
+          .filter((issue) => issue.severity === ValidationIssueSeverity.warning)
+          .map((issue) => issue.message)}
+        errors={list
+          .filter((issue) => issue.severity === ValidationIssueSeverity.error)
+          .map((issue) => issue.message)}
         issues={list}
         quickFixOf={(issue) => fixes.get(issue)}
         onQuickFix={onQuickFix}
@@ -559,6 +630,19 @@ describe('IssuesPopover quick fixes', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Quick fix:/ }));
     expect(onQuickFix).toHaveBeenCalledTimes(1);
     expect(onQuickFix).toHaveBeenCalledWith([fixes.get(a)]);
+  });
+
+  it('names the individual fix and hides the bulk action while filtered', () => {
+    renderFixable([
+      a,
+      b,
+      { ...other, severity: ValidationIssueSeverity.warning },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Errors 2' }));
+    expect(screen.getByText('Add id: show_title')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Fix all/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All 3' }));
+    expect(screen.getByRole('button', { name: 'Fix all (2)' })).toBeVisible();
   });
 
   it('shows no button without a fix, and no Fix all', () => {

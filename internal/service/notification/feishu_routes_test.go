@@ -73,6 +73,41 @@ func TestFeishuApprovalPrecedence(t *testing.T) {
 	check("", "")
 }
 
+func TestFeishuApprovalProjectScope(t *testing.T) {
+	ctx := t.Context()
+	s := New(newMemoryStore(), nil, WithProjectsEnabled(true), WithProject("alpha"), WithProjectID("p1"))
+	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", TenantKey: "tenant", ChatID: "oc_default", Routes: []opssettings.FeishuRoute{
+		{DAG: "pay", Step: "buy"}, {Project: "alpha", ProjectID: "p1", DAG: "pay", Step: "buy"},
+	}}
+	s.feishu = &feishuDelivery{settings: func() (opssettings.FeishuSettings, error) { return app, nil }}
+	target := feishu.Target{Project: "alpha", ProjectID: "p1", DAGName: "pay", StepName: "buy"}
+	check := func(tgt feishu.Target, want string) {
+		t.Helper()
+		scope, err := s.ApprovalScope(ctx, tgt, app)
+		require.NoError(t, err)
+		require.Equal(t, want, scope.ChatID)
+	}
+	check(target, "")
+	app.Routes[1].ChatID = "oc_alpha"
+	check(target, "oc_alpha")
+	check(feishu.Target{DAGName: "pay", StepName: "buy"}, "")
+	other := target
+	other.ProjectID = "recreated"
+	check(other, "")
+	ch, err := s.SaveChannel(ctx, &model.Channel{Name: "buy", Enabled: true, Type: model.ProviderFeishu,
+		Feishu: &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_private", AppID: app.AppID, TenantKey: app.TenantKey}}, "admin")
+	require.NoError(t, err)
+	waiting := []eventstore.EventType{eventstore.TypeDAGRunWaiting}
+	settings := &model.Settings{Enabled: true, DAGName: "pay", Events: waiting, Subscriptions: []model.Subscription{{ChannelID: ch.ID, Enabled: true, Events: waiting, ApprovalStep: "buy"}}}
+	_, err = s.Save(ctx, settings, "admin")
+	require.NoError(t, err)
+	check(target, "oc_private")
+	settings.Subscriptions[0].Enabled = false
+	_, err = s.Save(ctx, settings, "admin")
+	require.NoError(t, err)
+	check(target, "")
+}
+
 func TestFeishuWebhookCannotClaimStep(t *testing.T) {
 	s := New(newMemoryStore(), nil)
 	err := s.validateApprovalStep(&model.Settings{}, model.Subscription{ApprovalStep: "buy"}, &model.Channel{Type: model.ProviderLark, Feishu: &model.FeishuTarget{Mode: "webhook", Format: "card"}}, map[string]bool{})

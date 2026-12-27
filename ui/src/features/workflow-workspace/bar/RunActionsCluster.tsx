@@ -5,7 +5,10 @@ import { ClipboardCheck, FileClock } from 'lucide-react';
 import { Status } from '@/api/v1/schema';
 import { ActionButton } from '@/components/ui/action-button';
 import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { useRemoteNode } from '@/contexts/RemoteNodeContext';
+import { blockedRetry, runIdentity } from '@/features/dags/lib/runSafety';
 import ConfirmDialog from '@/components/ui/confirm-dialog';
 import DAGRunActions from '@/features/dag-runs/components/common/DAGRunActions';
 import { useRunSpecStale } from '@/features/visual-editor/run/useRunSpecStale';
@@ -39,7 +42,20 @@ export function RunActionsCluster({ fileName, dag }: BarSlotProps) {
   const showRun = useShowRun();
   const [url, setUrl] = useWorkspaceUrl();
   const stopAll = useMemo(() => ({ fileName }), [fileName]);
-  const [editRetry, setEditRetry] = useState(false);
+  const [editRetry, setEditRetry] = useState<string>();
+  const remoteNode = useRemoteNode();
+  const project = useRequestProject();
+  const target = JSON.stringify([
+    remoteNode,
+    project,
+    runIdentity(run.details ?? undefined),
+  ]);
+  const canEdit =
+    canWrite && canRunDags && !blockedRetry(run.details ?? undefined);
+  useEffect(() => {
+    if (editRetry && (!canEdit || target !== editRetry))
+      setEditRetry(undefined);
+  }, [canEdit, editRetry, target]);
   const dock = useDockCommands();
   const runId = run.ref?.runId ?? null;
   const stale = useRunSpecStale({
@@ -106,7 +122,7 @@ export function RunActionsCluster({ fileName, dag }: BarSlotProps) {
             onRescheduled={(runId, runName) => {
               if (runName === dag.name) showRun(runId, url.runName);
             }}
-            onEditRetry={() => setEditRetry(true)}
+            onEditRetry={canEdit ? () => setEditRetry(target) : undefined}
           />
         </span>
       )}
@@ -139,8 +155,8 @@ export function RunActionsCluster({ fileName, dag }: BarSlotProps) {
       )}
       {canRunDags && (
         <EditRetryDialog
-          open={editRetry}
-          onClose={() => setEditRetry(false)}
+          open={editRetry === target && canEdit}
+          onClose={() => setEditRetry(undefined)}
           dagName={run.ref.name}
           dagRunId={run.ref.runId}
           fileName={fileName}

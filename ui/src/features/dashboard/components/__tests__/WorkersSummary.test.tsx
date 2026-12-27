@@ -95,6 +95,82 @@ function renderInProject(workers: Worker[]) {
 }
 
 describe('WorkersSummary', () => {
+  it('uses the reported health and pollers even when no tasks are visible', () => {
+    renderSummary([
+      worker({}),
+      {
+        ...worker({ pool: 'ops' }),
+        id: 'edge',
+        healthStatus: WorkerHealthStatus.warning,
+        busyPollers: 3,
+      },
+      {
+        ...worker({ pool: 'infra' }),
+        id: 'batch',
+        healthStatus: WorkerHealthStatus.unhealthy,
+        busyPollers: 4,
+      },
+    ]);
+    expect(screen.getByTestId('worker-filter-healthy')).toHaveTextContent('1');
+    expect(screen.getByTestId('worker-filter-attention')).toHaveTextContent(
+      '2'
+    );
+    expect(screen.getByTestId('worker-filter-busy')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('worker-filter-busy'));
+    expect(screen.getByText('3/4')).toBeVisible();
+    expect(screen.queryByText('worker-1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('worker-filter-full'));
+    expect(screen.getAllByTestId('worker-row')).toHaveLength(1);
+    expect(screen.getByText('batch')).toBeVisible();
+    expect(screen.getByText('100%')).toBeVisible();
+  });
+
+  it('treats missing and inconsistent capacity as unknown', () => {
+    renderSummary([
+      { ...worker({}), totalPollers: 0 },
+      { ...worker({}), id: 'edge', busyPollers: 5 },
+    ]);
+    expect(screen.getByTestId('worker-filter-full')).toHaveTextContent('0');
+    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.getAllByText('Capacity unknown')).toHaveLength(3);
+  });
+
+  it('combines search and health filters, clearing a query without clearing the filter', () => {
+    renderSummary([
+      worker({ pool: 'ops' }),
+      {
+        ...worker({}),
+        id: 'batch',
+        healthStatus: WorkerHealthStatus.unhealthy,
+        runningTasks: [
+          {
+            dagName: 'etl',
+            dagRunId: 'run-abcd',
+            startedAt: new Date().toISOString(),
+          },
+        ],
+      },
+    ]);
+    const search = screen.getByTestId('worker-search');
+    fireEvent.change(search, { target: { value: 'POOL=OPS' } });
+    expect(screen.getByText('worker-1')).toBeVisible();
+    expect(screen.queryByText('batch')).toBeNull();
+    fireEvent.click(screen.getByTestId('worker-filter-attention'));
+    expect(screen.getByText('No matches')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByText('worker-1')).toBeNull();
+    expect(screen.getByText('batch')).toBeVisible();
+    fireEvent.change(search, { target: { value: 'missing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show all workers' }));
+    expect(screen.getAllByTestId('worker-row')).toHaveLength(2);
+    fireEvent.change(search, { target: { value: 'run-abc' } });
+    expect(screen.getAllByTestId('worker-row')).toHaveLength(1);
+    expect(screen.getByTestId('worker-expand')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+  });
+
   it('shows every worker label', () => {
     renderSummary([
       worker({
@@ -189,9 +265,9 @@ describe('WorkersSummary', () => {
       { ...worker({}), id: 'worker-2' },
     ]);
 
-    expect(
-      screen.getAllByText('gets only default-project runs')
-    ).toHaveLength(1);
+    expect(screen.getAllByText('gets only default-project runs')).toHaveLength(
+      1
+    );
   });
 
   // Workers run the tasks of every project, so a task names its project and

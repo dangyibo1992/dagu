@@ -140,7 +140,9 @@ test.describe('workspace layout', { tag: '@desktop' }, () => {
       (await box(page.getByTestId('ww-zone-main'))).height
     ).toBeGreaterThanOrEqual(280);
     expect((await box(canvasFrame(page))).height).toBeGreaterThanOrEqual(200);
-    // The timeline is above the two columns of the panel.
+    // A run link starts focused on that run. History is available on demand.
+    await expect(page.getByTestId('ww-run-timeline')).toBeHidden();
+    await dock.getByRole('button', { name: 'Show run chart' }).click();
     const timeline = await box(page.getByTestId('ww-run-timeline'));
     const nav = await box(page.getByTestId('ww-run-steps-nav'));
     expect(timeline.y + timeline.height).toBeLessThanOrEqual(nav.y + 0.5);
@@ -565,11 +567,83 @@ test.describe('workspace layout', { tag: '@desktop' }, () => {
   });
 });
 
-// A laptop opens the YAML and the Run panel until the user closes them.
+// A fresh definition opens with YAML. Activity stays out of the way until requested.
 test.describe('workspace defaults on a laptop', { tag: '@desktop' }, () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test('opens the YAML and the Run panel, and remembers a close', async ({
+  test('keeps three branches visible beside YAML at laptop width', async ({
+    page,
+    inlineDAG,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signIn(page);
+    const { fileName } = await inlineDAG(
+      `
+type: graph
+steps:
+  - {name: prepare, run: echo prepare}
+  - {name: first, depends: [prepare], run: echo first}
+  - {name: second, depends: [prepare], run: echo second}
+  - {name: third, depends: [prepare], run: echo third}
+  - {name: report, depends: [first, second, third], run: echo report}
+  - {name: finish, depends: [report], run: echo finish}
+`,
+      'e2e-branches'
+    );
+    await openWorkspace(page, dagPath(fileName));
+    await expect(page.getByTestId('ndv')).toHaveAttribute(
+      'data-state',
+      'docked'
+    );
+    await expect(async () => {
+      const frame = await box(canvasFrame(page));
+      for (const index of [1, 2, 3]) {
+        const branch = await box(
+          page.getByTestId('ve-canvas-node-steps[' + index + ']')
+        );
+        expect(branch.x).toBeGreaterThanOrEqual(frame.x);
+        expect(branch.x + branch.width).toBeLessThanOrEqual(
+          frame.x + frame.width
+        );
+      }
+    }).toPass({ timeout: 5000 });
+  });
+
+  test('switches the run layout without changing the selected execution', async ({
+    page,
+    ranDAG,
+  }) => {
+    await signIn(page);
+    await openWorkspace(page, dagPath(ranDAG.fileName, ranDAG.latest));
+    const dock = page.getByTestId('ww-dock');
+    const column = page.getByTestId('ww-right-column');
+    await expect(column).toHaveAttribute('data-tab', 'collapsed');
+    for (const preset of ['edit', 'monitor', 'debug']) {
+      await page.getByTestId('ww-presets').click();
+      await page.getByTestId('ww-preset-' + preset).click();
+      await expect(dock).toHaveAttribute(
+        'data-state',
+        preset === 'edit' ? 'collapsed' : 'open'
+      );
+      await expect(column).toHaveAttribute(
+        'data-tab',
+        preset === 'edit' ? 'yaml' : 'collapsed'
+      );
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('dock'))
+        .toBe(
+          preset === 'edit' ? null : preset === 'monitor' ? 'timeline' : 'log'
+        );
+      expect(new URL(page.url()).searchParams.get('run')).toBe(ranDAG.latest);
+    }
+    await page.getByTestId('ve-canvas').focus();
+    await page.keyboard.press('/');
+    await expect(page.getByPlaceholder('Step name or action')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByPlaceholder('Step name or action')).toBeHidden();
+  });
+
+  test('opens the YAML for a new definition and remembers panel choices', async ({
     page,
     fixtureDAG,
   }) => {
@@ -581,6 +655,11 @@ test.describe('workspace defaults on a laptop', { tag: '@desktop' }, () => {
     await expect(ndv).toHaveAttribute('data-state', 'docked', {
       timeout: 30_000,
     });
+    await expect(dock).toHaveAttribute('data-state', 'collapsed');
+    await dock
+      .getByRole('button', { name: 'Activity', exact: true })
+      .first()
+      .click();
     await expect(dock).toHaveAttribute('data-state', 'open');
 
     // The right column collapses to its rail.

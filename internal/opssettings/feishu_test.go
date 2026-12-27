@@ -43,6 +43,40 @@ func TestFeishuSettingsParse(t *testing.T) {
 	}, s)
 }
 
+func TestFeishuProjectRoutes(t *testing.T) {
+	v := feishuItem()
+	v.Fields[FeishuFieldAllowlist] = `[
+		{"dag":"payments","step":"pay","chatId":"oc_override"},
+		{"dag":"payments","step":"pay","project":"alpha","projectId":"p1","chatId":"oc_alpha"},
+		{"dag":"payments","step":"pay","project":"beta","projectId":"p2"}
+	]`
+	s, err := Feishu(v)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		project, id, chat string
+		allowed           bool
+	}{
+		{"", "", "oc_override", true}, {"alpha", "p1", "oc_alpha", true}, {"beta", "p2", "", true},
+		{"alpha", "p2", "", false}, {"alpha", "", "", false}, {"", "p1", "", false},
+	} {
+		chat, ok := s.ApprovalChat(tc.project, tc.id, "payments", "pay")
+		require.Equal(t, tc.allowed, ok)
+		require.Equal(t, tc.chat, chat)
+	}
+	for _, bad := range []string{
+		`[{"dag":"x","step":"y","project":"a"}]`,
+		`[{"dag":"x","step":"y","projectId":"p1"}]`,
+		`[{"dag":"x","step":"y","project":"default","projectId":"p1"}]`,
+		`[{"dag":"x","step":"y","chatId":"ou_person"}]`,
+		`[{"dag":"x","step":"y","chatId":"oc_"}]`,
+		`[{"dag":"x","step":"y","chatId":"oc_a"},{"dag":"x","step":"y","chatId":"oc_b"}]`,
+	} {
+		v.Fields[FeishuFieldAllowlist] = bad
+		_, err := Feishu(v)
+		require.Error(t, err, bad)
+	}
+}
+
 func TestFeishuDefaultDeny(t *testing.T) {
 	s, err := Feishu(feishuItem())
 	require.NoError(t, err)

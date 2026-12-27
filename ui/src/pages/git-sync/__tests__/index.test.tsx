@@ -198,6 +198,87 @@ beforeEach(() => {
 });
 
 describe('GitSyncPage', () => {
+  it.each([
+    ['Accept deletion', 'Delete local file'],
+    ['Publish mine', 'Restore and publish'],
+  ])(
+    'confirms the effect of %s for a remote deletion',
+    async (action, confirm) => {
+      const user = userEvent.setup();
+      const item = mocks.useQuery('/sync/status').data.items[0];
+      item.status = SyncStatus.conflict;
+      const query = mocks.useQuery.getMockImplementation()!;
+      mocks.useQuery.mockImplementation((path: string) =>
+        path === '/sync/items/{itemId}/diff'
+          ? {
+              data: {
+                ...item,
+                localContent: 'echo sample',
+                remoteDeleted: true,
+              },
+            }
+          : query(path)
+      );
+      renderPage(`?item=${encodeURIComponent(itemID)}`);
+      await user.click(screen.getByRole('button', { name: action }));
+      expect(screen.getByRole('button', { name: confirm })).toBeVisible();
+      expect(mocks.post).not.toHaveBeenCalled();
+    }
+  );
+
+  it('reveals conflicts inside folders and preserves the selection across filters', async () => {
+    const user = userEvent.setup();
+    mocks.useQuery('/sync/status').data.items[1].status = SyncStatus.conflict;
+    renderPage('');
+    await user.click(screen.getByRole('button', { name: 'Changes 2' }));
+    expect(screen.getByTitle(itemID)).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Conflicts 1', pressed: false })
+    );
+    expect(screen.getByTitle('calendars/jp.yaml')).toBeVisible();
+    expect(screen.queryByTitle(itemID)).toBeNull();
+    expect(screen.getByText('Selected outside this view: 1')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('button', { name: 'All 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(
+      screen.getByRole('button', { name: /^Publish 1 file to main/ })
+    ).toBeEnabled();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('reports conflicts returned by a successful pull', async () => {
+    const user = userEvent.setup();
+    mocks.post.mockResolvedValueOnce({ data: { conflicts: [itemID] } });
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Pull' }));
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      'Pull completed with conflicts: 1'
+    );
+    expect(mocks.mutateStatus).toHaveBeenCalled();
+  });
+
+  it('keeps credentials out of both the repository link and failed pull details', async () => {
+    const user = userEvent.setup();
+    const url = 'https://user:secret@example.com/dags.git?token=private';
+    mocks.useQuery('/sync/status').data.repository = url;
+    mocks.post.mockResolvedValueOnce({
+      data: { errors: [{ message: 'Failed: ' + url }] },
+    });
+    renderPage();
+    expect(
+      screen.getByRole('link', { name: 'example.com/dags' })
+    ).toHaveAttribute('href', 'https://example.com/dags');
+    await user.click(screen.getByRole('button', { name: 'Pull' }));
+    expect(JSON.stringify(mocks.showError.mock.calls)).toContain('REDACTED');
+    expect(JSON.stringify(mocks.showError.mock.calls)).not.toMatch(
+      /secret|private/
+    );
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
   it('opens the settings from the header', async () => {
     mocks.isAdmin = true;
     const user = userEvent.setup();

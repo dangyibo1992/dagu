@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Yota Hamada
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useContext } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { useContext, useState } from 'react';
+import { Check, Copy, Eye, EyeOff } from 'lucide-react';
 import { APIKeyAllowedSurfaces, components, UserRole } from '@/api/v1/schema';
 import {
   defaultWorkspaceAccess,
@@ -253,11 +253,11 @@ export function SurfaceFields({
       <Label>
         <I18nText text={'Accepted Surfaces'} />
       </Label>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-3 gap-1.5">
         {SURFACE_OPTIONS.map((option) => (
           <label
             key={option.value}
-            className="flex items-center gap-2 rounded-md border border-border p-2 text-sm"
+            className="flex min-w-0 cursor-pointer flex-wrap items-center gap-1.5 rounded-md border border-border p-2 text-xs has-[[data-state=checked]]:border-foreground/50 has-[[data-state=checked]]:bg-muted/50"
           >
             <Checkbox
               checked={value.includes(option.value)}
@@ -294,6 +294,7 @@ export function CreatedKeyDialog({
   const config = useConfig();
   const { ts } = useI18n();
   const appBarContext = useContext(AppBarContext);
+  const [revealed, setRevealed] = useState(false);
   const keyCopy = useCopyFeedback();
   const promptCopy = useCopyFeedback();
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
@@ -302,7 +303,12 @@ export function CreatedKeyDialog({
 
   return (
     <Dialog open onOpenChange={() => onDone()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl p-4 sm:max-w-md sm:p-6"
+        hideCloseButton
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>
             <I18nText text={'API Key Created'} />
@@ -317,7 +323,7 @@ export function CreatedKeyDialog({
               <I18nText text={warning} />
             </div>
           )}
-          <div className="p-3 bg-warning/10 border border-warning/20 rounded-md">
+          <div className="p-3 bg-muted/50 border border-border rounded-md">
             <p className="text-sm text-foreground">
               <I18nText
                 text={"Copy this key now. You won't be able to see it again!"}
@@ -325,13 +331,26 @@ export function CreatedKeyDialog({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <code className="flex-1 p-2 text-sm bg-muted rounded-md break-all font-mono">
-              {secret}
+            <code className="min-w-0 flex-1 p-2 text-xs bg-muted rounded-md break-all font-mono">
+              {revealed ? secret : '••••••••••••••••'}
             </code>
             <Button
               variant="outline"
               size="icon"
-              aria-label={ts('Copy')}
+              data-testid="key-reveal"
+              aria-label={ts(revealed ? 'Hide API key' : 'Show API key')}
+              onClick={() => setRevealed(!revealed)}
+            >
+              {revealed ? (
+                <EyeOff className="size-4" />
+              ) : (
+                <Eye className="size-4" />
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={ts(keyCopy.copied ? 'Copied' : 'Copy')}
               onClick={() => void keyCopy.copy(secret)}
             >
               {keyCopy.copied ? (
@@ -342,30 +361,37 @@ export function CreatedKeyDialog({
             </Button>
           </div>
           {canSetUpMCP && (
-            <Button
-              variant="outline"
-              className="w-full"
-              aria-live="polite"
-              onClick={() =>
-                void promptCopy.copy(
-                  buildMCPSetupPrompt(
-                    buildMCPServerURL(config.basePath),
-                    secret
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">
+                {ts(
+                  'The MCP setup prompt contains this key. Share it only with a trusted client.'
+                )}
+              </p>
+              <Button
+                variant="outline"
+                className="w-full h-auto whitespace-normal"
+                aria-live="polite"
+                onClick={() =>
+                  void promptCopy.copy(
+                    buildMCPSetupPrompt(
+                      buildMCPServerURL(config.basePath),
+                      secret
+                    )
                   )
-                )
-              }
-            >
-              {promptCopy.copied ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
-              {promptCopy.copied ? (
-                <I18nText text={'Copied'} />
-              ) : (
-                <I18nText text={'Copy MCP setup prompt'} />
-              )}
-            </Button>
+                }
+              >
+                {promptCopy.copied ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                {promptCopy.copied ? (
+                  <I18nText text={'Copied'} />
+                ) : (
+                  <I18nText text={'Copy MCP setup prompt'} />
+                )}
+              </Button>
+            </div>
           )}
         </div>
         <DialogFooter>

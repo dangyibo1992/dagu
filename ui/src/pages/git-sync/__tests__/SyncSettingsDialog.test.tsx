@@ -92,6 +92,54 @@ beforeEach(() => {
 });
 
 describe('SyncSettingsDialog', () => {
+  it('keeps the target folder visible during setup and saves it with the branch', async () => {
+    const user = userEvent.setup();
+    renderDialog(UNSET);
+    const folder = screen.getByLabelText('Folder in the repository');
+    expect(folder).toHaveAccessibleDescription(
+      'Empty syncs the whole repository.'
+    );
+    await user.type(folder, 'ops');
+    await user.type(
+      screen.getByLabelText('Repository URL'),
+      STORED.repository!
+    );
+    await user.type(screen.getByLabelText('Token'), 'test-value');
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(sentBody()).toMatchObject({ branch: 'main', path: 'ops' });
+  });
+
+  it('distinguishes saved credentials from replacements when the destination changes', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const repository = screen.getByLabelText('Repository URL');
+    await user.clear(repository);
+    await user.type(repository, 'https://git.example.com/ops');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Verify the destination'
+    );
+    const token = screen.getByLabelText('Token');
+    await user.type(token, 'new-value');
+    expect(token).toHaveAccessibleDescription(
+      'Saving will replace the stored value.'
+    );
+    expect(screen.queryByRole('note')).toBeNull();
+    await user.clear(token);
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Verify the destination'
+    );
+    const test = screen.getByRole('button', { name: 'Test connection' });
+    expect(test).toHaveAccessibleDescription(
+      'Only the saved configuration is tested.'
+    );
+    client.POST.mockResolvedValueOnce({ data: { success: true } });
+    await user.click(test);
+    expect(client.POST).toHaveBeenCalledWith('/sync/test-connection', {
+      params: { query: { remoteNode: 'local' } },
+    });
+    expect(client.PUT).not.toHaveBeenCalled();
+  });
+
   it('keeps a stored token unless a new one is entered', async () => {
     const user = userEvent.setup();
     const { onSaved } = renderDialog();

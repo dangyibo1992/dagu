@@ -13,7 +13,13 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { ChevronDown, ChevronUp, Download, Search, X } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  CircleAlert,
+  Download,
+  TriangleAlert,
+} from 'lucide-react';
 import { components, NodeStatus, Stream } from '../../../../api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +28,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { downloadFile } from '@/lib/download';
+import { cn } from '@/lib/utils';
 import { useConfig } from '../../../../contexts/ConfigContext';
 import { useRemoteNode } from '../../../../contexts/RemoteNodeContext';
 import { useRequestProject } from '../../../../contexts/ProjectContext';
@@ -40,6 +47,8 @@ import LogPageSizeSelect from './LogPageSizeSelect';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nProps } from '@/i18n/I18nProps';
 import { useI18n } from '@/i18n/I18nProvider';
+import { LogSearch } from './LogSearch';
+import { indexStepLogSignals, type StepLogSignal } from './stepLogSignals';
 import { LogChunks } from './LogChunks';
 import {
   awayKeys,
@@ -181,12 +190,14 @@ function StepLogContent({
   const [pageInput, setPageInput] = useState<number | ''>(1);
   const [jumpToLine, setJumpToLine] = useState<number | ''>('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [signal, setSignal] = useState<StepLogSignal | null>(null);
   const [activeMatch, setActiveMatch] = useState(0);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const controlledFollowTail = followTail !== undefined;
   const showNavigation = !controlledFollowTail || navigationOpen;
   const isActive = isActiveNodeStatus(status ?? node?.status);
 
+  const resumeLabel = isActive ? ts('Back to live') : ts('Show latest lines');
   const [localLiveMode, setLocalLiveMode] = useState(isActive);
   const [localFollowing, setLocalFollowing] = useState(true);
   const following = followTail ?? localFollowing;
@@ -205,6 +216,7 @@ function StepLogContent({
   if (shownStream !== stream) {
     setShownStream(stream);
     setSearchTerm('');
+    setSignal(null);
     setActiveMatch(0);
     setJumpToLine('');
     setPausedData(null);
@@ -317,8 +329,12 @@ function StepLogContent({
   const loadedData = sseLogData || restData;
   const latestData = loadedData || (error ? undefined : cachedData);
   const logData = pausedData || latestData;
+  // Repeated output can fill the tail with identical lines.
   const hasNewOutput =
-    !!pausedData && latestData?.content !== pausedData.content;
+    !!pausedData &&
+    !!latestData &&
+    (latestData.content !== pausedData.content ||
+      (latestData.totalLines ?? 0) > (pausedData.totalLines ?? 0));
   // A pause freezes loaded content only: a pause while the cache stands in
   // freezes the new stream once it comes.
   const freezeWhenLoaded = useRef(false);
@@ -335,10 +351,11 @@ function StepLogContent({
   function resumeFollowing(): void {
     setPausedData(null);
     setSearchTerm('');
+    setSignal(null);
     setViewMode('tail');
     setCurrentPage(1);
     setLocalFollowing(true);
-    setLocalLiveMode(true);
+    setLocalLiveMode(isActive);
     onFollowTailChange?.(true);
   }
 
@@ -356,6 +373,7 @@ function StepLogContent({
     if (following && !wasFollowing.current) {
       setPausedData(null);
       setSearchTerm('');
+      setSignal(null);
       setViewMode('tail');
       setCurrentPage(1);
     }
@@ -442,6 +460,7 @@ function StepLogContent({
   }
 
   function handlePageChange(newPage: number): void {
+    setActiveMatch(0);
     pauseFollowing(false);
     setPausedData(null);
     setCurrentPage(newPage);
@@ -535,15 +554,43 @@ function StepLogContent({
       : rawLines;
   }, [content]);
 
+  const { signals, counts } = React.useMemo(
+    () => indexStepLogSignals(lines),
+    [lines]
+  );
   const trimmedSearch = searchTerm.trim();
+  const searching = !!trimmedSearch || signal !== null;
+
   const matchIndexes = React.useMemo(() => {
-    if (!trimmedSearch) return [];
+    if (!searching) return [];
     const term = trimmedSearch.toLowerCase();
-    return lines.reduce<number[]>((acc, line, index) => {
-      if (stripAnsi(line).toLowerCase().includes(term)) acc.push(index);
+    const indexes = lines.reduce<number[]>((acc, line, index) => {
+      if (signal && signals[index] !== signal) return acc;
+      if (!term || stripAnsi(line).toLowerCase().includes(term))
+        acc.push(index);
       return acc;
     }, []);
-  }, [lines, trimmedSearch]);
+    return newestFirst ? indexes.reverse() : indexes;
+  }, [lines, trimmedSearch, newestFirst, searching, signal, signals]);
+
+  // Match numbers follow the visible order, including after a page change.
+  // Center only the selected line. Scrolling manually must not snap back.
+  const position = Math.min(activeMatch, matchIndexes.length - 1);
+  const selectedIndex = matchIndexes[position];
+  const centerMatch = useCallback(() => {
+    if (selectedIndex === undefined) return;
+    const element = logContainerRef.current?.querySelector(
+      `[data-log-index="${selectedIndex}"]`
+    );
+    element?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [selectedIndex]);
+  useEffect(centerMatch, [
+    centerMatch,
+    signal,
+    trimmedSearch,
+    newestFirst,
+    currentPage,
+  ]);
 
   if (isLoading && !cachedData && isInitialLoad.current) {
     return <LoadingIndicator />;
@@ -553,11 +600,32 @@ function StepLogContent({
   const isNotFoundError = error?.message?.includes('not found');
   if (error && !logData && !isNotFoundError) {
     return (
-      <div className="w-full h-full flex items-center justify-center">
-        <div className="text-error">
-          <I18nText text={'Error loading log data:'} />{' '}
-          {error.message || <I18nText text={'Unknown error'} />}
+      <div
+        role="alert"
+        className="flex max-h-full items-start gap-2 overflow-auto rounded-md border bg-card p-3 text-xs"
+      >
+        <CircleAlert
+          className="size-4 shrink-0 text-error"
+          aria-hidden="true"
+        />
+        <div className="min-w-0">
+          <p className="font-medium">
+            <I18nText text={'Error loading log data:'} />
+          </p>
+          <p className="mt-1 break-words font-mono text-muted-foreground">
+            {error.message || <I18nText text={'Unknown error'} />}
+          </p>
         </div>
+        <I18nProps>
+          <RefreshButton
+            description="Reload logs"
+            className="ml-auto size-7"
+            onRefresh={async () => {
+              await mutate();
+            }}
+            isLoading={isLoading}
+          />
+        </I18nProps>
       </div>
     );
   }
@@ -570,29 +638,15 @@ function StepLogContent({
 
   const totalPages = calculateTotalPages(effectiveTotalLines, pageSize);
 
-  function scrollToMatch(matchPosition: number): void {
-    const lineIndex = matchIndexes[matchPosition];
-    if (lineIndex === undefined) return;
-    const element = logContainerRef.current?.querySelector(
-      `[data-log-index="${lineIndex}"]`
-    ) as HTMLElement | null;
-    if (!element) return;
-    element.scrollIntoView({
-      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        ? 'instant'
-        : 'smooth',
-      block: 'center',
-    });
-    element.classList.add('bg-primary/20');
-    setTimeout(() => element.classList.remove('bg-primary/20'), 1200);
-  }
-
   function goToMatch(direction: 1 | -1): void {
     if (matchIndexes.length === 0) return;
+    if (matchIndexes.length === 1) {
+      centerMatch();
+      return;
+    }
     const next =
-      (activeMatch + direction + matchIndexes.length) % matchIndexes.length;
+      (position + direction + matchIndexes.length) % matchIndexes.length;
     setActiveMatch(next);
-    scrollToMatch(next);
   }
 
   function handlePageJump(): void {
@@ -614,17 +668,17 @@ function StepLogContent({
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
       {/* One compact row; it wraps only when the width runs out. */}
       <div
         data-testid="step-log-toolbar"
-        className="@container/logbar mb-1 flex shrink-0 flex-col gap-1 rounded bg-muted px-2 py-1"
+        className="@container/logbar flex shrink-0 flex-col gap-1 border-b bg-muted/40 px-1.5 py-1"
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {onStreamChange && (
             <ToggleGroup
               aria-label={ts('Stream')}
-              className="max-w-full shrink-0 overflow-x-auto p-0.5"
+              className="max-w-full shrink-0 overflow-x-auto rounded-md border bg-card p-0.5"
             >
               {[Stream.stdout, Stream.stderr].map((option) => (
                 <ToggleButton
@@ -632,14 +686,18 @@ function StepLogContent({
                   value={option}
                   groupValue={stream}
                   onClick={() => onStreamChange(option)}
-                  className="h-6 px-2 font-mono"
+                  className="h-6 rounded px-2 font-mono focus-visible:outline-offset-[-2px] aria-pressed:bg-foreground aria-pressed:text-background dark:aria-pressed:bg-foreground"
                 >
                   {option}
                 </ToggleButton>
               ))}
             </ToggleGroup>
           )}
-          <LogOrderToggle newestFirst={newestFirst} onToggle={toggleOrder} />
+          <LogOrderToggle
+            newestFirst={newestFirst}
+            onToggle={toggleOrder}
+            withStreams={!!onStreamChange}
+          />
           {showNavigation && pageView && (
             <LogViewModeSwitch
               value={viewMode}
@@ -678,10 +736,10 @@ function StepLogContent({
             />
           )}
 
-          {/* A phone keeps the row for the search: the count and the jump
-              to a line give way. */}
+          {/* Keep the full count in roomy toolbars. A narrow panel gives
+              search and line navigation their own row. */}
           {showNavigation && (
-            <span className="whitespace-nowrap text-xs text-muted-foreground @max-[25rem]/logbar:hidden">
+            <span className="whitespace-nowrap px-1 text-xs tabular-nums text-muted-foreground @max-[66rem]/logbar:hidden">
               <I18nText
                 text="Showing {visible} of {total} lines"
                 values={{ visible: lines.length, total: effectiveTotalLines }}
@@ -691,88 +749,79 @@ function StepLogContent({
             </span>
           )}
 
-          {/* Search within loaded lines */}
-          <div className="flex min-w-40 max-w-80 flex-1 basis-40 items-center gap-1">
-            <Search
-              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <I18nProps>
-              <Input
-                type="text"
-                placeholder="Search in loaded lines..."
-                value={searchTerm}
-                onFocus={() => pauseFollowing()}
-                onChange={(e) => {
-                  pauseFollowing();
-                  setSearchTerm(e.target.value);
-                  setActiveMatch(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    goToMatch(e.shiftKey ? -1 : 1);
-                  } else if (e.key === 'Escape') {
-                    setSearchTerm('');
-                    setActiveMatch(0);
-                  }
-                }}
-                className="h-7 min-w-0 flex-1 text-xs"
-              />
-            </I18nProps>
-            {trimmedSearch && (
-              <>
-                <span className="whitespace-nowrap text-xs text-muted-foreground">
-                  {matchIndexes.length === 0 ? (
-                    <I18nText text={'No matches'} />
-                  ) : (
-                    `${Math.min(activeMatch + 1, matchIndexes.length)}/${matchIndexes.length}`
-                  )}
-                </span>
-                <I18nProps>
-                  <Button
-                    size="icon-sm"
-                    variant="outline"
-                    onClick={() => goToMatch(-1)}
-                    disabled={matchIndexes.length === 0}
-                    title="Previous match (Shift+Enter)"
-                  >
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  </Button>
-                </I18nProps>
-                <I18nProps>
-                  <Button
-                    size="icon-sm"
-                    variant="outline"
-                    onClick={() => goToMatch(1)}
-                    disabled={matchIndexes.length === 0}
-                    title="Next match (Enter)"
-                  >
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </Button>
-                </I18nProps>
-                <I18nProps>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setSearchTerm('');
-                      setActiveMatch(0);
-                    }}
-                    title="Clear search (Esc)"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </I18nProps>
-              </>
+          {/* Navigate in place. Keep all surrounding lines visible for context. */}
+          {(pausedData || loadedData) &&
+            (counts.error + counts.warning > 0 || signal) && (
+              <div
+                className="flex items-center gap-1"
+                data-testid="step-log-signals"
+              >
+                {(['error', 'warning'] as const).map((kind) => {
+                  const count = counts[kind];
+                  if (!count && signal !== kind) return null;
+                  const errorLine = kind === 'error';
+                  const Icon = errorLine ? CircleAlert : TriangleAlert;
+                  const values = { count, loaded: lines.length };
+                  const label = errorLine
+                    ? ts(
+                        'Error markers in loaded lines ({count}/{loaded})',
+                        values
+                      )
+                    : ts(
+                        'Warning markers in loaded lines ({count}/{loaded})',
+                        values
+                      );
+                  return (
+                    <Button
+                      key={kind}
+                      type="button"
+                      data-testid={'step-log-' + kind}
+                      aria-label={label}
+                      title={label}
+                      aria-pressed={signal === kind}
+                      size="xs"
+                      variant="outline"
+                      className="gap-1 px-1.5 tabular-nums aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background [&_svg]:size-3.5"
+                      onClick={() => {
+                        pauseFollowing();
+                        setSignal(signal === kind ? null : kind);
+                        setActiveMatch(0);
+                      }}
+                    >
+                      <Icon aria-hidden="true" />
+                      <span className="@max-[72rem]/logbar:hidden">
+                        {errorLine ? ts('Errors') : ts('Warnings')}
+                      </span>
+                      {count}
+                    </Button>
+                  );
+                })}
+              </div>
             )}
-          </div>
+          <LogSearch
+            value={searchTerm}
+            active={searching}
+            count={matchIndexes.length}
+            position={position}
+            onChange={(value) => {
+              pauseFollowing();
+              setSearchTerm(value);
+              setActiveMatch(0);
+            }}
+            onClear={() => {
+              setSignal(null);
+              setSearchTerm('');
+              setActiveMatch(0);
+            }}
+            onNavigate={goToMatch}
+            onFocus={() => pauseFollowing()}
+          />
 
           {/* Jump to line controls. A jump opens a page: a tail-only log
               has none. */}
           {showNavigation && pageView && (
-            <div className="flex items-center gap-1 @max-[25rem]/logbar:hidden">
-              <span className="hidden whitespace-nowrap text-xs text-muted-foreground xl:inline">
+            <div className="flex items-center gap-1 @max-[54rem]/logbar:order-last @max-[25rem]/logbar:hidden">
+              <span className="hidden whitespace-nowrap text-xs text-muted-foreground @min-[76rem]/logbar:inline">
                 <I18nText text={'Jump to line:'} />
               </span>
               <Input
@@ -799,7 +848,8 @@ function StepLogContent({
                     }
                   }
                 }}
-                className="h-7 w-20 text-xs"
+                placeholder="#"
+                className="h-7 w-20 px-2 text-xs tabular-nums"
                 disabled={isNavigating}
               />
               <Button
@@ -818,14 +868,15 @@ function StepLogContent({
           )}
 
           {/* Display and download controls */}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
             {/* Wrap toggle */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">
+            <div className="flex items-center gap-1.5 px-1">
+              <span className="text-xs text-muted-foreground @max-[32rem]/logbar:sr-only">
                 <I18nText text={'Wrap'} />
               </span>
               <Switch
                 aria-label={ts('Wrap')}
+                title={ts('Wrap')}
                 checked={preferences.logWrap}
                 onCheckedChange={(checked) =>
                   updatePreference('logWrap', checked)
@@ -842,7 +893,7 @@ function StepLogContent({
                   }
                 }}
                 isLoading={isNavigating || isLoading}
-                className="size-7"
+                className="size-7 border-transparent bg-transparent text-muted-foreground shadow-none hover:text-foreground"
                 description="Reload logs"
               />
             </I18nProps>
@@ -851,7 +902,7 @@ function StepLogContent({
             <I18nProps>
               <Button
                 size="icon-sm"
-                variant="outline"
+                variant="ghost"
                 onClick={handleDownload}
                 disabled={isNavigating}
                 title="Download full log"
@@ -874,19 +925,41 @@ function StepLogContent({
             ) : null}
             {!controlledFollowTail && isActive ? (
               <Button
-                size="sm"
+                size="xs"
                 variant={localLiveMode ? 'primary' : 'default'}
+                aria-pressed={localLiveMode}
                 onClick={() => setLocalLiveMode(!localLiveMode)}
               >
                 <span
-                  className={`inline-block w-2 h-2 rounded-full ${localLiveMode ? 'bg-white animate-pulse' : 'bg-muted-foreground'}`}
+                  aria-hidden="true"
+                  className={cn(
+                    'size-1.5 rounded-full bg-current',
+                    localLiveMode && 'motion-safe:animate-pulse'
+                  )}
                 />
                 <I18nText text={'LIVE'} />
               </Button>
             ) : null}
             {!controlledFollowTail && !following && (
-              <Button size="sm" onClick={resumeFollowing}>
-                <I18nText text="Back to live" />
+              <Button
+                size="xs"
+                onClick={resumeFollowing}
+                variant={hasNewOutput ? 'primary' : 'outline'}
+                title={resumeLabel}
+                aria-label={resumeLabel}
+              >
+                <ArrowDownToLine
+                  aria-hidden="true"
+                  className={newestFirst ? 'rotate-180' : undefined}
+                />
+                <span className="@max-[58rem]/logbar:sr-only">
+                  {resumeLabel}
+                </span>
+                {hasNewOutput && (
+                  <span role="status" className="sr-only">
+                    {ts('New output available')}
+                  </span>
+                )}
               </Button>
             )}
           </div>
@@ -894,7 +967,7 @@ function StepLogContent({
 
         {/* Page navigation controls */}
         {showNavigation && viewMode === 'page' && effectiveTotalLines > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 border-t pt-1">
             <Button
               size="sm"
               onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
@@ -951,7 +1024,7 @@ function StepLogContent({
       </div>
 
       {(sseResult.error || error) && logData && (
-        <p role="status" className="mb-2 text-xs text-warning">
+        <p role="status" className="border-b px-2 py-1 text-xs text-warning">
           <I18nText text="Connection interrupted. Retrying..." />
         </p>
       )}
@@ -983,10 +1056,11 @@ function StepLogContent({
             pauseFollowing();
           }
         }}
-        className={`min-h-0 flex-1 overscroll-contain rounded-lg bg-muted pt-2 pr-4 pb-2 relative ${preferences.logWrap ? 'overflow-auto' : 'overflow-x-auto overflow-y-auto'}`}
+        aria-busy={isNavigating || isLoading}
+        className="relative min-h-0 flex-1 overflow-auto overscroll-contain bg-card py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {isNavigating && (
-          <div className="absolute inset-0 bg-black/20 flex items-center justify-center z-10 pointer-events-none">
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-background/60">
             <div className="bg-card rounded-lg p-2">
               <Spinner className="size-5 text-primary" />
             </div>
@@ -998,7 +1072,10 @@ function StepLogContent({
           </p>
         )}
         <pre
-          className={`font-mono text-sm text-foreground log-content ${preferences.logWrap ? '' : 'min-w-max'}`}
+          className={cn(
+            'log-content font-mono text-[13px] leading-5 text-foreground',
+            !preferences.logWrap && 'min-w-max'
+          )}
         >
           <LogChunks
             count={lines.length}
@@ -1008,17 +1085,33 @@ function StepLogContent({
               return (
                 <div
                   key={row}
-                  className="flex pr-2 py-0.5"
+                  className="group/line flex pr-2 hover:bg-muted/60 aria-current:bg-muted"
                   data-log-index={index}
+                  data-log-signal={signals[index]}
+                  aria-current={index === selectedIndex ? 'true' : undefined}
                 >
                   <span
-                    className="text-muted-foreground mr-4 select-none w-14 text-right flex-shrink-0 self-start sticky left-0 bg-muted pl-4 pr-2 z-10"
+                    className={cn(
+                      'sticky left-0 z-10 mr-3 min-w-12 shrink-0 select-none border-r bg-muted px-2 py-0.5 text-right text-xs leading-5 tabular-nums text-muted-foreground group-aria-current/line:bg-foreground group-aria-current/line:text-background',
+                      signals[index] && 'font-semibold text-foreground'
+                    )}
                     data-line-number={getLineNumber(index)}
                   >
+                    {signals[index] && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-current"
+                      />
+                    )}
                     {getLineNumber(index)}
                   </span>
                   <span
-                    className={`flex-grow select-text cursor-text ${preferences.logWrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}`}
+                    className={cn(
+                      'grow cursor-text select-text py-0.5',
+                      preferences.logWrap
+                        ? 'min-w-0 whitespace-pre-wrap break-all'
+                        : 'whitespace-pre'
+                    )}
                   >
                     {line ? (
                       <AnsiLine

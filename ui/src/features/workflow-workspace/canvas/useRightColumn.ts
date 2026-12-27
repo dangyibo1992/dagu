@@ -20,7 +20,7 @@ export type RightColumnTab = 'workflow' | 'yaml';
  * it was collapsed. Before any choice it reads the panels that the page had
  * before the column, and a laptop shows the YAML.
  */
-function storedTab(): RightColumnTab | null {
+function storedTab(preferCanvas: boolean): RightColumnTab | null {
   try {
     const stored = window.localStorage.getItem(RIGHT_COLUMN_KEY);
     if (stored === 'workflow' || stored === 'yaml') return stored;
@@ -34,18 +34,17 @@ function storedTab(): RightColumnTab | null {
     // Storage can be unavailable in privacy-restricted browser contexts.
     return null;
   }
-  return matchesQuery(LAPTOP_QUERY, false) ? 'yaml' : null;
+  return !preferCanvas && matchesQuery(LAPTOP_QUERY, false) ? 'yaml' : null;
 }
 
 /**
  * The tab of the right column of the workflow page and its setter; null
  * collapses the column. The choice is stored for every workflow.
  */
-export function useRightColumn(): [
-  RightColumnTab | null,
-  (tab: RightColumnTab | null) => void,
-] {
-  const [tab, setTabState] = useState(storedTab);
+export function useRightColumn(
+  preferCanvas = false
+): [RightColumnTab | null, (tab: RightColumnTab | null) => void] {
+  const [tab, setTabState] = useState(() => storedTab(preferCanvas));
   const setTab = useCallback((next: RightColumnTab | null) => {
     setTabState(next);
     writeLocalStorage(RIGHT_COLUMN_KEY, next ?? 'none');

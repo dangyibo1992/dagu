@@ -97,6 +97,23 @@ func TestToDAGRunSummaryIncludesScheduleTime(t *testing.T) {
 	assert.Equal(t, "alice", *summary.TriggerActor)
 }
 
+func TestToDAGRunDetailsVersion(t *testing.T) {
+	t.Parallel()
+	status := ir.DAGRunStatus{
+		Name: "display", DefinitionID: "source", DefinitionHash: "sha256:1234",
+		GitCommit: "0123456789abcdef0123456789abcdef01234567",
+	}
+	details := ToDAGRunDetails(status)
+	require.Equal(t, &status.DefinitionID, details.DefinitionId)
+	require.Equal(t, &status.DefinitionHash, details.DefinitionHash)
+	require.Equal(t, &status.GitCommit, details.GitCommit)
+
+	legacy := ToDAGRunDetails(ir.DAGRunStatus{SuspendFlagName: "original"})
+	require.Equal(t, "original", *legacy.DefinitionId)
+	require.Nil(t, legacy.DefinitionHash)
+	require.Nil(t, legacy.GitCommit)
+}
+
 func TestToDAGRunDetailsIncludesScheduleTime(t *testing.T) {
 	t.Parallel()
 	status := ir.DAGRunStatus{

@@ -92,7 +92,12 @@ const DIFF_STYLES: ReactDiffViewerStylesOverride = {
     fontSize: '12px',
     lineHeight: '20px',
   },
-  gutter: { minWidth: '40px', padding: '0 8px', fontSize: '11px' },
+  gutter: {
+    minWidth: '32px',
+    padding: '0 6px',
+    fontSize: '11px',
+    fontVariantNumeric: 'tabular-nums',
+  },
   marker: { width: '20px', paddingLeft: '6px' },
   line: { padding: 0 },
   titleBlock: { padding: '6px 12px' },
@@ -103,10 +108,6 @@ const DIFF_STYLES: ReactDiffViewerStylesOverride = {
     '& a:hover': { textDecoration: 'underline' },
   },
 };
-
-function formatBytes(size: number | undefined, ts: (s: string) => string) {
-  return size === undefined ? '—' : `${size.toLocaleString()} ${ts('bytes')}`;
-}
 
 /**
  * The content of a sync item in the repository beside its content on this
@@ -122,7 +123,9 @@ export function SyncDiff({
   diff: SyncItemDiffResponse;
   view: DiffView;
 }) {
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
+  const formatBytes = (size?: number) =>
+    size === undefined ? '—' : `${size.toLocaleString(locale)} ${ts('bytes')}`;
   const [source, setSource] = useState(false);
   const isDarkMode = useResolvedTheme() === 'dark';
   const commit = diff.remoteCommit?.slice(0, SHORT_COMMIT);
@@ -137,7 +140,7 @@ export function SyncDiff({
   const notes = (
     <>
       {diff.lastChange && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/30 px-4 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-card px-3 py-2 text-xs sm:px-4">
           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
             <GitCommitHorizontal aria-hidden className="size-4" />
             {ts('Last change')}
@@ -152,9 +155,12 @@ export function SyncDiff({
             className="tabular-nums text-muted-foreground"
             dateTime={diff.lastChange.committedAt}
           >
-            {new Date(diff.lastChange.committedAt).toLocaleString()}
+            {new Date(diff.lastChange.committedAt).toLocaleString(locale)}
           </time>
-          <span className="w-full truncate" title={diff.lastChange.subject}>
+          <span
+            className="min-w-0 basis-full truncate text-muted-foreground"
+            title={diff.lastChange.subject}
+          >
             {diff.lastChange.subject}
           </span>
         </div>
@@ -181,11 +187,15 @@ export function SyncDiff({
           <p className="mb-3 text-muted-foreground">
             {ts('Binary file. Content comparison is not available.')}
           </p>
-          <dl className="grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1">
+          <dl className="grid w-fit max-w-full grid-cols-[auto_auto] gap-x-4 gap-y-2 rounded-md border bg-muted/30 p-3 [overflow-wrap:anywhere]">
             <dt className="text-muted-foreground">{repositoryTitle}</dt>
-            <dd className="font-mono">{formatBytes(diff.remoteSize, ts)}</dd>
+            <dd className="text-right font-mono">
+              {formatBytes(diff.remoteSize)}
+            </dd>
             <dt className="text-muted-foreground">{ts('This server')}</dt>
-            <dd className="font-mono">{formatBytes(diff.localSize, ts)}</dd>
+            <dd className="text-right font-mono">
+              {formatBytes(diff.localSize)}
+            </dd>
           </dl>
         </div>
       </div>
@@ -204,7 +214,7 @@ export function SyncDiff({
                 key={String(mode)}
                 type="button"
                 aria-pressed={source === mode}
-                className="rounded px-3 py-1 text-xs text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground"
+                className="rounded-md px-3 py-1 text-xs font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-foreground aria-pressed:text-background"
                 onClick={() => setSource(mode)}
               >
                 {ts(mode ? 'Source' : 'Preview')}
@@ -233,19 +243,39 @@ export function SyncDiff({
   const oldValue = diff.remoteDeleted ? '' : (diff.remoteContent ?? '');
   const newValue =
     diff.status === SyncStatus.missing ? '' : (diff.localContent ?? '');
+  if (
+    oldValue === newValue &&
+    !diff.remoteDeleted &&
+    (diff.status === SyncStatus.modified || diff.status === SyncStatus.conflict)
+  ) {
+    return (
+      <>
+        {notes}
+        <DiffNote>{ts('The file contents are identical.')}</DiffNote>
+      </>
+    );
+  }
   // A file on one side only shows as one column.
   const split = view === 'split' && oldValue !== '' && newValue !== '';
+  const remote = <DiffTitle side="remote">{repositoryTitle}</DiffTitle>;
+  const local = <DiffTitle side="local">{ts('This server')}</DiffTitle>;
   return (
     <div className="min-w-0">
       {notes}
+      {!split && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b bg-muted/40 px-3 py-2">
+          {!diff.remoteDeleted &&
+            diff.status !== SyncStatus.untracked &&
+            remote}
+          {diff.status !== SyncStatus.missing && local}
+        </div>
+      )}
       <ReactDiffViewer
         oldValue={oldValue}
         newValue={newValue}
         splitView={split}
-        leftTitle={split ? <DiffTitle>{repositoryTitle}</DiffTitle> : undefined}
-        rightTitle={
-          split ? <DiffTitle>{ts('This server')}</DiffTitle> : undefined
-        }
+        leftTitle={split ? remote : undefined}
+        rightTitle={split ? local : undefined}
         useDarkTheme={isDarkMode}
         compareMethod={DiffMethod.WORDS}
         showDiffOnly
@@ -308,8 +338,24 @@ function FileContent({
 }
 
 // The viewer sets a title in its code font; a title reads as a label.
-function DiffTitle({ children }: { children: ReactNode }) {
-  return <span className="font-sans text-xs font-medium">{children}</span>;
+function DiffTitle({
+  children,
+  side,
+}: {
+  children: ReactNode;
+  side: 'remote' | 'local';
+}) {
+  return (
+    <span className="inline-flex items-center gap-2 font-sans text-xs font-medium text-foreground">
+      <span
+        aria-hidden
+        className="inline-flex size-4 shrink-0 items-center justify-center rounded border bg-card font-mono"
+      >
+        {side === 'remote' ? '−' : '+'}
+      </span>
+      <span>{children}</span>
+    </span>
+  );
 }
 
 function DiffNote({ children }: { children: ReactNode }) {

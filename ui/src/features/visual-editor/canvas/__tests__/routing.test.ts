@@ -469,6 +469,32 @@ describe('edges without a corner', () => {
     expect(routedCurve(options, [])).toHaveLength(1);
   });
 
+  it('routes a long edge outside two adjacent cards even when its previous lane is blocked', () => {
+    const options = {
+      ...base,
+      sourceX: 95,
+      sourceY: 0,
+      targetX: 95,
+      targetY: 500,
+      waypoints: [
+        { x: 95, y: 170 },
+        { x: 95, y: 330 },
+      ],
+    };
+    const blockers = [
+      { x: 0, y: 200, width: 100, height: 100 },
+      { x: 102, y: 200, width: 100, height: 100 },
+    ];
+    const segments = routedCurve(options, blockers);
+    for (const box of blockers) {
+      expect(
+        sampleCurve(segments, 2).some((p) => insideBox(p, box, MARGIN))
+      ).toBe(false);
+    }
+    expect(bends(segments)).toBeGreaterThanOrEqual(R);
+    expect(routedCurve(options, [...blockers].reverse())).toEqual(segments);
+  });
+
   it('moves a straight run aside, with room for the curves', () => {
     const graph = FIXTURES['three ranks with a step between']!;
     const { positions, waypoints } = layoutRoutes(graph, 'TB');

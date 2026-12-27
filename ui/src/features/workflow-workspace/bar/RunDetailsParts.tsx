@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChevronDown, ChevronRight, FlaskConical } from 'lucide-react';
+import { ChevronDown, ChevronRight, FlaskConical, Logs } from 'lucide-react';
 import {
   useId,
   useMemo,
@@ -28,9 +28,11 @@ import dayjs from '@/lib/dayjs';
 import { formatStepSpan } from '@/lib/formatStepSpan';
 import { runDisplayStatus } from '@/lib/runDisplayStatus';
 import { shortRunId } from '@/lib/shortRunId';
+import { recoveryAdvice } from '@/features/dags/lib/runSafety';
+import { nodeStatusText } from '@/lib/status-utils';
 import { toneClasses } from '@/lib/statusPalette';
 import { cn, FOCUS_RING } from '@/lib/utils';
-import type { ApiDAGRunDetails } from '../contracts';
+import type { ApiDAGRunDetails, ApiNode } from '../contracts';
 import { TEST_RUN_TTL_MINUTES, testRunExpiry } from '../data/testRun';
 import { useIsServiceDag } from '../data/useServiceDag';
 import { InputsUsed, useInputsUsed } from '../step/InputsUsed';
@@ -51,7 +53,7 @@ export function DetailRow({
   return (
     <dl
       data-testid={testId}
-      className="m-0 grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 text-xs"
+      className="m-0 grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 text-xs [overflow-wrap:anywhere]"
     >
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="m-0 min-w-0 space-y-1">{children}</dd>
@@ -111,6 +113,7 @@ export function RunStatusSection({
   const { ts } = useI18n();
   const service = useIsServiceDag();
   const display = runDisplayStatus(details, { service });
+  const advice = recoveryAdvice(details);
   const colours = toneClasses(display.tone);
   return (
     <DetailRow label={ts('Status')} testId="ww-run-details-status">
@@ -134,6 +137,14 @@ export function RunStatusSection({
         </Button>
       </div>
       <RunStatusMessage status={details.status} />
+      {advice && (
+        <p
+          data-testid="ww-recovery-advice"
+          className="mt-1.5 rounded border bg-muted/40 px-2 py-1.5 text-xs text-muted-foreground"
+        >
+          {ts(advice)}
+        </p>
+      )}
       {details.error && (
         <p
           data-testid="ww-run-details-error"
@@ -173,6 +184,138 @@ export function RunProgressSection({
         <RunNodeProgress nodes={nodes} />
       </div>
     </DetailRow>
+  );
+}
+
+const STATUS_ORDER = [
+  NodeStatus.Failed,
+  NodeStatus.Rejected,
+  NodeStatus.Aborted,
+  NodeStatus.PartialSuccess,
+  NodeStatus.Retrying,
+  NodeStatus.Waiting,
+  NodeStatus.Running,
+  NodeStatus.Success,
+  NodeStatus.Skipped,
+  NodeStatus.NotStarted,
+];
+
+/** Group the recorded steps without inferring an overall run result. */
+export function RunVitals({
+  details,
+  onStep,
+}: {
+  details: ApiDAGRunDetails;
+  onStep: (name: string) => void;
+}) {
+  const { ts } = useI18n();
+  const [selected, setSelected] = useState<NodeStatus | null>(null);
+  const [limit, setLimit] = useState(4);
+  const groups = useMemo(() => {
+    const byStatus = new Map<NodeStatus, ApiNode[]>();
+    for (const node of details.nodes ?? []) {
+      const group = byStatus.get(node.status);
+      if (group) group.push(node);
+      else byStatus.set(node.status, [node]);
+    }
+    return [...byStatus].sort(
+      ([a], [b]) => STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b)
+    );
+  }, [details.nodes]);
+  if (!groups.length) return null;
+  const active = groups.find(([status]) => status === selected);
+  const total = details.nodes?.length ?? 0;
+  const count = active ? active[1].length : total;
+  const rows: ApiNode[] = [];
+  for (const [, nodes] of active ? [active] : groups) {
+    for (const node of nodes) {
+      if (rows.length >= limit) break;
+      rows.push(node);
+    }
+  }
+  const label = ts('Step statuses');
+  return (
+    <section
+      data-testid="ww-run-vitals"
+      aria-label={label}
+      className="min-w-0 space-y-2 rounded-lg border border-border bg-muted/20 p-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span className="font-medium">{label}</span>
+        <span className="text-muted-foreground tabular-nums">
+          {count} / {total}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {groups.map(([status, nodes]) => (
+          <button
+            key={status}
+            type="button"
+            data-testid={`ww-run-vitals-filter-${status}`}
+            aria-pressed={active?.[0] === status}
+            onClick={() => {
+              setSelected(status === selected ? null : status);
+              setLimit(4);
+            }}
+            className={cn(
+              'flex min-h-7 max-w-full items-center gap-1.5 rounded-md border bg-background px-2 text-left text-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background',
+              FOCUS_RING
+            )}
+          >
+            {ts(nodeStatusText(status))}{' '}
+            <span className="font-semibold tabular-nums">{nodes.length}</span>
+          </button>
+        ))}
+      </div>
+      <div className="max-h-48 divide-y divide-border overflow-y-auto">
+        {rows.map(({ step, status, startedAt, finishedAt }) => {
+          const duration =
+            status === NodeStatus.Skipped || status === NodeStatus.NotStarted
+              ? null
+              : formatStepSpan(startedAt, finishedAt, {
+                  belowSecond: ts('<1s'),
+                });
+          const action = ts('Open step log for {step}', { step: step.name });
+          const state = ts(nodeStatusText(status));
+          return (
+            <button
+              type="button"
+              key={step.name}
+              data-testid="ww-run-vitals-step"
+              title={action}
+              aria-label={[action, state, duration].filter(Boolean).join(', ')}
+              onClick={() => onStep(step.name)}
+              className="flex min-h-8 w-full items-center gap-2 rounded-sm px-1 py-1 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <span className="min-w-0 flex-1 truncate font-mono">
+                {step.name}
+              </span>
+              <span className="max-w-[42%] text-right text-muted-foreground [overflow-wrap:anywhere]">
+                {state}
+              </span>
+              {duration && <span className="tabular-nums">{duration}</span>}
+              <Logs
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+            </button>
+          );
+        })}
+        {count > limit && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="w-full"
+            onClick={() => setLimit(limit + 20)}
+          >
+            {ts('Show more steps ({count} remaining)', {
+              count: count - limit,
+            })}
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 

@@ -2,12 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  Ban,
   Check,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleMinus,
+  CircleStop,
+  CircleX,
+  Clock3,
   Copy,
   CopyPlus,
   PanelRightOpen,
   Play,
+  RotateCw,
   Trash2,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   useEffect,
@@ -19,6 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import { NodeStatus } from '@/api/v1/schema';
+import { Spinner } from '@/components/ui/spinner';
 import { Badge } from '@/components/ui/badge';
 import {
   NodeRunCounts,
@@ -32,9 +43,11 @@ import { ELAPSED_SLOT, useStepElapsed } from '@/hooks/useStepElapsed';
 import { formatStepSpan } from '@/lib/formatStepSpan';
 import { shortRunId } from '@/lib/shortRunId';
 import { nodeStatusText, statusLabelText } from '@/lib/status-utils';
+import { readableToneText, statusTone } from '@/lib/statusPalette';
 import { cn } from '@/lib/utils';
 import type { CanvasDirection, CanvasNode, StepKey } from '../../contracts';
 import { plainIssueMessage } from '../../inspector/issues';
+import { CanvasProgress } from './CanvasProgress';
 import { ConditionMarks } from './ConditionMarks';
 import { InputMark } from '../../references/InputMark';
 import { reusedDurationMs } from '../../run/inputProvenance';
@@ -68,30 +81,13 @@ export function handlePosition(
 export const HANDLE_CLASS =
   '!h-2 !w-2 !rounded-full !border !border-border !bg-muted-foreground';
 
-/**
- * Outline of a node card, in the node line token (3:1 on the canvas in both
- * themes). In the light theme it is slightly thicker; the dark theme keeps its
- * 1 px outline.
- */
-export const CARD_OUTLINE = 'border-[1.5px] border-node-line dark:border';
-
-/**
- * The light of the cursor of the YAML, and the same light while a host
- * spotlights the node (`data-spotlit` on its box, see VisualCanvas).
- */
-const HIGHLIGHT = 'ring-2 ring-primary/50 shadow-lg shadow-primary/30';
+/** One stable outline; the ring identifies focus without moving any handle. */
+export const CARD_OUTLINE =
+  'border-[1.5px] border-node-line shadow-xs dark:border';
+const HIGHLIGHT = 'ring-2 ring-ring/60 ring-offset-2 ring-offset-background';
 const SPOTLIT =
-  'group-data-[spotlit]/node:ring-2 group-data-[spotlit]/node:ring-primary/50 group-data-[spotlit]/node:shadow-lg group-data-[spotlit]/node:shadow-primary/30';
+  'group-data-[spotlit]/node:ring-2 group-data-[spotlit]/node:ring-ring/60 group-data-[spotlit]/node:ring-offset-2 group-data-[spotlit]/node:ring-offset-background';
 
-/**
- * State classes of a node card: the selection ring wins over the light of the
- * cursor of the YAML or of a host, and that wins over the run status: the
- * colour of the border and of its ring, and the tint of the card (see
- * statusCardClass). The card of a previous step
- * that the run reused (see `reusedOutline`) has no selection ring and no
- * border colour: its dashed outline is its only line, except while the cursor
- * of the YAML or a host lights it.
- */
 export function cardStateClass(
   node: Pick<CanvasNode, 'run' | 'reuseOutline'>,
   selected: boolean | undefined,
@@ -99,14 +95,16 @@ export function cardStateClass(
 ): string | undefined {
   if (node.reuseOutline && node.run) {
     // The dashed outline is the one line of a reused card at rest, on hover
-    // or selected (its dashes turn violet); only the light adds a ring.
+    // or selected (its dashes darken); only the light adds a ring.
     if (selected) return undefined;
     return highlighted ? HIGHLIGHT : SPOTLIT;
   }
   const status = node.run ? statusCardClass(node.run.status) : undefined;
-  // The rings of the selection and of the light come after the ring of the
-  // status, so that they win over it.
-  if (selected) return cn(status, 'ring-2 ring-primary');
+  if (selected)
+    return cn(
+      status,
+      'ring-2 ring-foreground ring-offset-2 ring-offset-background'
+    );
   return cn(status, highlighted ? HIGHLIGHT : SPOTLIT);
 }
 
@@ -131,7 +129,7 @@ export function reusedOutline(
  * The dashed outline of a reused card: an SVG rectangle with the dash
  * pattern of the edges and of the launchers that are not set up, in the
  * success colour when the source run gave the outputs of the step, in the
- * destructive colour when it did not, and in the primary colour while the card
+ * destructive colour when it did not, and in the foreground colour while the card
  * is selected. A state never changes its dashes, only their colour.
  */
 export function ReusedOutline({
@@ -139,7 +137,7 @@ export function ReusedOutline({
   selected = false,
 }: {
   tone: 'success' | 'failure';
-  /** The card is selected: its dashes are violet, whatever the tone. */
+  /** The card is selected: its dashes use the foreground, whatever the tone. */
   selected?: boolean;
 }): ReactElement {
   return (
@@ -159,7 +157,7 @@ export function ReusedOutline({
         style={{ width: 'calc(100% - 1.5px)', height: 'calc(100% - 1.5px)' }}
         className={
           selected
-            ? 'stroke-primary'
+            ? 'stroke-foreground'
             : tone === 'success'
               ? 'stroke-[var(--graph-success)]'
               : 'stroke-[var(--graph-error)]'
@@ -209,13 +207,14 @@ export function NodeIcon({
   return (
     <span
       className={cn(
-        // The glyph is a thin stroke on a tinted card: it takes the full
-        // foreground colour to stay legible in both themes.
-        'flex shrink-0 items-center justify-center rounded bg-muted text-foreground',
+        'flex shrink-0 items-center justify-center rounded-md border border-border bg-muted/70 text-foreground',
         small ? 'h-6 w-6' : 'h-8 w-8'
       )}
     >
-      <Icon className={small ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />
+      <Icon
+        className={small ? 'h-3.5 w-3.5' : 'size-[18px]'}
+        aria-hidden="true"
+      />
     </span>
   );
 }
@@ -288,8 +287,8 @@ export function IssueBadges({
 }
 
 /**
- * The text that a host put in `statusLabel` for the dot, such as the retry
- * preview does, or undefined for a raw API label such as 'succeeded': the dot
+ * The text that a host put in `statusLabel` for the status icon, such as the retry
+ * preview does, or undefined for a raw API label such as 'succeeded': the icon
  * then names the translated status.
  */
 function hostStatusLabel(run: NonNullable<CanvasNode['run']>) {
@@ -297,13 +296,20 @@ function hostStatusLabel(run: NonNullable<CanvasNode['run']>) {
   return label && statusLabelText(label) === label ? label : undefined;
 }
 
-/**
- * The status of the run of a node, for assistive technology: the border of
- * the card shows it. Its text is the translated status, or the text of the
- * host. A step that waits for an approval or an input also gets a Waiting
- * badge, and a skipped step says Skipped: its neutral border is the one of a
- * step that did not start.
- */
+const statusIcons: Record<NodeStatus, LucideIcon | typeof Spinner> = {
+  [NodeStatus.NotStarted]: Circle,
+  [NodeStatus.Running]: Spinner,
+  [NodeStatus.Failed]: CircleX,
+  [NodeStatus.Aborted]: CircleStop,
+  [NodeStatus.Success]: CircleCheck,
+  [NodeStatus.Skipped]: CircleMinus,
+  [NodeStatus.PartialSuccess]: CircleAlert,
+  [NodeStatus.Waiting]: Clock3,
+  [NodeStatus.Rejected]: Ban,
+  [NodeStatus.Retrying]: RotateCw,
+};
+
+/** Pair the semantic border with a glyph and a translated, accessible label. */
 export function RunStatus({
   run,
   reuseOutline,
@@ -325,6 +331,15 @@ export function RunStatus({
     : (hostStatusLabel(run) ??
       ts(reuseFailed ? 'Reused, failed' : nodeStatusText(run.status)));
   const waitingLabel = ts('Waiting');
+  const status = run.reused
+    ? NodeStatus.Success
+    : reuseFailed
+      ? NodeStatus.Failed
+      : run.status;
+  const Icon = statusIcons[status] ?? Circle;
+  const badge =
+    !noBadge &&
+    (isSkipped(run, reuseOutline) || run.status === NodeStatus.Waiting);
   return (
     <>
       <span
@@ -333,9 +348,19 @@ export function RunStatus({
         data-reused={
           run.reused ? 'success' : reuseFailed ? 'failed' : undefined
         }
-        className="sr-only"
+        title={text}
+        className={cn(
+          'inline-flex shrink-0 items-center',
+          readableToneText(statusTone(status))
+        )}
       >
-        {text}
+        {!badge && (
+          <Icon
+            aria-hidden="true"
+            className="size-4 motion-reduce:animate-none"
+          />
+        )}
+        <span className="sr-only">{text}</span>
       </span>
       {!noBadge && isSkipped(run, reuseOutline) && (
         <span
@@ -392,7 +417,7 @@ export function RunMeta({ run }: Pick<CanvasNode, 'run'>) {
     return null;
   }
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+    <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
       {run.retryCount > 0 && <RetryCount count={run.retryCount} />}
       {duration && (
         <span
@@ -504,6 +529,25 @@ export function ReusedMarker({
   );
 }
 
+/** Keep a command's preview intact. Unknown interpreters need no guessed label. */
+function stepTypeLabel(
+  node: CanvasNode,
+  ts: ReturnType<typeof useI18n>['ts']
+): string | undefined {
+  if (node.kind === 'call') return ts('Workflow');
+  if (node.kind !== 'run' || !node.subtitle || node.subtitle === 'YAML error')
+    return;
+  const command = node.subtitle.trim();
+  if (
+    /^(?:#!\s*(?:\S*\/)?(?:env\s+)?)?python(?:[23](?:\.\d+)?)?(?:\s|$)/i.test(
+      command
+    )
+  )
+    return 'Python';
+  if (command.startsWith('#!') && !/\b(?:ba|da|z|k)?sh\b/.test(command)) return;
+  return ts('Shell');
+}
+
 /**
  * Icon, label and subtitle of a node, with run state. The issue badges sit
  * on the top right corner of the card. A failed step shows the first line of
@@ -516,57 +560,75 @@ export function NodeHeader({
   node: CanvasNode;
   className?: string;
 }) {
+  const { ts } = useI18n();
   const failure = failureTitle(node.run)?.split('\n')[0];
+  const kind = stepTypeLabel(node, ts);
   return (
-    <div className={cn('flex min-w-0 items-center gap-2 px-2.5', className)}>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col justify-center gap-1 px-2.5',
+        className
+      )}
+    >
       <IssueBadges
         corner
         issues={node.issues}
         issueMessages={node.issueMessages}
       />
-      <NodeIcon node={node} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            className="min-w-0 flex-1 truncate text-sm font-medium"
-            title={node.label}
-          >
-            {node.label}
-          </span>
-          <RunStatus run={node.run} reuseOutline={node.reuseOutline} />
-        </div>
-        <div className="flex min-w-0 items-center gap-1.5">
-          {/* The chip of a reused step starts the row: before the subtitle,
-              which can shrink to nothing, it leaves no gap on its left. */}
-          <ReusedMarker node={node} chip />
-          {/* A failed step says why in place of its command, so the reason
-              reads without a hover. */}
-          {failure ? (
+      <div className="flex w-full min-w-0 items-center gap-2.5">
+        <NodeIcon node={node} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span
-              data-testid="ve-node-failure"
-              title={[node.subtitle, node.run?.error?.trim()]
-                .filter(Boolean)
-                .join('\n')}
-              className="min-w-0 flex-1 truncate text-xs text-destructive"
+              className="min-w-0 flex-1 truncate text-base font-semibold leading-[18px]"
+              title={node.label}
             >
-              {failure}
+              {node.label}
             </span>
-          ) : (
-            node.subtitle && (
+            <RunStatus run={node.run} reuseOutline={node.reuseOutline} />
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5 leading-4">
+            {/* The chip of a reused step starts the row: before the subtitle,
+              which can shrink to nothing, it leaves no gap on its left. */}
+            <ReusedMarker node={node} chip />
+            {/* A failed step says why in place of its command, so the reason
+              reads without a hover. */}
+            {failure ? (
               <span
-                className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-                title={node.subtitle}
+                data-testid="ve-node-failure"
+                title={[node.subtitle, node.run?.error?.trim()]
+                  .filter(Boolean)
+                  .join('\n')}
+                className="min-w-0 flex-1 truncate text-xs text-destructive"
               >
-                {node.subtitle}
+                {failure}
               </span>
-            )
-          )}
-          <ConditionMarks node={node} />
-          <NodeRunsMarker run={node.run} />
-          <RepeatMarker node={node} />
-          <RunMeta run={node.run} />
+            ) : (
+              node.subtitle && (
+                <span
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground"
+                  title={node.subtitle}
+                >
+                  {kind &&
+                    !node.run?.reused &&
+                    !node.run?.nodeRuns &&
+                    !node.repeat && (
+                      <span className="max-w-1/2 shrink-0 truncate font-medium">
+                        {kind}
+                      </span>
+                    )}
+                  <span className="truncate font-mono">{node.subtitle}</span>
+                </span>
+              )
+            )}
+            <ConditionMarks node={node} />
+            <NodeRunsMarker run={node.run} />
+            <RepeatMarker node={node} />
+            <RunMeta run={node.run} />
+          </div>
         </div>
       </div>
+      <CanvasProgress node={node} />
     </div>
   );
 }
@@ -605,7 +667,7 @@ function isSkipped(
 }
 
 /**
- * Icon of a node with its status dot at the top left, its repeat marker at
+ * Icon of a node with its status icon at the top left, its repeat marker at
  * the bottom right, its reuse marker at the bottom left and its issue counts on the top right corner: the body of a compact card, which has no text. The
  * name is the caption under the card.
  */
@@ -619,7 +681,11 @@ export function NodeCompactBody({
   return (
     <div className={cn('flex min-w-0 items-center justify-center', className)}>
       <NodeIcon node={node} />
-      <RunStatus run={node.run} reuseOutline={node.reuseOutline} noBadge />
+      {node.run && (
+        <span className="absolute left-0.5 top-0.5 flex rounded-full bg-card">
+          <RunStatus run={node.run} reuseOutline={node.reuseOutline} noBadge />
+        </span>
+      )}
       {node.repeat && (
         <span className="absolute bottom-0.5 right-0.5 flex">
           <RepeatMarker node={node} compact />
@@ -676,7 +742,7 @@ export function CompactFrame({
         title={label}
         // One line, centred under the card, and cut with an ellipsis. The
         // background keeps a link that passes behind it from crossing the text.
-        className="absolute truncate rounded-sm bg-background/80 px-1 text-center text-xs leading-5 text-foreground"
+        className="absolute truncate rounded-sm bg-background/80 px-1 text-center text-sm font-medium leading-5 text-foreground"
         style={{
           left: (box.width - COMPACT_CAPTION_WIDTH) / 2,
           top: top + COMPACT_NODE_SIZE,

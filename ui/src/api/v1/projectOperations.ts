@@ -190,6 +190,7 @@ const operations = [
   'PUT /dags/{fileName}/webhook/public/sender',
   'POST /dags/{fileName}/webhook/regenerate',
   'POST /dags/{fileName}/webhook/toggle',
+  'GET /event-logs',
   'GET /incident-policies',
   'GET /incident-policies/global',
   'PUT /incident-policies/global',

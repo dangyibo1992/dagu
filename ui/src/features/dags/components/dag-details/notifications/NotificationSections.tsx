@@ -785,6 +785,7 @@ function EventSummary({
 }
 
 type NotificationOverviewCardProps = {
+  coverage: { value: NotificationEventType; label: string; count: number }[];
   draft: DraftSettings;
   isDAGConfigured: boolean;
   hasDAGDestinations: boolean;
@@ -798,6 +799,7 @@ type NotificationOverviewCardProps = {
 };
 
 export function NotificationOverviewCard({
+  coverage,
   draft,
   isDAGConfigured,
   hasDAGDestinations,
@@ -809,6 +811,7 @@ export function NotificationOverviewCard({
   onEnabledChange,
   onEventsChange,
 }: NotificationOverviewCardProps) {
+  const { ts } = useI18n();
   // While projects are on, the project's rules stand in for workspace and
   // Global ones.
   const projectLabel = useProjectLabel();
@@ -820,7 +823,7 @@ export function NotificationOverviewCard({
           <CardTitle className="text-sm">
             <I18nText text={'Notification source'} />
           </CardTitle>
-          <Badge variant={isDAGConfigured ? 'success' : 'default'}>
+          <Badge variant={isDAGConfigured ? 'outline' : 'default'}>
             {isDAGConfigured ? (
               <I18nText text={'Workflow override'} />
             ) : (
@@ -828,7 +831,7 @@ export function NotificationOverviewCard({
             )}
           </Badge>
           {isDAGConfigured && (
-            <Badge variant={draft.enabled ? 'success' : 'default'}>
+            <Badge variant={draft.enabled ? 'outline' : 'default'}>
               {draft.enabled ? (
                 <I18nText text={'Override on'} />
               ) : (
@@ -854,7 +857,7 @@ export function NotificationOverviewCard({
           )}
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-2">
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -868,36 +871,92 @@ export function NotificationOverviewCard({
           </div>
         )}
 
-        {isDAGConfigured ? (
-          <div className="space-y-2">
-            <div className="text-sm font-medium text-foreground">
-              <I18nText text={'Send notifications when this workflow is'} />
+        {coverage.length > 0 && (
+          <section
+            data-testid="workflow-notification-coverage"
+            className="space-y-2"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+              <h4 className="text-xs font-medium">
+                <I18nText
+                  text={
+                    isDAGConfigured
+                      ? 'Send notifications when this workflow is'
+                      : 'Run events'
+                  }
+                />
+              </h4>
+              <span className="text-xs text-muted-foreground">
+                <I18nText text="Matching routes per event" />
+              </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {EVENT_OPTIONS.map((event) => {
-                const checked = draft.events.includes(event.value);
+            <div
+              data-testid="workflow-notification-events"
+              className="grid grid-cols-2 gap-1.5 @lg:grid-cols-3"
+            >
+              {coverage.map(({ value, label, count }) => {
+                const checked = draft.events.includes(value);
+                const Row = isDAGConfigured ? 'label' : 'div';
                 return (
-                  <label
-                    key={event.value}
-                    className="flex h-9 items-center gap-2 rounded-md border border-border px-3 text-sm"
+                  <Row
+                    key={value}
+                    data-event={value}
+                    className="flex min-h-8 min-w-0 items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs has-[[data-state=checked]]:bg-muted/60 has-[[role=checkbox]]:cursor-pointer has-[[role=checkbox]]:hover:border-foreground/40"
                   >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={(value) =>
-                        onEventsChange(
-                          value
-                            ? [...draft.events, event.value]
-                            : draft.events.filter(
-                                (item) => item !== event.value
-                              )
-                        )
+                    {isDAGConfigured && (
+                      <Checkbox
+                        className="shrink-0"
+                        aria-label={ts(label)}
+                        aria-description={
+                          ts('Matching routes per event') + ' · ' + count
+                        }
+                        checked={checked}
+                        onCheckedChange={(selected) =>
+                          onEventsChange(
+                            selected
+                              ? [...draft.events, value]
+                              : draft.events.filter((item) => item !== value)
+                          )
+                        }
+                      />
+                    )}
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <I18nText text={label} />
+                    </span>
+                    <span
+                      className={
+                        count
+                          ? 'rounded bg-foreground px-1.5 font-medium tabular-nums text-background'
+                          : 'px-1.5 tabular-nums text-muted-foreground'
                       }
-                    />
-                    {event.label}
-                  </label>
+                    >
+                      {count}
+                    </span>
+                  </Row>
                 );
               })}
             </div>
+            <p
+              role="status"
+              className="text-xs leading-5 text-muted-foreground"
+            >
+              {isDAGConfigured && !draft.events.length ? (
+                <I18nText text="Select at least one event to save." />
+              ) : isDAGConfigured && !draft.enabled ? (
+                <I18nText text="This override mutes notifications. Reset it to inherit rules." />
+              ) : !coverage.some(
+                  (event) =>
+                    event.value === NotificationEventType.dag_run_failed &&
+                    event.count
+                ) ? (
+                <I18nText text="No route matches failed runs." />
+              ) : null}
+            </p>
+          </section>
+        )}
+
+        {isDAGConfigured ? (
+          <div className="space-y-2">
             <div className="text-xs text-muted-foreground">
               <I18nText
                 text={
@@ -908,7 +967,7 @@ export function NotificationOverviewCard({
               />
             </div>
             {!hasDAGDestinations && (
-              <div className="rounded-md border border-warning/20 bg-warning/10 px-3 py-2 text-sm text-foreground">
+              <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground">
                 <I18nText
                   text={
                     'This workflow override has no destinations. Inherited rules are not used while the override exists.'
@@ -928,13 +987,13 @@ export function NotificationOverviewCard({
           </div>
         ) : (
           <div>
-            <div className="text-sm font-medium text-foreground">
+            <div className="text-xs font-medium text-foreground">
               <I18nText
                 text="This workflow inherits {source}."
                 values={{ source: inheritedSourceLabel }}
               />
             </div>
-            <div className="mt-1 text-sm text-muted-foreground">
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">
               <I18nText
                 text={
                   projectLabel
@@ -995,20 +1054,16 @@ export function InheritedNotificationRoutesCard({
   routes,
   manageRulesHref,
 }: InheritedNotificationRoutesCardProps) {
-  const enabledRoutes = routes.filter(
-    (route) => route.enabled && route.channelEnabled
-  );
-
   return (
     <Card>
-      <CardHeader className="grid-cols-[minmax(0,1fr)_auto]">
-        <div className="flex min-w-0 items-center gap-2">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           <CardTitle className="truncate text-sm">
             <I18nText text={'Effective Inherited Routes'} />
           </CardTitle>
-          <Badge variant={enabledRoutes.length > 0 ? 'success' : 'default'}>
-            {sourceLabel}
+          <Badge variant="default" className="max-w-full">
+            <span className="truncate">{sourceLabel}</span>
           </Badge>
         </div>
         <Button asChild variant="outline" size="sm">
@@ -1040,7 +1095,7 @@ export function InheritedNotificationRoutesCard({
                     <span className="truncate font-medium">
                       {route.channelName}
                     </span>
-                    <Badge variant={active ? 'success' : 'default'}>
+                    <Badge variant={active ? 'outline' : 'default'}>
                       {active ? (
                         <I18nText text={'Active'} />
                       ) : (
@@ -1081,6 +1136,7 @@ export function useCommandChannelLockReason(): string | undefined {
 
 type NotificationChannelsSectionProps = {
   channels: DraftChannel[];
+  emailConfigured: boolean;
   onSave: (channel: DraftChannel) => Promise<void>;
   onDelete: (channel: DraftChannel) => Promise<void>;
   onTest: (channelId: string) => Promise<TestResult | undefined>;
@@ -1107,12 +1163,74 @@ function channelDestination(channel: DraftChannel): string {
         return 'Webhook destination';
       }
     case NotificationProviderType.command:
-      return channel.command.command.split('\n', 1)[0] ?? '';
+      // The command can contain credentials, including on the first line.
+      return 'Command hidden';
   }
+}
+
+export function TestDeliveryDialog({
+  destinations,
+  disabled,
+  onClose,
+  onConfirm,
+}: {
+  destinations: DraftChannel[];
+  disabled: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { ts } = useI18n();
+  return (
+    <ConfirmDialog
+      title={ts('Confirm test delivery')}
+      buttonText={ts('Send test')}
+      visible
+      submitOnEnter={false}
+      initialFocus="cancel"
+      restoreFocus
+      dismissModal={onClose}
+      submitDisabled={disabled || !destinations.length}
+      onSubmit={onConfirm}
+    >
+      <div
+        data-testid="channel-test-preview"
+        className="max-h-[55vh] space-y-3 overflow-y-auto text-sm"
+      >
+        {destinations.map((channel, index) => (
+          <div key={index} className="space-y-2">
+            <div className="space-y-1 rounded-md border bg-muted/40 p-3 [overflow-wrap:anywhere]">
+              <p className="font-medium">{deliveryLabel(channel)}</p>
+              <p className="text-xs text-muted-foreground">
+                {ts(providerLabel(channel.type))} ·{' '}
+                {ts(channelDestination(channel))}
+              </p>
+            </div>
+            <p className="[overflow-wrap:anywhere]">
+              {isFeishu(channel)
+                ? ts('Send a read-only sample to {destination}?', {
+                    destination: feishuDestination(channel),
+                  })
+                : channel.type === NotificationProviderType.command
+                  ? ts('Testing runs the saved command on the selected server.')
+                  : ts(
+                      'This sends a real test message to the saved destination.'
+                    )}
+            </p>
+            {!channel.enabled && (
+              <p className="text-xs text-muted-foreground">
+                {ts('The channel will stay disabled after the test.')}
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </ConfirmDialog>
+  );
 }
 
 function ChannelListRow({
   channel,
+  emailMissing,
   lockedReason,
   onEdit,
   onDelete,
@@ -1120,6 +1238,7 @@ function ChannelListRow({
   onTest,
 }: {
   channel: DraftChannel;
+  emailMissing: boolean;
   // lockedReason explains why the channel cannot be toggled, tested, or edited.
   lockedReason?: string;
   onEdit: () => void;
@@ -1133,9 +1252,11 @@ function ChannelListRow({
   const [pending, setPending] = useState<'toggle' | 'test' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [delivered, setDelivered] = useState(false);
+  const [review, setReview] = useState<DraftChannel | null>(null);
   useEffect(() => {
     setDelivered(false);
     setError(null);
+    setReview(null);
   }, [channel]);
 
   const toggle = async (enabled: boolean) => {
@@ -1151,16 +1272,14 @@ function ChannelListRow({
       setPending(null);
     }
   };
+  const testBlocked =
+    pending !== null ||
+    lockedReason !== undefined ||
+    emailMissing ||
+    (isFeishu(channel) && !channel.enabled);
   const test = async () => {
-    if (
-      isFeishu(channel) &&
-      !window.confirm(
-        ts('Send a read-only sample to {destination}?', {
-          destination: feishuDestination(channel),
-        })
-      )
-    )
-      return;
+    if (testBlocked || review !== channel) return;
+    setReview(null);
     setPending('test');
     setError(null);
     setDelivered(false);
@@ -1172,7 +1291,7 @@ function ChannelListRow({
       setDelivered(true);
     } catch (error) {
       setError(
-        error instanceof Error
+        !isFeishu(channel) && error instanceof Error
           ? error.message
           : ts('Failed to send test notification')
       );
@@ -1184,18 +1303,24 @@ function ChannelListRow({
   return (
     <li
       aria-label={label}
-      className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between"
+      className="flex min-w-0 flex-col gap-2 p-3 @3xl:flex-row @3xl:items-center @3xl:justify-between"
     >
-      <div className="flex min-w-0 items-start gap-4">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
-          <Icon className="size-6" />
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-muted/50 text-foreground">
+          <Icon className="size-4" />
         </span>
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5 [overflow-wrap:anywhere]">
           <h3 className="break-words text-sm font-medium">{label}</h3>
-          <p className="break-words text-sm text-muted-foreground">
+          <p className="break-words text-xs text-muted-foreground">
             <I18nText text={providerLabel(channel.type)} /> ·{' '}
             <I18nText text={channelDestination(channel)} />
           </p>
+          {emailMissing && (
+            <p className="flex items-start gap-1 text-xs">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              {ts('Configure email delivery before testing an email channel.')}
+            </p>
+          )}
           {delivered && (
             <p
               role="status"
@@ -1217,7 +1342,7 @@ function ChannelListRow({
           )}
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-3 sm:gap-4">
+      <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
         <label className="flex min-h-9 items-center gap-3 text-sm text-muted-foreground">
           <I18nText text={channel.enabled ? 'Enabled' : 'Disabled'} />
           <Switch
@@ -1230,20 +1355,16 @@ function ChannelListRow({
         </label>
         <Button
           variant="outline"
-          className="px-5"
-          disabled={
-            pending !== null ||
-            lockedReason !== undefined ||
-            (isFeishu(channel) && !channel.enabled)
-          }
-          onClick={test}
+          size="sm"
+          disabled={testBlocked}
+          onClick={() => setReview(channel)}
         >
           {pending === 'test' && <Loader2 className="size-4 animate-spin" />}
           <I18nText text={pending === 'test' ? 'Sending...' : 'Test'} />
         </Button>
         <Button
           variant="outline"
-          className="px-5"
+          size="sm"
           disabled={pending !== null || lockedReason !== undefined}
           onClick={onEdit}
         >
@@ -1273,12 +1394,21 @@ function ChannelListRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {review === channel && (
+        <TestDeliveryDialog
+          destinations={[channel]}
+          disabled={testBlocked}
+          onClose={() => setReview(null)}
+          onConfirm={test}
+        />
+      )}
     </li>
   );
 }
 
 export function NotificationChannelsSection({
   channels,
+  emailConfigured,
   onSave,
   onDelete,
   onTest,
@@ -1286,6 +1416,7 @@ export function NotificationChannelsSection({
   const { ts } = useI18n();
   const fieldId = useId();
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
   const [editor, setEditor] = useState<DraftChannel | null>(null);
   const [deleting, setDeleting] = useState<DraftChannel | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1302,12 +1433,21 @@ export function NotificationChannelsSection({
     (editor.type === NotificationProviderType.command &&
       !editor.command.command.trim());
   const query = search.trim().toLocaleLowerCase();
-  const filteredChannels = channels.filter((channel) =>
+  const matches = channels.filter((channel) =>
     [
       deliveryLabel(channel),
       ts(providerLabel(channel.type)),
       ts(channelDestination(channel)),
     ].some((value) => value.toLocaleLowerCase().includes(query))
+  );
+  const enabled = matches.filter((channel) => channel.enabled).length;
+  const filters = [
+    ['all', ts('All'), matches.length],
+    ['enabled', ts('Enabled'), enabled],
+    ['disabled', ts('Disabled'), matches.length - enabled],
+  ] as const;
+  const filteredChannels = matches.filter(
+    (channel) => filter === 'all' || channel.enabled === (filter === 'enabled')
   );
   const edit = (channel: DraftChannel) => {
     setError(null);
@@ -1323,6 +1463,7 @@ export function NotificationChannelsSection({
       await onSave(editor);
       setEditor(null);
       setSearch('');
+      setFilter('all');
     } catch (error) {
       setError(
         error instanceof Error ? error.message : ts('Failed to save channel')
@@ -1350,7 +1491,10 @@ export function NotificationChannelsSection({
   };
 
   return (
-    <section className="space-y-4" aria-label={ts('Notification Channels')}>
+    <section
+      className="@container min-w-0 space-y-3"
+      aria-label={ts('Notification Channels')}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <div className="flex items-center gap-3">
@@ -1372,9 +1516,10 @@ export function NotificationChannelsSection({
             />
           </p>
         </div>
-        <div className="flex items-center gap-4 sm:flex-col sm:items-end">
+        <div className="flex flex-wrap items-center gap-3">
           <Button
-            variant="primary"
+            size="sm"
+            className="bg-foreground text-background hover:bg-foreground/90"
             onClick={() => edit(blankChannel(NotificationProviderType.slack))}
           >
             <Plus className="size-4" />
@@ -1382,23 +1527,41 @@ export function NotificationChannelsSection({
           </Button>
           <Link
             to="/notification-rules"
-            className="inline-flex items-center gap-2 text-sm text-primary hover:underline"
+            className="inline-flex items-center gap-2 text-xs text-foreground hover:underline"
           >
             <I18nText text={'View rules'} />
             <ArrowRight className="size-4" />
           </Link>
         </div>
       </div>
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          aria-label={ts('Search channels')}
-          placeholder={ts('Search channels')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="pl-10"
-        />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 basis-56 @3xl:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label={ts('Search channels')}
+            placeholder={ts('Search channels')}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="h-8 pl-9 text-xs"
+          />
+        </div>
+        <div className="flex flex-wrap gap-1 rounded-md bg-muted p-1">
+          {filters.map(([key, title, count]) => (
+            <Button
+              key={key}
+              data-testid={'channel-filter-' + key}
+              aria-pressed={filter === key}
+              size="xs"
+              variant="ghost"
+              className="gap-2 px-2 aria-pressed:bg-foreground aria-pressed:text-background"
+              onClick={() => setFilter(key)}
+            >
+              {title}
+              <span className="tabular-nums opacity-80">{count}</span>
+            </Button>
+          ))}
+        </div>
       </div>
       {filteredChannels.length ? (
         <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
@@ -1406,6 +1569,10 @@ export function NotificationChannelsSection({
             <ChannelListRow
               key={channel.id}
               channel={channel}
+              emailMissing={
+                channel.type === NotificationProviderType.email &&
+                !emailConfigured
+              }
               lockedReason={
                 channel.type === NotificationProviderType.command
                   ? commandLockReason
@@ -1442,6 +1609,19 @@ export function NotificationChannelsSection({
               }
             />
           </p>
+          {channels.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              onClick={() => {
+                setFilter('all');
+                setSearch('');
+              }}
+            >
+              {ts('Clear all filters')}
+            </Button>
+          )}
         </div>
       )}
       <Dialog
@@ -1826,7 +2006,9 @@ export function DAGSubscriptionsSection({
                                 !!item.id && usedChannelIds.has(item.id)
                               }
                             >
-                              {item.name || providerLabel(item.type)}
+                              {item.name || (
+                                <I18nText text={providerLabel(item.type)} />
+                              )}
                             </SelectItem>
                           ))}
                       </SelectContent>
@@ -1968,6 +2150,7 @@ export function DAGSubscriptionsSection({
 }
 
 type DAGLocalTargetsSectionProps = {
+  unsaved: boolean;
   draft: DraftSettings;
   testingTargetId: string | null;
   onAdd: () => void;
@@ -1980,6 +2163,7 @@ type DAGLocalTargetsSectionProps = {
 };
 
 export function DAGLocalTargetsSection({
+  unsaved,
   draft,
   testingTargetId,
   onAdd,
@@ -2052,7 +2236,7 @@ export function DAGLocalTargetsSection({
                     onClick={() =>
                       target.id && onTest(target.id, target.events)
                     }
-                    disabled={!target.id || testingTargetId !== null}
+                    disabled={unsaved || !target.id || testingTargetId !== null}
                   >
                     {testingTargetId === target.id ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

@@ -3900,7 +3900,7 @@ export interface paths {
         };
         /**
          * List centralized event log entries
-         * @description Returns centralized event log entries matching the filter criteria. Manager or admin only.
+         * @description Returns event log entries from the selected project. Requires manager or admin access to both server and project.
          */
         get: operations["listEventLogs"];
         put?: never;
@@ -9385,6 +9385,23 @@ export interface components {
         };
         /** @description Detailed status of a DAG-run including sub DAG-run nodes */
         DAGRunDetails: components["schemas"]["DAGRunSummary"] & {
+            /** @description True when the assigned worker reports step phases. Older workers do not advertise support. */
+            stepProgressSupported?: boolean;
+            /** @description Stable DAG definition identifier captured for this run, which can differ from its display name. */
+            definitionId?: string;
+            /** @description Immutable ID of the project serving this run when projects are enabled. */
+            approvalProjectId?: string;
+            /** @description SHA-256 of the distributed workspace bundle bound to the waiting attempt. */
+            waitingBundleDigest?: string;
+            /**
+             * @description Whether the reviewed files are required and verified. Missing includes damaged or absent snapshots. Unavailable means verification could not be completed.
+             * @enum {string}
+             */
+            waitingBundleState?: DAGRunDetailsWaitingBundleState;
+            /** @description SHA-256 of the captured workflow YAML bytes, prefixed with sha256:. Excludes external files, base configuration and runtime inputs. */
+            definitionHash?: string;
+            /** @description Full Git commit ID for a verified match of the workflow YAML in this project's Git sync history. Omitted if no match is established. */
+            gitCommit?: string;
             /** @description Name of the root DAG-run */
             rootDAGRunName: string;
             rootDAGRunId: components["schemas"]["DAGRunId"] & unknown;
@@ -9624,6 +9641,8 @@ export interface components {
             /** @description List of repeated sub DAG-runs when using repeatPolicy */
             subRunsRepeated?: components["schemas"]["SubDAGRun"][];
             nodeRuns?: components["schemas"]["NodeRunCounts"];
+            /** @description True for a step configured to record phases, even before its first event. */
+            progressEnabled?: boolean;
             /** @description Opaque revision of the step's saved phase history. When it changes, read the step log with progress=true to refresh the open step panel. */
             progressRevision?: string;
             /** @description Error message if the step failed */
@@ -10489,6 +10508,8 @@ export interface components {
         StepPhaseStatus: StepPhaseStatus;
         /** @description One phase within a step execution. Timestamps are recorded by the runner. */
         StepPhase: {
+            /** @description Masked program-supplied phase ID for parallel reports. Use sequence for row identity. */
+            id?: string;
             sequence: number;
             name: string;
             status: components["schemas"]["StepPhaseStatus"];
@@ -10508,6 +10529,13 @@ export interface components {
             /** @description First execution still available for review when earlier executions have expired. Defaults to 1. */
             earliestAttempt?: number;
             latestAttempt: number;
+            /**
+             * Format: date-time
+             * @description Last progress report from the worker for this execution.
+             */
+            reportedAt?: string;
+            /** @description The coordinator missed one or more reports for this execution. */
+            gap?: boolean;
             /** @description Earlier phases of this execution were discarded. */
             truncated: boolean;
             phases: components["schemas"]["StepPhase"][];
@@ -13411,6 +13439,12 @@ export interface components {
         ForeachItemStatusFilter: components["schemas"]["ForeachItemStatusFilter"];
         /** @description explicit ID of the human-task step */
         HumanTaskStepId: string;
+        /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+        ExpectedProjectId: string;
+        /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+        ExpectedAttemptId: string;
+        /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+        ExpectedBundleDigest: string;
         /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
         ExpectedIteration: number;
         /** @description Relative artifact file path within the DAG-run artifact directory. Must not start with '/' or '\' or contain '..'. */
@@ -19411,6 +19445,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -19504,6 +19544,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -20751,6 +20797,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -20834,6 +20886,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -20908,6 +20966,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -22387,6 +22451,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -22463,6 +22533,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -22539,6 +22615,12 @@ export interface operations {
                 project?: components["parameters"]["ProjectSelector"];
                 /** @description The approvalIteration of the waiting step that the caller reviewed, or 0 when the step has none, as before its first push-back. When the step is at another iteration, since a push-back ran it again, the request fails with 409 and changes nothing. */
                 expectedIteration?: components["parameters"]["ExpectedIteration"];
+                /** @description Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision. */
+                expectedProjectId?: components["parameters"]["ExpectedProjectId"];
+                /** @description ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision. */
+                expectedAttemptId?: components["parameters"]["ExpectedAttemptId"];
+                /** @description SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision. */
+                expectedBundleDigest?: components["parameters"]["ExpectedBundleDigest"];
             };
             header?: never;
             path: {
@@ -26441,7 +26523,9 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
-                /** @description Filter by event kind (e.g., dag_run, llm_usage) */
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+                /** @description Filter by event kind (e.g., dag_run, workflow_action, llm_usage) */
                 kind?: string;
                 /** @description Filter by event type (e.g., dag.run.failed, llm.usage.recorded). Without it, dag.run.updated entries are omitted. */
                 type?: string;
@@ -36006,6 +36090,12 @@ export enum CarriedStepCheckUnavailable {
     unfinished = "unfinished",
     noStep = "noStep",
     failed = "failed"
+}
+export enum DAGRunDetailsWaitingBundleState {
+    none = "none",
+    verified = "verified",
+    missing = "missing",
+    unavailable = "unavailable"
 }
 export enum ArtifactNodeType {
     directory = "directory",

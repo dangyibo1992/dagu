@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useLayoutEffect } from 'react';
-import { useDockCommands } from '../dock/DockContext';
+import { dockPinnedOpen, useDockCommands } from '../dock/DockContext';
 
 /**
  * The expanded node view needs the room of the Run panel: the panel
@@ -10,13 +10,13 @@ import { useDockCommands } from '../dock/DockContext';
  * height when the view closes. A canvas click never opens the panel, so the
  * panel always comes back.
  */
-export function useDockYield(viewOpen: boolean): void {
+export function useDockYield(viewOpen: boolean, respectPin = false): void {
   const { yieldToView } = useDockCommands();
   // Before paint: the zone never shows with the panel that the view
   // collapses.
   useLayoutEffect(() => {
-    if (!viewOpen) return;
+    if (!viewOpen || (respectPin && dockPinnedOpen())) return;
     yieldToView?.(true, { restore: true });
     return () => yieldToView?.(false);
-  }, [viewOpen, yieldToView]);
+  }, [viewOpen, respectPin, yieldToView]);
 }

@@ -34,6 +34,7 @@ import { neighbourStep } from '../neighbours';
 import type { CanvasKeyHandlers } from '../useCanvasKeymap';
 import { EDGE_HOVER_SETTLE_MS } from '../engine/edgeParts';
 import { VisualCanvas } from '../VisualCanvas';
+import { CanvasStepFinder } from '../CanvasStepFinder';
 import { makeModel, makeNames, makeStep } from './fixtures';
 
 // The keys of copy, paste, zoom and arrows are bound later; the tests call
@@ -111,6 +112,89 @@ function renderCanvas(overrides: Partial<VisualCanvasProps> = {}) {
 }
 
 describe('VisualCanvas keyboard access', () => {
+  it('cycles through running steps and reaches the last result in a large graph', () => {
+    const nodes = Array.from({ length: 100 }, (_, index) => ({
+      ...graph.nodes[0]!,
+      key: String(index),
+      label: 'job-' + index,
+      run: {
+        status: NodeStatus.Running,
+        statusLabel: 'running',
+        retryCount: 0,
+        doneCount: 0,
+      },
+    }));
+    const jump = vi.fn();
+    const props = {
+      nodes,
+      selected: '99',
+      quick: true,
+      onJump: jump,
+      onOpenChange: vi.fn(),
+    };
+    const view = render(<CanvasStepFinder {...props} open={false} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Go to next running step' })
+    );
+    expect(jump).toHaveBeenLastCalledWith('0');
+    view.rerender(<CanvasStepFinder {...props} open />);
+    expect(screen.getAllByRole('option').length).toBeLessThan(nodes.length);
+    const field = screen.getByRole('combobox');
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent(
+      'job-99'
+    );
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(jump).toHaveBeenLastCalledWith('99');
+  });
+
+  it('finds steps with / and moves to a matching step without editing the graph', async () => {
+    const { props } = renderCanvas({ readOnly: true });
+    pressKey('/');
+    const field = await screen.findByRole('combobox', {
+      name: 'Step name or action',
+    });
+    fireEvent.change(field, { target: { value: 'no-such-step' } });
+    expect(screen.getByText('No matches')).toBeVisible();
+    fireEvent.change(field, { target: { value: 'T' } });
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent)
+    ).toEqual([
+      expect.stringContaining('fetch'),
+      expect.stringContaining('transform'),
+    ]);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(props.onSelect).toHaveBeenCalledWith('steps[1]');
+    expect(props.onEdit).not.toHaveBeenCalled();
+  });
+
+  it('filters by run state and jumps directly to a failed step', async () => {
+    const { props } = renderCanvas({
+      graph: {
+        ...graph,
+        nodes: graph.nodes.map((node, i) => ({
+          ...node,
+          run: {
+            status: i === 0 ? NodeStatus.Failed : NodeStatus.Running,
+            statusLabel: i === 0 ? 'failed' : 'running',
+            retryCount: 0,
+            doneCount: 0,
+          },
+        })),
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Find a step' }));
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Find a step' })
+    );
+    fireEvent.click(dialog.getByRole('button', { name: /Failed steps/ }));
+    expect(dialog.getByRole('combobox')).toHaveFocus();
+    expect(dialog.getAllByRole('option')).toHaveLength(1);
+    fireEvent.click(dialog.getByRole('option'));
+    expect(props.onSelect).toHaveBeenCalledWith('steps[0]');
+  });
+
   // The canvas is a tab stop: it shows a focus ring and says how it works.
   // The ring marks a canvas that Tab reached; a click, and a key pressed
   // after it, show none.
@@ -2274,7 +2358,7 @@ describe('VisualCanvas launchers', () => {
     it('keeps the dashes of the border and of the edges when the node is open', () => {
       renderCanvas({ launchers, activeLauncher: 'schedule' });
       expect(rect().getAttribute('stroke-dasharray')).toBe('6 4');
-      expect(rect().getAttribute('class')).toContain('stroke-primary');
+      expect(rect().getAttribute('class')).toContain('stroke-foreground');
       // No solid ring over the dashes.
       expect(
         within(screen.getByTestId('ve-launcher-schedule')).getByRole('button')
@@ -2296,10 +2380,10 @@ describe('VisualCanvas launchers', () => {
     it('lights the dashes on hover and focus, never a solid ring', () => {
       renderCanvas({ launchers });
       expect(rect().getAttribute('class')).toContain(
-        'group-hover:stroke-primary'
+        'group-hover:stroke-foreground'
       );
       expect(rect().getAttribute('class')).toContain(
-        'group-focus-visible:stroke-primary'
+        'group-focus-visible:stroke-foreground'
       );
       const button = within(
         screen.getByTestId('ve-launcher-schedule')

@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { InputProvenance } from '../../run/inputProvenance';
 import { InputMark, inputMarkTitle } from '../InputMark';
 
-const T0 = Date.parse('2026-10-01T00:00:00Z');
+// The title displays the date in the viewer's timezone.
+const T0 = new Date(2026, 9, 1).getTime();
 const record = (extra: Partial<InputProvenance> = {}): InputProvenance => ({
   step: 'slow',
   source: 'run',

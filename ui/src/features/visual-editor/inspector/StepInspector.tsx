@@ -1,7 +1,16 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { FileCode, X } from 'lucide-react';
+import {
+  FileCode,
+  ListTree,
+  Settings2,
+  SlidersHorizontal,
+  SquareTerminal,
+  Tag,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -286,7 +295,15 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
       reveal.path === null
         ? newStepBox(root, reveal.naming ?? 'name')
         : fieldBox(root, reveal.path);
-    if (!box) return undefined;
+    if (!box) {
+      // A schema may report a key for which there is no editable control.
+      if (reveal.path !== null) {
+        root
+          .querySelector<HTMLElement>(`[data-reveal-key="${reveal.seq}"]`)
+          ?.focus();
+      }
+      return;
+    }
     // The box of an entry of a list takes the focus itself: its first
     // control, such as Remove, must not be one key away.
     const entry =
@@ -350,10 +367,42 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
       : 0,
     flow: countUnder(fieldIssues, FLOW_FIELDS),
   };
+  const issuePaths = Object.keys(fieldIssues).filter((path) => {
+    const section = sectionOfPath(path, ai);
+    return section && (section !== 'parameters' || hasAction);
+  });
+  const previousIndex = reveal?.path ? issuePaths.indexOf(reveal.path) : -1;
+  const nextPath = issuePaths[previousIndex + 1] ?? issuePaths[0];
+  const nextIssue = nextPath && (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-7 min-w-0 max-w-full gap-1 px-2"
+      aria-label={ts('Go to the issue in {field}', { field: nextPath })}
+      title={ts('Go to the issue in {field}', { field: nextPath })}
+      onClick={() => {
+        const section = sectionOfPath(nextPath, ai);
+        if (!section) return;
+        if (split) view.setSegment(segmentOfSection(section));
+        setReveal((last) => ({
+          sections: [section],
+          path: nextPath,
+          seq: (last?.seq ?? 0) + 1,
+        }));
+      }}
+    >
+      <TriangleAlert className="text-warning" aria-hidden />
+      <span className="max-w-40 truncate font-mono text-[11px]">
+        {nextPath}
+      </span>
+    </Button>
+  );
 
   const generalSection = (
     <Section
       title={<I18nText text="General" />}
+      icon={Tag}
       count={counts.general}
       revealKey={revealKey('general')}
     >
@@ -363,6 +412,7 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
   const actionSection = (
     <Section
       title={<I18nText text="What it does" />}
+      icon={SquareTerminal}
       count={counts.action}
       revealKey={revealKey('action')}
     >
@@ -384,6 +434,7 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
     ) : (
       <Section
         title={<I18nText text="Parameters" />}
+        icon={SlidersHorizontal}
         count={counts.parameters}
         revealKey={revealKey('parameters')}
       >
@@ -393,24 +444,31 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
   const flowSection = (
     <Section
       title={<I18nText text="Flow" />}
+      icon={ListTree}
       count={counts.flow}
       revealKey={revealKey('flow')}
     >
       <FlowSection {...common} docText={props.model.text} />
     </Section>
   );
-  const segments: { id: InspectorSegment; label: string; count: number }[] = [
+  const segments = [
     {
       id: 'parameters',
+      icon: SlidersHorizontal,
       label: ts('Parameters'),
       count: counts.general + counts.action + counts.parameters,
     },
-    { id: 'settings', label: ts('Settings'), count: counts.flow },
-  ];
+    {
+      id: 'settings',
+      icon: Settings2,
+      label: ts('Settings'),
+      count: counts.flow,
+    },
+  ] as const;
 
   return (
     <aside
-      className="flex h-full min-h-0 flex-col bg-card"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-card"
       aria-label={ts('Step inspector')}
     >
       {!props.embedded && (
@@ -444,39 +502,53 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
           {closeButton}
         </header>
       )}
-      {split && (
-        <div
-          role="group"
-          aria-label={ts('Part of the form to show')}
-          className="flex shrink-0 gap-1 border-b border-border px-3 py-1"
-        >
-          {segments.map((segment) => (
-            <button
-              key={segment.id}
-              type="button"
-              aria-pressed={view.segment === segment.id}
-              onClick={() => view.setSegment(segment.id)}
-              className={cn(
-                'flex h-6 items-center gap-1 rounded px-2 text-xs',
-                view.segment === segment.id
-                  ? 'bg-muted font-medium text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
+      {(split || nextIssue) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-2">
+          {split && (
+            <div
+              role="group"
+              aria-label={ts('Part of the form to show')}
+              className="flex min-w-0 flex-[1_1_16rem] flex-wrap gap-1 rounded-md bg-muted p-0.5"
             >
-              {segment.label}
-              {segment.count > 0 && (
-                <span
-                  className="rounded bg-destructive/10 px-1 text-[10px] font-medium text-destructive"
-                  aria-label={ts(
-                    segment.count === 1 ? '{count} issue' : '{count} issues',
-                    { count: segment.count }
+              {segments.map((segment) => (
+                <button
+                  key={segment.id}
+                  type="button"
+                  aria-pressed={view.segment === segment.id}
+                  onClick={() => {
+                    if (view.segment !== segment.id && rootRef.current)
+                      rootRef.current.scrollTop = 0;
+                    view.setSegment(segment.id);
+                  }}
+                  className={cn(
+                    'flex min-h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    view.segment === segment.id
+                      ? 'bg-foreground text-background shadow-sm'
+                      : 'text-muted-foreground hover:bg-card hover:text-foreground'
                   )}
                 >
-                  {segment.count}
-                </span>
-              )}
-            </button>
-          ))}
+                  <segment.icon className="size-3.5 shrink-0" aria-hidden />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {segment.label}
+                  </span>
+                  {segment.count > 0 && (
+                    <span
+                      className="rounded border border-current/30 px-1 text-[10px] tabular-nums"
+                      aria-label={ts(
+                        segment.count === 1
+                          ? '{count} issue'
+                          : '{count} issues',
+                        { count: segment.count }
+                      )}
+                    >
+                      {segment.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+          {nextIssue}
         </div>
       )}
       <div
@@ -527,7 +599,11 @@ export function StepInspector(props: StepInspectorProps): ReactElement {
             {actionSection}
             {parametersSection}
             {flowSection}
-            <Section title={<I18nText text="YAML" />} defaultOpen={false}>
+            <Section
+              title={<I18nText text="YAML" />}
+              icon={FileCode}
+              defaultOpen={false}
+            >
               <StepYamlSection
                 model={props.model}
                 step={step}

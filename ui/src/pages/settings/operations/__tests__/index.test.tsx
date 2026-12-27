@@ -1,6 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  ProjectContext,
+  type ProjectContextValue,
+} from '@/contexts/ProjectContext';
 import { getAuthHeaders } from '@/lib/authHeaders';
 import userEvent from '@/test/userEvent';
 import OperationsSettings from '..';
@@ -92,6 +96,91 @@ afterEach(() => {
 });
 
 describe('OperationsSettings', () => {
+  it('keeps another tab’s draft private and intact when saving', async () => {
+    const mock = installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse(
+        snapshot({
+          revision: 2,
+          items: [item('cloudtools', { url: 'https://example.test' })],
+        })
+      )
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.type(screen.getByLabelText('Client ID'), 'client-abc');
+    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.type(
+      screen.getByLabelText('Service URL'),
+      'https://example.test'
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Revision 2')).toBeVisible();
+    expect(JSON.stringify(bodyOf(mock, 1))).not.toContain('client-abc');
+    await user.click(screen.getByRole('tab', { name: 'OIDC' }));
+    expect(screen.getByLabelText('Client ID')).toHaveValue('client-abc');
+    expect(
+      screen.getByRole('button', { name: 'Discard changes' })
+    ).toBeEnabled();
+  });
+  it('keeps a failed load recoverable while browsing sections', async () => {
+    installFetch(jsonResponse({ error: 'Unavailable' }, 503));
+    render(<OperationsSettings basePath="/base" />);
+    await screen.findByText('Unavailable');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Git' }));
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeEnabled();
+    expect(screen.queryByText('Revision 0')).toBeNull();
+  });
+  it('warns when the destination changes and can discard credentials locally', async () => {
+    const user = userEvent.setup();
+    const url = 'https://cloud.example.test';
+    const mock = installFetch(
+      jsonResponse(
+        snapshot({
+          items: [
+            item(
+              'cloudtools',
+              { url },
+              { enabled: true, configured: ['token'] }
+            ),
+          ],
+        })
+      )
+    );
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.type(screen.getByLabelText('Service URL'), '/new');
+    expect(
+      screen.getByText('The destination changed. Enter the credentials again.')
+    ).toBeVisible();
+    await user.type(screen.getByLabelText('Token'), 'private-value');
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByLabelText('Service URL')).toHaveValue(url);
+    expect(screen.getByLabelText('Token')).toHaveValue('');
+    expect(
+      screen.queryByRole('button', { name: 'Discard changes' })
+    ).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a secret echoed in a test response out of feedback', async () => {
+    const user = userEvent.setup();
+    installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse({ error: 'Invalid credential private-value' }, 422)
+    );
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Custom secret' }));
+    await user.type(screen.getByLabelText('Secret value'), 'private-value');
+    await user.click(screen.getByRole('button', { name: 'Test provider' }));
+    expect(await screen.findByText('The operation failed.')).toBeVisible();
+    expect(document.body.textContent).not.toContain('private-value');
+    expect(screen.getByLabelText('Secret value')).toHaveAttribute(
+      'type',
+      'password'
+    );
+  });
+
   it('keeps Huawei keys together and clears both inputs after saving', async () => {
     const user = userEvent.setup();
     const fields = { name: 'example-account' };
@@ -549,6 +638,180 @@ describe('OperationsSettings Feishu', () => {
       status
     );
   }
+
+  async function openProjectRoutes(
+    allowlist: unknown[],
+    projectResponse: Response
+  ) {
+    const fields = feishuFields({ allowlist: JSON.stringify(allowlist) });
+    const mock = installFetch(
+      jsonResponse(
+        snapshot({
+          items: [item('feishu', fields, { configured: ['app_secret'] })],
+        })
+      ),
+      feishuStatus(),
+      projectResponse
+    );
+    const user = userEvent.setup();
+    render(
+      <ProjectContext.Provider value={{ enabled: true } as ProjectContextValue}>
+        <OperationsSettings basePath="/base" />
+      </ProjectContext.Provider>
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    );
+    await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    await waitFor(() =>
+      expect(mock).toHaveBeenCalledWith(
+        '/base/ops-settings/feishu/projects',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            'X-Test-Session': 'test-session',
+          }),
+        })
+      )
+    );
+    return { mock, user };
+  }
+
+  function respondToRouteSave(mock: ReturnType<typeof vi.fn>) {
+    mock.mockImplementationOnce((_url: string, init: RequestInit) => {
+      const { item: sent } = JSON.parse(String(init.body));
+      return Promise.resolve(
+        jsonResponse(
+          snapshot({
+            revision: 2,
+            items: [
+              item('feishu', sent.fields, { configured: ['app_secret'] }),
+            ],
+          })
+        )
+      );
+    });
+    mock.mockResolvedValueOnce(feishuStatus());
+  }
+
+  it('retains the immutable ID and chat of a retired project during unrelated edits', async () => {
+    const row = {
+      dag: 'payments',
+      step: 'review',
+      project: 'team',
+      projectId: 'deleted',
+      chatId: 'oc_private',
+    };
+    const { mock, user } = await openProjectRoutes(
+      [row],
+      jsonResponse({ projects: [] })
+    );
+    await screen.findByText(/This project ID is no longer available/);
+    await user.click(screen.getByRole('switch', { name: 'Enabled' }));
+    respondToRouteSave(mock);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Feishu approvals saved.');
+    expect(JSON.parse(bodyOf(mock, 3).item.fields.allowlist)).toEqual([row]);
+    expect(screen.getByLabelText('Approval chat ID 1')).toHaveValue(
+      'oc_private'
+    );
+  });
+
+  it('routes identical workflow steps independently and validates per-project chat overrides', async () => {
+    const row = { dag: 'release', step: 'review' };
+    const { mock, user } = await openProjectRoutes(
+      [row, row],
+      jsonResponse({
+        projects: [{ id: 'id-1', name: 'team', displayName: 'Engineering' }],
+      })
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Allowed project 2'),
+      'id-1'
+    );
+    const chat = screen.getByLabelText('Approval chat ID 2');
+    await user.type(chat, 'invalid');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Chat IDs must start/)).toBeVisible();
+    expect(mock).toHaveBeenCalledTimes(3);
+    await user.clear(chat);
+    await user.type(chat, 'oc_ops');
+    respondToRouteSave(mock);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Feishu approvals saved.');
+    expect(JSON.parse(bodyOf(mock, 3).item.fields.allowlist)).toEqual([
+      row,
+      { ...row, project: 'team', projectId: 'id-1', chatId: 'oc_ops' },
+    ]);
+  });
+
+  it('keeps stale IDs visible and requires explicit selection after a project is recreated', async () => {
+    const row = {
+      dag: 'release',
+      step: 'review',
+      project: 'team',
+      projectId: 'old-team',
+      chatId: 'oc_old',
+    };
+    const { mock, user } = await openProjectRoutes(
+      [row],
+      jsonResponse({
+        projects: [
+          { id: 'new-team', name: 'team', displayName: 'Engineering' },
+        ],
+      })
+    );
+    expect(await screen.findByText(/old-team/)).toBeVisible();
+    await user.type(screen.getByLabelText('Allowed workflow 1'), '-next');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mock).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText('Approval chat ID 1')).toHaveValue('oc_old');
+    await user.selectOptions(
+      screen.getByLabelText('Allowed project 1'),
+      'new-team'
+    );
+    expect(screen.getByLabelText('Approval chat ID 1')).toHaveValue('');
+    respondToRouteSave(mock);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Feishu approvals saved.');
+    expect(JSON.parse(bodyOf(mock, 3).item.fields.allowlist)).toEqual([
+      {
+        dag: 'release-next',
+        step: 'review',
+        project: 'team',
+        projectId: 'new-team',
+      },
+    ]);
+  });
+
+  it('does not silently send project routes to default when project lookup fails', async () => {
+    const row = {
+      dag: 'release',
+      step: 'review',
+      project: 'team',
+      projectId: 'old-team',
+    };
+    const { mock, user } = await openProjectRoutes(
+      [row],
+      jsonResponse({ error: 'private value' }, 503)
+    );
+    expect(
+      await screen.findByText(/Cannot load approval projects/)
+    ).toBeVisible();
+    expect(screen.queryByText('private value')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Validate settings' }));
+    expect(mock).toHaveBeenCalledTimes(3);
+    mock.mockResolvedValueOnce(
+      jsonResponse({
+        projects: [{ id: 'old-team', name: 'team', displayName: 'Team' }],
+      })
+    );
+    await user.click(screen.getByRole('button', { name: 'Refresh projects' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Allowed project 1')).toHaveValue('old-team')
+    );
+    expect(mock.mock.calls[3]?.[1]?.method).toBe('GET');
+  });
 
   it('defaults existing apps to Feishu and requires a new secret on platform change', async () => {
     const fetchMock = installFetch(

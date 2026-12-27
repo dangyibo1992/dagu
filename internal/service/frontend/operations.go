@@ -63,6 +63,7 @@ func (o *operations) routes(r chi.Router) {
 	r.Get(path+"/users", o.manageSSOUsers)
 	r.Put(path+"/users", o.manageSSOUsers)
 	r.Get(path+"/feishu/status", o.serveFeishuStatus)
+	r.Get(path+"/feishu/projects", o.serveFeishuProjects)
 }
 
 func (o *operations) login() *auth.PersonalLogin {
@@ -196,6 +197,10 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if action != "delete" {
 		if err := o.prepare(&item, st.Items[item.Kind], st.Items["roles"], users, r.Method == "POST"); err != nil {
 			opsError(w, 400, err.Error())
+			return
+		}
+		if item.Kind == opssettings.FeishuKind && !o.validFeishuProjects(r.Context(), item, st.Items[item.Kind]) {
+			opsError(w, 400, "Select an active project by name and ID. Remove obsolete project routes before changing them.")
 			return
 		}
 	}

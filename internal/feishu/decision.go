@@ -50,6 +50,10 @@ const (
 	PhaseDecided Phase = "decided"
 	// PhaseResuming means the run is queued to resume.
 	PhaseResuming Phase = "resuming"
+	// PhaseBlocked means approval was saved but resuming failed.
+	PhaseBlocked Phase = "blocked"
+	// PhaseRunning means a runner accepted the continuation.
+	PhaseRunning Phase = "running"
 	// PhaseSucceeded means the run finished successfully after the
 	// decision.
 	PhaseSucceeded Phase = "succeeded"
@@ -135,7 +139,7 @@ func validResolution(outcome Outcome, phase Phase) bool {
 	case OutcomeSuperseded:
 		return phase == PhaseUnknown
 	case OutcomeApproved:
-		return phase == PhaseDecided || phase == PhaseResuming
+		return phase == PhaseDecided || phase == PhaseResuming || phase == PhaseBlocked
 	case OutcomeRejected:
 		return phase == PhaseDecided
 	case OutcomeUnknown:
@@ -156,7 +160,7 @@ func phaseAhead(outcome Outcome, from, to Phase) bool {
 	}
 	switch outcome {
 	case OutcomeApproved:
-		return to == PhaseResuming || to == PhaseSucceeded || to == PhaseFailed
+		return to == PhaseResuming || to == PhaseRunning || to == PhaseBlocked || to == PhaseSucceeded || to == PhaseFailed
 	case OutcomeRejected:
 		return to == PhaseFailed
 	case OutcomeSuperseded:
@@ -175,10 +179,14 @@ func phaseRank(p Phase) int {
 		return 0
 	case PhaseDecided:
 		return 1
-	case PhaseResuming:
+	case PhaseBlocked:
 		return 2
-	case PhaseSucceeded, PhaseFailed:
+	case PhaseResuming:
 		return 3
+	case PhaseRunning:
+		return 4
+	case PhaseSucceeded, PhaseFailed:
+		return 5
 	}
 	return 0
 }

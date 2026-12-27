@@ -471,6 +471,7 @@ function ActiveLicenseDeveloperElement({
 }
 
 type LazyRouteErrorBoundaryProps = {
+  route: string;
   children: React.ReactNode;
 };
 
@@ -484,6 +485,17 @@ class LazyRouteErrorBoundary extends React.Component<
 > {
   state: LazyRouteErrorBoundaryState = { hasError: false };
 
+  // Keep healthy page instances mounted across navigation. A failed chunk
+  // should not prevent another route or project from opening.
+  componentDidUpdate(
+    prev: LazyRouteErrorBoundaryProps,
+    state: LazyRouteErrorBoundaryState
+  ) {
+    if (state.hasError && prev.route !== this.props.route) {
+      this.setState({ hasError: false });
+    }
+  }
+
   static getDerivedStateFromError(): LazyRouteErrorBoundaryState {
     return { hasError: true };
   }
@@ -493,9 +505,9 @@ class LazyRouteErrorBoundary extends React.Component<
       return (
         <div
           role="alert"
-          className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center"
+          className="mx-auto my-6 flex w-full min-w-0 max-w-xl flex-col items-center justify-center gap-3 rounded-xl border bg-card px-5 py-10 text-center [overflow-wrap:anywhere]"
         >
-          <h2 className="text-xl font-semibold">
+          <h2 className="text-base font-semibold">
             <I18nText text={'Unable to load this page'} />
           </h2>
           <p className="max-w-md text-sm text-muted-foreground">
@@ -589,7 +601,7 @@ function LazyRoutes({
     [project, shown, children]
   );
   return (
-    <LazyRouteErrorBoundary>
+    <LazyRouteErrorBoundary route={JSON.stringify([project, shown.pathname])}>
       <React.Suspense fallback={<RouteFallback />}>
         <div className="contents" inert={overlay?.isOpen || undefined}>
           <ProjectLinkGate location={shown}>{routes}</ProjectLinkGate>
@@ -797,7 +809,12 @@ function WorkflowOverlayHost(): React.ReactElement | null {
           {/* The frame and the title of the page below stay as they are. */}
           <AppBarContext.Provider value={overlayAppBar}>
             <LayoutChromeContext.Provider value={null}>
-              <LazyRouteErrorBoundary>
+              <LazyRouteErrorBoundary
+                route={JSON.stringify([
+                  project,
+                  isOpen ? location.pathname : shown.panel.pathname,
+                ])}
+              >
                 <React.Suspense fallback={<RouteFallback />}>
                   <ProjectLinkGate location={isOpen ? location : shown.panel}>
                     <Routes

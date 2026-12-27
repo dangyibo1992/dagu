@@ -263,6 +263,32 @@ describe('ReferencePicker', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('searches source names and restores all options with the clear button', () => {
+    const { onPick } = renderPicker({ showSearch: true });
+    const input = screen.getByLabelText('Search references');
+    expect(screen.getByText(/Enter Insert/)).toBeVisible();
+    fireEvent.change(input, { target: { value: 'step outputs fetch' } });
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByText('2 / 4')).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear reference search' })
+    );
+    expect(screen.getAllByRole('option')).toHaveLength(4);
+    expect(input).toHaveFocus();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('leaves IME candidate navigation and confirmation to the input method', () => {
+    const { onPick, onClose } = renderPicker({ showSearch: true });
+    const input = screen.getByLabelText('Search references');
+    for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+      expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+    }
+    expect(input).toHaveAttribute('aria-activedescendant', 'pk-opt-0');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
   it('shows an empty state when nothing matches', () => {
     renderPicker({ showSearch: true });
     fireEvent.change(
@@ -273,6 +299,12 @@ describe('ReferencePicker', () => {
     );
     expect(screen.getByText('No matching references')).toBeInTheDocument();
     expect(screen.queryAllByRole('option')).toHaveLength(0);
+    // Pressing Enter in the empty picker must not submit its parent form.
+    expect(
+      fireEvent.keyDown(screen.getByLabelText('Search references'), {
+        key: 'Enter',
+      })
+    ).toBe(false);
   });
 
   it('filters with the host query when there is no search box', () => {

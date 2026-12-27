@@ -1,0 +1,7 @@
+# Local demonstration only. Both steps print a message.
+steps:
+  - id: check
+    run: echo Ready
+  - id: report
+    depends: check
+    run: echo Checks completed

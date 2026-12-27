@@ -54,7 +54,7 @@ function staticSpecifiers(text: string): string[] {
 function staticImporters(match: (specifier: string) => boolean): string[] {
   return sourceFiles(srcRoot)
     .filter((file) => staticSpecifiers(readFileSync(file, 'utf8')).some(match))
-    .map((file) => path.relative(srcRoot, file))
+    .map((file) => path.relative(srcRoot, file).split(path.sep).join('/'))
     .sort();
 }
 

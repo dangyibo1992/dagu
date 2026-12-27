@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChevronRight, Folder, FolderOpen } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen, TriangleAlert } from 'lucide-react';
 import React from 'react';
 import { SyncStatus, type components } from '@/api/v1/schema';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -116,7 +116,7 @@ export function SyncItemList({
   sectionActions,
   empty,
 }: SyncItemListProps): React.ReactElement {
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
   const buttons = React.useRef(new Map<string, HTMLButtonElement>());
   const sections = React.useMemo(() => {
     const byStatus = new Map<SyncStatus, SyncRow[]>();
@@ -182,7 +182,7 @@ export function SyncItemList({
   }
 
   return (
-    <div className="pb-2">
+    <div className="min-w-0 divide-y divide-border pb-2">
       {groups.map(({ status, ids, entries }) => {
         const meta = statusMeta[status];
         const open = isExpanded(status);
@@ -190,11 +190,17 @@ export function SyncItemList({
           ? ids.filter((id) => selection.selected.has(id)).length
           : 0;
         const listId = `sync-section-${status}`;
+        const total = ids.length.toLocaleString(locale);
+        const selectedCount = picked.toLocaleString(locale);
+        const countLabel = picked
+          ? ts('{picked} of {total} selected', { picked: selectedCount, total })
+          : total;
         return (
           <section key={status} aria-label={ts(meta.section)}>
-            <div className="sticky top-0 z-10 flex h-8 items-center gap-2 border-b border-border/60 bg-card px-3">
+            <div className="sticky top-0 z-10 flex min-h-9 items-center gap-2 border-b border-border/60 bg-muted px-3">
               {selection && (
                 <Checkbox
+                  className="data-[state=indeterminate]:[&_svg]:hidden data-[state=indeterminate]:after:mx-auto data-[state=indeterminate]:after:block data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:bg-foreground"
                   checked={
                     picked === 0
                       ? false
@@ -217,7 +223,7 @@ export function SyncItemList({
                 disabled={!onToggleSection}
                 onClick={() => onToggleSection?.(status)}
                 title={ts(meta.hint)}
-                className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-foreground outline-none focus-visible:underline"
+                className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1 text-left text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <ChevronRight
                   className={cn(
@@ -226,21 +232,42 @@ export function SyncItemList({
                   )}
                   aria-hidden
                 />
+                {status === SyncStatus.conflict ? (
+                  <TriangleAlert
+                    className="size-3.5 shrink-0 text-[var(--status-error)]"
+                    aria-hidden
+                  />
+                ) : (
+                  <span
+                    className={cn('size-1.5 shrink-0 rounded-full', meta.dot)}
+                    aria-hidden
+                  />
+                )}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {ts(meta.section)}
+                </span>{' '}
                 <span
-                  className={cn('size-1.5 shrink-0 rounded-full', meta.dot)}
-                  aria-hidden
-                />
-                <span className="truncate">{ts(meta.section)}</span>
-                <span className="font-normal tabular-nums text-muted-foreground">
-                  {ids.length}
+                  title={picked ? countLabel : undefined}
+                  className={cn(
+                    'shrink-0 rounded border px-1.5 py-px text-[11px] font-medium tabular-nums',
+                    picked
+                      ? 'border-foreground bg-foreground text-background'
+                      : 'border-border bg-card text-muted-foreground'
+                  )}
+                >
+                  <span aria-hidden>
+                    {picked ? `${selectedCount}/${total}` : total}
+                  </span>
+                  <span className="sr-only">{countLabel}</span>
                 </span>
               </button>
               {sectionActions?.(status)}
             </div>
             {open && (
-              <ul id={listId} className="py-0.5">
+              <ul id={listId} className="py-1">
                 {entries.map((entry) => {
-                  const paddingLeft = 12 + Math.min(entry.depth, 10) * 14;
+                  // A deeply nested tree still leaves space for the file name.
+                  const paddingLeft = `min(${12 + entry.depth * 14}px, 20%)`;
                   if (!('row' in entry)) {
                     const Icon = entry.open ? FolderOpen : Folder;
                     return (
@@ -250,8 +277,9 @@ export function SyncItemList({
                           aria-expanded={entry.open}
                           disabled={!onToggleSection}
                           onClick={() => onToggleFolder(entry.id)}
+                          title={entry.id.slice(status.length + 1)}
                           style={{ paddingLeft }}
-                          className="flex h-7 w-full items-center gap-1.5 pr-3 text-xs font-medium hover:bg-muted/60 focus-visible:ring-1 focus-visible:ring-inset"
+                          className="flex min-h-9 w-full items-center gap-1.5 py-1 pr-3 text-left text-xs font-medium hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-8"
                         >
                           <ChevronRight
                             aria-hidden
@@ -262,13 +290,13 @@ export function SyncItemList({
                           />
                           <Icon
                             aria-hidden
-                            className="size-3.5 shrink-0 text-primary"
+                            className="size-3.5 shrink-0 text-muted-foreground"
                           />
-                          <span className="truncate" title={entry.name}>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">
                             {entry.name}
-                          </span>
-                          <span className="ml-auto text-muted-foreground tabular-nums">
-                            {entry.count}
+                          </span>{' '}
+                          <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
+                            {entry.count.toLocaleString(locale)}
                           </span>
                         </button>
                       </li>
@@ -279,6 +307,7 @@ export function SyncItemList({
                     <SyncItemRow
                       key={'file:' + row.itemId}
                       paddingLeft={paddingLeft}
+                      showPath={!onToggleSection}
                       row={row}
                       active={row.itemId === activeId}
                       tabStop={row.itemId === tabStop}
@@ -303,6 +332,7 @@ export function SyncItemList({
 
 function SyncItemRow({
   paddingLeft,
+  showPath,
   row,
   active,
   tabStop,
@@ -311,7 +341,8 @@ function SyncItemRow({
   onClick,
   onKeyDown,
 }: {
-  paddingLeft: number;
+  paddingLeft: string;
+  showPath: boolean;
   row: SyncRow;
   active: boolean;
   tabStop: boolean;
@@ -322,20 +353,24 @@ function SyncItemRow({
 }): React.ReactElement {
   const { ts } = useI18n();
   const { itemId, item, kind } = row;
+  const selected = selection?.selected.has(itemId) ?? false;
+  const separator = item.filePath.lastIndexOf('/');
   return (
     <li
       style={{ paddingLeft }}
       className={cn(
-        'relative flex h-7 items-center gap-2 px-3 text-xs',
+        'relative flex min-w-0 items-center gap-2 pr-3 text-xs',
         active
-          ? 'bg-primary/10 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary'
-          : 'hover:bg-muted/60'
+          ? 'bg-foreground/10 font-semibold before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground'
+          : selected
+            ? 'bg-foreground/5 hover:bg-foreground/10'
+            : 'hover:bg-muted/60'
       )}
     >
       {selection && (
         <Checkbox
           tabIndex={-1}
-          checked={selection.selected.has(itemId)}
+          checked={selected}
           onCheckedChange={() => selection.onToggle(itemId)}
           aria-label={ts('Select {item}', { item: itemId })}
         />
@@ -348,11 +383,19 @@ function SyncItemRow({
         onClick={onClick}
         onKeyDown={onKeyDown}
         title={item.filePath}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-h-10 min-w-0 flex-1 scroll-mt-12 items-center gap-2 rounded-sm py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-8"
       >
-        <SyncFileIcon path={item.filePath} kind={kind} />
-        <span className="truncate font-mono">
-          {item.filePath.split('/').pop()}
+        <SyncFileIcon path={item.filePath} kind={kind} />{' '}
+        <span className="min-w-0 font-mono [overflow-wrap:anywhere]">
+          {item.filePath.slice(separator + 1)}
+          {showPath && separator > 0 && (
+            <span
+              aria-hidden
+              className="block text-[11px] font-normal text-muted-foreground"
+            >
+              {item.filePath.slice(0, separator)}
+            </span>
+          )}
         </span>
       </button>
       <RelativeTime
@@ -360,7 +403,7 @@ function SyncItemRow({
         fallback=""
         compact
         ago
-        className="shrink-0 tabular-nums text-muted-foreground"
+        className="shrink-0 text-[11px] font-normal tabular-nums text-muted-foreground"
       />
     </li>
   );

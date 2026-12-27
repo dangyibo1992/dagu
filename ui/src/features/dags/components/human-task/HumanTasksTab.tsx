@@ -28,6 +28,16 @@ import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
 import { Tab, Tabs } from '@/components/ui/tabs';
+import { ReviewScope } from '../approval/ReviewScope';
+import {
+  canSubmitReview,
+  cannotResume,
+  decisionScope,
+  matchingProject,
+  reviewKey,
+  submitDecision,
+  ReviewUnconfirmed,
+} from '../approval/reviewDecision';
 import { HumanTaskResumeAlert } from './HumanTaskResumeAlert';
 
 type DAGRunDetails = components['schemas']['DAGRunDetails'];
@@ -189,6 +199,8 @@ function HumanTaskCard({
   onChanged: () => void;
 }) {
   const client = useClient();
+  const project = useRequestProject();
+  const [uncertain, setUncertain] = React.useState(false);
   const remoteNode = useRemoteNode();
   const { ts } = useI18n();
   const { showError } = useErrorModal();
@@ -224,7 +236,12 @@ function HumanTaskCard({
   const hasFeedbackForm =
     !!feedbackSchema && Object.keys(feedbackSchema).length > 0;
   const actionsDisabled =
-    !canExecute || !runWaiting || submitting || !node.step.id;
+    !canExecute ||
+    !runWaiting ||
+    submitting ||
+    !node.step.id ||
+    uncertain ||
+    cannotResume(dagRun);
   const uiSchema = useTaskFormUiSchema(schema);
   const feedbackUiSchema = useTaskFormUiSchema(feedbackSchema);
   const stepKey = node.step.id ?? node.step.name;
@@ -237,7 +254,8 @@ function HumanTaskCard({
       stepId: string
     ) => Promise<{ error?: unknown; response?: Response }>
   ) => {
-    if (!node.step.id || submitting) return;
+    if (actionsDisabled || !node.step.id) return;
+    const stepId = node.step.id;
     if (hasUnsafeInteger(input)) {
       setError(unsafeIntegerMessage);
       return;
@@ -245,7 +263,20 @@ function HumanTaskCard({
     setSubmitting(true);
     setError(null);
     try {
-      const { error: requestError, response } = await request(node.step.id);
+      const { error: requestError, response } = await submitDecision(
+        client,
+        {
+          name: dagRun.name,
+          dagRunId: dagRun.dagRunId,
+          stepName: node.step.name,
+          iteration,
+          remoteNode,
+          project,
+          run: dagRun,
+        },
+        ts,
+        () => request(stepId)
+      );
       if (requestError && response?.status === 409) {
         // The refresh may immediately replace this card with the next review.
         showError(ts(fallback), errorMessage(requestError, fallback));
@@ -253,6 +284,7 @@ function HumanTaskCard({
         setError(errorMessage(requestError, fallback));
       }
     } catch (requestError) {
+      if (requestError instanceof ReviewUnconfirmed) setUncertain(true);
       setError(errorMessage(requestError, fallback));
     } finally {
       setSubmitting(false);
@@ -265,7 +297,11 @@ function HumanTaskCard({
       client.POST('/dag-runs/{name}/{dagRunId}/human-tasks/{stepId}/complete', {
         params: {
           path: { name: dagRun.name, dagRunId: dagRun.dagRunId, stepId },
-          query: { remoteNode, expectedIteration: iteration },
+          query: {
+            remoteNode,
+            expectedIteration: iteration,
+            ...decisionScope(dagRun),
+          },
         },
         body: input,
       })
@@ -280,7 +316,11 @@ function HumanTaskCard({
         {
           params: {
             path: { name: dagRun.name, dagRunId: dagRun.dagRunId, stepId },
-            query: { remoteNode, expectedIteration: iteration },
+            query: {
+              remoteNode,
+              expectedIteration: iteration,
+              ...decisionScope(dagRun),
+            },
           },
           body: input,
         }
@@ -601,7 +641,10 @@ export function HumanTasksTab({
   stepName,
   bare,
 }: HumanTasksTabProps) {
-  const canExecute = useCanExecuteForWorkspace(dagRun.workspace);
+  const { ts } = useI18n();
+  const canExecute = canSubmitReview(
+    useCanExecuteForWorkspace(dagRun.workspace)
+  );
   const project = useRequestProject();
   const remoteNode = useRemoteNode();
   const { isWaiting, waitingHumanTaskNodes } = getManualActionState(dagRun);
@@ -612,6 +655,14 @@ export function HumanTasksTab({
   const resumePending =
     stepName === undefined && !!dagRun.humanTaskResumePending;
 
+  if (!matchingProject(dagRun, project))
+    return (
+      <p role="alert">
+        {ts(
+          'The review changed. Check the latest run before taking any further action.'
+        )}
+      </p>
+    );
   if (waitingTasks.length === 0 && !resumePending) {
     return (
       <div className="py-8 text-center text-sm text-muted-foreground">
@@ -622,6 +673,7 @@ export function HumanTasksTab({
 
   return (
     <div className="space-y-4">
+      {waitingTasks.length > 0 && <ReviewScope run={dagRun} />}
       {resumePending && (
         <HumanTaskResumeAlert dagRun={dagRun} onChanged={onChanged} />
       )}
@@ -645,6 +697,8 @@ export function HumanTasksTab({
             project,
             remoteNode,
             dagRun.name,
+            reviewKey(dagRun),
+            canExecute,
             dagRun.dagRunId,
             node.step.id ?? node.step.name,
             node.approvalIteration ?? 0,

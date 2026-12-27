@@ -56,7 +56,7 @@ export const LOCAL_NODE = 'local';
  * (internal/service/frontend/api/v1/connection_attention.go) counts the
  * same span for the navigation badge.
  */
-const SIGN_IN_WARNING_MS = 2 * 24 * 60 * 60_000;
+export const SIGN_IN_WARNING_MS = 2 * 24 * 60 * 60_000;
 
 export const PROVIDER_LABELS: Record<ConnectionProviderName, string> = {
   [ConnectionProviderName.google]: 'Google Workspace',

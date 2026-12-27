@@ -48,7 +48,7 @@ function getStatusText(
     case 'connected':
       return 'Connected';
     case 'connecting':
-      return 'Connecting...';
+      return 'Connecting…';
     case 'error':
       return errorMessage || 'Error';
     case 'disconnected':

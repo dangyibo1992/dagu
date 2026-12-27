@@ -1,9 +1,9 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
@@ -11,6 +11,8 @@ import {
   ProjectProvider,
   type ProjectContextValue,
 } from '@/contexts/ProjectContext';
+import userEvent from '@/test/userEvent';
+import OperationsPage from '../operations';
 import AdministrationPage from '..';
 
 const config = {
@@ -52,6 +54,51 @@ function renderPage(
 }
 
 describe('AdministrationPage', () => {
+  it('checks drafts on other tabs before leaving operations', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ revision: 1, items: [], users: [], audit: [] })
+        )
+    );
+    try {
+      render(
+        <MemoryRouter initialEntries={['/administration/operations']}>
+          <ConfigContext.Provider value={{ ...config, basePath: '' }}>
+            <AppBarContext.Provider
+              value={
+                { setTitle: vi.fn(), selectedRemoteNode: 'local' } as never
+              }
+            >
+              <Routes>
+                <Route
+                  path="/administration/operations"
+                  element={<OperationsPage />}
+                />
+                <Route path="/users" element={<div>Accounts page</div>} />
+              </Routes>
+            </AppBarContext.Provider>
+          </ConfigContext.Provider>
+        </MemoryRouter>
+      );
+      await screen.findByText('Revision 1');
+      await user.type(screen.getByLabelText('Client ID'), 'draft');
+      await user.click(screen.getByRole('tab', { name: 'Git' }));
+      await user.click(screen.getByRole('link', { name: 'Users' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await user.click(screen.getByRole('tab', { name: 'OIDC' }));
+      expect(screen.getByLabelText('Client ID')).toHaveValue('draft');
+      await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+      await user.click(screen.getByRole('link', { name: 'Users' }));
+      expect(await screen.findByText('Accounts page')).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('renders administration links by section', () => {
     const { setTitle } = renderPage();
 
@@ -88,14 +135,32 @@ describe('AdministrationPage', () => {
     expect(setTitle).toHaveBeenCalledWith('Administration');
   });
 
+  it('searches visible sections and clears the filter', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    const input = screen.getByRole('searchbox');
+    await user.type(input, 'SSO users');
+    expect(screen.getByRole('link', { name: /^SSO users/ })).toHaveAttribute(
+      'href',
+      '/sso-users'
+    );
+    expect(screen.queryByRole('link', { name: /^Users/ })).toBeNull();
+    await user.type(input, 'xyz');
+    expect(screen.getByRole('status')).toHaveTextContent('No matches');
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('link', { name: /^Users/ })).toBeVisible();
+  });
+
   it('hides local operations on remote nodes', () => {
     renderPage({}, false, 'remote');
     expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^SSO users/ })).toBeNull();
   });
 
   it('hides operations without builtin authentication', () => {
     renderPage({ authMode: 'none' });
     expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^SSO users/ })).toBeNull();
   });
 
   it('links the projects page only while projects are on', () => {

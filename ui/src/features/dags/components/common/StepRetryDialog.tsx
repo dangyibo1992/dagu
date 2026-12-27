@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -16,8 +17,17 @@ import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useClient } from '@/hooks/api';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { I18nText } from '@/i18n/I18nText';
-import { Play, X } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useI18n } from '@/i18n/I18nProvider';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import {
+  blockedRetry,
+  readBack,
+  runIdentity,
+  uncertain,
+  unknownOutcome,
+} from '@/features/dags/lib/runSafety';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { components } from '../../../../api/v1/schema';
 import { DAGContext } from '../../contexts/DAGContext';
 
@@ -33,6 +43,62 @@ type Props = {
   onRetried?: () => void;
 };
 
+// Preview only the dependencies recorded in this run. The server still
+// decides which steps are reset. Never use the current workflow definition.
+function DownstreamPreview({
+  nodes,
+  stepName,
+}: {
+  nodes: Props['dagRun']['nodes'];
+  stepName: string;
+}) {
+  const { ts } = useI18n();
+  if (!nodes?.some(({ step }) => step.name === stepName)) return null;
+  const children = new Map<string, string[]>();
+  for (const { step } of nodes) {
+    for (const parent of [
+      ...(step.depends ?? []),
+      ...(step.inferredDepends ?? []),
+    ]) {
+      const targets = children.get(parent) ?? [];
+      targets.push(step.name);
+      children.set(parent, targets);
+    }
+  }
+  const names = new Set([stepName]);
+  for (const name of names) {
+    for (const child of children.get(name) ?? []) names.add(child);
+  }
+  names.delete(stepName);
+  if (!names.size) return null;
+  const label = ts('Downstream steps in this run ({count})', {
+    count: names.size,
+  });
+  return (
+    <div className="space-y-1.5 px-1 text-xs" aria-live="polite">
+      <p className="text-muted-foreground">{label}</p>
+      <ul
+        tabIndex={0}
+        aria-label={label}
+        className="flex max-h-24 flex-wrap gap-1 overflow-y-auto rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {Array.from(names, (name) => (
+          <li
+            key={name}
+            className="min-w-0 rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono [overflow-wrap:anywhere]"
+          >
+            <bdi>{name}</bdi>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const scopeClass =
+  'flex cursor-pointer items-start gap-2.5 rounded-lg border border-border p-3 transition-colors hover:bg-muted/40 has-[:checked]:border-foreground has-[:checked]:bg-muted/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-default';
+const inputClass = 'mt-0.5 size-4 shrink-0 accent-foreground';
+
 /**
  * Asks to retry one step, with the retry scope and the precondition bypass.
  * The options reset each time the dialog opens.
@@ -46,6 +112,7 @@ export function StepRetryDialog({
   onRetried,
 }: Props) {
   const client = useClient();
+  const { ts } = useI18n();
   const config = useConfig();
   const dagContext = useContext(DAGContext);
   const remoteNode = useRemoteNode();
@@ -55,12 +122,29 @@ export function StepRetryDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const pending = useRef(false);
+  const project = useRequestProject();
+  const key = JSON.stringify([
+    project,
+    remoteNode,
+    runIdentity(dagRun),
+    stepName,
+  ]);
+  const [target, setTarget] = useState(key);
+  const stale = open && target !== key;
+  useEffect(() => {
+    if (stale) onOpenChange(false);
+  }, [stale, onOpenChange]);
+  const reason = blockedRetry(dagRun);
+  const blocked = disabled || !config.permissions.runDags || !!reason || stale;
+
   // Adjusted during render so a reopened dialog never shows the old options.
   const [prevOpen, setPrevOpen] = useState(open);
   if (prevOpen !== open) {
     setPrevOpen(open);
     setError(null);
     if (open) {
+      setTarget(key);
       setIncludeDownstream(false);
       setBypassPreconditions(false);
     }
@@ -72,16 +156,17 @@ export function StepRetryDialog({
     dagRun.rootDAGRunId !== dagRun.dagRunId;
 
   const handleRetry = async () => {
-    if (!config.permissions.runDags) {
+    if (blocked || loading || pending.current) {
       return;
     }
 
+    pending.current = true;
     setLoading(true);
     setError(null);
     try {
       const retryDAGName = isSubDAGRun ? dagRun.rootDAGRunName : dagRun.name;
       const retryDAGRunId = isSubDAGRun ? dagRun.rootDAGRunId : dagRun.dagRunId;
-      const { error: requestError } = await client.POST(
+      const { error: requestError, response } = await client.POST(
         '/dag-runs/{name}/{dagRunId}/retry',
         {
           params: {
@@ -97,68 +182,82 @@ export function StepRetryDialog({
           },
         }
       );
+      if (requestError && uncertain(response)) throw requestError;
       if (requestError) {
-        setError(requestError.message || 'Failed to retry DAG run');
+        setError(requestError.message || ts('Failed to retry DAG run'));
         return;
       }
       onOpenChange(false);
-      showToast('Step retry started');
+      showToast(ts('Step retry started'));
       if (onRetried) {
         onRetried();
       } else {
         dagContext.refresh();
       }
-    } catch (e) {
-      const requestError = e as {
-        data?: { message?: string };
-        message?: string;
-      };
-      setError(
-        requestError?.data?.message ||
-          requestError.message ||
-          'Failed to retry DAG run'
-      );
+    } catch {
+      await readBack(client, dagRun, remoteNode);
+      onOpenChange(false);
+      showToast(ts(unknownOutcome), { variant: 'info' });
+      if (onRetried) onRetried();
+      else dagContext.refresh();
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
+    <Dialog
+      open={open && !stale}
+      onOpenChange={(next) => {
+        if (!loading) onOpenChange(next);
+      }}
+    >
+      <DialogContent className="flex max-h-[94dvh] w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl p-0">
+        <DialogHeader className="shrink-0 border-b border-border px-4 py-4 pr-12 text-left sm:pl-5">
           <DialogTitle>
             <I18nText text={'Retry this step?'} />
           </DialogTitle>
-        </DialogHeader>
-        <div className="py-2 text-sm space-y-3">
-          <p>
+          <DialogDescription className="max-h-16 overflow-y-auto [overflow-wrap:anywhere]">
             <I18nTemplate
               text="This will re-execute {step}. Are you sure?"
-              values={{ step: <b>{stepName}</b> }}
+              values={{
+                step: (
+                  <b dir="auto" className="font-mono text-foreground">
+                    {stepName}
+                  </b>
+                ),
+              }}
             />
-          </p>
-          <p className="text-xs text-muted-foreground">
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-sm sm:px-5">
+          {reason && (
+            <p role="status" className="rounded border p-2 text-xs">
+              {ts(reason)}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
             <I18nTemplate
               text="Retries with the definition of run {id}"
               values={{
                 id: (
-                  <span className="font-mono">
+                  <span className="font-mono text-foreground">
                     {isSubDAGRun ? dagRun.rootDAGRunId : dagRun.dagRunId}
                   </span>
                 ),
               }}
             />
           </p>
-          <fieldset className="space-y-1.5">
-            <legend className="text-xs text-muted-foreground">
+          <fieldset disabled={loading} className="min-w-0 space-y-2">
+            <legend className="mb-1.5 text-xs font-semibold">
               <I18nText text={'Retry scope'} />
             </legend>
-            <label className="flex items-start gap-2 cursor-pointer">
+            <label className={scopeClass}>
               <input
                 type="radio"
                 name="retry-scope"
-                className="mt-0.5"
+                className={inputClass}
                 checked={!includeDownstream}
                 onChange={() => setIncludeDownstream(false)}
               />
@@ -173,11 +272,11 @@ export function StepRetryDialog({
                 </span>
               </span>
             </label>
-            <label className="flex items-start gap-2 cursor-pointer">
+            <label className={scopeClass}>
               <input
                 type="radio"
                 name="retry-scope"
-                className="mt-0.5"
+                className={inputClass}
                 checked={includeDownstream}
                 onChange={() => setIncludeDownstream(true)}
               />
@@ -194,11 +293,15 @@ export function StepRetryDialog({
                 </span>
               </span>
             </label>
+            {includeDownstream && (
+              <DownstreamPreview nodes={dagRun.nodes} stepName={stepName} />
+            )}
           </fieldset>
-          <label className="flex items-start gap-2 cursor-pointer">
+          <label className="flex cursor-pointer items-start gap-2.5 border-t border-border pt-3">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className={inputClass}
+              disabled={loading}
               checked={bypassPreconditions}
               onChange={(e) => setBypassPreconditions(e.target.checked)}
             />
@@ -215,27 +318,36 @@ export function StepRetryDialog({
               </span>
             </span>
           </label>
-          {error && <div className="text-error mt-2">{error}</div>}
         </div>
-        <DialogFooter>
+        {error && (
+          <div
+            role="alert"
+            className="mx-4 mb-3 flex max-h-[18dvh] shrink-0 items-start gap-2 overflow-auto rounded-md border border-border bg-muted/50 p-2 text-xs [overflow-wrap:anywhere]"
+          >
+            <AlertTriangle aria-hidden className="size-4 shrink-0 text-error" />
+            {error}
+          </div>
+        )}
+        <DialogFooter className="shrink-0 gap-2 border-t border-border bg-muted/30 p-3 sm:space-x-0 sm:px-5">
           <Button
+            type="button"
             size="sm"
-            variant="ghost"
+            variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={loading}
           >
-            <X className="h-4 w-4" />
             <I18nText text={'Cancel'} />
           </Button>
           <Button
+            type="button"
             size="sm"
             onClick={handleRetry}
-            disabled={loading || disabled || !config.permissions.runDags}
+            disabled={loading || blocked}
           >
             {loading ? (
               <Spinner className="size-4" />
             ) : (
-              <Play className="h-4 w-4" />
+              <RotateCcw aria-hidden className="h-4 w-4" />
             )}
             <I18nText text={'Retry'} />
           </Button>

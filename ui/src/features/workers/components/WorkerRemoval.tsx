@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { UserMinus } from 'lucide-react';
+import { AlertTriangle, UserMinus } from 'lucide-react';
 import React from 'react';
 import {
   HostEnvironment,
@@ -112,8 +112,14 @@ export function WorkerActionsHost({
   available?: boolean;
   children: React.ReactNode;
 }) {
+  const isAdmin = useIsAdmin();
+  const local = useLocalNode();
+  const allowed = isAdmin && local;
   const [open, setOpen] = React.useState<OpenAction | null>(null);
   const requests = React.useRef(0);
+  React.useEffect(() => {
+    if (!allowed) setOpen(null);
+  }, [allowed]);
   const start = React.useCallback(
     (kind: ActionKind, worker: Worker) => {
       const certificateId = worker.certificateId;
@@ -144,22 +150,29 @@ export function WorkerActionsHost({
       !row ||
       row.certificateId !== open.snapshot.certificateId ||
       (open.kind === 'remove' && row.removing === true));
+  const scopeChanged =
+    !!open &&
+    !changed &&
+    certificateScope(workers, open.snapshot.certificateId) !==
+      certificateScope(open.snapshot.workers, open.snapshot.certificateId);
   return (
     <StartActionContext.Provider value={start}>
       {children}
-      {open?.kind === 'remove' && (
+      {allowed && open?.kind === 'remove' && (
         <RemoveWorkerDialog
           key={open.request}
           snapshot={open.snapshot}
           changed={changed}
+          scopeChanged={scopeChanged}
           onClose={() => close(open.request)}
         />
       )}
-      {open?.kind === 'stop' && (
+      {allowed && open?.kind === 'stop' && (
         <StopRunsDialog
           key={open.request}
           snapshot={open.snapshot}
           changed={changed}
+          scopeChanged={scopeChanged}
           onClose={() => close(open.request)}
         />
       )}
@@ -400,10 +413,12 @@ function ChangedNotice() {
 
 function RemoveWorkerDialog({
   snapshot,
+  scopeChanged,
   changed,
   onClose,
 }: {
   snapshot: Snapshot;
+  scopeChanged: boolean;
   /** Whether the list showed the worker changed since the dialog opened. */
   changed: boolean;
   onClose: () => void;
@@ -545,7 +560,10 @@ function RemoveWorkerDialog({
               />
             </p>
 
-            <CertificateWorkers runs={onCertificate} />
+            <CertificateWorkers
+              runs={onCertificate}
+              scopeChanged={scopeChanged && !locked}
+            />
             {tasks.length === 0 ? (
               <p>
                 <I18nText text="It has no running runs." />
@@ -780,11 +798,17 @@ function RunsChoice({
   detail: string;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-2">
+    <label
+      className={
+        checked
+          ? 'flex cursor-pointer items-start gap-2 rounded-md border border-foreground bg-muted/60 p-2.5'
+          : 'flex cursor-pointer items-start gap-2 rounded-md border p-2.5 hover:bg-muted/30'
+      }
+    >
       <input
         type="radio"
         name="worker-removal-runs"
-        className="mt-1"
+        className="mt-1 accent-foreground"
         checked={checked}
         disabled={disabled}
         onChange={onChange}
@@ -829,16 +853,70 @@ function certificateRuns(
   };
 }
 
-// Names the workers that share the certificate, with runs or without.
-function CertificateWorkers({ runs }: { runs: CertificateRuns }) {
-  if (runs.workerIds.length < 2) return null;
+// A change of runs does not change the signed-off choices. Flag it so that
+// an admin can recheck the current list before requesting cancellation.
+function certificateScope(workers: Worker[], certificateId: string) {
+  return JSON.stringify(
+    workers
+      .filter((w) => w.certificateId === certificateId)
+      .map((w) =>
+        JSON.stringify([w.id, (w.runningTasks ?? []).map(runKey).sort()])
+      )
+      .sort()
+  );
+}
+
+function CertificateWorkers({
+  runs,
+  scopeChanged,
+}: {
+  runs: CertificateRuns;
+  scopeChanged: boolean;
+}) {
+  const { ts } = useI18n();
   return (
-    <p className="break-all">
-      <I18nText
-        text="Workers on this certificate: {workers}"
-        values={{ workers: runs.workerIds.join(', ') }}
-      />
-    </p>
+    <div
+      className="space-y-2 rounded-md border bg-muted/30 p-2.5"
+      data-testid="worker-impact"
+    >
+      <dl className="grid grid-cols-2 divide-x text-xs text-muted-foreground">
+        <div className="pr-2">
+          <dt>{ts('Workers on this certificate')}</dt>
+          <dd className="text-base font-semibold tabular-nums text-foreground">
+            {runs.workerIds.length}
+          </dd>
+        </div>
+        <div className="pl-3">
+          <dt>{ts('Visible runs')}</dt>
+          <dd className="text-base font-semibold tabular-nums text-foreground">
+            {runs.runs.length}
+          </dd>
+        </div>
+      </dl>
+      {runs.workerIds.length > 1 && (
+        <>
+          <p className="flex items-start gap-1.5 border-t pt-2 text-xs font-medium">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+            {ts(
+              'This certificate is shared. Removing it affects all workers listed below.'
+            )}
+          </p>
+          <p className="break-all text-xs text-muted-foreground">
+            <I18nText
+              text="Workers on this certificate: {workers}"
+              values={{ workers: runs.workerIds.join(', ') }}
+            />
+          </p>
+        </>
+      )}
+      {scopeChanged && (
+        <p role="status" className="border-t pt-2 text-xs font-medium">
+          {ts(
+            'The list has changed since you opened this dialog. Check the current runs before stopping them.'
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -846,13 +924,21 @@ function CertificateWorkers({ runs }: { runs: CertificateRuns }) {
 function RunsList({ runs }: { runs: CertificateRuns }) {
   const shared = runs.workerIds.length > 1;
   return (
-    <ul className="max-h-32 space-y-0.5 overflow-auto rounded border px-2 py-1 text-xs">
+    <ul className="max-h-32 divide-y overflow-auto rounded-md border px-2 text-xs">
       {runs.runs.map(({ workerId, task }) => (
-        <li key={`${workerId}\n${runKey(task)}`} className="min-w-0 break-all">
+        <li
+          key={`${workerId}\n${runKey(task)}`}
+          className="min-w-0 break-all py-1.5"
+        >
           {shared && (
             <div className="font-mono text-muted-foreground">{workerId}</div>
           )}
           <div className="flex min-w-0 flex-wrap gap-x-2">
+            {task.project && (
+              <span className="rounded bg-muted px-1.5 text-muted-foreground">
+                {task.project}
+              </span>
+            )}
             <span className="font-medium">{task.dagName}</span>
             <span className="font-mono text-muted-foreground">
               {task.dagRunId}
@@ -879,6 +965,7 @@ function RunsList({ runs }: { runs: CertificateRuns }) {
 // share its DAG and run ID with that of another root.
 function runKey(task: RunningTask): string {
   return [
+    task.project ?? '',
     task.rootDagRunName ?? '',
     task.rootDagRunId ?? '',
     task.dagName,
@@ -897,10 +984,12 @@ function underRoot(task: RunningTask): boolean {
 
 function StopRunsDialog({
   snapshot,
+  scopeChanged,
   changed,
   onClose,
 }: {
   snapshot: Snapshot;
+  scopeChanged: boolean;
   /** Whether the list showed the worker changed since the dialog opened. */
   changed: boolean;
   onClose: () => void;
@@ -964,7 +1053,10 @@ function StopRunsDialog({
                 }
               />
             </p>
-            <CertificateWorkers runs={onCertificate} />
+            <CertificateWorkers
+              runs={onCertificate}
+              scopeChanged={scopeChanged && !locked}
+            />
             {onCertificate.runs.length > 0 && <RunsList runs={onCertificate} />}
           </>
         )}

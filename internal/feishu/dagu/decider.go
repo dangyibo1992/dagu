@@ -40,15 +40,16 @@ type StepDecider interface {
 // that user's role, so no right is borrowed from the integration or from
 // an administrator.
 type Decider struct {
-	API StepDecider
+	API     StepDecider
+	Project ProjectResolver
 }
 
 // Decide applies action to the waiting instance. It maps what the handlers
 // answer to the decision service's terms:
 //
 //   - a recorded approval is PhaseResuming when the run was also queued to
-//     resume, and PhaseDecided when it was not, including when the resume
-//     failed after the approval was recorded;
+//     resume, PhaseBlocked when resume failed after the write, and
+//     PhaseDecided when more decisions are needed;
 //   - a recorded rejection is PhaseDecided;
 //   - feishu.ErrNotWaiting and feishu.ErrAlreadyDecided mean Dagu's state
 //     had moved on before anything was recorded — the step or the run no
@@ -65,29 +66,38 @@ type Decider struct {
 // seen; the guard refuses it under the compare-and-swap, so the decision
 // has no effect and answers ErrAlreadyDecided.
 func (d *Decider) Decide(ctx context.Context, w feishu.WaitingInstance, action feishu.Action, by feishu.Actor) (feishu.Phase, error) {
-	ctx, err := d.API.TrustedUserContext(ctx, by.UserID, feishuSource)
+	handler := d.API
+	if w.Target.Project != "" || w.Target.ProjectID != "" {
+		p, err := d.Project.lookup(ctx, w.Target.Project, w.Target.ProjectID)
+		if err != nil {
+			return feishu.PhaseUnknown, feishu.ErrRefused
+		}
+		handler = p.API
+	}
+	ctx, err := handler.TrustedUserContext(ctx, by.UserID, feishuSource)
 	if err != nil {
 		return feishu.PhaseUnknown, feishu.ErrRefused
 	}
 	ctx = frontendapi.WithStepDecisionGuard(ctx, func(status *ir.DAGRunStatus, node *ir.Node) error {
-		if status == nil || node == nil || waitingID(status, node) != w.ID {
+		if status == nil || node == nil || waitingIDFor(status, node, w.Target) != w.ID {
 			return errors.New("the step waits as another approval")
+		}
+		current, err := handler.TrustedUserContext(ctx, by.UserID, feishuSource)
+		if err != nil || !handler.CanExecuteDAGRun(current, status) || !feishu.ActionStillAllowed(ctx) {
+			return feishu.ErrRefused
 		}
 		return nil
 	})
 	ref := w.Target
 	switch action {
 	case feishu.ActionApprove:
-		resp, err := d.API.ApproveDAGRunStep(ctx, api.ApproveDAGRunStepRequestObject{
+		resp, err := handler.ApproveDAGRunStep(ctx, api.ApproveDAGRunStepRequestObject{
 			Name: api.DAGName(ref.DAGName), DagRunId: api.DAGRunId(ref.RunID),
 			StepName: api.StepName(ref.StepName), Body: &api.ApproveStepRequest{},
 		})
 		if err != nil {
-			var apiErr *frontendapi.Error
-			if errors.As(err, &apiErr) && apiErr.HTTPStatus == http.StatusConflict {
-				// The one conflict the handler answers comes after the
-				// approval was recorded: the resume found the run moved on.
-				return feishu.PhaseDecided, nil
+			if frontendapi.IsStaleManualResume(err) {
+				return feishu.PhaseBlocked, nil
 			}
 			return feishu.PhaseUnknown, notApplied(err)
 		}
@@ -96,9 +106,9 @@ func (d *Decider) Decide(ctx context.Context, w feishu.WaitingInstance, action f
 			return approvedPhase(r.Resumed), nil
 		case api.ApproveDAGRunStep200JSONResponse:
 			return approvedPhase(r.Resumed), nil
-		case *api.ApproveDAGRunStep503JSONResponse:
+		case *api.ApproveDAGRunStep503JSONResponse, api.ApproveDAGRunStep503JSONResponse:
 			// The approval is recorded; only the resume failed.
-			return feishu.PhaseDecided, nil
+			return feishu.PhaseBlocked, nil
 		case *api.ApproveDAGRunStep404JSONResponse, api.ApproveDAGRunStep404JSONResponse:
 			return feishu.PhaseUnknown, feishu.ErrNotWaiting
 		case *api.ApproveDAGRunStep400JSONResponse, api.ApproveDAGRunStep400JSONResponse:
@@ -106,7 +116,7 @@ func (d *Decider) Decide(ctx context.Context, w feishu.WaitingInstance, action f
 		}
 		return feishu.PhaseUnknown, errUnexpectedDecision
 	case feishu.ActionReject:
-		resp, err := d.API.RejectDAGRunStep(ctx, api.RejectDAGRunStepRequestObject{
+		resp, err := handler.RejectDAGRunStep(ctx, api.RejectDAGRunStepRequestObject{
 			Name: api.DAGName(ref.DAGName), DagRunId: api.DAGRunId(ref.RunID),
 			StepName: api.StepName(ref.StepName),
 		})
@@ -145,7 +155,7 @@ func notApplied(err error) error {
 			return feishu.ErrRefused
 		case http.StatusNotFound:
 			return feishu.ErrNotWaiting
-		case http.StatusBadRequest:
+		case http.StatusBadRequest, http.StatusConflict:
 			return feishu.ErrAlreadyDecided
 		}
 	}

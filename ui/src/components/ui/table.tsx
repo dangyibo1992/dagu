@@ -35,7 +35,10 @@ const TableHeader = React.forwardRef<
   <thead
     ref={ref}
     data-slot="table-header"
-    className={cn('bg-muted/40 [&_tr]:border-b', className)}
+    className={cn(
+      'bg-muted/60 [&_tr]:border-b [&_tr]:bg-transparent',
+      className
+    )}
     {...props}
   />
 ));
@@ -91,7 +94,7 @@ const TableHead = React.forwardRef<
     ref={ref}
     data-slot="table-head"
     className={cn(
-      'h-9 px-3 py-2 text-left align-middle text-xs font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0',
+      'h-9 px-3 py-2 text-left align-middle text-xs font-semibold text-text-secondary [&:has([role=checkbox])]:pr-0',
       className
     )}
     {...props}
@@ -106,7 +109,7 @@ const TableCell = React.forwardRef<
   <td
     ref={ref}
     data-slot="table-cell"
-    className={cn('px-3 py-2 align-middle text-xs text-foreground', className)}
+    className={cn('px-3 py-2 align-middle text-sm text-foreground', className)}
     {...props}
   />
 ));

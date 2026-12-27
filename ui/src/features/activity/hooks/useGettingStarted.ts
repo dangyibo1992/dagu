@@ -23,14 +23,10 @@ import {
 } from '@/pages/connections/shared';
 import {
   DAG_SAMPLE_SIZE,
+  gettingStartedKey,
   progressFromSample,
   RETRY_EXAMPLE_FILE,
 } from '../lib/gettingStarted';
-
-/** Where the browser keeps the checklist's state for a server. */
-export function gettingStartedKey(remoteNode: string): string {
-  return `dagu.gettingStarted:${remoteNode}`;
-}
 
 /** Stored per server; unset until the checklist is first evaluated. */
 const STARTED = 'started';

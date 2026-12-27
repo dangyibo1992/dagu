@@ -5135,6 +5135,9 @@ paths:
         - $ref: "#/components/parameters/DAGRunConcreteId"
         - $ref: "#/components/parameters/HumanTaskStepId"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: true
         description: "Typed form input. The JSON request body is limited to 16 MiB."
@@ -5200,6 +5203,9 @@ paths:
         - $ref: "#/components/parameters/DAGRunConcreteId"
         - $ref: "#/components/parameters/HumanTaskStepId"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: true
         description: "Typed feedback input. The JSON request body is limited to 16 MiB."
@@ -6090,6 +6096,9 @@ paths:
         - $ref: "#/components/parameters/DAGRunId"
         - $ref: "#/components/parameters/StepName"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: false
         content:
@@ -6148,6 +6157,9 @@ paths:
         - $ref: "#/components/parameters/DAGRunId"
         - $ref: "#/components/parameters/StepName"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: false
         content:
@@ -6200,6 +6212,9 @@ paths:
         - $ref: "#/components/parameters/DAGRunId"
         - $ref: "#/components/parameters/StepName"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: false
         content:
@@ -7330,6 +7345,9 @@ paths:
           description: "ID of the sub DAG-run containing the step to approve"
         - $ref: "#/components/parameters/StepName"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: false
         content:
@@ -7388,6 +7406,9 @@ paths:
           description: "ID of the sub DAG-run containing the step to reject"
         - $ref: "#/components/parameters/StepName"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: false
         content:
@@ -7446,6 +7467,9 @@ paths:
           description: "ID of the sub DAG-run containing the step to push back"
         - $ref: "#/components/parameters/StepName"
         - $ref: "#/components/parameters/ExpectedIteration"
+        - $ref: "#/components/parameters/ExpectedProjectId"
+        - $ref: "#/components/parameters/ExpectedAttemptId"
+        - $ref: "#/components/parameters/ExpectedBundleDigest"
       requestBody:
         required: false
         content:
@@ -10456,15 +10480,16 @@ paths:
   /event-logs:
     get:
       summary: "List centralized event log entries"
-      description: "Returns centralized event log entries matching the filter criteria. Manager or admin only."
+      description: "Returns event log entries from the selected project. Requires manager or admin access to both server and project."
       operationId: "listEventLogs"
       tags:
         - "events"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
         - name: kind
           in: query
-          description: "Filter by event kind (e.g., dag_run, llm_usage)"
+          description: "Filter by event kind (e.g., dag_run, workflow_action, llm_usage)"
           required: false
           schema:
             type: string
@@ -17893,6 +17918,33 @@ components:
         pattern: "^[A-Za-z][A-Za-z0-9_]*$"
         maxLength: 40
 
+    ExpectedProjectId:
+      name: expectedProjectId
+      in: query
+      description: "Immutable ID of the project shown to the reviewer. A different project causes a 409 without recording a decision."
+      required: false
+      schema:
+        type: string
+        minLength: 1
+
+    ExpectedAttemptId:
+      name: expectedAttemptId
+      in: query
+      description: "ID of the execution attempt shown to the reviewer. A different attempt causes a 409 without recording a decision."
+      required: false
+      schema:
+        type: string
+        minLength: 1
+
+    ExpectedBundleDigest:
+      name: expectedBundleDigest
+      in: query
+      description: "SHA-256 digest of the reviewed workspace bundle, or none when the review had no bundle. A changed digest causes a 409 without recording a decision."
+      required: false
+      schema:
+        type: string
+        pattern: "^(none|[a-f0-9]{64})$"
+
     ExpectedIteration:
       name: expectedIteration
       in: query
@@ -23590,6 +23642,28 @@ components:
         - type: object
           description: "Detailed status information for the steps within a DAG-run."
           properties:
+            stepProgressSupported:
+              type: boolean
+              description: "True when the assigned worker reports step phases. Older workers do not advertise support."
+            definitionId:
+              type: string
+              description: "Stable DAG definition identifier captured for this run, which can differ from its display name."
+            approvalProjectId:
+              type: string
+              description: "Immutable ID of the project serving this run when projects are enabled."
+            waitingBundleDigest:
+              type: string
+              description: "SHA-256 of the distributed workspace bundle bound to the waiting attempt."
+            waitingBundleState:
+              type: string
+              enum: [none, verified, missing, unavailable]
+              description: "Whether the reviewed files are required and verified. Missing includes damaged or absent snapshots. Unavailable means verification could not be completed."
+            definitionHash:
+              type: string
+              description: "SHA-256 of the captured workflow YAML bytes, prefixed with sha256:. Excludes external files, base configuration and runtime inputs."
+            gitCommit:
+              type: string
+              description: "Full Git commit ID for a verified match of the workflow YAML in this project's Git sync history. Omitted if no match is established."
             rootDAGRunName:
               type: string
               description: "Name of the root DAG-run"
@@ -24031,6 +24105,9 @@ components:
             $ref: "#/components/schemas/SubDAGRun"
         nodeRuns:
           $ref: "#/components/schemas/NodeRunCounts"
+        progressEnabled:
+          type: boolean
+          description: "True for a step configured to record phases, even before its first event."
         progressRevision:
           type: string
           description: "Opaque revision of the step's saved phase history. When it changes, read the step log with progress=true to refresh the open step panel."
@@ -25685,6 +25762,10 @@ components:
       description: "One phase within a step execution. Timestamps are recorded by the runner."
       required: [sequence, name, status, startedAt]
       properties:
+        id:
+          type: string
+          maxLength: 128
+          description: "Masked program-supplied phase ID for parallel reports. Use sequence for row identity."
         sequence:
           type: integer
           minimum: 1
@@ -25726,6 +25807,13 @@ components:
         latestAttempt:
           type: integer
           minimum: 1
+        reportedAt:
+          type: string
+          format: date-time
+          description: "Last progress report from the worker for this execution."
+        gap:
+          type: boolean
+          description: "The coordinator missed one or more reports for this execution."
         truncated:
           type: boolean
           description: "Earlier phases of this execution were discarded."

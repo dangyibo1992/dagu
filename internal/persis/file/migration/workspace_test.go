@@ -62,7 +62,12 @@ type workspaceInstall struct {
 
 func newWorkspaceInstall(t *testing.T) *workspaceInstall {
 	t.Helper()
-	in := &workspaceInstall{root: t.TempDir()}
+	return newWorkspaceInstallAt(t, t.TempDir())
+}
+
+func newWorkspaceInstallAt(t *testing.T, root string) *workspaceInstall {
+	t.Helper()
+	in := &workspaceInstall{root: root}
 	in.cfg = v2Install(in.root)
 	ctx := context.Background()
 
@@ -182,6 +187,17 @@ func TestRunMakesWorkspacesProjects(t *testing.T) {
 
 	in.requireMigrated(t)
 	assert.FileExists(t, filepath.Join(in.cfg.Paths.DAGsDir, "invoices.yaml"), "migration moves no DAG file")
+}
+
+func TestRunMigratesLiteralProjectDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	in := newWorkspaceInstallAt(t, filepath.Join(root, "proj[1]"))
+	other := newWorkspaceInstallAt(t, filepath.Join(root, "proj1"))
+	require.NoError(t, newStateMigrator(t, in.cfg).Run(t.Context()))
+	in.requireMigrated(t)
+	assert.FileExists(t, filepath.Join(other.root, "data/artifacts/2026/01/02", invoicesArtifactDir, "report.md"))
+	assert.FileExists(t, filepath.Join(other.root, "data/dag-runs/invoices/dag-runs/2026/01/02/dag-run_1/status.jsonl"))
 }
 
 // A data directory that an earlier release migrated, moving every DAG's

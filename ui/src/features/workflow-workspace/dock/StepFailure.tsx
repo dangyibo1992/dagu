@@ -1,41 +1,28 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { AlertTriangle, PanelRightOpen, ScrollText } from 'lucide-react';
+import { AlertTriangle, Ban, PanelRightOpen, ScrollText } from 'lucide-react';
 import { NodeStatus } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n/I18nProvider';
-import { toneClasses } from '@/lib/statusPalette';
+import { RetryCount } from '@/components/ui/retry-count';
+import { nodeStatusText } from '@/lib/status-utils';
+import { statusClasses } from '@/lib/statusPalette';
+import {
+  FailureDescription,
+  isStepFailure,
+  stepFailureReason,
+} from '../step/FailureDescription';
+import { exitCodeOf } from '../step/StepFactsLine';
 import { cn } from '@/lib/utils';
 import { useWorkspaceRun } from '../data';
 import { useWorkspaceUrl } from '../state/workspaceUrl';
 import type { StepRunTarget } from '../step/StepRunView';
 import { useDockCommands } from './DockContext';
 
-/**
- * The reason that a step failed, as the run recorded it. Null for a step that
- * did not fail or has no recorded reason.
- */
-export function stepFailureReason(
-  node:
-    | { status: NodeStatus; error?: string; rejectionReason?: string }
-    | undefined
-): string | null {
-  if (!node) return null;
-  if (node.status === NodeStatus.Rejected) {
-    return node.rejectionReason || node.error || null;
-  }
-  if (node.status === NodeStatus.Failed || node.status === NodeStatus.Aborted) {
-    return node.error || null;
-  }
-  return null;
-}
+export { stepFailureReason };
 
-/**
- * A red banner with the error of a step and a way to its stderr and to the
- * node view of the step. It shows
- * nothing when the step has no recorded failure reason.
- */
+/** Show the recorded outcome next to its logs, even without a reason. */
 export function StepFailureBanner({
   step,
   stream,
@@ -50,52 +37,73 @@ export function StepFailureBanner({
   const run = useWorkspaceRun();
   const dock = useDockCommands();
   const [, setUrl] = useWorkspaceUrl();
-  const reason = stepFailureReason(run.nodeByStep.get(step));
-  if (reason === null) return null;
-  const tone = toneClasses('error');
+  const node = run.nodeByStep.get(step);
+  if (!node || !isStepFailure(node.status)) return null;
+  const reason = stepFailureReason(node);
+  const code = exitCodeOf(node);
+  const Icon = node.status === NodeStatus.Aborted ? Ban : AlertTriangle;
   return (
     <div
       role="alert"
       data-testid="ww-step-failure"
       className={cn(
-        'flex flex-wrap items-start gap-x-2 gap-y-1 border-b px-3 py-1.5 text-xs',
-        tone.bg,
-        tone.text,
+        'flex max-h-[45%] flex-wrap items-start gap-x-3 gap-y-1.5 overflow-y-auto border-y border-border bg-muted/35 px-3 py-2 text-xs',
         className
       )}
     >
-      <AlertTriangle
-        aria-hidden="true"
-        className="mt-0.5 h-3.5 w-3.5 shrink-0"
-      />
-      <p
-        title={reason}
-        className="max-h-16 min-w-[min(100%,12rem)] flex-1 basis-48 overflow-y-auto whitespace-pre-wrap break-words font-medium"
-      >
-        {reason}
-      </p>
-      {stream !== 'stderr' && (
+      <div className="min-w-[min(100%,14rem)] flex-1 basis-56 space-y-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 font-medium',
+              statusClasses(node.status).text
+            )}
+          >
+            <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+            {ts(nodeStatusText(node.status))}
+          </span>
+          <bdi
+            className="max-w-full truncate font-mono font-medium text-foreground"
+            title={step}
+          >
+            {step}
+          </bdi>
+          {code !== null && (
+            <span className="rounded border border-border bg-card px-1.5 font-mono tabular-nums">
+              {ts('Exit code {code}', { code })}
+            </span>
+          )}
+          {node.retryCount > 0 && <RetryCount count={node.retryCount} />}
+        </div>
+        <FailureDescription
+          key={JSON.stringify([run.ref?.runId, step])}
+          reason={reason}
+        />
+      </div>
+      <div className="flex max-w-full flex-wrap gap-1.5">
+        {stream !== 'stderr' && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="shrink-0"
+            onClick={() => dock.openStep({ step, stream: 'stderr' })}
+          >
+            <ScrollText aria-hidden="true" />
+            {ts('View stderr')}
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"
           size="xs"
           className="shrink-0"
-          onClick={() => dock.openStep({ step, stream: 'stderr' })}
+          onClick={() => setUrl({ step, ndv: 'expanded' }, { replace: true })}
         >
-          <ScrollText aria-hidden="true" />
-          {ts('View stderr')}
+          <PanelRightOpen aria-hidden="true" />
+          {ts('Open step')}
         </Button>
-      )}
-      <Button
-        type="button"
-        variant="outline"
-        size="xs"
-        className="shrink-0"
-        onClick={() => setUrl({ step, ndv: 'expanded' }, { replace: true })}
-      >
-        <PanelRightOpen aria-hidden="true" />
-        {ts('Open step')}
-      </Button>
+      </div>
     </div>
   );
 }

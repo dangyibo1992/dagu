@@ -142,6 +142,127 @@ func TestMaskExpansion(t *testing.T) {
 	require.Empty(t, phases[0].Message)
 }
 
+func TestParallelProtocol(t *testing.T) {
+	t.Parallel()
+	for _, fields := range []string{
+		`"id":"a"`, `"version":1,"id":"a"`, `"version":2`, `"version":3,"id":"a"`,
+		`"version":2,"id":null`, `"version":2,"id":1`, `"version":2,"id":" "`,
+		`"version":2,"id":"a","id":"b"`, `"version":2,"id":"a\n"`, `"version":2,"id":"\u202e"`,
+		`"version":2,"id":"` + strings.Repeat("x", maxName+1) + `"`,
+	} {
+		for _, body := range []string{
+			`"event":"phase_start","name":"same"`,
+			`"event":"progress","message":"update"`,
+			`"event":"phase_end","name":"same","status":"success"`,
+		} {
+			_, ok := parse([]byte("::dagu::{" + body + "," + fields + "}"))
+			require.False(t, ok, fields)
+		}
+	}
+}
+
+func TestParallelPhasesWithLegacyReports(t *testing.T) {
+	t.Parallel()
+	mask := masking.NewValueMasker([]string{"secretA", "secretB"})
+	tracker := NewTracker(mask.MaskLogString, nil)
+	out := tracker.Stream()
+	writeOutput(t, out, `::dagu::{"event":"phase_start","name":"same"}
+::dagu::{"event":"phase_start","id":"secretA","name":"same","version":2}
+::dagu::{"version":2,"event":"phase_start","id":"secretB","name":"same"}
+::dagu::{"version":2,"event":"progress","id":"secretA","current":1,"total":3}
+::dagu::{"version":2,"event":"progress","id":"secretB","name":"same","current":2,"total":4}
+::dagu::{"version":1,"event":"progress","message":"legacy"}
+::dagu::{"version":2,"event":"progress","message":"missing id"}
+::dagu::{"version":2,"event":"phase_end","id":"absent","status":"success"}
+::dagu::{"version":2,"event":"phase_end","id":"secretA","name":"other","status":"failed"}
+::dagu::{"version":2,"event":"phase_start","id":"secretB","name":"other"}
+::dagu::{"event":"phase_start","name":"next"}
+`)
+	before, _ := tracker.Snapshot()
+	require.Len(t, before, 4)
+	require.Equal(t, "interrupted", before[0].Status)
+	require.Equal(t, "legacy", before[0].Message)
+	require.NotEmpty(t, before[1].ID)
+	require.Equal(t, before[1].ID, before[2].ID)
+	require.Equal(t, int64(1), *before[1].Current)
+	require.Equal(t, int64(2), *before[2].Current)
+	writeOutput(t, out, `::dagu::{"version":2,"event":"phase_end","id":"secretB","status":"failed","message":"secretA"}
+::dagu::{"version":2,"event":"phase_start","id":"secretB","name":"late"}
+::dagu::{"version":2,"event":"progress","id":"secretB","message":"late"}
+::dagu::{"version":2,"event":"phase_end","id":"secretB","status":"success"}
+`)
+	tracker.Finish(true)
+	after, _ := tracker.Snapshot()
+	require.Len(t, after, 4)
+	require.Equal(t, "running", before[2].Status)
+	require.Equal(t, "failed", after[2].Status)
+	require.Equal(t, "canceled", after[1].Status)
+	require.Equal(t, "canceled", after[3].Status)
+	require.Equal(t, after[1].FinishedAt, after[3].FinishedAt)
+	data, err := json.Marshal(after)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "secret")
+	require.NotContains(t, string(data), "late")
+}
+
+func TestParallelCapacityProtectsActivePhases(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker(nil, nil)
+	out := tracker.Stream()
+	start := func(i int) {
+		writeOutput(t, out, fmt.Sprintf(`::dagu::{"version":2,"event":"phase_start","id":"%d","name":"work"}`+"\n", i))
+	}
+	for i := range MaxPhases + 1 {
+		start(i)
+	}
+	phases, truncated := tracker.Snapshot()
+	require.True(t, truncated)
+	require.Len(t, phases, MaxPhases)
+	require.Equal(t, "0", phases[0].ID)
+	writeOutput(t, out, `::dagu::{"version":2,"event":"phase_end","id":"1","status":"success"}
+`)
+	start(MaxPhases + 1)
+	writeOutput(t, out, `::dagu::{"version":2,"event":"progress","id":"0","message":"still active"}
+`)
+	tracker.Finish(false)
+	phases, truncated = tracker.Snapshot()
+	require.True(t, truncated)
+	require.Len(t, phases, MaxPhases)
+	require.Equal(t, "still active", phases[0].Message)
+	require.Equal(t, "2", phases[1].ID)
+	require.Equal(t, MaxPhases+1, phases[MaxPhases-1].Sequence)
+	for _, phase := range phases {
+		require.Equal(t, "interrupted", phase.Status)
+		require.NotNil(t, phase.FinishedAt)
+	}
+}
+
+func TestConcurrentPhaseReports(t *testing.T) {
+	t.Parallel()
+	tracker := NewTracker(nil, nil)
+	var wg sync.WaitGroup
+	for i := 1; i <= 16; i++ {
+		wg.Go(func() {
+			out := tracker.Stream()
+			defer out.Finish()
+			_, _ = fmt.Fprintf(out, `::dagu::{"version":2,"event":"phase_start","name":"same","id":"%d"}`+"\n", i)
+			for current := range 100 {
+				_, _ = fmt.Fprintf(out, `::dagu::{"version":2,"event":"progress","id":"%d","current":%d,"total":%d}`+"\n", i, current, 100+i)
+			}
+			_, _ = fmt.Fprintf(out, `::dagu::{"version":2,"event":"phase_end","id":"%d","status":"success"}`, i)
+		})
+	}
+	wg.Wait()
+	tracker.Finish(false)
+	phases, _ := tracker.Snapshot()
+	require.Len(t, phases, 16)
+	for _, p := range phases {
+		require.Equal(t, "success", p.Status)
+		require.Equal(t, int64(99), *p.Current)
+		require.Equal(t, fmt.Sprint(*p.Total-100), p.ID)
+	}
+}
+
 func TestHistoryBound(t *testing.T) {
 	t.Parallel()
 

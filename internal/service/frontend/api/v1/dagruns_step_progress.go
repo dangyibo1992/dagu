@@ -32,6 +32,8 @@ func readStepPhases(node *ir.Node, progress bool, attempt *int) (*api.StepPhaseH
 		Attempt:       saved.Attempt,
 		LatestAttempt: saved.LatestAttempt,
 		Truncated:     saved.Truncated,
+		ReportedAt:    saved.ReportedAt,
+		Gap:           boolOrNil(saved.Gap),
 		Phases:        make([]api.StepPhase, len(saved.Phases)),
 	}
 	if saved.EarliestAttempt > 1 {
@@ -39,6 +41,7 @@ func readStepPhases(node *ir.Node, progress bool, attempt *int) (*api.StepPhaseH
 	}
 	for i, phase := range saved.Phases {
 		p := api.StepPhase{
+			Id:         stringOrNil(phase.ID),
 			Sequence:   phase.Sequence,
 			Name:       phase.Name,
 			Status:     api.StepPhaseStatus(phase.Status),

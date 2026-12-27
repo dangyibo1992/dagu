@@ -185,6 +185,7 @@ type Server struct {
 	auditStore           io.Closer
 	eventService         *eventstore.Service
 	feishu               *feishudagu.Runtime
+	approvalProjects     project.Registry
 	operations           *operations
 	feishuCancel         context.CancelFunc
 	feishuDone           <-chan struct{}
@@ -879,14 +880,16 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		store notification.Store,
 		dags *persis.DAGRepository,
 		runs *persis.DAGRunRepository,
-		projectName string,
+		proj project.Project,
 	) *notificationservice.Service {
+		projectName := proj.Name
 		notificationOpts := []notificationservice.Option{
 			notificationservice.WithPublicURL(cfg.Server.PublicURL),
 			notificationservice.WithCardRuns(runs),
 			notificationservice.WithProjectsEnabled(cfg.ProjectsEnabled),
 			notificationservice.WithConnections(stores.NotificationConnections),
 			notificationservice.WithProject(projectName),
+			notificationservice.WithProjectID(proj.ID),
 		}
 		if setup.ProjectStores != nil && stores.Projects != nil {
 			projects := projectSnapshot{Registry: stores.Projects, stores: setup.ProjectStores}
@@ -919,7 +922,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 
 	var notificationSvc *notificationservice.Service
 	if stores.Notification != nil && notificationsAvailable {
-		notificationSvc = newNotificationService(stores.Notification, dr, dagRunRepository, project.DefaultName)
+		notificationSvc = newNotificationService(stores.Notification, dr, dagRunRepository, project.Project{Name: project.DefaultName})
 		apiOpts = append(apiOpts, apiv1.WithNotificationService(notificationSvc))
 	} else if stores.Notification != nil {
 		slog.Default().Warn("Notification delivery is unavailable because the event or state store is disabled")
@@ -1141,6 +1144,9 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		stores.ConnectEvents.HandleRevoked(srv.apiV1.AuditRevocation)
 	}
 
+	if cfg.ProjectsEnabled {
+		srv.approvalProjects = stores.Projects
+	}
 	if err := srv.initFeishu(cfg); err != nil {
 		return nil, err
 	}
@@ -1162,6 +1168,9 @@ func (srv *Server) initFeishu(cfg *config.Config) error {
 	}
 	if srv.notificationService != nil {
 		runtimeCfg.ApprovalScope = srv.notificationService.ApprovalScope
+	}
+	if srv.approvalProjects != nil && srv.projectAPIs != nil {
+		runtimeCfg.Project = srv.feishuProject
 	}
 	feishuRuntime, err := feishudagu.New(runtimeCfg)
 	if err != nil {

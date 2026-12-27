@@ -3686,7 +3686,7 @@ export const baseFrench = {
   'auth.builtin.service_accounts in the server configuration decides this account and its key. Here it can only be disabled and enabled.':
     'auth.builtin.service_accounts dans la configuration du serveur définit ce compte et sa clé. Ici, il peut seulement être désactivé et activé.',
   'Workflow README': 'README du workflow',
-  'Loading the workflow README...': 'Chargement du README du workflow...',
+  'Loading the workflow README...': 'Chargement du README du workflow…',
   'No README.md next to this workflow.': 'Aucun README.md à côté de ce workflow.',
   'You do not have permission to read this workflow README.':
     'Vous n’avez pas le droit de lire le README de ce workflow.',

@@ -44,6 +44,52 @@ function renderSchemaParams(
 }
 
 describe('StartDAGModal schema parameters', () => {
+  it('presents the constraint when a schema parameter fails validation', async () => {
+    renderSchemaParams({ batch: { type: 'integer', maximum: 5 } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'batch' }), {
+      target: { value: '7' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enqueue' }));
+    expect(await screen.findByText('Must be at most 5')).toBeVisible();
+  });
+
+  it('resets one scalar parameter without overwriting other edits', () => {
+    renderSchemaParams({
+      batch: { type: 'integer', default: 0 },
+      notes: { type: 'string' },
+    });
+    const batch = screen.getByRole('spinbutton', { name: 'batch' });
+    const notes = screen.getByRole('textbox', { name: 'notes' });
+    fireEvent.change(notes, { target: { value: 'review' } });
+    fireEvent.change(batch, { target: { value: '7' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reset batch to default' })
+    );
+    expect(batch).toHaveValue(0);
+    expect(notes).toHaveValue('review');
+  });
+
+  it('restores the false default of a boolean parameter', () => {
+    renderSchemaParams({ dry_run: { type: 'boolean', default: false } });
+    const toggle = screen.getByRole('checkbox', { name: 'dry_run' });
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reset dry_run to default' })
+    );
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('distinguishes required and optional parameters without adding to their labels', () => {
+    renderSchemaParams(
+      { region: { type: 'string' }, notes: { type: 'string' } },
+      ['region']
+    );
+    expect(screen.getByText('Required')).toBeVisible();
+    expect(screen.getByText('Optional')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'notes' })).toBeVisible();
+  });
+
   it('labels a titled field by its title, name beside it, description first', () => {
     renderSchemaParams({
       region: {

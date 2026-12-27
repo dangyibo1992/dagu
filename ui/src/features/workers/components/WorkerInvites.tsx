@@ -1,10 +1,11 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Trash2 } from 'lucide-react';
+import { Search, Trash2 } from 'lucide-react';
 import React from 'react';
 import { WorkerInviteKind, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import RelativeTime from '@/components/ui/relative-time';
 import { useIsAdmin } from '@/contexts/AuthContext';
@@ -38,8 +39,7 @@ const ENDED_SHOWN_MS = 7 * 24 * 60 * 60 * 1000;
  */
 export const JOIN_REREAD_DELAY_MS = 5000;
 
-/** How often the list checks whether an invite expired or left the list. */
-const STATE_CLOCK_MS = 60 * 1000;
+type InviteFilter = 'all' | 'active' | 'unlimited' | 'ended';
 
 // One grid for the header and the rows of a wide list. A narrow list stacks
 // each invite on two lines instead.
@@ -163,20 +163,53 @@ function InviteList({ workers, live, refreshes }: WorkerInvitesProps) {
     []
   );
 
-  // Rerenders when an invite's state changes, its expiry passes, or it
-  // leaves the list, also while the page's refresh is paused. A used invite
-  // keeps its state when its expiry passes, so the expiry is a boundary of
-  // its own. The list itself is not read again for it.
-  useClock(STATE_CLOCK_MS, (nowMs) =>
-    shownInvites(invites ?? [], nowMs)
-      .map(
-        (invite) =>
-          `${invite.id}:${inviteState(invite, nowMs).state}:${expiryPassed(invite, nowMs)}`
-      )
-      .join()
-  );
+  const [search, setSearch] = React.useState('');
+  const [filter, setFilter] = React.useState<InviteFilter>('all');
   const now = Date.now();
   const shown = shownInvites(invites ?? [], now);
+  // Wake the list at the next state change. Filtering out a row must not
+  // prevent its expiry from updating the counts while refresh is paused.
+  let nextChange = Infinity;
+  let active = 0;
+  let unlimited = 0;
+  for (const invite of shown) {
+    const { state, endedAt } = inviteState(invite, now);
+    if (state === 'active') {
+      active++;
+      if (!invite.expiresAt) unlimited++;
+    }
+    if (invite.expiresAt) {
+      const expiry = Date.parse(invite.expiresAt);
+      if (expiry > now) nextChange = Math.min(nextChange, expiry);
+    }
+    if (endedAt)
+      nextChange = Math.min(nextChange, Date.parse(endedAt) + ENDED_SHOWN_MS);
+  }
+  useClock(Number.isFinite(nextChange) ? 1000 : null, (time) =>
+    time < nextChange ? nextChange : null
+  );
+
+  const filters: [InviteFilter, string, number][] = [
+    ['all', 'All', shown.length],
+    ['active', 'Active', active],
+    ['unlimited', 'Active without expiry', unlimited],
+    ['ended', 'Used or expired', shown.length - active],
+  ];
+  const term = search.trim().toLowerCase();
+  const matches = shown.filter((invite) => {
+    const valid = inviteState(invite, now).state === 'active';
+    if (filter === 'active' && !valid) return false;
+    if (filter === 'unlimited' && (!valid || invite.expiresAt)) return false;
+    if (filter === 'ended' && valid) return false;
+    return (
+      !term ||
+      [shortInviteId(invite.id), invite.createdBy, invite.address].some(
+        (value) => value?.toLowerCase().includes(term)
+      )
+    );
+  });
+  const current =
+    deleting && shown.find((invite) => invite.id === deleting.invite.id);
 
   let body: React.ReactNode;
   if (isLoading) {
@@ -198,52 +231,105 @@ function InviteList({ workers, live, refreshes }: WorkerInvitesProps) {
   } else {
     body = (
       <div className="@container">
-        <div
-          className={cn(
-            'hidden gap-x-3 border-b px-3 py-1.5 text-xs text-muted-foreground @3xl:grid',
-            WIDE_GRID
-          )}
-        >
-          <span>
-            <I18nText text="Kind" />
-          </span>
-          <span>
-            <I18nText text="Created by" />
-          </span>
-          <span>
-            <I18nText text="Created" />
-          </span>
-          <span>
-            <I18nText text="Expiry" />
-          </span>
-          <span className="text-right">
-            <I18nText text="Uses" />
-          </span>
-          <span>
-            <I18nText text="Last use" />
-          </span>
-          <span>
-            <I18nText text="State" />
-          </span>
-          <span />
-        </div>
-        <ul className="divide-y">
-          {shown.map((invite) => (
-            <InviteRow
-              key={invite.id}
-              invite={invite}
-              now={now}
-              onDelete={
-                local
-                  ? () => setDeleting({ invite, request: ++requests.current })
-                  : undefined
-              }
-              // A second delete waits for the first to settle, also after
-              // its dialog was closed.
-              deletePending={deletes.pending(invite.id)}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b p-3">
+          <div className="relative min-w-0 flex-1 basis-60 @3xl:max-w-sm">
+            <Search
+              aria-hidden
+              className="absolute left-2 top-2 size-4 text-muted-foreground"
             />
-          ))}
-        </ul>
+            <Input
+              type="search"
+              data-testid="worker-invite-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label={ts('Search by short ID, creator or address')}
+              placeholder={ts('Search by short ID, creator or address')}
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+          <div className="flex max-w-full flex-wrap gap-1 rounded-md bg-muted p-1">
+            {filters.map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                data-testid={'invite-filter-' + key}
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+                className="flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-xs font-medium hover:bg-background focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
+              >
+                {ts(label)}
+                <span className="rounded bg-current/10 px-1 tabular-nums">
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {matches.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <ListMessage text={ts('No matching invites')} />
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                setSearch('');
+                setFilter('all');
+              }}
+            >
+              {ts('Clear filters')}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div
+              className={cn(
+                'hidden gap-x-3 border-b px-3 py-1.5 text-xs text-muted-foreground @3xl:grid',
+                WIDE_GRID
+              )}
+            >
+              <span>
+                <I18nText text="Kind" />
+              </span>
+              <span>
+                <I18nText text="Created by" />
+              </span>
+              <span>
+                <I18nText text="Created" />
+              </span>
+              <span>
+                <I18nText text="Expiry" />
+              </span>
+              <span className="text-right">
+                <I18nText text="Uses" />
+              </span>
+              <span>
+                <I18nText text="Last use" />
+              </span>
+              <span>
+                <I18nText text="State" />
+              </span>
+              <span />
+            </div>
+            <ul className="divide-y">
+              {matches.map((invite) => (
+                <InviteRow
+                  key={invite.id}
+                  invite={invite}
+                  now={now}
+                  onDelete={
+                    local
+                      ? () =>
+                          setDeleting({ invite, request: ++requests.current })
+                      : undefined
+                  }
+                  // A second delete waits for the first to settle, also after
+                  // its dialog was closed.
+                  deletePending={deletes.pending(invite.id)}
+                />
+              ))}
+            </ul>
+          </>
+        )}
       </div>
     );
   }
@@ -290,6 +376,14 @@ function InviteList({ workers, live, refreshes }: WorkerInvitesProps) {
         <DeleteInviteDialog
           key={deleting.request}
           invite={deleting.invite}
+          changed={
+            !!error ||
+            !current ||
+            current.useCount !== deleting.invite.useCount ||
+            current.kind !== deleting.invite.kind ||
+            current.expiresAt !== deleting.invite.expiresAt ||
+            current.createdAt !== deleting.invite.createdAt
+          }
           onClose={() => closeDialog(deleting.request)}
           onLateFailure={(error) =>
             deletes.failed({ invite: deleting.invite, error })
@@ -416,15 +510,8 @@ function InviteRow({
   deletePending?: boolean;
 }) {
   const { ts } = useI18n();
-  // Turns at the expiry itself, on the shared second clock, so the expiry
-  // never reads as ahead once it passed, and the state agrees with it.
-  const expired = useClock(invite.expiresAt ? 1000 : null, (nowMs) =>
-    expiryPassed(invite, nowMs)
-  );
-  const { state } = inviteState(
-    invite,
-    expired && invite.expiresAt ? Date.parse(invite.expiresAt) : now
-  );
+  const expired = expiryPassed(invite, now);
+  const { state } = inviteState(invite, now);
   const id = shortInviteId(invite.id);
   const deleteLabel = ts('Delete invite {id} ({kind})', {
     id,
@@ -511,7 +598,14 @@ function InviteRow({
           <span className="sr-only">
             <I18nText text="State" />{' '}
           </span>
-          <I18nText text={STATE_TEXT[state]} />
+          <span
+            className={cn(
+              'inline-flex max-w-full rounded border px-1.5 py-0.5 text-xs font-medium',
+              state === 'active' && 'bg-muted text-foreground'
+            )}
+          >
+            <I18nText text={STATE_TEXT[state]} />
+          </span>
         </span>
       </div>
     </li>
@@ -544,10 +638,12 @@ function deleteGone(ts: (source: string) => string): WorkerErrorAdvice {
  */
 function DeleteInviteDialog({
   invite,
+  changed,
   onClose,
   onLateFailure,
 }: {
   invite: WorkerInvite;
+  changed: boolean;
   onClose: () => void;
   onLateFailure: (error: unknown) => void;
 }) {
@@ -565,7 +661,7 @@ function DeleteInviteDialog({
   }, []);
 
   const submit = async () => {
-    if (submitting || gone) return;
+    if (submitting || gone || changed) return;
     setSubmitting(true);
     setError(null);
     // A delete that ends after a sign-in or sign-out reports nothing.
@@ -595,20 +691,55 @@ function DeleteInviteDialog({
       visible
       dismissModal={onClose}
       onSubmit={() => void submit()}
-      submitDisabled={submitting || gone}
+      submitDisabled={submitting || gone || changed}
+      submitOnEnter={false}
+      restoreFocus
       initialFocus="cancel"
     >
-      <div className="space-y-2 text-sm">
-        <p className="font-medium">
-          <I18nText
-            text="Invite {id}: {kind}, created {time}"
-            values={{
-              id: shortInviteId(invite.id),
-              kind: ts(KIND_TEXT[invite.kind]),
-              time: formatAbsoluteTime(invite.createdAt) ?? invite.createdAt,
-            }}
-          />
-        </p>
+      <div
+        className="space-y-2 text-sm [overflow-wrap:anywhere]"
+        data-testid="worker-invite-review"
+      >
+        <div className="space-y-1 rounded-md border bg-muted/30 p-3">
+          <p className="font-medium">
+            <I18nText
+              text="Invite {id}: {kind}, created {time}"
+              values={{
+                id: shortInviteId(invite.id),
+                kind: ts(KIND_TEXT[invite.kind]),
+                time: formatAbsoluteTime(invite.createdAt) ?? invite.createdAt,
+              }}
+            />
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {ts('Created by')} · {invite.createdBy}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {ts('Uses')} · {invite.useCount} ·{' '}
+            {invite.expiresAt
+              ? ts('Expiry') +
+                ' · ' +
+                (formatAbsoluteTime(invite.expiresAt) ?? invite.expiresAt)
+              : ts('No expiry')}
+          </p>
+          {invite.address && (
+            <p className="font-mono text-xs">{invite.address}</p>
+          )}
+        </div>
+        {changed && !gone && !submitting && (
+          <p role="alert" className="rounded border px-3 py-2 font-medium">
+            {ts(
+              'This invite has changed. Close the dialog and check the list again.'
+            )}
+          </p>
+        )}
+        {invite.kind === WorkerInviteKind.reusable && !invite.expiresAt && (
+          <p>
+            {ts(
+              'Reusable invites without expiry allow new workers to join until deleted.'
+            )}
+          </p>
+        )}
         <p>
           <I18nText
             text={

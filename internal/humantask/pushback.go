@@ -110,6 +110,9 @@ func (s *Service) PushBack(ctx context.Context, request PushBackRequest) (PushBa
 		return PushBackResult{}, errorf(ErrorConflict, "human task step %q was already completed", request.StepID)
 	}
 	if ownPushBackPending(node) {
+		if err := s.checkReview(target, target.status); err != nil {
+			return PushBackResult{}, err
+		}
 		return s.repeatPushBack(ctx, target, node, config, feedback, request)
 	}
 	if request.ExpectedIteration == nil {
@@ -132,6 +135,9 @@ func (s *Service) PushBack(ctx context.Context, request PushBackRequest) (PushBa
 		target.status.AttemptID,
 		ir.Waiting,
 		func(latest *ir.DAGRunStatus) error {
+			if err := s.checkReview(target, latest); err != nil {
+				return err
+			}
 			latestNode, err := findNodeByID(latest.Nodes, request.StepID)
 			if err != nil {
 				return err

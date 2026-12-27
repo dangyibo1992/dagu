@@ -6,6 +6,7 @@ import {
   lazy,
   startTransition,
   Suspense,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -13,6 +14,7 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
+import { useRequestProject } from '@/contexts/ProjectContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { YamlFileBody } from '@/features/dags/components/dag-editor/YamlFilePanel';
 import {
@@ -33,6 +35,7 @@ import { getQueryErrorMessage } from '@/lib/queryErrors';
 import { readableToneText } from '@/lib/statusPalette';
 import { cn, FOCUS_RING } from '@/lib/utils';
 import type { ApiDAGRunDetails } from '../../contracts';
+import { WorkspaceDataContext } from '../../data/context';
 import type { RunRef } from '../../data/types';
 import { runDagDetails } from '../../executions/runDagDetails';
 import { useRunSpec } from '../../executions/useRunSpec';
@@ -47,6 +50,8 @@ const TextDiffView = lazy(() =>
     default: m.TextDiffView,
   }))
 );
+
+const VersionComparisonDialog = lazy(() => import('./VersionComparisonDialog'));
 
 type DefinitionView = 'yaml' | 'changes';
 
@@ -89,6 +94,14 @@ function RunDefinition({
 }: RunDefinitionProps) {
   const { ts } = useI18n();
   const remoteNode = useRemoteNode();
+  const workspace = useContext(WorkspaceDataContext);
+  const project = useRequestProject();
+  const [compare, setCompare] = useState(false);
+  const canCompare =
+    workspace?.fileName === fileName &&
+    workspace.remoteNode === remoteNode &&
+    !workspace.standaloneRun &&
+    workspace.run.ref?.name === runRef.name;
   const [url, setUrl] = useWorkspaceUrl();
   const step = useDockStep();
   const spec = useRunSpec(runRef, fileName);
@@ -178,6 +191,17 @@ function RunDefinition({
             </ToggleButton>
           </ToggleGroup>
         )}
+        {canCompare && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="ww-compare-versions"
+            onClick={() => setCompare(true)}
+          >
+            {ts('Compare versions')}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -187,6 +211,22 @@ function RunDefinition({
           {ts(onCanvas ? 'Back to the current definition' : 'Open on canvas')}
         </Button>
       </div>
+      {compare && canCompare && (
+        <Suspense
+          fallback={
+            <span role="status" className="px-3 text-xs">
+              {ts('Loading...')}
+            </span>
+          }
+        >
+          <VersionComparisonDialog
+            key={JSON.stringify([project, remoteNode, fileName, runRef.name])}
+            runRef={runRef}
+            fileName={fileName}
+            close={() => setCompare(false)}
+          />
+        </Suspense>
+      )}
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<RunTabEmpty>{ts('Loading...')}</RunTabEmpty>}>
           {content}

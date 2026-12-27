@@ -44,6 +44,7 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/base-config': 'navigation.baseConfig',
   '/calendars': 'navigation.calendars',
   '/connections': 'navigation.connections',
+  '/profiles': 'navigation.profilesSecrets',
   '/nodes': 'navigation.nodes',
   '/wiki': 'navigation.wiki',
   '/queues': 'navigation.queues',
@@ -52,6 +53,7 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/artifacts': 'navigation.artifacts',
   '/system-status': 'navigation.systemStatus',
   '/users': 'navigation.users',
+  '/sso-users': 'administration.ssoUsers',
   '/projects': 'navigation.projects',
   '/administration': 'navigation.administration',
   '/remote-nodes': 'navigation.remoteNodes',
@@ -70,7 +72,6 @@ const UNLABELED_ROUTE_ROOTS = new Set([
   'backfills',
   'docs',
   'login',
-  'profiles',
   'secrets',
   'setup',
 ]);
@@ -280,6 +281,7 @@ export function getBreadcrumbItems(
   if (
     [
       'users',
+      'sso-users',
       'projects',
       'administration',
       'remote-nodes',
@@ -295,6 +297,20 @@ export function getBreadcrumbItems(
         label: t('navigation.administration'),
         to: '/administration',
       });
+    }
+    if (
+      normalized === '/administration/operations' ||
+      normalized === '/administration/roles'
+    ) {
+      items.push({
+        label: t(
+          normalized === '/administration/roles'
+            ? 'administration.roles'
+            : 'navigation.settings'
+        ),
+        to: normalized,
+      });
+      return items;
     }
     // A service account's page sits under the list, which names it.
     const root = `/${segments[0] ?? ''}`;

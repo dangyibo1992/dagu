@@ -21,7 +21,7 @@ export function RoleBadge({
   role: UserRole;
   workspaceAccess?: WorkspaceAccess;
 }): React.ReactElement {
-  const { t } = useI18n();
+  const { t, ts, locale } = useI18n();
   const { enabled } = useProjects();
   const projectRolesOnly =
     enabled && projectAccessOf(role, workspaceAccess).role === null;
@@ -32,7 +32,11 @@ export function RoleBadge({
         !projectRolesOnly && 'capitalize'
       )}
     >
-      {projectRolesOnly ? t('common.projectRolesOnly') : role}
+      {projectRolesOnly
+        ? t('common.projectRolesOnly')
+        : locale === 'en' || !role
+          ? role
+          : ts(role[0]!.toUpperCase() + role.slice(1))}
     </span>
   );
 }

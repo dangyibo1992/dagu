@@ -70,9 +70,28 @@ steps:
 
   await waitForRunStatus(request, token, dagName, runId, ['waiting']);
   await openReview('First result');
-  // The reviewer misses the intervening run while another client sends it back.
-  await page.context().setOffline(true);
+  // Hold a submitted decision in transit. A refreshed dialog may now close
+  // as soon as it sees the next attempt, before a stale click is possible.
+  let deliver!: () => void;
+  const release = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  const inFlight = page.waitForRequest(
+    (r) =>
+      r.method() === 'POST' && new URL(r.url()).pathname === step + '/approve'
+  );
+  await page.route(
+    '**/steps/review/approve?*',
+    async (route) => {
+      await release;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  const staleResponse = submit(0, 409);
   try {
+    const pending = new URL((await inFlight).url());
+    expect(pending.searchParams.get('expectedAttemptId')).toBeTruthy();
     const retry = await request.post(
       step + '/push-back?remoteNode=local&expectedIteration=0',
       {
@@ -92,10 +111,10 @@ steps:
       .toContain('feedback=Add tests');
     await waitForRunStatus(request, token, dagName, runId, ['waiting']);
   } finally {
-    await page.context().setOffline(false);
+    deliver();
   }
 
-  await submit(0, 409);
+  await staleResponse;
   for (const action of ['reject', 'push-back']) {
     const stale = await request.post(
       step + `/${action}?remoteNode=local&expectedIteration=0`,

@@ -3,11 +3,20 @@ import { AnimatePresence, LayoutGroup } from 'framer-motion';
 import { components } from '@/api/v1/schema';
 import { KanbanCard } from './KanbanCard';
 import type { KanbanColumnData } from '../hooks/useDateKanbanData';
+import { toneClasses, type StatusTone } from '@/lib/statusPalette';
+import { cn } from '@/lib/utils';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 
 type DAGRunSummary = components['schemas']['DAGRunSummary'];
 
+const columnTones: Record<string, StatusTone> = {
+  Queued: 'neutral',
+  Running: 'running',
+  Review: 'warning',
+  Done: 'success',
+  Failed: 'error',
+};
 interface Props {
   title: string;
   column: KanbanColumnData;
@@ -68,21 +77,31 @@ export function KanbanColumn({
   return (
     <section
       aria-label={ts('{title} column', { title: localizedTitle })}
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      className={cn(
+        'flex min-h-0 min-w-0 flex-1 flex-col',
+        !hideHeader && 'rounded-lg border border-border bg-muted/40'
+      )}
     >
       {!hideHeader && (
-        <div className="flex items-center gap-2 px-1 pb-2">
-          <span className="text-xs font-medium text-muted-foreground">
+        <div className="flex items-center gap-2 px-2.5 py-2.5">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'size-2 shrink-0 rounded-full',
+              toneClasses(columnTones[title] ?? 'neutral').dot
+            )}
+          />
+          <span className="text-xs font-semibold text-foreground [overflow-wrap:anywhere]">
             {localizedTitle}
           </span>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="ml-auto rounded-md border bg-card px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
             {visibleCountLabel}
           </span>
         </div>
       )}
       <div
         ref={scrollRef}
-        className="flex flex-col gap-1.5 overflow-y-auto min-h-0 flex-1 px-0.5"
+        className="flex flex-col gap-2 overflow-y-auto min-h-0 flex-1 px-1.5 pb-1.5"
       >
         {runs.length === 0 && isInitialLoading ? (
           <div className="px-1 py-2 text-xs text-muted-foreground">
@@ -110,7 +129,7 @@ export function KanbanColumn({
               <AnimatePresence mode="popLayout">
                 {runs.map((run) => (
                   <KanbanCard
-                    key={run.dagRunId}
+                    key={JSON.stringify([run.name, run.dagRunId])}
                     run={run}
                     onClick={(event) => onCardClick(run, event)}
                     onArtifactsClick={() => onArtifactsClick(run)}

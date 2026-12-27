@@ -868,3 +868,23 @@ steps:
       - consume
 `
 }
+
+func TestEditRetryManualGates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ original, edited ir.Step }{
+		{ir.Step{Approval: &ir.ApprovalConfig{}}, ir.Step{}},
+		{ir.Step{}, ir.Step{Approval: &ir.ApprovalConfig{}}},
+		{ir.Step{HumanTask: &ir.HumanTaskConfig{}}, ir.Step{}},
+		{ir.Step{}, ir.Step{HumanTask: &ir.HumanTaskConfig{}}},
+	} {
+		tc.original.Name = "review"
+		tc.edited.Name = "review"
+		dag := &ir.DAG{Steps: []ir.Step{tc.edited}}
+		status := &ir.DAGRunStatus{Nodes: []*ir.Node{{Step: tc.original, Status: ir.NodeSucceeded}}}
+		plan := planEditRetrySteps(status, dag, nil)
+		require.Empty(t, plan.skippedSteps)
+		require.Equal(t, []string{"review"}, plan.runnableSteps)
+		skip := []string{"review"}
+		require.NotEmpty(t, planEditRetrySteps(status, dag, &skip).validationErrors)
+	}
+}

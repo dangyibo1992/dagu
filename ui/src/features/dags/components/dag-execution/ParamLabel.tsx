@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { ReactNode } from 'react';
+import { RotateCcw } from 'lucide-react';
 
+import { Button } from '@/components/ui/button';
+import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
 
 /**
@@ -38,15 +41,58 @@ export function ParamLabel({
         className
       )}
     >
-      <span className="min-w-0 whitespace-normal break-words">{children}</span>
+      <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+        {children}
+      </span>
       {name && name !== label && (
         <>
           {' '}
-          <code className="min-w-0 whitespace-normal break-words font-mono text-xs font-normal text-muted-foreground">
+          <code className="min-w-0 rounded border bg-muted/40 px-1.5 py-0.5 whitespace-normal font-mono text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
             {name}
           </code>
         </>
       )}
     </label>
+  );
+}
+
+/** Keep defaults out of the label and tooltip, including for secret fields. */
+export function ParamHint({
+  name,
+  required,
+  atDefault,
+  onReset,
+}: {
+  name: string;
+  required?: boolean;
+  atDefault: boolean;
+  onReset?: () => void;
+}) {
+  const { ts } = useI18n();
+  if (onReset) {
+    return (
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        className="h-auto min-h-6 max-w-full shrink px-1.5 py-1 text-xs whitespace-normal"
+        aria-label={ts('Reset {name} to default', { name })}
+        onClick={onReset}
+      >
+        <RotateCcw aria-hidden />
+        {ts('Reset to default')}
+      </Button>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        'text-xs text-muted-foreground',
+        atDefault && 'rounded bg-muted px-1.5 py-0.5',
+        required && !atDefault && 'font-medium text-foreground'
+      )}
+    >
+      {atDefault ? ts('Default') : required ? ts('Required') : ts('Optional')}
+    </span>
   );
 }

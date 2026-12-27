@@ -132,6 +132,45 @@ describe('StepRetryDialog', () => {
     );
   });
 
+  it('previews transitive and inferred downstream steps once, only in the wider scope', async () => {
+    const nodes = [
+      { step: { name: 'build' } },
+      { step: { name: 'package', depends: ['build'] } },
+      { step: { name: 'verify', inferredDepends: ['build'] } },
+      {
+        step: {
+          name: 'publish',
+          depends: ['package', 'verify'],
+          params: 'private-value',
+        },
+      },
+      { step: { name: 'independent' } },
+    ] as DAGRunDetails['nodes'];
+    const { user } = renderDialog({ dagRun: { ...rootRun, nodes } });
+    const dialog = await openDialog(user);
+    expect(within(dialog).queryByRole('list')).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole('radio', {
+        name: /This step and all downstream steps/,
+      })
+    );
+    const list = within(dialog).getByRole('list', {
+      name: 'Downstream steps in this run (3)',
+    });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['package', 'verify', 'publish']);
+    expect(dialog).not.toHaveTextContent('private-value');
+    await user.click(
+      within(dialog).getByRole('radio', { name: /This step only/ })
+    );
+    expect(within(dialog).queryByRole('list')).toBeNull();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
   // The label stays Retry while busy: only the icon becomes a spinner.
   it('keeps the Retry label and shows a spinner while it retries', async () => {
     let finish: (value: object) => void = () => undefined;
@@ -142,6 +181,10 @@ describe('StepRetryDialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
     const retry = within(dialog).getByRole('button', { name: 'Retry' });
     expect(retry).toBeDisabled();
+    expect(within(dialog).getByRole('checkbox')).toBeDisabled();
+    for (const option of within(dialog).getAllByRole('radio')) {
+      expect(option).toBeDisabled();
+    }
     expect(retry.querySelector('svg.animate-spin')).not.toBeNull();
     finish({});
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -231,6 +274,9 @@ describe('StepRetryDialog', () => {
     expect(
       await within(dialog).findByText('The DAG run cannot be retried')
     ).toBeVisible();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'The DAG run cannot be retried'
+    );
     expect(screen.getByRole('dialog')).toBeVisible();
     expect(refresh).not.toHaveBeenCalled();
   });

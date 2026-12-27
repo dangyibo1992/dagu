@@ -38,9 +38,10 @@ var (
 // Records are keyed as "{queueName}/{itemID}", while item IDs exposed through
 // queue.QueuedItemData intentionally stay as "{itemID}" for caller compatibility.
 type QueueStore struct {
-	col     persis.Collection
-	indices map[string]*queueReadIndexCache
-	mu      sync.Mutex
+	col       persis.Collection
+	indices   map[string]*queueReadIndexCache
+	checkedAt map[string]time.Time // last successful membership check per nonempty queue, under mu
+	mu        sync.Mutex
 	// projects is set in a store that keeps every project's items, whose
 	// indexes record each item's project.
 	projects bool
@@ -49,8 +50,9 @@ type QueueStore struct {
 // NewQueueStore creates a QueueStore backed by col.
 func NewQueueStore(col persis.Collection) *QueueStore {
 	return &QueueStore{
-		col:     col,
-		indices: make(map[string]*queueReadIndexCache),
+		col:       col,
+		indices:   make(map[string]*queueReadIndexCache),
+		checkedAt: make(map[string]time.Time),
 	}
 }
 

@@ -61,7 +61,8 @@ type Service struct {
 	// route set.
 	projectsEnabled bool
 	// project names the project whose runs the service reports.
-	project string
+	project   string
+	projectID string
 	// projectDisplayName returns the display name of project as it is
 	// now, or is nil.
 	projectDisplayName func() string
@@ -148,6 +149,11 @@ func WithProject(name string) Option {
 	return func(s *Service) {
 		s.project = name
 	}
+}
+
+// WithProjectID binds approval routes to the project's immutable identity.
+func WithProjectID(id string) Option {
+	return func(s *Service) { s.projectID = id }
 }
 
 // WithProjectDisplayName sets how the service reads the display name of

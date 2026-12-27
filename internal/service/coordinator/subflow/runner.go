@@ -274,20 +274,36 @@ func (r *Runner) validate(req executor.SubWorkflowRequest) error {
 	return nil
 }
 
-func (r *Runner) dispatchStart(ctx context.Context, req executor.SubWorkflowRequest) error {
-	if req.Workspace != nil {
-		client, ok := r.dispatcher.(workspacebundle.Client)
-		if !ok {
-			return fmt.Errorf("dispatcher does not support workspace bundles")
-		}
-		if err := client.PutWorkspaceBundle(ctx, req.Workspace.Descriptor, req.Workspace.Archive); err != nil {
-			return fmt.Errorf("upload workspace bundle: %w", err)
-		}
+// prepareWorkspace attaches only files that were uploaded successfully.
+// On a resume the coordinator restores the attempt's retained copy instead.
+func (r *Runner) prepareWorkspace(ctx context.Context, task *dispatch.DispatchTask, files *executor.SubWorkflowWorkspace) error {
+	if files == nil {
+		return nil
 	}
+	if workspacebundle.ResumesReview(task.PreviousStatus) {
+		if task.PreviousStatus.WaitingBundle == nil {
+			return dispatch.ErrMissingWaitingBundle
+		}
+		return nil
+	}
+	client, ok := r.dispatcher.(workspacebundle.Client)
+	if !ok {
+		return fmt.Errorf("dispatcher does not support workspace bundles")
+	}
+	if err := client.PutWorkspaceBundle(ctx, files.Descriptor, files.Archive); err != nil {
+		return fmt.Errorf("upload workspace bundle: %w", err)
+	}
+	executor.WithWorkspaceBundle(files.Descriptor)(task)
+	return nil
+}
 
+func (r *Runner) dispatchStart(ctx context.Context, req executor.SubWorkflowRequest) error {
 	task, err := r.buildStartTask(req)
 	if err != nil {
 		return fmt.Errorf("failed to build coordinator task: %w", err)
+	}
+	if err := r.prepareWorkspace(ctx, task, req.Workspace); err != nil {
+		return err
 	}
 
 	taskCtx := logger.WithValues(ctx,
@@ -323,6 +339,9 @@ func (r *Runner) dispatchRetryWithStatus(
 	task, err := r.buildRetryTask(req, stepName, previousStatus, includeDownstream, bypassPreconditions)
 	if err != nil {
 		return fmt.Errorf("failed to build retry coordinator task: %w", err)
+	}
+	if err := r.prepareWorkspace(ctx, task, req.Workspace); err != nil {
+		return err
 	}
 
 	taskCtx := logger.WithValues(ctx,
@@ -472,7 +491,9 @@ func (r *Runner) taskOptions(
 	if len(req.PassedEnv) > 0 {
 		options = append(options, executor.WithPassedEnv(req.PassedEnv))
 	}
-	if baseConfig := subWorkflowBaseConfig(req); len(baseConfig) > 0 {
+	// An inline task can inherit a workspace label even when the workspace
+	// has no base config yet. Its own definition omits that label.
+	if baseConfig := subWorkflowBaseConfig(req); len(baseConfig) > 0 || (req.Workspace != nil && req.DAG.BaseConfigWorkspace != nil) {
 		options = append(options, executor.WithBaseConfig(string(baseConfig), subWorkflowBaseWorkspace(req)))
 	}
 	if req.DAG.SourceFile != "" {
@@ -495,10 +516,6 @@ func (r *Runner) taskOptions(
 			executor.WithScheduleTime(req.ScheduleTime),
 			executor.WithScheduleWindow(req.ScheduleWindow),
 		)
-	}
-
-	if req.Workspace != nil {
-		options = append(options, executor.WithWorkspaceBundle(req.Workspace.Descriptor))
 	}
 
 	options = append(options, extra...)

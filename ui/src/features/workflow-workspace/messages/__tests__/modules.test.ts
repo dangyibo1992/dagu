@@ -108,6 +108,24 @@ describe('workspace message modules', () => {
     expect(findProblems(workspaceModules, baseStaticMessages)).toEqual([]);
   });
 
+  it('keeps interpolation fields across all workflow translations', () => {
+    const fields = (value: string) =>
+      [...new Set(value.match(/\{\w+\}/g) ?? [])].sort().join(',');
+    const problems: string[] = [];
+    for (const [name, catalog] of Object.entries<MessageModule>(workspaceModules)) {
+      for (const [key, original] of Object.entries(catalog.en)) {
+        const expected = fields(original);
+        for (const locale of TRANSLATED) {
+          const text = catalog[locale][key];
+          if (!text?.trim() || fields(text) !== expected) {
+            problems.push([name, locale, key, text].join(' / '));
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   it('import every module file', () => {
     const dir = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),

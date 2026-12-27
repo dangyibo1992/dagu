@@ -14,6 +14,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	model "github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/service/chatbridge"
 )
 
@@ -49,6 +50,13 @@ func (s *Service) validateFeishuChannel(ctx context.Context, c, old *model.Chann
 	return nil
 }
 
+func (s *Service) approvalProject() (string, string) {
+	if !s.projectsEnabled || s.project == "" || s.project == project.DefaultName {
+		return "", ""
+	}
+	return s.project, s.projectID
+}
+
 func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subscription, c *model.Channel, seen map[string]bool) error {
 	step := sub.ApprovalStep
 	if !approvalChannel(c) {
@@ -65,7 +73,9 @@ func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subsc
 		return nil
 	}
 	app, err := s.feishuSettings()
-	if err != nil || !s.reusableChannelsAllowed() || !c.Enabled || !matchesApp(c, app) || !app.Allows(settings.DAGName, step) || !slices.Contains(settings.Events, eventstore.TypeDAGRunWaiting) {
+	name, id := s.approvalProject()
+	_, allowed := app.ApprovalChat(name, id, settings.DAGName, step)
+	if err != nil || !s.reusableChannelsAllowed() || !c.Enabled || !matchesApp(c, app) || !allowed || !slices.Contains(settings.Events, eventstore.TypeDAGRunWaiting) {
 		return fmt.Errorf("%w: enable waiting and use an allowed step and active application channel", model.ErrInvalidSettings)
 	}
 	return nil
@@ -75,10 +85,12 @@ func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subsc
 // but disabled or broken route never falls back to the legacy group.
 func (s *Service) ApprovalScope(ctx context.Context, t feishu.Target, app opssettings.FeishuSettings) (feishu.Scope, error) {
 	var none feishu.Scope
-	if !app.Allows(t.DAGName, t.StepName) {
+	name, id := s.approvalProject()
+	chat, allowed := app.ApprovalChat(name, id, t.DAGName, t.StepName)
+	if !allowed || t.Project != name || t.ProjectID != id {
 		return none, nil
 	}
-	scope := feishu.DefaultScope(app.AppID, app.TenantKey, app.ChatID, app.Platform)
+	scope := feishu.DefaultScope(app.AppID, app.TenantKey, chat, app.Platform)
 	cfg, err := s.GetByDAGName(ctx, t.DAGName)
 	if errors.Is(err, model.ErrSettingsNotFound) {
 		return scope, nil
@@ -150,7 +162,8 @@ func (s *Service) duplicateApproval(ctx context.Context, target model.Target, e 
 		if n == nil || n.Status != ir.NodeWaiting {
 			continue
 		}
-		scope, err := s.ApprovalScope(ctx, feishu.Target{DAGName: e.Status.Name, StepName: n.Step.Name}, app)
+		name, id := s.approvalProject()
+		scope, err := s.ApprovalScope(ctx, feishu.Target{Project: name, ProjectID: id, DAGName: e.Status.Name, StepName: n.Step.Name}, app)
 		if err == nil && ((f.RecipientType == "chat_id" && scope.ChatID == f.RecipientID) || (f.RecipientType == "open_id" && scope.OpenID == f.RecipientID)) {
 			return true
 		}

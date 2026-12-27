@@ -94,6 +94,50 @@ beforeEach(() => {
 });
 
 describe('cockpit count labels', () => {
+  it('only hides fully loaded empty columns and keeps pagination and retry available', () => {
+    const columns: KanbanColumns = {
+      queued: createColumn({ runs: [] }),
+      running: createColumn({ runs: [], isInitialLoading: true }),
+      review: createColumn({ runs: [], error: new Error('unavailable') }),
+      done: createColumn({ runs: [], hasMore: true }),
+      failed: createColumn(),
+    };
+    const props = { columns, onCardClick: vi.fn(), onArtifactsClick: vi.fn() };
+    const board = render(<KanbanBoard {...props} hideEmpty />);
+    expect(screen.queryByRole('region', { name: 'Queued column' })).toBeNull();
+    expect(screen.getByText('Loading...')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Failed column' })).toBeVisible();
+    board.rerender(<KanbanBoard {...props} hideEmpty={false} />);
+    expect(screen.getByRole('region', { name: 'Queued column' })).toBeVisible();
+  });
+
+  it('starts on a populated mobile tab and keeps the user choice on refresh', async () => {
+    const user = userEvent.setup();
+    const columns: KanbanColumns = {
+      queued: createColumn({ runs: [] }),
+      running: createColumn({ runs: [] }),
+      review: createColumn(),
+      done: createColumn(),
+      failed: createColumn(),
+    };
+    const props = { columns, onCardClick: vi.fn(), onArtifactsClick: vi.fn() };
+    const board = render(<MobileKanbanBoard {...props} />);
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName(/Failed/);
+    await user.click(screen.getByRole('tab', { name: /Review/ }));
+    board.rerender(
+      <MobileKanbanBoard
+        {...props}
+        columns={{ ...columns, running: createColumn() }}
+      />
+    );
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName(/Review/);
+    board.unmount();
+    render(<MobileKanbanBoard {...props} />);
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName(/Review/);
+  });
+
   it('shows a plus in desktop headers when the column has more runs', () => {
     render(
       <KanbanColumn

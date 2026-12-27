@@ -45,8 +45,12 @@ const ICONS: Record<NodeStatus, LucideIcon> = {
  * text of the node ends with "exit status N" when a command exited.
  */
 export function exitCodeOf(node: ApiNode): number | null {
-  const found = /exit status (\d+)/.exec(node.error ?? '');
-  return found ? Number(found[1]) : null;
+  if (node.status !== NodeStatus.Failed || !node.error) return null;
+  // The stderr tail can mention a different command or an earlier retry.
+  const summary = node.error.trim().split(/[\r\n]/, 1)[0] ?? '';
+  const found = /\bexit status (\d+)\s*$/.exec(summary);
+  const code = Number(found?.[1]);
+  return Number.isSafeInteger(code) ? code : null;
 }
 
 /**

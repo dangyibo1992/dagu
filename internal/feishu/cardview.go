@@ -153,7 +153,7 @@ func (d CardDisplay) confirmText(a Action) string {
 // card may link to.
 func isHTTPURL(u string) bool {
 	parsed, err := url.Parse(u)
-	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil
 }
 
 // sanitized keeps the printable part of s: control characters go, blanks
@@ -388,6 +388,10 @@ func outcomeTitle(o Outcome) string {
 // finished.
 func phaseText(p Phase) string {
 	switch p {
+	case PhaseBlocked:
+		return "Resume was blocked. Check the reviewed files and run state in Dagu."
+	case PhaseRunning:
+		return "Execution has resumed."
 	case PhaseResuming:
 		return "The run is queued to resume."
 	case PhaseDecided:
@@ -414,6 +418,9 @@ func resultElements(d CardDisplay, res Result) []map[string]any {
 				{"is_short": true, "text": cardText("Step: " + d.step())},
 			},
 		})
+	}
+	for _, line := range d.details() {
+		elements = append(elements, map[string]any{"tag": "div", "text": cardText(line)})
 	}
 	reason := res.Reason
 	if reason == "" {

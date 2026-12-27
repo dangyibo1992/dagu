@@ -3,7 +3,9 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { Button } from '../button';
 import { DateRangePicker } from '../date-range-picker';
+import { Input } from '../input';
 import { Select, SelectTrigger, SelectValue } from '../select';
+import { Textarea } from '../textarea';
 
 describe('shared control surface', () => {
   it('uses a consistent default surface for toolbar controls', () => {
@@ -43,5 +45,25 @@ describe('shared control surface', () => {
 
     expect(dateRangeClassName).toContain('bg-card');
     expect(dateRangeClassName).toContain('shadow-sm');
+    expect(dateRangeClassName).toContain('focus-within:ring-2');
+  });
+
+  it('keeps a visible keyboard focus ring on each form control', () => {
+    render(
+      <>
+        <Input aria-label="Title" />
+        <Textarea aria-label="Notes" />
+        <Select>
+          <SelectTrigger aria-label="Owner" />
+        </Select>
+      </>
+    );
+    for (const label of ['Title', 'Notes', 'Owner']) {
+      expect(screen.getByLabelText(label)).toHaveClass(
+        'focus-visible:border-ring',
+        'focus-visible:ring-2',
+        'focus-visible:ring-ring/20'
+      );
+    }
   });
 });

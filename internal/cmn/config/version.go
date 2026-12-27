@@ -4,7 +4,7 @@
 package config
 
 var (
-	// Version is the application version, set at build time via ldflags
+	// Version is the application version, set by the CLI from its build stamp or embedded source version
 	Version = "dev"
 	// AppName is the human-readable application name
 	AppName = "Dagu"

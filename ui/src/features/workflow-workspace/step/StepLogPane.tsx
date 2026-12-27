@@ -92,7 +92,7 @@ export function LogPageLink({ to }: { to: string }) {
   // A server at the root has the base path '/': the link starts with the path.
   const prefix = basePath === '/' ? '' : (basePath ?? '');
   return (
-    <Button asChild size="icon-sm" variant="outline">
+    <Button asChild size="icon-sm" variant="ghost">
       <a
         href={`${prefix}${projectLink(withCarry(to, url.carry), project)}`}
         target="_blank"
@@ -129,10 +129,10 @@ export function StepLogPane({ target, holder, node }: StepLogPaneProps) {
   const { foreach } = target;
   return (
     <div
-      className="flex h-full min-h-0 flex-col gap-1"
+      className="flex h-full min-h-0 min-w-0 flex-col"
       data-testid="ww-step-log"
     >
-      <div className="min-h-0 flex-1 px-3 pb-2 pt-1.5">
+      <div className="min-h-0 min-w-0 flex-1 px-3 pb-2 pt-1.5">
         {foreach ? (
           <ForeachBodyStepLog
             dagName={holder.name}

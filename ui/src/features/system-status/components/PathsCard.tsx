@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { useConfig, type PathsConfig } from '../../../contexts/ConfigContext';
 import { cn } from '../../../lib/utils';
+import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nProps } from '@/i18n/I18nProps';
 
@@ -28,19 +29,20 @@ interface PathRowProps {
 }
 
 function PathRow({ label, path }: PathRowProps) {
+  const { ts } = useI18n();
   const { copied, copy } = useCopyFeedback(1500);
 
   return (
     <button
       type="button"
       onClick={() => void copy(path)}
-      aria-label={`Copy ${label} path`}
+      aria-label={ts('Copy {label} path', { label })}
       className={cn(
         'w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors text-left',
         'hover:bg-accent/50 group focus-visible:bg-accent/50'
       )}
     >
-      <span className="text-xs text-muted-foreground shrink-0 w-20">
+      <span className="text-xs text-muted-foreground shrink-0 w-24 [overflow-wrap:anywhere]">
         {label}
       </span>
       <div className="flex-1 min-w-0 overflow-hidden">

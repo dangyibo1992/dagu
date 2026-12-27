@@ -47,6 +47,7 @@ type StatusPusher struct {
 	claimKey   string
 	sourceFile string
 	labels     string
+	progress   progressQueue
 }
 
 // NewTaskStatusPusher creates a StatusPusher bound to a dispatched task.
@@ -113,19 +114,23 @@ func (p *StatusPusher) PushAcknowledged(ctx context.Context, status ir.DAGRunSta
 		return "", fmt.Errorf("failed to convert status to proto: %w", err)
 	}
 	req := &coordinatorv1.ReportStatusRequest{
-		WorkerId:           p.workerID,
-		Status:             protoStatus,
-		OwnerCoordinatorId: p.owner.ID,
-		SourceFile:         p.sourceFile,
-		Labels:             p.labels,
+		WorkerId:              p.workerID,
+		Status:                protoStatus,
+		OwnerCoordinatorId:    p.owner.ID,
+		SourceFile:            p.sourceFile,
+		Labels:                p.labels,
+		StepProgressSupported: true,
 	}
+	p.attachProgress(req, status)
 
 	var resp *coordinatorv1.ReportStatusResponse
 	report := func(ctx context.Context) error {
-		if p.owner.Host != "" {
-			resp, err = p.client.ReportStatusTo(ctx, p.owner, req)
-		} else {
-			resp, err = p.client.ReportStatus(ctx, req)
+		resp, err = p.report(ctx, req)
+		// A deployment may use a lower message limit. Progress must never
+		// prevent the coordinator from receiving an otherwise valid result.
+		if grpcstatus.Code(err) == codes.ResourceExhausted && len(req.StepProgressSnapshots) > 0 {
+			req.StepProgressSnapshots = nil
+			resp, err = p.report(ctx, req)
 		}
 		return err
 	}
@@ -146,6 +151,9 @@ func (p *StatusPusher) PushAcknowledged(ctx context.Context, status ir.DAGRunSta
 
 	if !resp.Accepted {
 		return "", &AttemptRejectedError{Reason: resp.Error}
+	}
+	if resp.StepProgressAccepted && len(req.StepProgressSnapshots) != 0 {
+		p.progress.ack(req.StepProgressSnapshots)
 	}
 
 	return resp.SavedAttemptId, nil

@@ -1,9 +1,10 @@
 import React from 'react';
-import { Activity, ChevronDown, ChevronRight, Clock } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock, Search } from 'lucide-react';
 import type { components } from '../../../api/v1/schema';
 import RelativeTime from '@/components/ui/relative-time';
 import { cn } from '../../../lib/utils';
-import WorkerHealth from '../../workers/components/WorkerHealth';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import {
   countWorkersBehind,
   WorkerVersion,
@@ -38,8 +39,60 @@ interface WorkersSummaryProps {
   errors?: string[];
 }
 
+function utilization({
+  totalPollers,
+  busyPollers,
+}: Pick<Worker, 'totalPollers' | 'busyPollers'>) {
+  if (
+    !Number.isSafeInteger(totalPollers) ||
+    totalPollers <= 0 ||
+    !Number.isSafeInteger(busyPollers) ||
+    busyPollers < 0 ||
+    busyPollers > totalPollers
+  )
+    return null;
+  return Math.floor((busyPollers * 100) / totalPollers);
+}
+
+const filters = [
+  ['all', 'All', () => true],
+  ['healthy', 'Healthy', (w: Worker) => w.healthStatus === 'healthy'],
+  ['attention', 'Needs attention', (w: Worker) => w.healthStatus !== 'healthy'],
+  [
+    'busy',
+    'Busy workers',
+    (w: Worker) => w.busyPollers > 0 || !!w.runningTasks?.length,
+  ],
+  ['full', 'At capacity', (w: Worker) => utilization(w) === 100],
+] as const;
+
+type Filter = (typeof filters)[number][0];
+
+function matches(w: Worker, query: string) {
+  const contains = (value: string) => value.toLowerCase().includes(query);
+  return (
+    !query ||
+    contains(w.id) ||
+    Object.entries(w.labels ?? {}).some(([key, value]) =>
+      contains(key + '=' + value)
+    ) ||
+    w.runningTasks?.some(
+      (task) => contains(task.dagRunId) || contains(task.dagName)
+    )
+  );
+}
+
 function WorkersSummary({ workers, isLoading, errors }: WorkersSummaryProps) {
   const { ts } = useI18n();
+  const [filter, setFilter] = React.useState<Filter>('all');
+  const [search, setSearch] = React.useState('');
+  const query = search.trim().toLowerCase();
+  const matched = React.useMemo(
+    () => workers.filter((w) => matches(w, query)),
+    [workers, query]
+  );
+  const available = !isLoading && !errors?.length;
+  const visible = matched.filter(filters.find(([key]) => key === filter)![2]);
   const [expandedWorkers, setExpandedWorkers] = React.useState<Set<string>>(
     new Set()
   );
@@ -59,94 +112,61 @@ function WorkersSummary({ workers, isLoading, errors }: WorkersSummaryProps) {
     });
   };
 
-  // Calculate metrics
+  // A worker may be busy with runs that are not visible to this project.
   const metrics = React.useMemo(() => {
-    const totalWorkers = workers.length;
-    const totalPollers = workers.reduce(
-      (sum, w) => sum + (w.totalPollers || 0),
-      0
+    const totals = workers.reduce(
+      (sum, w) => ({
+        totalPollers: sum.totalPollers + w.totalPollers,
+        busyPollers: sum.busyPollers + w.busyPollers,
+        tasks: sum.tasks + (w.runningTasks?.length ?? 0),
+      }),
+      { totalPollers: 0, busyPollers: 0, tasks: 0 }
     );
-    const busyPollers = workers.reduce(
-      (sum, w) => sum + (w.busyPollers || 0),
-      0
-    );
-    const totalTasks = workers.reduce(
-      (sum, w) => sum + (w.runningTasks?.length || 0),
-      0
-    );
-    const utilization =
-      totalPollers > 0 ? Math.round((busyPollers / totalPollers) * 100) : 0;
-
-    const healthyWorkers = workers.filter((worker) => {
-      if (!worker.lastHeartbeatAt) return false;
-      const lastHeartbeat = new Date(worker.lastHeartbeatAt).getTime();
-      const now = new Date().getTime();
-      return now - lastHeartbeat < 10000;
-    }).length;
-
     return {
-      totalWorkers,
-      healthyWorkers,
-      totalPollers,
-      busyPollers,
-      totalTasks,
-      utilization,
+      ...totals,
+      percent: workers.every((w) => utilization(w) !== null)
+        ? utilization(totals)
+        : null,
       behind: countWorkersBehind(workers),
     };
   }, [workers]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Header with metrics. They keep a 16rem basis, so a narrow row puts
-          the action below them. */}
-      <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Activity className="h-4 w-4 shrink-0 text-muted-foreground" />
-        {/* Counts of a list not yet read, or not read in full, would pass for
-            measured ones. */}
-        <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
-          {!isLoading && !errors?.length && (
-            <>
-              <div className="flex items-baseline gap-1">
-                <span className="text-sm font-light tabular-nums text-foreground">
-                  {metrics.totalWorkers}
+    <div data-testid="worker-fleet" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+        {available && workers.length > 0 && (
+          <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {metrics.percent === null ? (
+              <span>{ts('Capacity unknown')}</span>
+            ) : (
+              <>
+                <span>
+                  {ts('Busy pollers')}{' '}
+                  <b className="font-semibold tabular-nums text-foreground">
+                    {metrics.busyPollers}/{metrics.totalPollers}
+                  </b>
                 </span>
                 <span>
-                  {ts(metrics.totalWorkers === 1 ? 'worker' : 'workers')}
+                  {ts('Worker utilization')}{' '}
+                  <b className="font-semibold tabular-nums text-foreground">
+                    {metrics.percent}%
+                  </b>
                 </span>
-                <span className="text-muted-foreground">
-                  {ts('({count} up)', { count: metrics.healthyWorkers })}
-                </span>
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-sm font-light tabular-nums text-foreground">
-                  {metrics.busyPollers}/{metrics.totalPollers}
-                </span>
-                <span>
-                  <I18nText text={'pollers'} />
-                </span>
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-sm font-light tabular-nums text-foreground">
-                  {metrics.totalTasks}
-                </span>
-                <span>{ts(metrics.totalTasks === 1 ? 'task' : 'tasks')}</span>
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-sm font-light tabular-nums text-foreground">
-                  {metrics.utilization}%
-                </span>
-                <span>
-                  <I18nText text={'util'} />
-                </span>
-              </div>
-              {metrics.behind > 0 && (
-                <span className="text-warning">
-                  {ts('{count} on an older version', { count: metrics.behind })}
-                </span>
-              )}
-            </>
-          )}
-        </div>
+              </>
+            )}
+            <span>
+              {ts('Visible tasks')}{' '}
+              <b className="font-semibold tabular-nums text-foreground">
+                {metrics.tasks}
+              </b>
+            </span>
+            {metrics.behind > 0 && (
+              <span className="rounded border px-1.5 py-0.5 text-foreground">
+                {ts('{count} on an older version', { count: metrics.behind })}
+              </span>
+            )}
+          </div>
+        )}
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           <AddWorker workers={workers} refreshFailed={!!errors?.length} />
         </div>
@@ -176,124 +196,247 @@ function WorkersSummary({ workers, isLoading, errors }: WorkersSummaryProps) {
             <I18nText text={'No workers connected'} />
           </div>
         ) : (
-          // The list is a container: the Connection column shows only where
-          // the list is wide enough, and a narrower list shows the connection
-          // under the worker ID.
-          <div className="@container divide-y">
-            {workers.map((worker) => {
-              const isExpanded = expandedWorkers.has(worker.id);
-              const hasRunningTasks =
-                worker.runningTasks && worker.runningTasks.length > 0;
-              const utilization =
-                worker.totalPollers > 0
-                  ? Math.round((worker.busyPollers / worker.totalPollers) * 100)
-                  : 0;
-
-              return (
-                <div key={worker.id}>
-                  <div
-                    className={cn(
-                      'px-3 py-2 flex items-center gap-2 cursor-pointer hover:bg-muted/50 transition-colors text-sm',
-                      isExpanded && 'bg-muted/30'
-                    )}
-                    onClick={() => toggleExpanded(worker.id)}
+          <>
+            <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+              <div className="relative min-w-0 flex-1 basis-56 @3xl:max-w-xs">
+                <Search
+                  aria-hidden
+                  className="absolute left-2 top-2 size-3.5 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  data-testid="worker-search"
+                  aria-label={ts('Worker ID, label or run ID')}
+                  placeholder={ts('Worker ID, label or run ID')}
+                  className="h-8 pl-7 text-xs shadow-none placeholder:truncate"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Escape' &&
+                      search &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSearch('');
+                    }
+                  }}
+                />
+              </div>
+              <div
+                role="group"
+                aria-label={ts('Filter workers')}
+                className="flex flex-wrap gap-1 rounded-md bg-muted/60 p-0.5"
+              >
+                {filters.map(([key, label, predicate]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    data-testid={'worker-filter-' + key}
+                    aria-pressed={key === filter}
+                    onClick={() => setFilter(key === filter ? 'all' : key)}
+                    className="inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
                   >
-                    <div className="w-4">
-                      {hasRunningTasks ? (
-                        isExpanded ? (
-                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                        )
-                      ) : null}
-                    </div>
+                    {ts(label)}{' '}
+                    <span className="tabular-nums">
+                      {matched.filter(predicate).length}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!visible.length && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-center gap-2 p-4 text-sm text-muted-foreground"
+              >
+                {ts('No matches')}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch('');
+                    setFilter('all');
+                  }}
+                >
+                  {ts('Show all workers')}
+                </Button>
+              </div>
+            )}
+            <div className="@container divide-y">
+              {visible.map((worker) => {
+                const isExpanded = expandedWorkers.has(worker.id);
+                const hasRunningTasks =
+                  worker.runningTasks && worker.runningTasks.length > 0;
 
-                    <WorkerHealth healthStatus={worker.healthStatus} />
-
-                    {/* Labels take at most half of this column so the ID stays visible. */}
-                    <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
-                      <div className="min-w-0 sm:flex-1">
-                        {/* A long ID wraps instead of being cut, also with
-                            Remove under it. */}
-                        <div className="font-mono text-sm break-all">
-                          {worker.id}
-                        </div>
-                        <WorkerVersion worker={worker} />
-                        <div className="@5xl:hidden">
-                          <WorkerConnection
-                            worker={worker}
-                            onAddWorker={onAddWorker}
-                          />
-                        </div>
-                        <WorkerRemovalProgress worker={worker} />
-                        <WorkerRemoveAction worker={worker} layout="inline" />
-                      </div>
-
-                      <div className="flex min-w-0 flex-wrap gap-1 sm:max-w-[50%] sm:justify-end">
-                        {worker.labels &&
-                          Object.entries(worker.labels)
-                            .sort(
-                              ([keyA], [keyB]) =>
-                                Number(keyA === 'os' || keyA === 'arch') -
-                                Number(keyB === 'os' || keyB === 'arch')
-                            )
-                            .map(([key, value]) => (
-                              <span
-                                key={key}
-                                className="max-w-full truncate px-1.5 py-0.5 rounded text-xs font-medium bg-accent"
-                                title={`${key}=${value}`}
+                const percent = utilization(worker);
+                const health =
+                  worker.healthStatus === 'healthy'
+                    ? 'Healthy'
+                    : worker.healthStatus === 'warning'
+                      ? 'Warning'
+                      : worker.healthStatus === 'unhealthy'
+                        ? 'Unhealthy worker'
+                        : 'Unknown';
+                return (
+                  <div key={worker.id} data-testid="worker-row">
+                    <div
+                      className={cn(
+                        'flex flex-col gap-2 px-3 py-2 text-sm @3xl:flex-row @3xl:items-center @3xl:gap-4',
+                        isExpanded && 'bg-muted/30'
+                      )}
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col gap-1 @4xl:flex-row @4xl:items-center @4xl:gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            {hasRunningTasks ? (
+                              <button
+                                data-testid="worker-expand"
+                                type="button"
+                                aria-label={ts('Tasks on {worker}', {
+                                  worker: worker.id,
+                                })}
+                                aria-expanded={isExpanded}
+                                onClick={() => toggleExpanded(worker.id)}
+                                className="inline-flex min-w-0 items-center gap-1 rounded text-left font-mono font-medium break-all hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               >
-                                {key}={value}
+                                {isExpanded ? (
+                                  <ChevronDown
+                                    aria-hidden
+                                    className="size-4 shrink-0"
+                                  />
+                                ) : (
+                                  <ChevronRight
+                                    aria-hidden
+                                    className="size-4 shrink-0"
+                                  />
+                                )}
+                                {worker.id}
+                              </button>
+                            ) : (
+                              <span className="break-all font-mono font-medium">
+                                {worker.id}
                               </span>
-                            ))}
+                            )}
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]',
+                                worker.healthStatus === 'healthy'
+                                  ? 'text-muted-foreground'
+                                  : worker.healthStatus === 'unhealthy'
+                                    ? 'border-foreground bg-foreground text-background'
+                                    : 'border-foreground/50 bg-muted text-foreground'
+                              )}
+                            >
+                              {ts(health)}
+                            </span>
+                          </div>
+                          <WorkerVersion worker={worker} />
+                          <div className="@5xl:hidden">
+                            <WorkerConnection
+                              worker={worker}
+                              onAddWorker={onAddWorker}
+                            />
+                          </div>
+                          <WorkerRemovalProgress worker={worker} />
+                          <WorkerRemoveAction worker={worker} layout="inline" />
+                        </div>
+
+                        <div className="flex min-w-0 flex-wrap gap-1 @4xl:max-w-[42%] @4xl:justify-end">
+                          {worker.labels &&
+                            Object.entries(worker.labels)
+                              .sort(
+                                ([keyA], [keyB]) =>
+                                  Number(keyA === 'os' || keyA === 'arch') -
+                                  Number(keyB === 'os' || keyB === 'arch')
+                              )
+                              .map(([key, value]) => (
+                                <span
+                                  key={key}
+                                  className="max-w-full truncate px-1.5 py-0.5 rounded text-xs font-medium bg-muted"
+                                  title={`${key}=${value}`}
+                                >
+                                  {key}={value}
+                                </span>
+                              ))}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="hidden w-56 min-w-0 @5xl:block">
-                      <WorkerConnection
-                        worker={worker}
-                        onAddWorker={onAddWorker}
-                      />
-                    </div>
-
-                    <div className="w-20 flex items-center gap-1">
-                      <div className="flex-1 h-1 bg-muted rounded-full overflow-hidden">
-                        <div
-                          className="h-full transition-[width] bg-foreground/40"
-                          style={{ width: `${utilization}%` }}
+                      <div className="hidden w-56 min-w-0 @5xl:block">
+                        <WorkerConnection
+                          worker={worker}
+                          onAddWorker={onAddWorker}
                         />
                       </div>
-                      <span className="text-xs text-muted-foreground w-8 text-right tabular-nums">
-                        {utilization}%
-                      </span>
+
+                      <div className="grid min-w-0 grid-cols-[1.4fr_1fr_1fr] items-start gap-3 text-xs tabular-nums @3xl:w-[20rem]">
+                        <div className="space-y-1">
+                          <div className="text-muted-foreground">
+                            {ts('Busy pollers')}
+                          </div>
+                          {percent === null ? (
+                            <span>{ts('Capacity unknown')}</span>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap justify-between gap-x-1 font-medium">
+                                <span>
+                                  {worker.busyPollers}/{worker.totalPollers}
+                                </span>
+                                <span>{percent}%</span>
+                              </div>
+                              <div className="h-1 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full bg-foreground"
+                                  style={{ width: percent + '%' }}
+                                />
+                              </div>
+                            </>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-muted-foreground">
+                            {ts('Visible tasks')}
+                          </div>
+                          <div className="font-medium">
+                            {worker.runningTasks?.length ?? 0}
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-muted-foreground">
+                            {ts('Worker heartbeat')}
+                          </div>
+                          <RelativeTime
+                            timestamp={worker.lastHeartbeatAt}
+                            fallback={ts('Unknown')}
+                            compact
+                            ago
+                          />
+                        </div>
+                      </div>
+                      <WorkerRemoveAction worker={worker} layout="column" />
                     </div>
 
-                    <div className="w-14 text-right text-xs text-muted-foreground">
-                      {worker.runningTasks?.length || 0}/{worker.totalPollers}
-                    </div>
-
-                    <RelativeTime
-                      className="text-xs text-muted-foreground w-10 text-right"
-                      timestamp={worker.lastHeartbeatAt}
-                      fallback="Never"
-                      compact
-                    />
-
-                    <WorkerRemoveAction worker={worker} layout="column" />
+                    {isExpanded && hasRunningTasks && (
+                      <div className="bg-muted/20 border-t px-3 py-2 space-y-1">
+                        {worker.runningTasks.map((task: RunningTask) => (
+                          <TaskRow
+                            key={JSON.stringify([
+                              task.project,
+                              task.dagName,
+                              task.dagRunId,
+                            ])}
+                            task={task}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
-
-                  {isExpanded && hasRunningTasks && (
-                    <div className="bg-muted/20 border-t px-8 py-2 space-y-1">
-                      {worker.runningTasks.map((task: RunningTask) => (
-                        <TaskRow key={task.dagRunId} task={task} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            <WorkerActionsNote workers={workers} />
-          </div>
+                );
+              })}
+              <WorkerActionsNote workers={workers} />
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -306,17 +449,6 @@ function TaskRow({ task }: { task: RunningTask }) {
   // Workers run the tasks of every project; one of another project than the
   // page's opens its run in that project.
   const project = otherProject(task, useRequestProject()) ?? '';
-  const duration = React.useMemo(() => {
-    if (!task.startedAt) return '';
-    const start = new Date(task.startedAt).getTime();
-    const now = new Date().getTime();
-    const seconds = Math.floor((now - start) / 1000);
-
-    if (seconds < 60) return `${seconds}s`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-  }, [task.startedAt]);
-
   // A task opens its run on the workflow page; Cmd or Ctrl opens a new tab.
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -324,19 +456,24 @@ function TaskRow({ task }: { task: RunningTask }) {
   };
 
   return (
-    <div
-      className="flex items-center gap-2 p-1.5 rounded bg-background/50 cursor-pointer hover:bg-background/80 transition-colors text-xs"
+    <button
+      type="button"
+      className="flex w-full flex-wrap items-center gap-2 rounded border bg-background p-2 text-left text-xs hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={handleClick}
     >
-      <Clock className="h-3 w-3 text-muted-foreground flex-shrink-0" />
-      <span className="font-medium truncate">{task.dagName}</span>
-      {/* Outside the name, so a long name does not cut it off. */}
+      <Clock aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="break-all font-medium">{task.dagName}</span>
       <RunProjectLabel dagRun={task} />
-      <span className="text-muted-foreground font-mono truncate">
+      <span className="break-all font-mono text-muted-foreground">
         {task.dagRunId}
       </span>
-      <span className="text-muted-foreground ml-auto">{duration}</span>
-    </div>
+      <RelativeTime
+        timestamp={task.startedAt}
+        compact
+        ago
+        className="ml-auto text-muted-foreground"
+      />
+    </button>
   );
 }
 

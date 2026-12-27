@@ -84,15 +84,15 @@ function DashedOutline({
         rx={radius}
         ry={radius}
         fill="none"
-        strokeWidth={lit ? 2 : 1.5}
+        strokeWidth={lit ? 2 : 1}
         strokeDasharray={DASHED}
         style={{
           width: 'calc(100% - 1.5px)',
           height: 'calc(100% - 1.5px)',
         }}
         className={cn(
-          'group-hover:stroke-primary group-focus-visible:stroke-primary',
-          lit ? 'stroke-primary' : 'stroke-muted-foreground'
+          'group-hover:stroke-foreground group-focus-visible:stroke-foreground',
+          lit ? 'stroke-foreground' : 'stroke-node-line'
         )}
       />
     </svg>
@@ -264,23 +264,32 @@ function LauncherNodeComponent({
           open(id);
         }}
         className={cn(
-          'group nodrag nopan relative flex items-center gap-2 bg-card text-left shadow-sm transition-colors focus-visible:outline-none',
+          'group nodrag nopan relative flex items-center gap-2 bg-card text-left transition-colors focus-visible:outline-none',
           compact
             ? 'h-14 w-14 justify-center rounded-md'
-            : 'h-14 w-44 rounded-full px-3',
+            : 'h-14 w-44 rounded-xl px-3',
           dashed
-            ? 'bg-card/60 text-muted-foreground'
-            : 'border-[1.5px] border-muted-foreground text-card-foreground focus-visible:ring-2 focus-visible:ring-ring',
+            ? 'bg-background/80 text-muted-foreground hover:bg-card hover:text-foreground'
+            : 'border border-node-line text-card-foreground shadow-xs hover:border-foreground focus-visible:ring-2 focus-visible:ring-ring',
           alive?.phase === 'running' && statusCardClass(NodeStatus.Running),
           // A solid ring would hide the dashes of the outline.
-          lit && !dashed && 'ring-2 ring-primary'
+          lit &&
+            !dashed &&
+            'ring-2 ring-foreground ring-offset-2 ring-offset-background'
         )}
       >
-        {dashed && <DashedOutline radius={compact ? 6 : 28} lit={lit} />}
-        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {dashed && <DashedOutline radius={compact ? 6 : 10} lit={lit} />}
+        <span
+          className={cn(
+            'flex size-7 shrink-0 items-center justify-center rounded-md',
+            !dashed && 'bg-muted text-foreground'
+          )}
+        >
+          <Icon className="size-4" aria-hidden="true" />
+        </span>
         {!compact && (
           <span className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-medium">
+            <span className="truncate text-sm font-semibold">
               {ts(LAUNCHER_LABELS[id])}
             </span>
             {summary && (

@@ -58,6 +58,19 @@ func TestStoreCreateGetList(t *testing.T) {
 	assert.Len(t, all, 3)
 }
 
+func TestOpenUsesLiteralProjectDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	target := filebackfill.New(filepath.Join(root, "proj[1]"))
+	other := filebackfill.New(filepath.Join(root, "proj1"))
+	require.NoError(t, target.Create(t.Context(), record("aaaaaaaa", "etl", time.Now())))
+	require.NoError(t, other.Create(t.Context(), record("bbbbbbbb", "etl", time.Now())))
+	got, err := target.Open(t.Context())
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "aaaaaaaa", got[0].ID)
+}
+
 // Listing a DAG's backfills reads that DAG's records only: another DAG's
 // record that does not decode leaves the list intact.
 func TestStoreListReadsOneDAG(t *testing.T) {

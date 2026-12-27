@@ -3,6 +3,9 @@
 
 import {
   ArrowLeft,
+  AlertTriangle,
+  Search,
+  X,
   CheckCircle2,
   Layers,
   RefreshCw,
@@ -10,7 +13,16 @@ import {
 } from 'lucide-react';
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { components, QueueType, RunBackfillFilter } from '@/api/v1/schema';
+import {
+  components,
+  QueueType,
+  RunBackfillFilter,
+  UserRole,
+} from '@/api/v1/schema';
+import { Input } from '@/components/ui/input';
+import { useWorkspaceExecuteCheck } from '@/contexts/AuthContext';
+import { findProject } from '@/lib/project';
+import { roleAtLeast } from '@/lib/workspaceAccess';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -38,7 +50,10 @@ import {
   ownsQueue,
 } from '@/features/queues/lib/serviceDAGQueue';
 import { useServiceDAGs } from '@/features/service-dags/hooks/useServiceDAGs';
-import { formatQueuedCount } from '@/features/queues/components/QueueCard';
+import {
+  formatQueuedCount,
+  QueueStats,
+} from '@/features/queues/components/QueueCard';
 import QueueRunsTable from '@/features/queues/components/QueueRunsTable';
 import RunProjectLabel from '@/features/queues/components/RunProjectLabel';
 import { BackfillRunsFilter } from '@/features/backfills/components/BackfillRunsFilter';
@@ -56,8 +71,8 @@ import { useQuery } from '@/hooks/api';
 import Title from '@/components/ui/title';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
-import { useRequestProject } from '@/contexts/ProjectContext';
-import { hiddenRuns, usedSlots } from '@/features/queues/lib/hiddenRuns';
+import { useProjects, useRequestProject } from '@/contexts/ProjectContext';
+
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { LoadErrorState, NotFoundState } from '@/components/PageStates';
 import { isNotFoundQueryError } from '@/lib/queryErrors';
@@ -114,10 +129,34 @@ function queueRefreshToken(
   });
 }
 
+type QueueRun = components['schemas']['DAGRunSummary'];
+
 function QueueDetailsPage() {
-  const { t, ts } = useI18n();
+  const canExecute = useWorkspaceExecuteCheck();
+  const { permissions, authMode } = useConfig();
+  const { ts } = useI18n();
   const pageProject = useRequestProject();
-  const canDequeue = useConfig().permissions.runDags;
+  const { projects, enabled: projectsEnabled } = useProjects();
+  const [search, setSearch] = React.useState('');
+  const query = search.trim().toLowerCase();
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  // A shared queue can include runs owned by other visible projects. Their
+  // role is independent of the one in the project currently being viewed.
+  const canSelect = React.useCallback(
+    (run: QueueRun) => {
+      const project = otherProject(run, pageProject);
+      if (project && projectsEnabled && authMode === 'builtin') {
+        const owner = findProject(projects, project);
+        return (
+          owner?.state === 'active' &&
+          roleAtLeast(owner.role, UserRole.operator)
+        );
+      }
+      return canExecute(run.workspace);
+    },
+    [authMode, canExecute, pageProject, projects, projectsEnabled]
+  );
+  const canDequeue = permissions.runDags;
   const { name } = useParams();
   const queueName = React.useMemo(() => decodeQueueName(name), [name]);
   const appBarContext = React.useContext(AppBarContext);
@@ -127,8 +166,10 @@ function QueueDetailsPage() {
   const { serviceDAGs } = useServiceDAGs();
 
   React.useEffect(() => {
-    appBarContext.setTitle(queueName ? `Queue ${queueName}` : 'Queue');
-  }, [appBarContext, queueName]);
+    appBarContext.setTitle(
+      queueName ? ts('Queue {name}', { name: queueName }) : ts('Queue')
+    );
+  }, [appBarContext, queueName, ts]);
 
   const {
     data: fetchedQueue,
@@ -194,13 +235,29 @@ function QueueDetailsPage() {
     backfill: backfillFilter,
   });
 
+  const visibleItems = React.useMemo(
+    () =>
+      query
+        ? queuedItems.filter(
+            (run) =>
+              run.name.toLowerCase().includes(query) ||
+              run.dagRunId.toLowerCase().includes(query)
+          )
+        : queuedItems,
+    [query, queuedItems]
+  );
+  const selectableItems = React.useMemo(
+    () => visibleItems.filter(canSelect),
+    [visibleItems, canSelect]
+  );
+  const readOnlyCount = visibleItems.length - selectableItems.length;
   const handleLoadMore = React.useCallback(() => {
     void loadMore();
   }, [loadMore]);
 
   useAutoLoadMore(
     sentinelRef,
-    hasMore && !isLoadingMore && !queuedItemsError,
+    !query && hasMore && !isLoadingMore && !queuedItemsError,
     handleLoadMore
   );
 
@@ -209,10 +266,18 @@ function QueueDetailsPage() {
     isSelected,
     replaceSelection,
     selectAllLoaded,
-    selectedCount,
     selectedRuns,
     toggleSelection,
-  } = useQueueSelection(queuedItems);
+  } = useQueueSelection(selectableItems);
+  const selectedCount = selectedRuns.length;
+  const changeSearch = (value: string) => {
+    if (query !== value.trim().toLowerCase()) clearSelection();
+    setSearch(value);
+  };
+  const clearSearch = () => {
+    changeSearch('');
+    searchRef.current?.focus();
+  };
 
   const {
     activeBatch,
@@ -255,7 +320,7 @@ function QueueDetailsPage() {
   );
   useRevealShownRow();
   usePeekSequence(
-    [...(queue?.running ?? []), ...queuedItems]
+    [...(queue?.running ?? []), ...visibleItems]
       .filter((dagRun) => !otherProject(dagRun, pageProject))
       .map((dagRun) => ({
         dag: dagRun.name,
@@ -264,9 +329,9 @@ function QueueDetailsPage() {
   );
 
   const headerCheckboxState =
-    queuedItems.length === 0
+    selectableItems.length === 0
       ? false
-      : selectedCount === queuedItems.length
+      : selectedCount === selectableItems.length
         ? true
         : selectedCount > 0
           ? 'indeterminate'
@@ -274,26 +339,35 @@ function QueueDetailsPage() {
 
   const selectionSummary =
     canDequeue && selectedCount > 0
-      ? `${selectedCount} selected of ${queuedItems.length} loaded`
-      : `${queuedItems.length} loaded`;
+      ? ts('{selected} selected of {loaded} loaded', {
+          selected: selectedCount,
+          loaded: queuedItems.length,
+        })
+      : ts('{count} loaded', { count: queuedItems.length });
 
   const totalBatchCount = activeBatch?.snapshot.length ?? 0;
+  const staleBatch = React.useMemo(() => {
+    if (phase !== 'confirm' || !activeBatch) return false;
+    const available = new Set(selectableItems.map(getQueueSelectionKey));
+    return activeBatch.snapshot.some(
+      (item) => !available.has(getQueueSelectionKey(item))
+    );
+  }, [activeBatch, phase, selectableItems]);
   const isDialogLocked = phase === 'running' || progress.isRefreshing;
   const isProcessing = phase === 'running' || phase === 'complete';
-  const slots = queue ? usedSlots(queue) : 0;
-  const hidden = queue ? hiddenRuns(queue) : 0;
-  const utilization = queue?.maxConcurrency
-    ? Math.round((slots / queue.maxConcurrency) * 100)
-    : null;
 
   const renderResultDetails = (result: QueueBatchResult): React.JSX.Element => {
     if (!result.ok) {
-      return <div className="mt-2 text-sm text-error">{result.error}</div>;
+      return (
+        <div className="mt-2 text-sm text-error">
+          {result.error && ts(result.error)}
+        </div>
+      );
     }
 
     return (
       <div className="mt-2 text-sm text-muted-foreground">
-        {result.message ?? <I18nText text={'Dequeue request accepted.'} />}
+        {ts(result.message ?? 'Dequeue request accepted.')}
       </div>
     );
   };
@@ -342,23 +416,19 @@ function QueueDetailsPage() {
 
   return (
     <>
-      <div className="flex h-full flex-col gap-4 overflow-hidden">
-        <Title>
-          <I18nText text={'Queue'} />
-        </Title>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" size="sm" asChild>
+      <div className="@container flex h-full min-w-0 flex-col gap-3 overflow-hidden">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
               <Link to="/queues">
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft aria-hidden className="size-4" />
                 <I18nText text={'Back'} />
               </Link>
             </Button>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-lg font-medium">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Title className="min-w-0 text-xl [overflow-wrap:anywhere]">
                 {queue?.name || queueName}
-              </span>
+              </Title>
               {dag && (
                 <Link
                   to={`/dags/${encodeURIComponent(dag.fileName)}`}
@@ -376,70 +446,28 @@ function QueueDetailsPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-muted-foreground">
-          <div className="flex items-baseline gap-1">
-            <span className="text-lg font-light tabular-nums text-foreground">
-              {isLoading && !queue ? '-' : queue?.runningCount || 0}
+        {queue ? (
+          <QueueStats detail queue={queue} service={!!dag} />
+        ) : (
+          isLoading && (
+            <span className="text-sm text-muted-foreground">
+              {ts('Loading...')}
             </span>
-            <span className="text-xs">
-              <I18nText text={'running'} />
-            </span>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <span className="text-lg font-light tabular-nums text-foreground">
-              {isLoading && !queue
-                ? '-'
-                : formatQueuedCount(
-                    queue?.queuedCount || 0,
-                    queue?.queuedCountCapped === true
-                  )}
-            </span>
-            <span className="text-xs">
-              <I18nText text={'queued'} />
-            </span>
-          </div>
-          {/* A service DAG has one run at a time, so capacity says nothing. */}
-          {queue?.maxConcurrency && !dag && (
-            <div className="flex items-baseline gap-1">
-              <span className="text-lg font-light tabular-nums text-foreground">
-                {slots}/{queue.maxConcurrency}
-              </span>
-              <span className="text-xs">
-                <I18nText text={'capacity'} />
-              </span>
-            </div>
-          )}
-          {utilization !== null && !dag && (
-            <div className="flex items-baseline gap-1">
-              <span className="text-lg font-light tabular-nums text-foreground">
-                {utilization}%
-              </span>
-              <span className="text-xs">
-                <I18nText text={'util'} />
-              </span>
-            </div>
-          )}
-          {hidden > 0 && (
-            <span className="text-xs">
-              {t('common.runsInOtherProjects', { count: hidden })}
-            </span>
-          )}
-          {isValidating && queue && (
-            <span className="text-xs text-muted-foreground">
-              <I18nText text={'Refreshing...'} />
-            </span>
-          )}
-        </div>
-
+          )
+        )}
         <div className="flex-1 min-h-0 overflow-auto space-y-4 pr-1">
-          <section className="card-obsidian">
-            <div className="border-b px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">
-                <I18nText text={'Running ('} />
-                {queue?.runningCount || 0})
-              </span>
+          <section className="rounded-lg border bg-card">
+            <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
+              <h2 className="text-sm font-semibold">
+                {ts('Running ({count})', { count: queue?.runningCount || 0 })}
+              </h2>
+              {isValidating && queue && (
+                <span className="text-xs text-muted-foreground">
+                  {ts('Refreshing...')}
+                </span>
+              )}
             </div>
-            <div className="px-3 py-2 bg-muted/10">
+            <div className="p-2">
               {queue && queue.running.length > 0 ? (
                 <QueueRunsTable
                   items={queue.running}
@@ -453,39 +481,117 @@ function QueueDetailsPage() {
             </div>
           </section>
 
-          <section className="card-obsidian">
+          <section
+            data-testid="queue-waiting"
+            className="rounded-lg border bg-card"
+          >
             <div className="border-b px-3 py-2">
-              <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    <I18nText text={'Queued ('} />
-                    {formatQueuedCount(
-                      queue?.queuedCount || 0,
-                      queue?.queuedCountCapped === true
+                  <h2 className="text-sm font-semibold">
+                    {ts('Queued ({count})', {
+                      count: formatQueuedCount(
+                        queue?.queuedCount || 0,
+                        queue?.queuedCountCapped === true
+                      ),
+                    })}
+                  </h2>
+                  <span
+                    aria-live="polite"
+                    className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted-foreground"
+                  >
+                    {(!query || selectedCount > 0) && (
+                      <span
+                        className={
+                          selectedCount > 0
+                            ? 'font-medium text-foreground'
+                            : undefined
+                        }
+                      >
+                        {selectionSummary}
+                      </span>
                     )}
-                    )
+                    {query && (
+                      <span>
+                        {ts('{matches} matches in {loaded} loaded', {
+                          matches: visibleItems.length,
+                          loaded: queuedItems.length,
+                        })}
+                      </span>
+                    )}
+                    {canDequeue && readOnlyCount > 0 && (
+                      <span>
+                        {ts('{count} read-only', { count: readOnlyCount })}
+                      </span>
+                    )}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {selectionSummary}
-                  </span>
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="relative min-w-0 flex-1 basis-56 @3xl:basis-auto @3xl:w-80">
+                    <Search
+                      aria-hidden
+                      className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                    />
+                    <Input
+                      ref={searchRef}
+                      data-testid="queue-loaded-search"
+                      value={search}
+                      type="search"
+                      className="h-8 pl-7 pr-7 text-xs [&::-webkit-search-cancel-button]:hidden"
+                      aria-label={ts(
+                        'Search loaded runs by workflow or run ID'
+                      )}
+                      placeholder={ts(
+                        'Search loaded runs by workflow or run ID'
+                      )}
+                      onChange={(event) =>
+                        changeSearch(event.currentTarget.value)
+                      }
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'Escape' &&
+                          search &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          clearSearch();
+                        }
+                      }}
+                    />
+                    {search && (
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={ts('Clear search (Esc)')}
+                        className="absolute right-0 top-0 size-8"
+                        onClick={clearSearch}
+                      >
+                        <X aria-hidden />
+                      </Button>
+                    )}
+                  </div>
                   <BackfillRunsFilter
                     value={backfillFilter}
                     onChange={(value) => {
                       clearSelection();
                       setBackfillFilter(value);
                     }}
-                    className="h-7 w-[170px] text-xs"
+                    className="h-8 w-full text-xs @xl:w-[180px]"
                   />
                 </div>
                 {canDequeue && (
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
+                      data-testid="queue-select-visible"
                       size="sm"
                       variant="outline"
                       onClick={selectAllLoaded}
-                      disabled={queuedItems.length === 0 || isRunning}
+                      disabled={selectableItems.length === 0 || isRunning}
                     >
-                      <I18nText text={'Select all loaded'} />
+                      {query
+                        ? ts('Select matching runs')
+                        : ts('Select all loaded')}
                     </Button>
                     <Button
                       size="sm"
@@ -497,53 +603,75 @@ function QueueDetailsPage() {
                     </Button>
                     <Button
                       size="sm"
+                      data-testid="queue-dequeue-selected"
                       onClick={openBatchDialog}
                       disabled={selectedCount === 0 || isRunning}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 aria-hidden className="h-3.5 w-3.5" />
                       <span className="ml-1">
                         <I18nText text={'Dequeue selected'} />
                       </span>
+                      {selectedCount > 0 && (
+                        <span
+                          aria-hidden
+                          className="rounded bg-background/20 px-1.5 tabular-nums"
+                        >
+                          {selectedCount}
+                        </span>
+                      )}
                     </Button>
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="px-3 py-2 bg-muted/10">
+            <div className="p-2">
               {isQueuedItemsLoading && queuedItems.length === 0 ? (
                 <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
                   <I18nText text={'Loading queued items...'} />
                 </div>
               ) : queuedItems.length > 0 ? (
                 <>
-                  <QueueRunsTable
-                    items={queuedItems}
-                    onDAGRunClick={handleDAGRunClick}
-                    selectable={canDequeue}
-                    disableSelection={isRunning}
-                    headerCheckboxState={headerCheckboxState}
-                    isSelected={isSelected}
-                    onToggleAll={(checked) => {
-                      if (checked) {
-                        selectAllLoaded();
-                        return;
+                  {visibleItems.length === 0 ? (
+                    <div className="flex flex-wrap items-center justify-center gap-2 rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                      <span>{ts('No matches in loaded runs')}</span>
+                      <Button size="xs" variant="outline" onClick={clearSearch}>
+                        {ts('Clear filter')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <QueueRunsTable
+                      items={visibleItems}
+                      canSelect={canSelect}
+                      selectionLabel={
+                        query ? ts('Select matching runs') : undefined
                       }
-                      clearSelection();
-                    }}
-                    onToggleSelection={(dagRun) =>
-                      toggleSelection({
-                        name: dagRun.name,
-                        dagRunId: dagRun.dagRunId,
-                        project: dagRun.project,
-                      })
-                    }
-                    showQueuedAt
-                  />
+                      onDAGRunClick={handleDAGRunClick}
+                      selectable={canDequeue}
+                      disableSelection={isRunning}
+                      headerCheckboxState={headerCheckboxState}
+                      isSelected={isSelected}
+                      onToggleAll={(checked) => {
+                        if (checked) {
+                          selectAllLoaded();
+                          return;
+                        }
+                        clearSelection();
+                      }}
+                      onToggleSelection={(dagRun) =>
+                        toggleSelection({
+                          name: dagRun.name,
+                          dagRunId: dagRun.dagRunId,
+                          project: dagRun.project,
+                        })
+                      }
+                      showQueuedAt
+                    />
+                  )}
 
                   {queuedItemsError && (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-error/30 bg-error-muted px-3 py-2 text-sm text-error">
-                      <span>{queuedItemsError}</span>
+                      <span>{ts(queuedItemsError)}</span>
                       <Button size="sm" variant="outline" onClick={reload}>
                         <I18nText text={'Retry'} />
                       </Button>
@@ -557,7 +685,17 @@ function QueueDetailsPage() {
                     </div>
                   )}
 
-                  {hasMore && <div ref={sentinelRef} className="h-4 w-full" />}
+                  {hasMore && !queuedItemsError && !isLoadingMore && (
+                    <div ref={sentinelRef} className="mt-2 flex justify-center">
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={handleLoadMore}
+                      >
+                        {ts('Load more')}
+                      </Button>
+                    </div>
+                  )}
 
                   {!hasMore && (
                     <div className="mt-3 text-xs text-muted-foreground">
@@ -576,7 +714,7 @@ function QueueDetailsPage() {
                   </div>
                   {queuedItemsError && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span>{queuedItemsError}</span>
+                      <span>{ts(queuedItemsError)}</span>
                       <Button size="sm" variant="outline" onClick={reload}>
                         <I18nText text={'Retry'} />
                       </Button>
@@ -620,7 +758,8 @@ function QueueDetailsPage() {
       >
         <DialogContent
           hideCloseButton
-          className="sm:max-w-2xl"
+          data-testid="queue-dequeue-dialog"
+          className="flex min-w-0 max-h-[90dvh] w-[calc(100%-1.5rem)] flex-col overflow-y-auto rounded-xl p-4 sm:max-w-2xl sm:p-5 [overflow-wrap:anywhere]"
           onPointerDownOutside={(event) => {
             if (isDialogLocked) {
               event.preventDefault();
@@ -638,36 +777,45 @@ function QueueDetailsPage() {
             </DialogTitle>
             <DialogDescription>
               {phase === 'confirm'
-                ? ts(
-                    totalBatchCount === 1
-                      ? 'Submit {count} dequeue request using the existing DAG-run API.'
-                      : 'Submit {count} dequeue requests using the existing DAG-run API.',
-                    { count: totalBatchCount }
-                  )
-                : isProcessing
-                  ? ts(
-                      totalBatchCount === 1
-                        ? 'Processing {count} request using the existing DAG-run API.'
-                        : 'Processing {count} requests using the existing DAG-run API.',
-                      { count: totalBatchCount }
-                    )
-                  : ''}
+                ? ts('Review the queue and selected runs')
+                : ts('Dequeue progress')}
             </DialogDescription>
           </DialogHeader>
 
           {phase === 'confirm' && activeBatch && (
             <div className="space-y-3">
-              <p className="text-sm text-foreground">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                <span className="text-muted-foreground">{ts('Queue')}</span>
+                <bdi className="font-medium">{queueName}</bdi>
+                <bdi className="ml-auto font-mono text-xs text-muted-foreground">
+                  {activeBatch.remoteNode}
+                </bdi>
+              </div>
+              <p className="text-sm">
                 {ts(
-                  activeBatch.snapshot.length === 1
-                    ? 'Do you want to dequeue {count} selected DAG run?'
-                    : 'Do you want to dequeue {count} selected DAG runs?',
-                  { count: activeBatch.snapshot.length }
+                  'Only the listed runs will be removed from the queue. Runs already in progress will continue.'
                 )}
               </p>
-              <div className="max-h-56 space-y-2 overflow-y-auto rounded-md border bg-muted/20 p-3">
+              {staleBatch && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-md border p-3 text-sm"
+                >
+                  <AlertTriangle
+                    aria-hidden
+                    className="mt-0.5 size-4 shrink-0"
+                  />
+                  {ts(
+                    'Some selected runs are no longer available. Close this dialog and review the selection.'
+                  )}
+                </div>
+              )}
+              <div className="max-h-[34dvh] divide-y overflow-y-auto rounded-md border">
                 {activeBatch.snapshot.map((dagRun) => (
-                  <div key={getQueueSelectionKey(dagRun)} className="text-sm">
+                  <div
+                    key={getQueueSelectionKey(dagRun)}
+                    className="p-2.5 text-sm"
+                  >
                     <div className="font-medium">
                       {dagRun.name}
                       <RunProjectLabel dagRun={dagRun} />
@@ -687,8 +835,10 @@ function QueueDetailsPage() {
                 <div className="flex items-start gap-3">
                   {isDialogLocked ? (
                     <RefreshCw className="mt-0.5 h-5 w-5 animate-spin text-muted-foreground" />
+                  ) : progress.failureCount || progress.refreshError ? (
+                    <AlertTriangle className="mt-0.5 size-5 shrink-0" />
                   ) : (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 text-success" />
+                    <CheckCircle2 className="mt-0.5 size-5 shrink-0" />
                   )}
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="text-sm font-medium text-foreground">
@@ -699,6 +849,23 @@ function QueueDetailsPage() {
                       ) : (
                         <I18nText text={'Finished submitting requests'} />
                       )}
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label={ts('Dequeue progress')}
+                      aria-valuemin={0}
+                      aria-valuenow={progress.processedCount}
+                      aria-valuemax={totalBatchCount}
+                      className="h-1 overflow-hidden rounded-full bg-muted"
+                    >
+                      <div
+                        className="h-full bg-foreground"
+                        style={{
+                          width:
+                            (100 * progress.processedCount) / totalBatchCount +
+                            '%',
+                        }}
+                      />
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span className="font-mono tabular-nums">
@@ -746,7 +913,7 @@ function QueueDetailsPage() {
 
               {progress.refreshError && (
                 <div className="rounded-md border border-error/30 bg-error-muted p-3 text-sm text-error">
-                  {progress.refreshError}
+                  {ts(progress.refreshError)}
                 </div>
               )}
 
@@ -812,7 +979,7 @@ function QueueDetailsPage() {
                 <Button variant="outline" onClick={closeDialog}>
                   <I18nText text={'Cancel'} />
                 </Button>
-                <Button onClick={submitBatchDequeue}>
+                <Button disabled={staleBatch} onClick={submitBatchDequeue}>
                   {ts(
                     activeBatch.snapshot.length === 1
                       ? 'Dequeue {count} Run'
@@ -845,8 +1012,12 @@ function QueueDetailsPage() {
 }
 
 function QueueDetails() {
+  const { name } = useParams();
+  const { selectedRemoteNode } = React.useContext(AppBarContext);
+  const project = useRequestProject();
+  // Reset the feed, selection and open confirmation when their scope changes.
   return (
-    <PeekHost>
+    <PeekHost key={JSON.stringify([name, selectedRemoteNode, project])}>
       <QueueDetailsPage />
     </PeekHost>
   );

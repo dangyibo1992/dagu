@@ -1,10 +1,22 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { MemoryRouter, useLocation, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RestartPolicy, Status, StatusLabel, Stream } from '@/api/v1/schema';
+import {
+  NodeStatus,
+  RestartPolicy,
+  Status,
+  StatusLabel,
+  Stream,
+} from '@/api/v1/schema';
 import { RemoteNodeProvider } from '@/contexts/RemoteNodeContext';
 import { buildDAGRunPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import ExecutionLog from '@/features/dags/components/dag-execution/ExecutionLog';
@@ -89,6 +101,15 @@ const dagData = {
   latestDAGRun: latestRun,
 } as unknown as DAGPageData;
 
+function CurrentLocation() {
+  const location = useLocation();
+  return (
+    <output data-testid="current-url">
+      {location.pathname + location.search}
+    </output>
+  );
+}
+
 function renderPopout(
   url: string,
   props: Partial<LogPopoutPageProps> = {}
@@ -98,6 +119,7 @@ function renderPopout(
   render(
     <MemoryRouter initialEntries={[url]}>
       <RemoteNodeProvider remoteNode="local">
+        <CurrentLocation />
         <Routes>
           <Route
             path="/dags/:fileName/:tab"
@@ -160,6 +182,83 @@ describe('LogPopoutPage', () => {
     });
 
     expect(lastStepLogProps()?.stream).toBe(Stream.stdout);
+  });
+
+  it('keeps a failed step on the chosen stream in the return link', () => {
+    const failedRun = {
+      ...pinnedRun,
+      nodes: [
+        {
+          step: { name: 'verify' },
+          status: NodeStatus.Failed,
+          error: 'exit status 23',
+        },
+      ],
+    } as ApiDAGRunDetails;
+    renderPopout(
+      '/dags/release.yaml/log?dagRunId=run-7&step=verify&workspace=ops&project=test',
+      { dagRun: failedRun }
+    );
+    const back = screen.getByRole('link', { name: 'Open in workflow' });
+    expect(back).toHaveAttribute(
+      'href',
+      expect.stringContaining('stream=stdout')
+    );
+    expect(screen.getByText('Exit code 23')).toBeVisible();
+    act(() => lastStepLogProps()?.onStreamShown?.(Stream.stderr));
+    expect(back).toHaveAttribute(
+      'href',
+      expect.stringContaining('stream=stderr')
+    );
+    expect(back).toHaveAttribute(
+      'href',
+      expect.stringContaining('workspace=ops')
+    );
+    expect(screen.getByTestId('current-url')).toHaveTextContent('project=test');
+  });
+
+  it('keeps the root and child IDs when switching to the failing step', () => {
+    const child = {
+      ...subRun,
+      nodes: [{ step: { name: 'verify' }, status: NodeStatus.Failed }],
+    } as ApiDAGRunDetails;
+    renderPopout(
+      '/dags/release.yaml/dagRun-log?dagRunId=run-7&subDAGRunId=sub-3&dagRunName=release&workspace=ops&project=test',
+      { dagRun: child }
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Failed at verify' }));
+    const loc = screen.getByTestId('current-url');
+    expect(loc).toHaveTextContent('/log?');
+    for (const param of [
+      'step=verify',
+      'stream=stderr',
+      'workspace=ops',
+      'project=test',
+      'dagRunId=run-7',
+      'subDAGRunId=sub-3',
+      'dagRunName=release',
+    ])
+      expect(loc).toHaveTextContent(param);
+  });
+
+  it('lets the reader change step and clear the step when opening the scheduler log', () => {
+    renderPopout(
+      '/dags/release.yaml/log?dagRunId=run-7&step=deploy&stream=stderr',
+      { dagRun: pinnedRun }
+    );
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'Select step log' }),
+      { target: { value: 'build' } }
+    );
+    expect(lastStepLogProps()).toMatchObject({
+      stepName: 'build',
+      stream: Stream.stdout,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Scheduler log' }));
+    const loc = screen.getByTestId('current-url');
+    expect(loc).toHaveTextContent('/dagRun-log?');
+    expect(loc).not.toHaveTextContent('step=');
+    expect(loc).not.toHaveTextContent('stream=');
   });
 
   it('explains a link without a step and links to the workflow', () => {

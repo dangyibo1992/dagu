@@ -677,6 +677,9 @@ func (m *Manager) resolveRunningStatus(
 	if isRoot {
 		currentStatus, err := m.currentStatus(ctx, status.DAGRun(), dag)
 		if err == nil {
+			if currentStatus.AttemptID == status.AttemptID {
+				currentStatus.SetDefinitionVersion(status.DefinitionHash, status.GitCommit)
+			}
 			return currentStatus
 		}
 		logger.Debug(ctx, "Failed to get current status from socket", tag.Error(err))

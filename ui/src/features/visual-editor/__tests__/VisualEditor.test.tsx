@@ -12,6 +12,7 @@ import {
 } from '@/api/v1/schema';
 import { connectionHint } from '@/features/dags/components/dag-editor/__tests__/connectionHint';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
+import { loadLazy } from '@/test/loadLazy';
 import { parseDagDoc } from '../doc/parse';
 import { realSchema } from '../inspector/__tests__/realSchema';
 import {
@@ -626,7 +627,7 @@ describe.skipIf(realSchema === null)('VisualEditor', () => {
 
   // An undo under the wizard could remove the step whose field opened it,
   // and the wizard with it.
-  it('keeps the draft and the wizard on an undo in the wizard', () => {
+  it('keeps the draft and the wizard on an undo in the wizard', async () => {
     vi.useFakeTimers();
     try {
       renderEditorWithBar({
@@ -668,6 +669,7 @@ describe.skipIf(realSchema === null)('VisualEditor', () => {
       fireEvent.click(
         inspector.getByRole('button', { name: 'New connection' })
       );
+      await loadLazy(() => import('@/pages/connections/NewConnectionDialog'));
       const wizard = screen.getByRole('dialog', { name: 'New connection' });
       fireEvent.keyDown(wizard, { key: 'z', metaKey: true });
 
@@ -1324,7 +1326,7 @@ describe.skipIf(realSchema === null)('VisualEditor', () => {
       const lit = (key: string) =>
         screen
           .getByTestId(`ve-canvas-node-${key}`)
-          .classList.contains('shadow-primary/30');
+          .classList.contains('ring-ring/60');
       expect(lit('steps[1]')).toBe(false);
 
       const transformLine =
@@ -1401,11 +1403,11 @@ describe.skipIf(realSchema === null)('VisualEditor', () => {
             .join(' ');
 
         act(() => state.move(steps[1]!.range.startLine + 1));
-        expect(ring('steps[1]')).toContain('ring-primary');
+        expect(ring('steps[1]')).toContain('ring-foreground');
 
         fireEvent.click(screen.getByTestId('ve-canvas-node-steps[2]'));
-        expect(ring('steps[2]')).toContain('ring-primary');
-        expect(ring('steps[1]')).not.toContain('ring-primary');
+        expect(ring('steps[2]')).toContain('ring-foreground');
+        expect(ring('steps[1]')).not.toContain('ring-foreground');
       });
 
       it('selects the step that the cursor is in, and nothing outside a step', () => {
@@ -1728,7 +1730,7 @@ ${goals}
       fireEvent.keyDown(canvas, { key: 'ArrowDown' });
 
       expect(screen.getByTestId('ve-canvas-node-steps[8]')).toHaveClass(
-        'ring-primary'
+        'ring-foreground'
       );
     });
 

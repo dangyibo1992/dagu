@@ -94,7 +94,7 @@ func (e *StepExecutor) execute(ctx context.Context, node *Node, onSetup []func()
 		return recordPreRunAbort(ctx, node, err, stepTimeout, attemptStarted)
 	}
 
-	if step.Progress && GetDAGContext(ctx).LogWriterFactory == nil {
+	if step.Progress {
 		// Start the new attempt even if building its executor later fails.
 		attemptCtx := ctx
 		node.outputs.startPhases(ctx, step.Name, isContinuousStep(step), func() {

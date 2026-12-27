@@ -13,7 +13,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/tools/llmsgen"
 )
 
-const rawBase = "https://raw.githubusercontent.com/dagucloud/dagu/main/"
+const indexBase = "./"
 
 func TestGenerateFull(t *testing.T) {
 	t.Parallel()
@@ -62,7 +62,7 @@ func TestGenerateFull(t *testing.T) {
 	)
 }
 
-// The index links every source file by its raw URL, titled by the file's
+// The index links every source file by its relative URL, titled by the file's
 // heading and described by the skill's own description text, and carries
 // none of the reference bodies.
 func TestGenerateIndex(t *testing.T) {
@@ -73,18 +73,18 @@ func TestGenerateIndex(t *testing.T) {
 
 	assertOrder(t, output,
 		"# Dagu\n\n> Dagu is a self-contained workflow orchestration engine",
-		"- [DAG Authoring]("+rawBase+"skills/dagu/SKILL.md): Writes DAGs",
-		"- [Actions]("+rawBase+"skills/dagu/references/steptypes.md): Load when choosing an action",
-		"- [Remote Action Packages]("+rawBase+"skills/dagu/references/dagu-action.md): Load when packaging",
-		"- [Dagu CLI Reference]("+rawBase+"skills/dagu/references/cli.md): Load when using the CLI",
-		"- [Context References, Scoped Values, And Step Outputs]("+rawBase+"skills/dagu/references/context.md): Load when using context",
-		"- [Build Workflows]("+rawBase+"skills/dagu/references/build.md): Load when building files",
-		"- [File Dependencies]("+rawBase+"skills/dagu/references/file-dependencies.md): Load when a DAG needs files",
-		"- [External CLI Harnesses]("+rawBase+"skills/dagu/references/harnesses.md): Load only when using harnesses",
-		"- [Operating a Running Dagu Server]("+rawBase+"skills/dagu/references/server-operations.md): Load when targeting a server",
-		"- [Coming From Rundeck]("+rawBase+"skills/dagu/references/coming-from-rundeck.md): Load when moving from Rundeck",
-		"- [Coming From Ansible]("+rawBase+"skills/dagu/references/coming-from-ansible.md): Load when moving from Ansible",
-		"("+rawBase+"llms-full.txt)",
+		"- [DAG Authoring]("+indexBase+"skills/dagu/SKILL.md): Writes DAGs",
+		"- [Actions]("+indexBase+"skills/dagu/references/steptypes.md): Load when choosing an action",
+		"- [Remote Action Packages]("+indexBase+"skills/dagu/references/dagu-action.md): Load when packaging",
+		"- [Dagu CLI Reference]("+indexBase+"skills/dagu/references/cli.md): Load when using the CLI",
+		"- [Context References, Scoped Values, And Step Outputs]("+indexBase+"skills/dagu/references/context.md): Load when using context",
+		"- [Build Workflows]("+indexBase+"skills/dagu/references/build.md): Load when building files",
+		"- [File Dependencies]("+indexBase+"skills/dagu/references/file-dependencies.md): Load when a DAG needs files",
+		"- [External CLI Harnesses]("+indexBase+"skills/dagu/references/harnesses.md): Load only when using harnesses",
+		"- [Operating a Running Dagu Server]("+indexBase+"skills/dagu/references/server-operations.md): Load when targeting a server",
+		"- [Coming From Rundeck]("+indexBase+"skills/dagu/references/coming-from-rundeck.md): Load when moving from Rundeck",
+		"- [Coming From Ansible]("+indexBase+"skills/dagu/references/coming-from-ansible.md): Load when moving from Ansible",
+		"("+indexBase+"llms-full.txt)",
 	)
 	for _, body := range []string{"Use graph DAGs.", "Use built-in actions.", "Map plays to bound runs."} {
 		if strings.Contains(output, body) {

@@ -2011,7 +2011,7 @@ export const baseChinese = {
   Severity: '严重性',
   'Shared views': '共享视图',
   'Shell (OpenSSL)': 'Shell (OpenSSL)',
-  Shift: '班次',
+  Shift: 'Shift',
   'Show all workflows': '显示全部工作流',
   'Show more matches': '显示更多匹配项',
   Showing: '显示：',

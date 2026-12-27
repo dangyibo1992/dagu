@@ -6,6 +6,7 @@ import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppBarContext } from '@/contexts/AppBarContext';
+import { ProjectContext } from '@/contexts/ProjectContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import { useQuery } from '@/hooks/api';
@@ -45,29 +46,35 @@ function CurrentLocation() {
   );
 }
 
-function renderPalette() {
-  render(
-    <UserPreferencesProvider>
-      <I18nProvider>
-        <MemoryRouter initialEntries={['/dags']}>
-          <AppBarContext.Provider
-            value={
-              {
-                selectedRemoteNode: 'local',
-                workspaceSelection: { kind: WorkspaceKind.all },
-              } as never
-            }
-          >
-            <CommandPaletteProvider>
-              <Routes>
-                <Route path="*" element={<CurrentLocation />} />
-              </Routes>
-            </CommandPaletteProvider>
-          </AppBarContext.Provider>
-        </MemoryRouter>
-      </I18nProvider>
-    </UserPreferencesProvider>
+function palette(project = '') {
+  return (
+    <ProjectContext.Provider value={{ enabled: !!project, project } as never}>
+      <UserPreferencesProvider>
+        <I18nProvider>
+          <MemoryRouter initialEntries={['/dags']}>
+            <AppBarContext.Provider
+              value={
+                {
+                  selectedRemoteNode: 'local',
+                  workspaceSelection: { kind: WorkspaceKind.all },
+                } as never
+              }
+            >
+              <CommandPaletteProvider>
+                <Routes>
+                  <Route path="*" element={<CurrentLocation />} />
+                </Routes>
+              </CommandPaletteProvider>
+            </AppBarContext.Provider>
+          </MemoryRouter>
+        </I18nProvider>
+      </UserPreferencesProvider>
+    </ProjectContext.Provider>
   );
+}
+
+function renderPalette() {
+  return render(palette());
 }
 
 async function openPalette() {
@@ -92,6 +99,77 @@ beforeEach(() => {
 });
 
 describe('CommandPalette', () => {
+  it('keeps the keyboard target when results arrive and resets the search across projects', async () => {
+    const { rerender } = render(palette('one'));
+    const input = await openPalette();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    useQueryMock.mockReturnValue({
+      data: { dags: [] },
+      isLoading: false,
+    });
+    rerender(palette('one'));
+    expect(screen.getByRole('option', { name: /Executions/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    fireEvent.change(input, { target: { value: 'private' } });
+    rerender(palette('two'));
+    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(screen.queryByText(/private/)).toBeNull();
+  });
+
+  it('keeps the selection and the palette open while composing', async () => {
+    renderPalette();
+    const input = await openPalette();
+    fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(input).toBeVisible();
+    expect(screen.getByRole('option', { name: /etl-daily/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+  });
+
+  it('filters pages by section and title, and can clear without closing', async () => {
+    renderPalette();
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: 'events aud' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(input).toHaveFocus();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: /Audit Logs/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Workflows' }));
+    expect(
+      await screen.findByText('No results for "events aud"')
+    ).toBeVisible();
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear palette search' })
+    );
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
+    expect(screen.getByRole('option', { name: /etl-daily/ })).toBeVisible();
+    expect(screen.queryByRole('option', { name: /Audit Logs/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(input).not.toBeInTheDocument();
+  });
+
+  it('hides stale workflows on failure without hiding local commands', async () => {
+    const mutate = vi.fn();
+    useQueryMock.mockReturnValue({
+      data: { dags: [{ fileName: 'stale', dag: { name: 'stale' } }] },
+      isLoading: false,
+      error: new Error('private details'),
+      mutate,
+    });
+    renderPalette();
+    await openPalette();
+    expect(screen.queryByText(/private details|stale/)).toBeNull();
+    expect(screen.getByRole('option', { name: /Executions/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mutate).toHaveBeenCalledOnce();
+  });
+
   it('uses the desktop binding instead of Cmd+K after a remap', async () => {
     vi.stubGlobal('daguDesktop', {
       openEventSource: vi.fn(),

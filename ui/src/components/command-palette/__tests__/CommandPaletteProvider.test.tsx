@@ -147,6 +147,28 @@ describe('usePaletteCommands', () => {
     expect(undo.run).not.toHaveBeenCalled();
   });
 
+  it('skips disabled actions and wraps keyboard navigation both ways', async () => {
+    const save = command('save');
+    const undo = command('undo', { disabled: true });
+    const redo = command('redo');
+    renderPalette([save, undo, redo]);
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: 'command' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(
+      screen.getByRole('option', { name: 'Command redo' })
+    ).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(
+      screen.getByRole('option', { name: /Search workflow contents/ })
+    ).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(save.run).toHaveBeenCalledOnce();
+    expect(undo.run).not.toHaveBeenCalled();
+  });
+
   it('reads available() at each opening', async () => {
     let present = false;
     renderPalette([command('stop', { available: () => present })]);

@@ -82,6 +82,10 @@ type DAG struct {
 	// Unlike Location, it is provenance-only and is preserved even when queued
 	// execution clears or rewrites runtime locations.
 	SourceFile string `json:"sourceFile,omitempty"`
+	// DefinitionHash identifies the captured YAML. GitCommit is present
+	// only when this project's Git snapshot verified those exact bytes.
+	DefinitionHash string `json:"definitionHash,omitempty"`
+	GitCommit      string `json:"gitCommit,omitempty"`
 	// Group is the group name of the DAG. This is optional.
 	Group string `json:"group,omitempty"`
 	// Name is the name of the DAG. The default is the filename without the extension.

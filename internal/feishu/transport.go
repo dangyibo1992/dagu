@@ -181,7 +181,10 @@ type CardActionReply struct {
 // TransportConfig wires the transport to Feishu, the decision service, and
 // the card store.
 type TransportConfig struct {
-	Resolve func(context.Context, Target) (Scope, error)
+	// StoredDisplay rebuilds the reviewed metadata after restart without
+	// loading a newer run or persisting the original prompt.
+	StoredDisplay func(WaitingInstance) CardDisplay
+	Resolve       func(context.Context, Target) (Scope, error)
 	// AppID and TenantKey name the self-built app and the tenant the
 	// transport serves. A card action from another app or tenant is
 	// rejected at the door, before anything is claimed.
@@ -725,6 +728,9 @@ func (t *Transport) displayFor(ctx context.Context, reference string) CardDispla
 	}
 	d = CardDisplay{Title: defaultCardTitle}
 	if b, err := t.cfg.Cards.Binding(ctx, reference); err == nil {
+		if t.cfg.StoredDisplay != nil {
+			return t.cfg.StoredDisplay(b.Waiting)
+		}
 		d.Workflow = b.Waiting.Target.DAGName
 		d.Step = b.Waiting.Target.StepName
 	}

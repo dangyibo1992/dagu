@@ -987,7 +987,11 @@ describe('NodeDetailsFrame header', () => {
   });
 
   function pressSchemaDocsShortcut() {
-    fireEvent.keyDown(document, { key: 'D', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(screen.getByLabelText('DAG spec'), {
+      key: 'D',
+      ctrlKey: true,
+      shiftKey: true,
+    });
   }
 
   // parity:schema-docs-sidebar
@@ -1006,6 +1010,7 @@ describe('NodeDetailsFrame header', () => {
     await renderFrame({ selectedStepName: 'transform' });
     expect(screen.queryByText('Schema Docs')).not.toBeInTheDocument();
 
+    await screen.findByLabelText('DAG spec');
     pressSchemaDocsShortcut();
 
     expect(screen.getByText('Schema Docs')).toBeInTheDocument();

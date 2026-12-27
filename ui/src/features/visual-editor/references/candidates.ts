@@ -418,15 +418,16 @@ export function withoutBuildOutputs(
   return candidates.filter((candidate) => candidate.group !== 'outputs');
 }
 
-/** Case-insensitive match of every space-separated word of query against token, label and detail. Keeps order. */
+/** Match every word against the token, name, detail and optional localized source. */
 export function filterReferenceCandidates(
   candidates: ReferenceCandidate[],
-  query: string
+  query: string,
+  sourceLabel?: (group: ReferenceGroup) => string
 ): ReferenceCandidate[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return candidates;
   return candidates.filter((c) => {
-    const haystack = [c.token, c.label, c.detail ?? '']
+    const haystack = [c.token, c.label, c.detail, sourceLabel?.(c.group)]
       .join('\n')
       .toLowerCase();
     return words.every((word) => haystack.includes(word));

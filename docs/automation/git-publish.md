@@ -24,15 +24,35 @@ dagpublish --repo /srv/git/workflows --sha 1a2b3c4d...full-40-hex --out /srv/pub
 
 ```text
 /srv/published/
-├── releases/<sha>/dags/...   one complete release per published commit
-├── current -> releases/<sha> symlink consumers read, swapped atomically
-└── current.sha               SHA of the active release, outside the DAG
-                             directory
+├── releases/<sha>/
+│   ├── dags/...             workflow YAML from the pinned commit
+│   ├── definitions/...      one checksum record per published file
+│   └── current.sha          full commit SHA of this release
+├── current -> releases/<sha>
+└── current.sha -> current/current.sha
 ```
 
 Consumers point the DAG directory at `/srv/published/current/dags`. The
 `current` link is relative, which keeps the output directory
 relocatable.
+
+## Run provenance
+
+New releases stage a definition manifest alongside the DAG tree. Each
+record is named by the SHA-256 digest of its slash-separated path relative
+to `dags/`. It stores the commit, path digest and SHA-256 of the exact
+Git blob. A lookup reads only the selected record, release SHA and YAML.
+The commit is attributed only when the release path, record, on-disk
+definition and execution bytes agree.
+
+Older releases remain usable without a manifest. Republishing the same
+SHA reuses those files unchanged. A missing record or edited definition
+leaves the published commit unknown. To generate records for an older
+commit, publish it into a fresh dedicated output directory.
+
+Only the trusted publisher should have write access to the release tree.
+Mount the output read-only for the runtime. The manifest checks consistency
+and does not authenticate a publisher.
 
 ## Rules
 

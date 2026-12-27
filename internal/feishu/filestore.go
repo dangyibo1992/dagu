@@ -26,7 +26,8 @@ type fileData struct {
 	// Cursor is where the owner stopped reading the run events, as opaque
 	// bytes. It is kept with the cards so a restart resumes where it
 	// stopped and misses no wait.
-	Cursor []byte `json:"cursor,omitempty"`
+	Cursor         []byte            `json:"cursor,omitempty"`
+	ProjectCursors map[string][]byte `json:"projectCursors,omitempty"`
 }
 
 // fileStore is the local Store: one JSON file replaced atomically on every
@@ -345,6 +346,66 @@ func (s *fileStore) SaveCursor(_ context.Context, cursor []byte) error {
 	if err := s.save(); err != nil {
 		s.data.Cursor = previous
 		return fmt.Errorf("save card store cursor: %w", err)
+	}
+	return nil
+}
+
+// ProjectStore gives one monitor its own cursor and binding index while
+// keeping references and the decision lock global to the application.
+func ProjectStore(store Store, name, id string) Store {
+	return &projectStore{Store: store, name: name, id: id}
+}
+
+type projectStore struct {
+	Store
+	name, id string
+}
+
+func (p *projectStore) ListBindings(ctx context.Context) ([]Binding, error) {
+	all, err := p.Store.ListBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(b Binding) bool {
+		t := b.Waiting.Target
+		return t.ProjectID != p.id || t.Project != p.name
+	}), nil
+}
+
+func (p *projectStore) Cursor(ctx context.Context) ([]byte, error) {
+	if p.id == "" {
+		return p.Store.Cursor(ctx)
+	}
+	s, ok := p.Store.(*fileStore)
+	if !ok {
+		return nil, errors.New("project cursor storage unavailable")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.data.ProjectCursors[p.id]), nil
+}
+
+func (p *projectStore) SaveCursor(ctx context.Context, cursor []byte) error {
+	if p.id == "" {
+		return p.Store.SaveCursor(ctx, cursor)
+	}
+	s, ok := p.Store.(*fileStore)
+	if !ok {
+		return errors.New("project cursor storage unavailable")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.data.ProjectCursors[p.id]
+	if bytes.Equal(old, cursor) {
+		return nil
+	}
+	if s.data.ProjectCursors == nil {
+		s.data.ProjectCursors = make(map[string][]byte)
+	}
+	s.data.ProjectCursors[p.id] = slices.Clone(cursor)
+	if err := s.save(); err != nil {
+		s.data.ProjectCursors[p.id] = old
+		return fmt.Errorf("save project cursor: %w", err)
 	}
 	return nil
 }

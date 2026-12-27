@@ -167,7 +167,7 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
   };
 }
 
-function pageTree(config: Partial<Config> = {}) {
+function pageTree(config: Partial<Config> = {}, workspace?: string) {
   return (
     <MemoryRouter initialEntries={['/']}>
       <ConfigContext.Provider value={makeConfig(config)}>
@@ -180,7 +180,9 @@ function pageTree(config: Partial<Config> = {}) {
             selectedRemoteNode: 'local',
             selectRemoteNode: () => undefined,
             workspaces: [],
-            workspaceSelection: { kind: WorkspaceKind.all },
+            workspaceSelection: workspace
+              ? { kind: WorkspaceKind.workspace, workspace }
+              : { kind: WorkspaceKind.all },
             selectWorkspace: () => undefined,
           }}
         >
@@ -824,6 +826,78 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('link', { name: 'etl' })).not.toBeInTheDocument();
   });
 
+  it('locates active runs by ID or queue without hiding independent queues', () => {
+    const active = [
+      { name: 'sync', dagRunId: 'unknown', status: Status.Queued },
+      {
+        name: 'sync',
+        dagRunId: 'first',
+        status: Status.Queued,
+        startedAt: NOW - 360,
+        queue: 'slow group',
+      },
+      {
+        name: 'verify',
+        dagRunId: 'second',
+        status: Status.Queued,
+        startedAt: NOW - 30,
+      },
+    ];
+    mockActivity({
+      activity: makeActivity({
+        runs: reportRuns,
+        active,
+        queues: [
+          {
+            name: 'gpu',
+            running: 0,
+            queued: 1,
+            maxConcurrency: 2,
+            nextQueuedAt: NOW - 600,
+          },
+        ],
+      }),
+    });
+    renderPage();
+    const panel = within(screen.getByTestId('activity-in-progress'));
+    const rows = () => panel.getAllByTestId('live-run-row');
+    expect(rows()[0]).toHaveTextContent('first');
+    expect(rows()[2]).toHaveTextContent('Queue time unknown');
+    fireEvent.change(panel.getByTestId('live-run-order'), {
+      target: { value: 'newest' },
+    });
+    expect(rows()[0]).toHaveTextContent('second');
+    expect(rows()[2]).toHaveTextContent('unknown');
+    const search = panel.getByTestId('live-run-search');
+    fireEvent.change(search, { target: { value: 'SLOW group' } });
+    expect(rows()).toHaveLength(1);
+    expect(panel.getByRole('link', { name: 'slow group' })).toHaveAttribute(
+      'href',
+      '/queues/slow%20group'
+    );
+    fireEvent.change(search, { target: { value: 'FIRST' } });
+    expect(rows()[0]).toHaveTextContent('first');
+    fireEvent.change(search, { target: { value: 'missing' } });
+    expect(panel.queryByTestId('live-run-row')).toBeNull();
+    expect(panel.getByText('Long queue wait')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(rows()).toHaveLength(3);
+    expect(active[0]!.dagRunId).toBe('unknown');
+  });
+
+  it('relates status counts to loaded runs only, excluding upcoming starts', () => {
+    mockActivity({ activity: busyActivity, hasMore: true });
+    renderPage();
+    const metrics = within(screen.getByTestId('activity-counts'));
+    expect(metrics.getByRole('link', { name: /^1\s*failed$/ })).toHaveAttribute(
+      'title',
+      '25% of loaded runs'
+    );
+    expect(
+      metrics.getByRole('link', { name: /^1\s*upcoming$/ })
+    ).not.toHaveAttribute('title');
+  });
+
   it('marks a running count that is a lower bound', () => {
     mockActivity({
       activity: makeActivity({
@@ -939,6 +1013,113 @@ describe('DashboardPage', () => {
     renderPage();
 
     expect(screen.getByText(/All clear/)).toBeVisible();
+  });
+
+  it('filters only attention runs and keeps system alerts and timeline visible', () => {
+    mockActivity({ activity: busyActivity });
+    mockScheduler(false);
+    renderPage();
+    const attention = within(
+      screen.getByRole('region', { name: /Needs attention/ })
+    );
+    const waiting = attention.getByRole('button', { name: 'Waiting 1' });
+    fireEvent.click(waiting);
+    expect(waiting).toHaveAttribute('aria-pressed', 'true');
+    expect(attention.getByText(/The scheduler is not running/)).toBeVisible();
+    expect(attention.getByRole('link', { name: 'approve' })).toBeVisible();
+    expect(attention.queryByText('billing')).toBeNull();
+    expect(
+      screen.getByRole('list', { name: 'Runs by workflow' })
+    ).toHaveTextContent('billing');
+    fireEvent.click(attention.getByRole('button', { name: 'All 2' }));
+    expect(attention.getByText('billing')).toBeVisible();
+  });
+
+  it('finds an alert by failed step or run ID and keeps system alerts pinned', () => {
+    mockActivity({ activity: busyActivity });
+    mockScheduler(false);
+    renderPage();
+    const panel = within(screen.getByTestId('activity-attention'));
+    const search = panel.getByRole('searchbox', {
+      name: 'Run ID or failed step',
+    });
+    fireEvent.change(search, { target: { value: ' RECONCILE ' } });
+    expect(panel.getByText('billing-9')).toBeVisible();
+    expect(panel.queryByText('approve')).toBeNull();
+    fireEvent.change(search, { target: { value: 'a-1' } });
+    expect(panel.getByText('approve')).toBeVisible();
+    expect(panel.queryByText('billing')).toBeNull();
+    fireEvent.change(search, { target: { value: 'missing' } });
+    expect(panel.getByText('No matching runs loaded')).toBeVisible();
+    expect(panel.getByText(/The scheduler is not running/)).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(panel.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('opens the failed step log and review in their original runs', () => {
+    mockActivity({ activity: busyActivity });
+    render(pageTree({}, 'operations'));
+    const panel = within(screen.getByTestId('activity-attention'));
+    const log = panel.getByRole('link', { name: 'Step log' });
+    const review = panel.getByRole('link', { name: /Review/ });
+    const url = new URL(log.getAttribute('href')!, 'http://localhost');
+    expect(url.pathname).toBe('/dags/billing');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      remoteNode: 'local',
+      workspace: 'operations',
+      run: 'billing-9',
+      step: 'reconcile',
+      dock: 'log',
+    });
+    expect(review.getAttribute('href')).toContain('run=a-1&dock=actions');
+  });
+
+  it('sorts attention by the event time, with missing times always last', () => {
+    mockActivity({
+      activity: makeActivity({
+        attention: [{ ...billingFailure, finishedAt: NOW - 30 }],
+        active: [
+          ...busyActivity.active,
+          {
+            name: 'check',
+            dagRunId: 'check-2',
+            status: Status.Waiting,
+            finishedAt: NOW - 60,
+          },
+        ],
+      }),
+    });
+    renderPage();
+    const panel = within(screen.getByTestId('activity-attention'));
+    const order = panel.getByRole('combobox', {
+      name: 'Sort runs needing attention',
+    });
+    const names = () =>
+      panel
+        .getAllByRole('listitem')
+        .map((item) => within(item).getAllByRole('link')[0]!.textContent);
+    fireEvent.change(order, { target: { value: 'oldest' } });
+    expect(names()).toEqual(['check', 'billing', 'approve']);
+    fireEvent.change(order, { target: { value: 'newest' } });
+    expect(names()).toEqual(['billing', 'check', 'approve']);
+  });
+
+  it('clears a workflow search on Escape or click and restores the status legend', () => {
+    mockActivity({ activity: busyActivity });
+    renderPage();
+    const search = screen.getByLabelText('Filter workflows');
+    const legend = screen.getByRole('group', { name: 'Run status legend' });
+    expect(legend).toHaveTextContent('Failed');
+    fireEvent.change(search, { target: { value: 'rep' } });
+    expect(legend).not.toHaveTextContent('Failed');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(legend).toHaveTextContent('Failed');
+    fireEvent.change(search, { target: { value: 'billing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search (Esc)' }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
   });
 
   it('filters workflows by name', () => {

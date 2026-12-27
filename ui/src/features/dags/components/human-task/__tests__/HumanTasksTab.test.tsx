@@ -392,6 +392,20 @@ describe('HumanTasksTab', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it('binds completion to the reviewed attempt and project', async () => {
+    const run = humanTaskRun();
+    run.attemptId = 'attempt-1';
+    run.approvalProjectId = 'project-1';
+    run.waitingBundleDigest = 'b'.repeat(64);
+    render(<HumanTasksTab dagRun={run} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Complete task' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledOnce());
+    expect(postMock.mock.calls[0]?.[1].params.query).toMatchObject({
+      expectedAttemptId: 'attempt-1',
+      expectedProjectId: 'project-1',
+      expectedBundleDigest: 'b'.repeat(64),
+    });
+  });
   it('refreshes the run after a completion transport failure', async () => {
     postMock.mockRejectedValueOnce(new Error('Network unavailable'));
     const onChanged = vi.fn();
@@ -399,7 +413,10 @@ describe('HumanTasksTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Complete task' }));
 
-    expect(await screen.findByText('Network unavailable')).toBeVisible();
+    expect(await screen.findByText(/Decision not confirmed/)).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Complete task' })
+    ).toBeDisabled();
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 

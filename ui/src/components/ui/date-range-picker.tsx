@@ -214,6 +214,7 @@ export function DateRangePicker({
     <div
       className={cn(
         'relative items-center flex rounded-md border border-input bg-card shadow-sm',
+        'hover:border-border-strong focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20',
         className
       )}
       {...props}

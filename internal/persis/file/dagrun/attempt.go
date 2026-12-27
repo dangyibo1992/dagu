@@ -94,6 +94,9 @@ type Attempt struct {
 	// finished is whether the last record written is of a finished run.
 	finished bool
 	dag      *ir.DAG // DAG associated with the status file
+	// Only new attempts resolve a Git version. A reopened attempt reads
+	// the immutable attribution stored with its definition.
+	definitionLookup func(*ir.DAG) (string, string)
 
 	// artifactRoot is the configured global artifact directory, where this
 	// attempt records its run in the artifact index. Empty disables indexing.
@@ -268,6 +271,14 @@ func (att *Attempt) Open(ctx context.Context) error {
 
 	// If it's a new file, create it
 	if att.dag != nil {
+		if att.definitionLookup != nil {
+			// SetDAG can be called several times before Open. Use the exact
+			// snapshot about to be written without mutating a shared DAG.
+			snapshot := *att.dag
+			snapshot.DefinitionHash, snapshot.GitCommit = att.definitionLookup(att.dag)
+			att.dag = &snapshot
+			att.definitionLookup = nil
+		}
 		dagJSON, err := json.Marshal(att.dag)
 		if err != nil {
 			return fmt.Errorf("failed to marshal DAG definition: %w", err)
@@ -313,6 +324,17 @@ func (att *Attempt) Write(ctx context.Context, status ir.DAGRunStatus) error {
 		return fmt.Errorf("status file not open: %w", ErrStatusFileNotOpen)
 	}
 
+	if dag := att.dag; dag != nil {
+		// Worker reports and later writes must use the original attempt's
+		// snapshot, even when Git sync has already advanced.
+		status.SetDefinitionVersion(dag.DefinitionHash, dag.GitCommit)
+		if status.DefinitionHash != "" && status.DAGDefinitionID() == "" {
+			status.DefinitionID = dag.SuspendFlagName()
+			if dag.SourceFile != "" {
+				status.DefinitionID = fileutil.TrimYAMLFileExtension(filepath.Base(dag.SourceFile))
+			}
+		}
+	}
 	ir.NormalizeDAGRunConditions(&status)
 
 	stored := storedPaths(att.paths, status)

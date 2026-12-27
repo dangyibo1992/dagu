@@ -1,171 +1,171 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/**
- * StatusUpdateModal component provides a modal dialog for manually updating a step's status.
- *
- * @module features/dags/components/dag-execution
- */
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
+  DialogFooter,
 } from '@/components/ui/dialog';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { useRemoteNode } from '@/contexts/RemoteNodeContext';
+import { useI18n } from '@/i18n/I18nProvider';
+import { nodeStatusText } from '@/lib/status-utils';
+import { runIdentity, unknownOutcome } from '../../lib/runSafety';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import React from 'react';
 import { components, NodeStatus } from '../../../../api/v1/schema';
-import { I18nText } from '@/i18n/I18nText';
 
-/**
- * Props for the StatusUpdateModal component
- */
 type Props = {
-  /** Whether the modal is visible */
   visible: boolean;
-  /** Function to close the modal */
   dismissModal: () => void;
-  /** Step to update status for */
   step?: components['schemas']['Step'];
-  /** Function called when the user submits the status update */
+  run: components['schemas']['DAGRunDetails'];
+  allowed: boolean;
+  current?: NodeStatus;
   onSubmit: (
     step: components['schemas']['Step'],
-    status: NodeStatus
+    status: NodeStatus,
+    stillCurrent: () => boolean
   ) => void | Promise<void>;
-  /** Optional position for the modal (x, y coordinates) */
-  position?: { x: number; y: number };
 };
 
-/**
- * StatusUpdateModal allows manually setting a step's status to success or failure
- */
-function StatusUpdateModal({ visible, dismissModal, step, onSubmit }: Props) {
-  // Don't render if no step is provided
-  if (!step) {
-    return null;
-  }
+export default function StatusUpdateModal(props: Props) {
+  return props.visible && props.step ? (
+    <StatusChoice {...props} step={props.step} />
+  ) : null;
+}
 
-  // Create refs for the buttons
-  const successButtonRef = React.useRef<HTMLButtonElement>(null);
-  const failedButtonRef = React.useRef<HTMLButtonElement>(null);
-
-  // Track which button is selected (0 = success, 1 = failed)
-  const [selectedButton, setSelectedButton] = React.useState(0);
-  const submitStatus = React.useCallback(
-    (status: NodeStatus) => {
-      void (async () => {
-        try {
-          await onSubmit(step, status);
-        } catch {
-          // Submit handlers are expected to surface their own user-facing errors.
-        }
-      })();
-    },
-    [onSubmit, step]
-  );
-
-  // Handle keyboard events
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Only handle events when modal is visible
-      if (!visible || !step) return;
-
-      switch (e.key) {
-        case 'ArrowLeft':
-        case 'ArrowRight':
-          e.preventDefault();
-          setSelectedButton(selectedButton === 0 ? 1 : 0);
-          break;
-
-        case 'Enter':
-          e.preventDefault();
-          if (selectedButton === 0) {
-            submitStatus(NodeStatus.Success);
-          } else {
-            submitStatus(NodeStatus.Failed);
-          }
-          break;
-
-        case 'Escape':
-          e.preventDefault();
-          dismissModal();
-          break;
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
+function StatusChoice({
+  dismissModal,
+  step,
+  run,
+  current,
+  allowed,
+  onSubmit,
+}: Props & { step: components['schemas']['Step'] }) {
+  const { ts } = useI18n();
+  const remoteNode = useRemoteNode();
+  const project = useRequestProject();
+  const key = JSON.stringify([
+    project,
+    remoteNode,
+    runIdentity(run),
+    step.name,
+    current,
+  ]);
+  const [initial] = React.useState(key);
+  const locked = React.useRef(false);
+  const [busy, setBusy] = React.useState(false);
+  const [unknown, setUnknown] = React.useState(false);
+  const valid = allowed && initial === key;
+  // Ignore a late result after navigation or permission loss.
+  const active = React.useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = valid;
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
+      active.current = false;
     };
-  }, [visible, step, submitStatus, dismissModal, selectedButton]);
-
-  // We're not using the position prop anymore as we want the modal to be centered
-  // The Dialog component from shadcn/ui will center the modal by default
-
+  }, [valid]);
+  React.useEffect(() => {
+    if (!valid) dismissModal();
+  }, [valid, dismissModal]);
+  const submit = async (status: NodeStatus) => {
+    if (!valid || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    try {
+      await onSubmit(step, status, () => active.current);
+      locked.current = false;
+    } catch {
+      setUnknown(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = React.useRef<HTMLButtonElement>(null);
   return (
-    <Dialog open={visible} onOpenChange={(open) => !open && dismissModal()}>
-      <DialogContent className="sm:max-w-[400px]">
+    <Dialog
+      open={valid}
+      onOpenChange={(open) => {
+        if (!open && !busy) dismissModal();
+      }}
+    >
+      <DialogContent
+        className="max-w-[calc(100vw-1rem)] sm:max-w-[440px]"
+        hideCloseButton={busy}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          cancel.current?.focus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle className="text-base font-mono">
-            <I18nText text={"Update status"} />
-          </DialogTitle>
-          <p className="text-sm text-muted-foreground font-mono mt-1">
-            {step.name}
-          </p>
+          <DialogTitle>{ts('Update status')}</DialogTitle>
+          <DialogDescription>
+            {ts(
+              'This changes the recorded result without executing the step. A successful step may be skipped on retry.'
+            )}
+          </DialogDescription>
         </DialogHeader>
-
-        <div className="py-6">
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              ref={successButtonRef}
-              className={`
-                group relative overflow-hidden rounded-lg border p-4 transition-colors duration-200 focus:outline-none
-                ${
-                  selectedButton === 0
-                    ? 'border-success bg-success-muted'
-                    : 'border-border hover:border-success hover:bg-success-muted'
-                }
-              `}
-              onClick={() => submitStatus(NodeStatus.Success)}
-              onMouseEnter={() => setSelectedButton(0)}
-            >
-              <div className="flex flex-col items-center gap-2">
-                <CheckCircle2 className="h-8 w-8 text-success" />
-                <span className="font-mono text-sm"><I18nText text={"Success"} /></span>
-              </div>
-            </button>
-
-            <button
-              ref={failedButtonRef}
-              className={`
-                group relative overflow-hidden rounded-lg border p-4 transition-colors duration-200 focus:outline-none
-                ${
-                  selectedButton === 1
-                    ? 'border-error bg-error-muted'
-                    : 'border-border hover:border-error hover:bg-error-muted'
-                }
-              `}
-              onClick={() => submitStatus(NodeStatus.Failed)}
-              onMouseEnter={() => setSelectedButton(1)}
-            >
-              <div className="flex flex-col items-center gap-2">
-                <XCircle className="h-8 w-8 text-error" />
-                <span className="font-mono text-sm"><I18nText text={"Failed"} /></span>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 text-xs text-muted-foreground font-mono pt-2 border-t border-border">
-          <span><I18nText text={"←→ Select"} /></span>
-          <span className="opacity-40">•</span>
-          <span><I18nText text={"Enter: Confirm"} /></span>
-          <span className="opacity-40">•</span>
-          <span><I18nText text={"ESC: Cancel"} /></span>
-        </div>
+        <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md border bg-muted/30 p-3 text-xs [overflow-wrap:anywhere]">
+          {[
+            [ts('Workflow'), run.name],
+            [ts('Run ID'), run.dagRunId],
+            [ts('Step'), step.name],
+            [
+              ts('Status'),
+              current === undefined ? '—' : ts(nodeStatusText(current)),
+            ],
+          ].map(([label, text]) => (
+            <React.Fragment key={label}>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-mono">
+                <bdi>{text}</bdi>
+              </dd>
+            </React.Fragment>
+          ))}
+        </dl>
+        {unknown && (
+          <p role="alert" className="text-xs">
+            {ts(unknownOutcome)}
+          </p>
+        )}
+        <DialogFooter className="flex-wrap gap-2">
+          <Button
+            ref={cancel}
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={dismissModal}
+          >
+            {ts('Cancel')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy || unknown}
+            onClick={() => void submit(NodeStatus.Failed)}
+          >
+            <XCircle aria-hidden className="size-4" />
+            {ts('Failed')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy || unknown}
+            onClick={() => void submit(NodeStatus.Success)}
+          >
+            <CheckCircle2 aria-hidden className="size-4" />
+            {ts('Success')}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
-
-export default StatusUpdateModal;

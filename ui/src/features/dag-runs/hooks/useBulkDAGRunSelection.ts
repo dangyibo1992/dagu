@@ -1,13 +1,14 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { blockedRetry } from '@/features/dags/lib/runSafety';
 import React from 'react';
 import { components } from '@/api/v1/schema';
 
 export type DAGRunSelectionItem = Pick<
   components['schemas']['DAGRunSummary'],
   'name' | 'dagRunId'
->;
+> & { blockedReason?: string };
 
 export const getDAGRunSelectionKey = ({
   name,
@@ -93,6 +94,7 @@ export function useBulkDAGRunSelection(
         .map((dagRun) => ({
           name: dagRun.name,
           dagRunId: dagRun.dagRunId,
+          blockedReason: blockedRetry(dagRun),
         })),
     [dagRuns, selectedKeys]
   );

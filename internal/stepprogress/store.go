@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logpath"
@@ -24,6 +25,11 @@ type History struct {
 	EarliestAttempt int     `json:"earliestAttempt,omitempty"`
 	Truncated       bool    `json:"truncated"`
 	Phases          []Phase `json:"phases"`
+	// A remote snapshot has a revision per execution and a receipt time
+	// assigned by the coordinator. Gap marks a missing earlier update.
+	Revision   uint64     `json:"revision,omitempty"`
+	ReportedAt *time.Time `json:"reportedAt,omitempty"`
+	Gap        bool       `json:"gap,omitempty"`
 }
 
 // Only the runner's log path and a server-assigned attempt number are used
@@ -86,7 +92,7 @@ func readHistory(path string) (History, error) {
 		return History{}, err
 	}
 	defer f.Close()
-	// Even with every character escaped, 200 records of 128+512 characters
+	// Even with every character escaped, 200 records of 128+128+512 characters
 	// and their metadata fit in 1 MiB. Bound reads of damaged records too.
 	const maxBytes = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))

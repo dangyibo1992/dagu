@@ -40,14 +40,18 @@ function pauseState(paused: boolean, setPaused = vi.fn()) {
   } as never;
 }
 
-function renderControl() {
-  return render(
+function Control() {
+  return (
     <UserPreferencesProvider>
       <I18nProvider>
         <SchedulerPauseControl />
       </I18nProvider>
     </UserPreferencesProvider>
   );
+}
+
+function renderControl() {
+  return render(<Control />);
 }
 
 describe('SchedulerPauseControl', () => {
@@ -78,6 +82,30 @@ describe('SchedulerPauseControl', () => {
       screen.getByText(/Queued scheduled runs are dropped/i)
     ).toBeInTheDocument();
     expect(setPaused).not.toHaveBeenCalled();
+  });
+
+  it('requires a new confirmation if another administrator pauses first', async () => {
+    const setPaused = vi.fn();
+    useSchedulerPauseMock.mockReturnValue(pauseState(false, setPaused));
+    const { rerender } = renderControl();
+    await userEvent.click(screen.getByRole('button', { name: /pause/i }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    useSchedulerPauseMock.mockReturnValue(pauseState(true, setPaused));
+    rerender(<Control />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('scheduler-toggle')).toHaveTextContent(
+      'Resume scheduling'
+    );
+    expect(setPaused).not.toHaveBeenCalled();
+  });
+
+  it('disables scheduling actions while the state is unavailable', () => {
+    useSchedulerPauseMock.mockReturnValue({
+      paused: false,
+      isLoading: true,
+    } as ReturnType<typeof useSchedulerPause>);
+    renderControl();
+    expect(screen.getByTestId('scheduler-toggle')).toBeDisabled();
   });
 
   it('resumes when already paused', async () => {

@@ -77,6 +77,7 @@ import {
 import { fitsOAuth2, splitList, splitScopes } from './oauth2';
 import { SharePicker, shareable, useShareKey } from './SharedKeys';
 import { useStaticCredential } from './StaticCredential';
+import { WIZARD_STARTS, type WizardStep as Step } from './wizard';
 import {
   type Connection,
   CopyableValue,
@@ -95,16 +96,6 @@ type ProviderList = components['schemas']['ConnectionProviderListResponse'];
 type OAuthApp = components['schemas']['OAuthApp'];
 type CreateConnectionRequest = components['schemas']['CreateConnectionRequest'];
 
-type Step =
-  | 'gallery'
-  | 'services'
-  | 'agents'
-  | 'app'
-  | 'oauth2-app'
-  | 'oauth2-connection'
-  | 'mcp'
-  | 'model';
-
 // The rule of Spec 107, Names.
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -122,20 +113,6 @@ const SERVICE_LABELS: Record<string, string> = {
   people: 'People',
   search: 'Search',
 };
-
-// The step at which each provider's wizard starts. A provider without a
-// wizard, or one the server cannot connect, shows as not available yet.
-const WIZARD_STARTS: Partial<Record<ConnectionProviderName, Step>> = {
-  [ConnectionProviderName.google]: 'services',
-  [ConnectionProviderName.mcp]: 'mcp',
-  [ConnectionProviderName.oauth2]: 'oauth2-app',
-  [ConnectionProviderName.model]: 'model',
-};
-
-/** Whether the dialog has a wizard that adds connections of provider. */
-export function hasWizard(provider: ConnectionProviderName): boolean {
-  return WIZARD_STARTS[provider] !== undefined;
-}
 
 const EVERY_PROVIDER = () => true;
 

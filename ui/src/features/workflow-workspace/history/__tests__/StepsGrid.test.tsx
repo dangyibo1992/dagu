@@ -97,6 +97,36 @@ describe('StepsGrid', () => {
     expect(cell('lint', 'r1')).toHaveAccessibleName(/Not in this run/);
   });
 
+  it('filters steps with failures and keeps every run available for comparison', () => {
+    const props = renderGrid();
+    fireEvent.click(screen.getByTestId('ww-history-failures'));
+    expect(within(grid()).getAllByRole('rowheader')).toHaveLength(1);
+    expect(within(grid()).getAllByRole('gridcell')).toHaveLength(3);
+    expect(cell('test', 'r2')).toHaveAttribute('aria-selected', 'true');
+    const input = screen.getByRole('searchbox', { name: 'Find a step' });
+    fireEvent.change(input, { target: { value: 'lint' } });
+    expect(screen.getByText('No steps match these filters')).toBeVisible();
+    expect(runHeader('r2')).toHaveAttribute('tabindex', '0');
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
+    expect(input).toHaveValue('');
+    fireEvent.change(input, { target: { value: ' TESt ' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(props.onOpenStep).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onOpenStep).toHaveBeenCalledWith('test');
+    expect(props.onPickRun).not.toHaveBeenCalled();
+  });
+
+  it('jumps to a run without selecting a step', () => {
+    const props = renderGrid();
+    const jump = screen.getByRole('combobox', { name: 'Jump to run' });
+    expect(jump).toHaveValue('r2');
+    fireEvent.change(jump, { target: { value: 'r1' } });
+    expect(props.onPickRun).toHaveBeenCalledWith('r1');
+    expect(props.onPick).not.toHaveBeenCalled();
+    expect(runHeader('r1')).toHaveAttribute('tabindex', '0');
+  });
+
   it('marks the column of the selected run', () => {
     renderGrid();
     expect(cell('build', 'r2')).toHaveAttribute('aria-selected', 'true');

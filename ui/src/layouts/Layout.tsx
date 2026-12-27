@@ -247,7 +247,6 @@ function Content({ navbarColor, children }: LayoutProps) {
   const desktopSidebarStyle = {
     ...sidebarStyle,
     width: desktopSidebarWidth,
-    transition: 'width 280ms cubic-bezier(0.4, 0, 0.2, 1)',
   } as React.CSSProperties;
 
   return (
@@ -256,14 +255,14 @@ function Content({ navbarColor, children }: LayoutProps) {
       <aside
         data-testid="app-sidebar"
         className={cn(
-          'hidden md:block h-full shrink-0 border-r border-border z-20',
+          'hidden md:block h-full shrink-0 border-r border-border z-20 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out',
           !hasCustomColor && 'bg-sidebar text-sidebar-foreground',
           hasCustomColor && 'custom-sidebar-color'
         )}
         style={desktopSidebarStyle}
       >
         <div className="flex flex-col h-full">
-          <div className="flex-1 overflow-y-auto min-h-0 px-2 py-3">
+          <div className="flex-1 overflow-y-auto min-h-0 px-2">
             <MainListItems
               isOpen={sidebarExpanded}
               onToggle={toggleSidebar}

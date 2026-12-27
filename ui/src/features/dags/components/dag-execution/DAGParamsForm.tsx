@@ -16,7 +16,12 @@ import { Textarea } from '@/components/ui/textarea';
 import type { IChangeEvent } from '@rjsf/core';
 import type RJSFForm from '@rjsf/core';
 import Form from '@rjsf/shadcn';
-import type { FormContextType, RJSFSchema, UiSchema } from '@rjsf/utils';
+import type {
+  FormContextType,
+  RJSFSchema,
+  RJSFValidationError,
+  UiSchema,
+} from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import React from 'react';
 
@@ -33,7 +38,7 @@ import {
   type ParamSchemaUiSchema,
   stringifyParamSchemaFormData,
 } from './paramSchemaForm';
-import { ParamLabel } from './ParamLabel';
+import { ParamHint, ParamLabel } from './ParamLabel';
 import { validateParamValue } from './paramValue';
 import { paramFormTemplates } from './paramFormTemplates';
 import { paramFormWidgets } from './paramFormWidgets';
@@ -163,6 +168,54 @@ function validateParamFields(fields: ParamField[]): Record<string, string> {
 const COMPUTED_HINT = 'Computed when the run starts';
 
 const NO_HINTS: Record<string, string> = {};
+
+/** Translate common schema failures using the validator's constraint, not the submitted value. */
+function schemaError(
+  error: RJSFValidationError,
+  ts: ReturnType<typeof useI18n>['ts']
+) {
+  const limit = error.params?.limit;
+  switch (error.name) {
+    case 'required':
+      return ts('Required');
+    case 'enum':
+      return ts('Must be one of the allowed values');
+    case 'pattern':
+      return ts('Does not match the required pattern');
+    case 'minimum':
+      return ts('Must be at least {min}', { min: limit });
+    case 'maximum':
+      return ts('Must be at most {max}', { max: limit });
+    case 'minLength':
+      return ts('Must be at least {min} characters', { min: limit });
+    case 'maxLength':
+      return ts('Must be at most {max} characters', { max: limit });
+    case 'type':
+      if (error.params?.type === 'integer') return ts('Must be an integer');
+      if (error.params?.type === 'number') return ts('Must be a number');
+      if (error.params?.type === 'boolean') return ts('Must be true or false');
+  }
+  return error.message;
+}
+
+function parameterError(
+  field: ParamField,
+  error: string,
+  ts: ReturnType<typeof useI18n>['ts']
+) {
+  switch (error) {
+    case `Must be at least ${field.minLength} characters`:
+      return ts('Must be at least {min} characters', { min: field.minLength! });
+    case `Must be at most ${field.maxLength} characters`:
+      return ts('Must be at most {max} characters', { max: field.maxLength! });
+    case `Must be at least ${field.minimum}`:
+      return ts('Must be at least {min}', { min: field.minimum! });
+    case `Must be at most ${field.maximum}`:
+      return ts('Must be at most {max}', { max: field.maximum! });
+    default:
+      return ts(error);
+  }
+}
 
 /**
  * The params form of a DAG: its values, how a run takes them, and whether
@@ -487,6 +540,9 @@ export function DAGParamsFields({
         tagName="div"
         schema={view.schema as RJSFSchema}
         validator={validator}
+        transformErrors={(errors) =>
+          errors.map((error) => ({ ...error, message: schemaError(error, ts) }))
+        }
         formData={view.schemaFormData}
         uiSchema={uiSchema}
         templates={paramFormTemplates}
@@ -507,7 +563,10 @@ export function DAGParamsFields({
     return (
       <>
         {view.typedFields.map((field, index) => {
-          const label = field.title || field.name || `Parameter ${index + 1}`;
+          const label =
+            field.title ||
+            field.name ||
+            ts('Parameter {number}', { number: index + 1 });
           const error = view.fieldErrors[field.key];
           const descriptionId = `param-${field.key}-description`;
           const errorId = `param-${field.key}-error`;
@@ -518,14 +577,19 @@ export function DAGParamsFields({
           const disableField = locked || disabled;
           const showUnsetButton =
             !field.required && !field.hasDefault && field.hasValue;
+          const defaultValue = view.paramDefs[index]?.default;
+          const atDefault =
+            field.hasDefault &&
+            field.hasValue &&
+            field.value === String(defaultValue);
           const change = (patch: Partial<ParamField>) => {
             view.changeTypedField(field.key, patch);
             onEdit?.();
           };
 
           return (
-            <div key={field.key} className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
+            <div key={field.key} className="min-w-0 space-y-1.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <ParamLabel
                   htmlFor={`param-${field.key}`}
                   name={field.name}
@@ -534,7 +598,7 @@ export function DAGParamsFields({
                   {label}
                   {field.required ? ' *' : ''}
                 </ParamLabel>
-                {showUnsetButton && (
+                {showUnsetButton ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -545,6 +609,27 @@ export function DAGParamsFields({
                   >
                     <I18nText text={'Unset'} />
                   </Button>
+                ) : (
+                  !field.computed &&
+                  (!error || field.hasDefault) && (
+                    <ParamHint
+                      name={field.name || label}
+                      required={field.required}
+                      atDefault={atDefault}
+                      onReset={
+                        !disableField &&
+                        field.hasDefault &&
+                        !atDefault &&
+                        defaultValue !== undefined
+                          ? () =>
+                              change({
+                                hasValue: true,
+                                value: scalarToString(defaultValue),
+                              })
+                          : undefined
+                      }
+                    />
+                  )
                 )}
               </div>
 
@@ -556,6 +641,7 @@ export function DAGParamsFields({
 
               {renderTypedField({
                 field,
+                selectPlaceholder: ts('Select a value'),
                 hint:
                   (field.name ? slotHints[field.name] : undefined) ??
                   (field.computed ? ts(COMPUTED_HINT) : undefined),
@@ -567,7 +653,7 @@ export function DAGParamsFields({
 
               {error && (
                 <p id={errorId} className="text-xs text-destructive">
-                  {error}
+                  {parameterError(field, error, ts)}
                 </p>
               )}
             </div>
@@ -582,7 +668,7 @@ export function DAGParamsFields({
       {view.rawParams.map((param, index) => (
         <div key={`${param.Name ?? 'pos'}-${index}`} className="space-y-2">
           <Label htmlFor={`param-${index}`}>
-            {param.Name ?? `Parameter ${index + 1}`}
+            {param.Name ?? ts('Parameter {number}', { number: index + 1 })}
           </Label>
           <Textarea
             id={`param-${index}`}
@@ -595,7 +681,9 @@ export function DAGParamsFields({
             value={param.Value ?? ''}
             readOnly={locked}
             disabled={locked || disabled}
-            className={locked ? 'bg-muted cursor-not-allowed' : ''}
+            className={
+              locked ? 'min-h-9 bg-muted cursor-not-allowed' : 'min-h-9'
+            }
             onInput={(event) => autoGrowTextarea(event.currentTarget)}
             onChange={(event) => {
               if (locked) {
@@ -613,6 +701,7 @@ export function DAGParamsFields({
 
 function renderTypedField({
   field,
+  selectPlaceholder,
   hint,
   disabled,
   describedBy,
@@ -620,6 +709,7 @@ function renderTypedField({
   onChange,
 }: {
   field: ParamField;
+  selectPlaceholder: string;
   /** The value the param takes when left unset, shown as its placeholder. */
   hint?: string;
   disabled: boolean;
@@ -630,7 +720,7 @@ function renderTypedField({
   const controlClass = 'w-full';
 
   if (field.enum && field.enum.length > 0) {
-    const placeholder = field.hasValue ? field.value : 'Select a value';
+    const placeholder = field.hasValue ? field.value : selectPlaceholder;
     return (
       <Select
         value={field.hasValue ? field.value : undefined}

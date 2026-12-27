@@ -562,6 +562,129 @@ describe('ExecutionLog line count', () => {
   });
 });
 
+describe('ExecutionLog search', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    logs.data = {
+      content:
+        [
+          '{"level":"info","step":"init","msg":"error budget","run-id":"private-id"}',
+          '{"level":"error","step":"ship","msg":"rejected","reason":"timeout"}',
+          '{"level":"warn","step":"ship","msg":"backoff"}',
+          '{"level":"error","step":"verify","msg":"failed","reason":"timeout"}',
+          '\x1b[32mcomplete\x1b[0m',
+        ].join('\n') + '\n',
+      totalLines: 5,
+      lineCount: 5,
+      hasMore: false,
+    };
+  });
+  const input = () =>
+    screen.getByRole('textbox', { name: 'Search in loaded lines...' });
+  const find = (value: string) =>
+    fireEvent.change(input(), { target: { value } });
+  const current = () =>
+    screen
+      .getByRole('region', { name: 'Run log' })
+      .querySelector('[aria-current="true"]');
+
+  it('reveals a matching folded field and navigates in the displayed order', () => {
+    render(<ExecutionLog name="example" dagRunId="run" />, {
+      wrapper: UserPreferencesProvider,
+    });
+    find('TIMEOUT');
+    expect(current()).toHaveAttribute('data-line-number', '2');
+    expect(current()?.querySelector('mark')).toHaveTextContent('timeout');
+    expect(screen.getByText('1/2')).toBeVisible();
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    expect(current()).toHaveAttribute('data-line-number', '2');
+    fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true });
+    expect(current()).toHaveAttribute('data-line-number', '4');
+    fireEvent.click(screen.getByTestId('log-order'));
+    expect(current()).toHaveAttribute('data-line-number', '2');
+    fireEvent.click(screen.getByRole('button', { name: 'Next match (Enter)' }));
+    expect(current()).toHaveAttribute('data-line-number', '4');
+    expect(fireEvent.keyDown(input(), { key: 'Escape' })).toBe(false);
+    expect(current()).toBeNull();
+    expect(screen.queryByText(/timeout/)).toBeNull();
+    expect(fireEvent.keyDown(input(), { key: 'Escape' })).toBe(true);
+  });
+
+  it('combines actual log severity with text and keeps context lines', () => {
+    render(<ExecutionLog name="example" dagRunId="run" />, {
+      wrapper: UserPreferencesProvider,
+    });
+    const errors = screen.getByRole('button', {
+      name: 'Find errors in loaded lines',
+    });
+    fireEvent.click(errors);
+    expect(screen.getByText('1/2')).toBeVisible();
+    expect(current()).toHaveAttribute('data-line-number', '2');
+    expect(screen.getByText('error budget')).toBeVisible();
+    find('ship');
+    expect(screen.getByText('1/1')).toBeVisible();
+    expect(screen.getAllByText('ship', { selector: 'mark' })).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Find warnings in loaded lines' })
+    );
+    expect(current()).toHaveAttribute('data-line-number', '3');
+    expect(errors).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search (Esc)' }));
+    expect(current()).toBeNull();
+    expect(input()).toHaveValue('');
+  });
+
+  it('only searches visible activity fields, and also searches metadata in raw mode', () => {
+    render(<ExecutionLog name="example" dagRunId="run" />, {
+      wrapper: UserPreferencesProvider,
+    });
+    find('private-id');
+    expect(screen.getByText('No matches')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Raw' }));
+    expect(current()?.querySelector('mark')).toHaveTextContent('private-id');
+    find('complete');
+    expect(current()?.querySelector('mark')).toHaveTextContent('complete');
+  });
+
+  it('holds the live range while searching and clears selection upon resuming or changing runs', () => {
+    const view = (id: string) => (
+      <ExecutionLog
+        name="example"
+        dagRunId={id}
+        dagRun={
+          { name: 'example', dagRunId: id, status: Status.Running } as never
+        }
+      />
+    );
+    const { rerender } = render(view('run'), {
+      wrapper: UserPreferencesProvider,
+    });
+    find('rejected');
+    logs.data = { ...logs.data, content: 'fresh output' };
+    rerender(view('run'));
+    expect(current()).toHaveTextContent('rejected');
+    expect(screen.getByText('New output available')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to live' }));
+    expect(input()).toHaveValue('');
+    expect(screen.getByText('fresh output')).toBeVisible();
+    find('fresh');
+    rerender(view('next'));
+    expect(input()).toHaveValue('');
+    expect(current()).toBeNull();
+  });
+
+  it('does not count or match an empty-state placeholder as a log line', () => {
+    logs.data = { content: '', totalLines: 0, lineCount: 0, hasMore: false };
+    render(<ExecutionLog name="example" dagRunId="run" />, {
+      wrapper: UserPreferencesProvider,
+    });
+    find('output');
+    expect(screen.getByText('No output recorded.')).toBeVisible();
+    expect(screen.getByText('No matches')).toBeVisible();
+    expect(screen.getByText('0 lines')).toBeInTheDocument();
+  });
+});
+
 describe('ExecutionLog follow', () => {
   const runningRun = {
     name: 'example',

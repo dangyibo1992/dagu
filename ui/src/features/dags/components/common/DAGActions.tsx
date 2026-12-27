@@ -7,7 +7,21 @@
  * @module features/dags/components/common
  */
 
+import {
+  blockedRetry,
+  runIdentity,
+  newRunImpact,
+  retryImpact,
+  submitRetry,
+} from '@/features/dags/lib/runSafety';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useErrorModal } from '@/components/ui/error-modal';
 import { useSimpleToast } from '@/components/ui/simple-toast';
 import { Input } from '@/components/ui/input';
@@ -22,8 +36,17 @@ import dayjs from '@/lib/dayjs';
 import { cn } from '@/lib/utils';
 import ActionButton from '@/components/ui/action-button';
 import StatusChip from '@/components/ui/status-chip';
-import { CircleStop, Play, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CircleStop,
+  Ellipsis,
+  Play,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import { components, Status } from '../../../../api/v1/schema';
 import {
   useCanExecuteForWorkspace,
@@ -81,6 +104,8 @@ type Props = {
   refresh?: () => void;
   /** Display mode: 'compact' for icon-only, 'full' for text+icon buttons */
   displayMode?: 'compact' | 'full';
+  /** Workflow table and cards keep Start visible and group run controls in a menu. */
+  listRow?: boolean;
   /**
    * Shows only these buttons, with their dialogs. A parent that splits the
    * actions in two places renders two copies, so the one that has the Start
@@ -119,6 +144,7 @@ function DAGActions({
   dag,
   refresh,
   displayMode = 'compact',
+  listRow = false,
   only,
   markActions = false,
   barStart = false,
@@ -233,27 +259,36 @@ function DAGActions({
 
     void (async () => {
       try {
-        const { data } = await client.GET('/dag-runs/{name}/{dagRunId}', {
-          params: {
-            path: {
-              name: status.name,
-              dagRunId: retryDagRunId,
+        const { data, error } = await client.GET(
+          '/dag-runs/{name}/{dagRunId}',
+          {
+            params: {
+              path: {
+                name: status.name,
+                dagRunId: retryDagRunId,
+              },
+              query: {
+                remoteNode,
+              },
             },
-            query: {
-              remoteNode,
-            },
-          },
-        });
+          }
+        );
         if (cancelled) {
           return;
         }
+        setSourceBlock(
+          error ||
+            (data?.dagRunDetails?.dagRunId &&
+              data.dagRunDetails.dagRunId !== retryDagRunId)
+            ? 'Check the selected run and refresh before retrying.'
+            : blockedRetry(data?.dagRunDetails)
+        );
         const available = Boolean(data?.dagRunDetails?.specFromFile);
         setSpecFromFile(available);
         setUseCurrentDagFile(available);
       } catch {
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
+        setSourceBlock('Check the selected run and refresh before retrying.');
         setSpecFromFile(false);
         setUseCurrentDagFile(false);
       } finally {
@@ -360,6 +395,34 @@ function DAGActions({
   // A DAG that sets disabled: true gets no new run, so it can be neither
   // started nor retried.
   const disabled = dag?.disabled === true;
+  const [retryBusy, setRetryBusy] = React.useState(false);
+  const retryPending = React.useRef(false);
+  const [sourceBlock, setSourceBlock] = React.useState<string>();
+  const [reviewed, setReviewed] = React.useState('');
+  const scopeKey = JSON.stringify([
+    project,
+    remoteNode,
+    fileName,
+    runIdentity(status),
+    status?.status,
+  ]);
+  const retryReason = blockedRetry(status);
+  const validRetry =
+    reviewed === scopeKey &&
+    canExecute &&
+    !retryReason &&
+    !startBlocked &&
+    !disabled;
+  React.useEffect(() => {
+    if (isRetryModal && !validRetry) {
+      setIsRetryModal(false);
+      setRetryAsNew(false);
+      setNewRunId('');
+      setDagNameOverride('');
+      setUseCurrentDagFile(false);
+      setSpecFromFile(false);
+    }
+  }, [isRetryModal, validRetry]);
   const buttonState = {
     enqueue: !disabled,
     terminate: terminateAction !== 'none',
@@ -368,6 +431,8 @@ function DAGActions({
       status?.status !== Status.Running &&
       status?.status !== Status.Queued &&
       !isWaiting &&
+      !retryReason &&
+      !retryBusy &&
       !disabled,
   };
 
@@ -415,21 +480,31 @@ function DAGActions({
 
         if (data?.dagRuns && data.dagRuns.length > 0) {
           // Convert idx to integer
-          const selectedIdx = parseInt(idxParam);
+          const selectedIdx = /^\d+$/.test(idxParam) ? Number(idxParam) : -1;
 
           // Get the dag-run at the selected index (reversed order)
           const selectedDagRun = [...data.dagRuns].reverse()[selectedIdx];
 
-          if (selectedDagRun && selectedDagRun.dagRunId) {
-            dagRunIdToUse = selectedDagRun.dagRunId;
+          if (!selectedDagRun?.dagRunId || blockedRetry(selectedDagRun)) {
+            showError(
+              ts('Check the selected run and refresh before retrying.')
+            );
+            return;
           }
+          dagRunIdToUse = selectedDagRun.dagRunId;
+        } else {
+          showError(ts('Check the selected run and refresh before retrying.'));
+          return;
         }
-      } catch (err) {
-        console.error('Error fetching dag-runs for retry:', err);
+      } catch {
+        showError(ts('Check the selected run and refresh before retrying.'));
+        return;
       }
     }
 
     // Set the dagRunId to use for retry
+    setReviewed(scopeKey);
+    setSourceBlock(undefined);
     setRetryDagRunId(dagRunIdToUse);
 
     // Show the modal
@@ -475,6 +550,19 @@ function DAGActions({
     </Tooltip>
   );
 
+  const openStop = () => {
+    setStopAllRunning(false);
+    setIsStopModal(true);
+  };
+
+  const stopLabel =
+    terminateAction === 'stop' && restartAfterSec !== null
+      ? ts(
+          'Stop this run. It restarts after {seconds} s. Suspend the restarts to stop it for good.',
+          { seconds: restartAfterSec }
+        )
+      : ts(terminateDetails.tooltipText);
+
   const stopButton = (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -489,24 +577,14 @@ function DAGActions({
           }
           disabled={!buttonState['terminate']}
           data-ww-action={mark('stop')}
-          onClick={() => {
-            setStopAllRunning(false);
-            setIsStopModal(true);
-          }}
+          onClick={openStop}
           className="cursor-pointer"
         >
           {terminateDetails.buttonText}
         </ActionButton>
       </TooltipTrigger>
       <TooltipContent>
-        <p>
-          {terminateAction === 'stop' && restartAfterSec !== null
-            ? ts(
-                'Stop this run. It restarts after {seconds} s. Suspend the restarts to stop it for good.',
-                { seconds: restartAfterSec }
-              )
-            : terminateDetails.tooltipText}
-        </p>
+        <p>{stopLabel}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -528,9 +606,7 @@ function DAGActions({
         </span>
       </TooltipTrigger>
       <TooltipContent>
-        <p>
-          {disabled ? disabledReason : <I18nText text={'Retry this run'} />}
-        </p>
+        <p>{disabled ? disabledReason : ts(retryReason ?? 'Retry this run')}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -540,15 +616,72 @@ function DAGActions({
       <div
         className={cn(
           'flex items-center',
+          listRow && 'gap-0.5',
           barStart && (displayMode === 'compact' ? 'space-x-1' : 'space-x-2')
         )}
       >
-        {barStart ? (
+        {listRow ? (
+          <>
+            {startBlocked ? (
+              <span
+                className="w-8 truncate text-center text-xs text-muted-foreground"
+                title={ts('Auto')}
+              >
+                {ts('Auto')}
+              </span>
+            ) : (
+              startButton
+            )}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`${ts('More actions')} · ${dag.name}`}
+                  title={ts('More actions')}
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="max-w-64">
+                <DropdownMenuItem asChild>
+                  <Link to={buildDAGPageURL({ fileName, remoteNode })}>
+                    <ArrowUpRight className="size-4" />
+                    {ts('Open workflow')}
+                  </Link>
+                </DropdownMenuItem>
+                {!startBlocked && !isSubDAGRun && (
+                  <DropdownMenuItem
+                    disabled={!buttonState.retry}
+                    onSelect={() => void openRetry()}
+                  >
+                    <RotateCcw className="size-4" />
+                    {ts('Retry this run')}
+                  </DropdownMenuItem>
+                )}
+                {buttonState.terminate && (
+                  <DropdownMenuItem
+                    onSelect={openStop}
+                    className="text-destructive"
+                  >
+                    {terminateAction === 'cancel' ? (
+                      <X className="size-4 shrink-0" />
+                    ) : (
+                      <CircleStop className="size-4 shrink-0" />
+                    )}
+                    {stopLabel}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        ) : barStart ? (
           // A bar has no Auto mark: it has no Start while the scheduler starts
           // the runs.
           hasStartButton && !startBlocked && startButton
         ) : (
-          // A list row or a card keeps Start, Retry and Stop in fixed slots.
+          // Standalone action groups keep Start, Retry and Stop in fixed slots.
           // While the scheduler starts the runs, it takes the slots of Start
           // and Retry.
           <>
@@ -714,7 +847,12 @@ function DAGActions({
           <ConfirmModal
             title={retryAsNew ? 'Reschedule as a new run?' : 'Retry this run?'}
             buttonText={retryAsNew ? 'Reschedule' : 'Retry'}
-            visible={isRetryModal}
+            visible={isRetryModal && validRetry}
+            initialFocus="cancel"
+            submitOnEnter={false}
+            submitDisabled={
+              retryBusy || !!sourceBlock || rescheduleSourceLoading
+            }
             dismissModal={() => {
               setIsRetryModal(false);
               setRetryAsNew(false);
@@ -724,96 +862,61 @@ function DAGActions({
               setUseCurrentDagFile(false);
             }}
             onSubmit={async () => {
+              if (
+                !validRetry ||
+                retryPending.current ||
+                rescheduleSourceLoading ||
+                sourceBlock ||
+                !status?.dagRunId ||
+                !retryDagRunId
+              )
+                return;
+              retryPending.current = true;
+              setRetryBusy(true);
               setIsRetryModal(false);
-
-              // Use dag-run API - requires DAG name and ID
-              if (status?.name && retryDagRunId) {
-                if (retryAsNew) {
-                  // Use reschedule endpoint for retry-as-new
-                  const { error, data } = await client.POST(
-                    '/dag-runs/{name}/{dagRunId}/reschedule',
-                    {
-                      params: {
-                        path: {
-                          name: status.name,
-                          dagRunId: retryDagRunId,
-                        },
-                        query: {
-                          remoteNode,
-                        },
-                      },
-                      body: {
-                        dagRunId: newRunId || undefined, // Auto-generate if empty
+              setRetryAsNew(false);
+              setNewRunId('');
+              setDagNameOverride('');
+              setUseCurrentDagFile(false);
+              setSpecFromFile(false);
+              try {
+                const result = await submitRetry(
+                  client,
+                  remoteNode,
+                  { name: status.name, dagRunId: retryDagRunId },
+                  retryAsNew
+                    ? {
+                        dagRunId: newRunId || undefined,
                         ...(dagNameOverride
                           ? { dagName: dagNameOverride }
                           : {}),
                         useCurrentDagFile,
-                      },
-                    }
-                  );
-                  if (error) {
-                    showError(
-                      error.message || 'Failed to reschedule DAG run',
-                      'Check if the worker is running and the DAG definition is valid.'
-                    );
-                    // Reset state on error
-                    setRetryAsNew(false);
-                    setNewRunId('');
-                    setDagNameOverride('');
-                    setSpecFromFile(false);
-                    setUseCurrentDagFile(false);
-                    return;
-                  }
-                  // Show success message with new run ID
-                  if (data?.dagRunId) {
-                    showToast(`New DAG run created: ${data.dagRunId}`);
-                  }
-                  // Reset state after success
-                  setRetryAsNew(false);
-                  setNewRunId('');
-                  setDagNameOverride('');
-                  setSpecFromFile(false);
-                  setUseCurrentDagFile(false);
-                } else {
-                  // Use retry endpoint for regular retry
-                  const { error } = await client.POST(
-                    '/dag-runs/{name}/{dagRunId}/retry',
-                    {
-                      params: {
-                        path: {
-                          name: status.name,
-                          dagRunId: retryDagRunId,
-                        },
-                        query: {
-                          remoteNode,
-                        },
-                      },
-                      body: {
-                        dagRunId: retryDagRunId,
-                      },
-                    }
-                  );
-                  if (error) {
-                    showError(
-                      error.message || 'Failed to retry DAG run',
-                      'Check if the worker is running and accessible.'
-                    );
-                    return;
-                  }
-                  showToast('Retry started');
-                }
-                reloadData();
-              } else {
-                console.error('Cannot retry DAG: missing DAG name or run ID');
-                showError(
-                  'Cannot retry DAG: missing DAG name or run ID',
-                  'Please ensure you have selected a valid DAG run.'
+                      }
+                    : undefined
                 );
+                if (!result.ok) {
+                  showError(ts(result.error));
+                  if (result.uncertain) reloadData();
+                  return;
+                }
+                if (result.id) {
+                  showToast(ts('New DAG run created: {id}', { id: result.id }));
+                } else showToast(ts('Retry started'));
+                reloadData();
+              } finally {
+                retryPending.current = false;
+                setRetryBusy(false);
               }
             }}
           >
             {/* Keep modal content structure */}
             <div className="space-y-3">
+              <p
+                data-testid="run-retry-impact"
+                className="rounded-md border bg-muted/40 p-2 text-xs [overflow-wrap:anywhere]"
+              >
+                {ts(sourceBlock ?? (retryAsNew ? newRunImpact : retryImpact))}
+              </p>
               <I18nProps>
                 <LabeledItem label="Workflow">
                   <span className="font-mono text-sm">

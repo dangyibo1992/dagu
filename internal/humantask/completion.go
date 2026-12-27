@@ -72,6 +72,9 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 		target.status.AttemptID,
 		ir.Waiting,
 		func(latest *ir.DAGRunStatus) error {
+			if err := s.checkReview(target, latest); err != nil {
+				return err
+			}
 			latestNode, err := findNodeByID(latest.Nodes, request.StepID)
 			if err != nil {
 				return err
@@ -123,6 +126,9 @@ func (s *Service) Complete(ctx context.Context, request CompleteRequest) (Result
 }
 
 func (s *Service) queueCompletedTaskResume(ctx context.Context, target *target) (Result, error) {
+	if err := s.checkReview(target, target.status); err != nil {
+		return Result{}, err
+	}
 	result := resultFor(target.status, target.stepID, true)
 	return s.enqueueResume(ctx, target, result)
 }

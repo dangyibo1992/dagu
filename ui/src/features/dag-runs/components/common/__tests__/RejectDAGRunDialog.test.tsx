@@ -7,12 +7,13 @@ import { RejectDAGRunDialog } from '../RejectDAGRunDialog';
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
+  get: vi.fn(),
   showError: vi.fn(),
   showToast: vi.fn(),
 }));
 
 vi.mock('@/hooks/api', () => ({
-  useClient: () => ({ POST: mocks.post }),
+  useClient: () => ({ POST: mocks.post, GET: mocks.get }),
 }));
 
 vi.mock('@/contexts/RemoteNodeContext', () => ({
@@ -90,6 +91,9 @@ describe('RejectDAGRunDialog', () => {
     );
     const { rerender } = render(dialog('review', 1));
     rerender(dialog('publish', 0));
+    expect(screen.getByRole('dialog')).toHaveTextContent('review');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('publish');
+    expect(screen.getByRole('dialog')).toHaveTextContent('run-1');
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
 
     await waitFor(() =>
@@ -114,8 +118,9 @@ describe('RejectDAGRunDialog', () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
     expect(mocks.showError).toHaveBeenCalledWith(
       'Failed to reject DAG run',
-      'Network unavailable'
+      'Decision not confirmed. Reload the run before taking any further action.'
     );
+    expect(mocks.get).toHaveBeenCalledOnce();
     expect(mocks.showToast).not.toHaveBeenCalled();
   });
 });

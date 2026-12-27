@@ -637,6 +637,25 @@ const REQUIRED = /(?:^|[\s:])([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*) is required/;
  */
 function signatureOf(issue: ValidationIssue): string {
   const step = issue.stepPath ?? issue.stepName ?? '';
+  // The loader names the owning step in its message. Keep that original
+  // wording for the errors list, but compare the two checks by step and target.
+  if (step && issue.stepName && issue.fieldPath === `${step}.depends`) {
+    const text = plainIssueMessage(
+      issue.message.replace(/^\[\d+:\d+\]\s*/, '')
+    );
+    const prefix = `step ${issue.stepName} depends on non-existent step `;
+    const target = text.startsWith(prefix)
+      ? text.slice(prefix.length)
+      : /^Depends on the unknown step "(.+)"\.$/.exec(text)?.[1];
+    if (target)
+      return JSON.stringify([
+        'depends',
+        issue.severity,
+        step,
+        issue.stepName,
+        target,
+      ]);
+  }
   if (
     EMPTY_COMMAND.test(issue.message) ||
     issue.message === EMPTY_ACTION_MESSAGE

@@ -258,6 +258,116 @@ describe('NotificationsTab', () => {
     expect(methodCalls('DELETE')).toHaveLength(1);
   });
 
+  it('summarizes effective routes and blocks an empty workflow event filter', async () => {
+    const user = userEvent.setup();
+    dagSettingsResponse = () =>
+      jsonResponse({
+        dagName: 'example',
+        enabled: true,
+        events: ['dag.run.failed'],
+        targets: [],
+        subscriptions: [
+          { id: 'a', channelId: 'slack-1', enabled: true },
+          { id: 'b', channelId: 'missing', enabled: true },
+          {
+            id: 'c',
+            channelId: 'slack-1',
+            enabled: true,
+            events: ['dag.run.aborted'],
+          },
+        ],
+      });
+    renderTab();
+    const preview = await screen.findByTestId('workflow-notification-coverage');
+    const failed = within(preview).getByRole('checkbox', { name: 'Failed' });
+    expect(failed.closest('label')).toHaveTextContent('Failed1');
+    await user.click(failed);
+    expect(preview).toHaveTextContent('Select at least one event to save.');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await user.click(
+      within(preview).getByRole('checkbox', { name: /Succeeded/ })
+    );
+    expect(preview).toHaveTextContent('Partially succeeded1');
+    expect(preview).toHaveTextContent('No route matches failed runs.');
+    await user.click(
+      screen.getByRole('switch', { name: 'Toggle notifications' })
+    );
+    expect(preview).toHaveTextContent('Partially succeeded0');
+    expect(preview).toHaveTextContent('This override mutes notifications.');
+  });
+
+  it('does not present enabled routes in a disabled rule set as active', async () => {
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: RequestInfo | URL) =>
+      String(url).includes('/notification-routes/global')
+        ? jsonResponse({
+            scope: 'global',
+            enabled: false,
+            inheritGlobal: true,
+            routes: [
+              {
+                id: 'a',
+                channelId: 'slack-1',
+                enabled: true,
+                events: ['dag.run.failed'],
+              },
+            ],
+          })
+        : fallback(url)
+    );
+    renderTab();
+    const preview = await screen.findByTestId('workflow-notification-coverage');
+    expect(preview).toHaveTextContent('Failed0');
+    expect(screen.getByText('Inactive')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send test' })).toBeDisabled();
+  });
+
+  it('does not expose signed provider URLs when a Feishu test fails', async () => {
+    const fallback = fetchMock.getMockImplementation()!;
+    const secretURL = 'https://example.invalid/hook/private-test-token';
+    fetchMock.mockImplementation((url: RequestInfo | URL) => {
+      if (String(url).includes('/notification-channels?'))
+        return jsonResponse({
+          channels: [
+            {
+              id: 'slack-1',
+              name: 'On call',
+              type: 'feishu',
+              enabled: true,
+              feishu: { mode: 'bot', format: 'text' },
+            },
+          ],
+        });
+      if (String(url).includes('/notifications/test?'))
+        return jsonResponse({
+          results: [
+            {
+              targetId: 'route-1',
+              targetName: 'On call',
+              provider: 'feishu',
+              delivered: false,
+              error: secretURL,
+            },
+          ],
+        });
+      return fallback(url);
+    });
+    renderTab();
+    await screen.findByText('On call');
+    await userEvent.click(screen.getByRole('button', { name: 'Send test' }));
+    expect(screen.getByTestId('channel-test-preview')).toHaveTextContent(
+      'On call'
+    );
+    expect(screen.getByTestId('channel-test-preview')).not.toHaveTextContent(
+      secretURL
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send test' }));
+    expect(
+      await screen.findByText('Some notifications could not be delivered.')
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent(secretURL);
+  });
+
   // parity:notif-provider-email
   it('adds an email destination to a new override', async () => {
     const user = userEvent.setup();
@@ -396,6 +506,18 @@ describe('NotificationsTab', () => {
     // Send test stays disabled until the inherited routes load.
     await screen.findByText('Slack Ops');
     await user.click(screen.getByRole('button', { name: /send test/i }));
+    expect(screen.getByTestId('channel-test-preview')).toHaveTextContent(
+      'Slack Ops'
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('channel-test-preview')).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/notifications/test?')
+      )
+    ).toBe(false);
+    await user.click(screen.getByRole('button', { name: /send test/i }));
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
 
     await waitFor(() =>
       expect(screen.getByText('Test delivered')).toBeVisible()

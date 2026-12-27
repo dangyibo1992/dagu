@@ -9,11 +9,23 @@ import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useRequestProject } from '@/contexts/ProjectContext';
 import { getManualActionState } from '@/features/dag-runs/lib/manualActionState';
 import { RejectDAGRunDialog } from '@/features/dag-runs/components/common/RejectDAGRunDialog';
+import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
+import { ReviewScope } from './ReviewScope';
+import {
+  canSubmitReview,
+  cannotResume,
+  decisionScope,
+  matchingProject,
+  reviewKey,
+  submitDecision,
+  ReviewUnconfirmed,
+} from './reviewDecision';
 import { useClient } from '@/hooks/api';
 import { components, Stream } from '../../../../api/v1/schema';
 import { InlineLogViewer } from '../common/InlineLogViewer';
 import PushBackHistory from '../common/PushBackHistory';
 import { StepReviewModal } from '../dag-execution/StepReviewModal';
+import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 
 type DAGRunDetails = components['schemas']['DAGRunDetails'];
@@ -38,20 +50,26 @@ function ApprovalCard({
   dagRun,
   dagName,
   bare,
+  allowed,
   onAction,
 }: {
   node: NodeData;
   dagRun: DAGRunDetails;
   dagName: string;
   bare?: boolean;
+  allowed: boolean;
   onAction: (node: NodeData, action: 'approve' | 'retry' | 'reject') => void;
 }) {
+  const { ts } = useI18n();
   const step = node.step;
+  const blocked = cannotResume(dagRun);
+  const required = new Set(step.approval?.required);
   const prompt = step.approval?.prompt || step.description;
   const iteration = node?.approvalIteration || 0;
 
   return (
     <div
+      data-testid="approval-review-card"
       className={
         bare
           ? 'space-y-3 border-b border-border pb-4 last:border-b-0 last:pb-0'
@@ -59,9 +77,9 @@ function ApprovalCard({
       }
     >
       {/* Header + Action buttons */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-border bg-muted/30 p-3">
+        <div className="min-w-0 flex-1 basis-52 space-y-1 [overflow-wrap:anywhere]">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold">{step.name}</span>
             {iteration > 0 && (
               <span className="text-xs font-normal text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
@@ -70,14 +88,27 @@ function ApprovalCard({
             )}
           </div>
           {prompt && (
-            <div className="text-base whitespace-pre-wrap">{prompt}</div>
+            <div className="text-sm whitespace-pre-wrap">{prompt}</div>
+          )}
+          {required.size > 0 && (
+            <div className="flex flex-wrap items-center gap-1 pt-1 text-xs text-muted-foreground">
+              {ts('Required')}
+              {Array.from(required, (field) => (
+                <code
+                  className="rounded border bg-card px-1.5 py-0.5 text-foreground"
+                  key={field}
+                >
+                  {field}
+                </code>
+              ))}
+            </div>
           )}
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex flex-wrap gap-1.5">
           <Button
             size="sm"
             variant="outline"
-            className="text-destructive hover:text-destructive"
+            disabled={!allowed}
             onClick={() => onAction(node, 'reject')}
           >
             <Ban className="h-4 w-4" />
@@ -87,6 +118,7 @@ function ApprovalCard({
             <Button
               size="sm"
               variant="default"
+              disabled={!allowed || blocked}
               onClick={() => onAction(node, 'retry')}
             >
               <RotateCcw className="h-4 w-4" />
@@ -96,6 +128,8 @@ function ApprovalCard({
           <Button
             size="sm"
             variant="primary"
+            className="border-foreground bg-foreground text-background hover:bg-foreground/90"
+            disabled={!allowed || blocked}
             onClick={() => onAction(node, 'approve')}
           >
             <Check className="h-4 w-4" />
@@ -129,8 +163,16 @@ function ApprovalCard({
 
 export function ApprovalTab(props: ApprovalTabProps) {
   const { dagRun, dagName, stepName } = props;
+  const project = useRequestProject();
+  const canExecute = canSubmitReview(
+    useCanExecuteForWorkspace(dagRun.workspace)
+  );
+  const { ts } = useI18n();
   const key = JSON.stringify([
-    useRequestProject(),
+    project,
+    canExecute,
+    reviewKey(dagRun),
+    dagRun.status,
     useRemoteNode(),
     dagName,
     dagRun.rootDAGRunName,
@@ -139,7 +181,22 @@ export function ApprovalTab(props: ApprovalTabProps) {
     stepName,
   ]);
   // Discard a review on navigation, but keep it through a live status refresh.
-  return <RunApprovalTab key={key} {...props} />;
+  if (!matchingProject(dagRun, project))
+    return (
+      <p role="alert">
+        {ts(
+          'The review changed. Check the latest run before taking any further action.'
+        )}
+      </p>
+    );
+  return (
+    <RunApprovalTab
+      key={key}
+      {...props}
+      canExecute={canExecute}
+      project={project}
+    />
+  );
 }
 
 function RunApprovalTab({
@@ -148,7 +205,10 @@ function RunApprovalTab({
   stepName,
   bare,
   onChanged,
-}: ApprovalTabProps) {
+  project,
+  canExecute,
+}: ApprovalTabProps & { project: string; canExecute: boolean }) {
+  const { ts } = useI18n();
   const client = useClient();
   const remoteNode = useRemoteNode();
 
@@ -159,7 +219,7 @@ function RunApprovalTab({
   const [rejectNode, setRejectNode] = useState<NodeData | null>(null);
   const refused = useRef(false);
 
-  const { waitingApprovalNodes } = getManualActionState(dagRun);
+  const { isWaiting, waitingApprovalNodes } = getManualActionState(dagRun);
   const waitingNodes =
     stepName === undefined
       ? waitingApprovalNodes
@@ -181,7 +241,11 @@ function RunApprovalTab({
   // Use the result the person actually reviewed, even if the step ran again.
   const reviewParams = (node: NodeData) => ({
     path: getPathParams(node.step.name),
-    query: { remoteNode, expectedIteration: node.approvalIteration ?? 0 },
+    query: {
+      remoteNode,
+      expectedIteration: node.approvalIteration ?? 0,
+      ...decisionScope(dagRun),
+    },
   });
 
   const closeReview = () => {
@@ -192,31 +256,47 @@ function RunApprovalTab({
     }
   };
 
-  const handleApprove = async (inputs: Record<string, string>) => {
-    if (!reviewState) return;
-    const endpoint = isSubRun
-      ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/approve'
-      : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/approve';
-    const { error } = await client.POST(endpoint, {
-      params: reviewParams(reviewState.node),
-      body: { inputs: Object.keys(inputs).length > 0 ? inputs : undefined },
-    });
-    refused.current = !!error;
-    if (error) throw new Error(error.message || 'Failed to approve step');
-    onChanged?.();
-  };
-
-  const handlePushBack = async (inputs: Record<string, string>) => {
-    if (!reviewState) return;
-    const endpoint = isSubRun
-      ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/push-back'
-      : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/push-back';
-    const { error } = await client.POST(endpoint, {
-      params: reviewParams(reviewState.node),
-      body: { inputs: Object.keys(inputs).length > 0 ? inputs : undefined },
-    });
-    refused.current = !!error;
-    if (error) throw new Error(error.message || 'Failed to retry step');
+  const decide = async (inputs: Record<string, string>) => {
+    if (!reviewState || !canExecute || !isWaiting || cannotResume(dagRun))
+      return;
+    const { node, action } = reviewState;
+    const endpoint =
+      action === 'approve'
+        ? isSubRun
+          ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/approve'
+          : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/approve'
+        : isSubRun
+          ? '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/push-back'
+          : '/dag-runs/{name}/{dagRunId}/steps/{stepName}/push-back';
+    const params = reviewParams(node);
+    const target = {
+      ...params.path,
+      iteration: params.query.expectedIteration,
+      remoteNode,
+      project,
+      run: dagRun,
+    };
+    try {
+      const { error } = await submitDecision(client, target, ts, () =>
+        client.POST(endpoint, {
+          params,
+          body: { inputs: Object.keys(inputs).length > 0 ? inputs : undefined },
+        })
+      );
+      refused.current = !!error;
+      if (error)
+        throw new Error(
+          error.message ||
+            ts(
+              action === 'approve'
+                ? 'Failed to approve step'
+                : 'Failed to retry step'
+            )
+        );
+    } catch (error) {
+      if (error instanceof ReviewUnconfirmed) onChanged?.();
+      throw error;
+    }
     onChanged?.();
   };
 
@@ -230,6 +310,12 @@ function RunApprovalTab({
 
   return (
     <div className="space-y-4">
+      <ReviewScope run={dagRun} />
+      {!canExecute && (
+        <p className="text-xs text-muted-foreground">
+          {ts('Run permission is required to decide this review.')}
+        </p>
+      )}
       {waitingNodes.map((node) => (
         <ApprovalCard
           key={`${node.step.name}-${node.approvalIteration || 0}`}
@@ -237,6 +323,7 @@ function RunApprovalTab({
           dagRun={dagRun}
           dagName={dagName}
           bare={bare}
+          allowed={canExecute && isWaiting}
           onAction={(n, action) =>
             action === 'reject'
               ? setRejectNode(n)
@@ -246,7 +333,8 @@ function RunApprovalTab({
       ))}
 
       <RejectDAGRunDialog
-        open={rejectNode !== null}
+        open={rejectNode !== null && isWaiting && canExecute}
+        run={dagRun}
         onOpenChange={(open) => {
           if (!open) setRejectNode(null);
         }}
@@ -258,18 +346,18 @@ function RunApprovalTab({
         onSettled={() => onChanged?.()}
       />
 
-      {reviewState && (
+      {reviewState && canExecute && isWaiting && (
         <StepReviewModal
           visible={!!reviewState}
+          run={dagRun}
+          iteration={reviewState.node.approvalIteration ?? 0}
           dismissModal={closeReview}
+          dagName={dagName}
+          dagRunId={dagRun.dagRunId}
           step={reviewState.node.step}
           pushBackHistory={reviewState.node.pushBackHistory}
-          onApprove={
-            reviewState.action === 'approve' ? handleApprove : undefined
-          }
-          onPushBack={
-            reviewState.action === 'retry' ? handlePushBack : undefined
-          }
+          onApprove={reviewState.action === 'approve' ? decide : undefined}
+          onPushBack={reviewState.action === 'retry' ? decide : undefined}
         />
       )}
     </div>

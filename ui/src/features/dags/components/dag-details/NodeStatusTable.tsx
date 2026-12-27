@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { useConfig } from '@/contexts/ConfigContext';
+import { useCanExecuteForWorkspace } from '@/contexts/AuthContext';
 import { components, NodeStatus } from '../../../../api/v1/schema';
 import NodeStatusTableRow from './NodeStatusTableRow';
 import { I18nText } from '@/i18n/I18nText';
@@ -54,10 +54,8 @@ function NodeStatusTable({
   selectedStepName,
   onInspectStep,
 }: Props) {
-  const config = useConfig();
-  const showActionsColumn = Boolean(
-    !hideActions && status?.dagRunId && config.permissions.runDags
-  );
+  const canRun = useCanExecuteForWorkspace(status?.workspace);
+  const showActionsColumn = Boolean(!hideActions && status?.dagRunId && canRun);
 
   // Don't render if there are no nodes
   if (!nodes || !nodes.length) {
@@ -77,16 +75,28 @@ function NodeStatusTable({
           <Table className="w-full table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-14 text-center"><I18nText text={"No"} /></TableHead>
-                <TableHead className="w-[22%]"><I18nText text={"Step Name"} /></TableHead>
-                <TableHead className="w-[22%]"><I18nText text={"Execution"} /></TableHead>
-                <TableHead className="w-[14%]"><I18nText text={"Last Run"} /></TableHead>
-                <TableHead className="w-28 text-center"><I18nText text={"Status"} /></TableHead>
+                <TableHead className="w-14 text-center">
+                  <I18nText text={'No'} />
+                </TableHead>
+                <TableHead className="w-[22%]">
+                  <I18nText text={'Step Name'} />
+                </TableHead>
+                <TableHead className="w-[22%]">
+                  <I18nText text={'Execution'} />
+                </TableHead>
+                <TableHead className="w-[14%]">
+                  <I18nText text={'Last Run'} />
+                </TableHead>
+                <TableHead className="w-28 text-center">
+                  <I18nText text={'Status'} />
+                </TableHead>
                 <TableHead>
-                  <I18nText text={"Error / Logs"} />
+                  <I18nText text={'Error / Logs'} />
                 </TableHead>
                 {showActionsColumn && (
-                  <TableHead className="w-20 text-center"><I18nText text={"Actions"} /></TableHead>
+                  <TableHead className="w-20 text-center">
+                    <I18nText text={'Actions'} />
+                  </TableHead>
                 )}
               </TableRow>
             </TableHeader>
@@ -103,7 +113,7 @@ function NodeStatusTable({
                   view="desktop"
                   selected={n.step.name === selectedStepName}
                   onInspect={onInspectStep}
-                  hideActions={hideActions}
+                  hideActions={!showActionsColumn}
                   defaultLogExpanded={n.step.name === firstFailedStepName}
                 />
               ))}
@@ -125,7 +135,7 @@ function NodeStatusTable({
             dagRun={status}
             view="mobile"
             onInspect={onInspectStep}
-            hideActions={hideActions}
+            hideActions={!showActionsColumn}
             defaultLogExpanded={n.step.name === firstFailedStepName}
           />
         ))}

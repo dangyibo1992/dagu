@@ -22,6 +22,8 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	"github.com/dagucloud/dagu/v2/internal/service/worker/coordreport"
 	"github.com/dagucloud/dagu/v2/internal/serviceregistry"
+	"github.com/dagucloud/dagu/v2/internal/stepprogress"
+	coordinatorv1 "github.com/dagucloud/dagu/v2/proto/coordinator/v1"
 )
 
 const (
@@ -86,6 +88,7 @@ type remoteRunReporter struct {
 	logs      map[string]*coordreport.LogStreamer
 	artifacts map[string]*coordreport.ArtifactUploader
 	finalizer *schedulerLogFinalizer
+	progress  *coordreport.StatusPusher
 }
 
 func newRemoteRunReporter(
@@ -139,6 +142,17 @@ func (r *remoteRunReporter) EnableSchedulerFinalizer(logFile string) *schedulerL
 	}
 	r.finalizer.register(r.defaults, logFile)
 	return r.finalizer
+}
+
+func (r *remoteRunReporter) ReportStepProgress(ctx context.Context, step string, history stepprogress.History) {
+	if r.progress == nil {
+		return
+	}
+	meta := r.metadataFromContext(ctx)
+	r.progress.QueueProgress(&coordinatorv1.StepProgressSnapshot{
+		DagName: meta.dagName, DagRunId: meta.dagRunID, AttemptId: meta.attemptID,
+		RootDagRunName: meta.root.Name, RootDagRunId: meta.root.ID, StepName: step,
+	}, history)
 }
 
 func (r *remoteRunReporter) NewStepWriter(ctx context.Context, stepName string, streamType int) io.WriteCloser {

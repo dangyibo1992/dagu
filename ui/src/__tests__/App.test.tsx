@@ -566,6 +566,13 @@ describe('App license routing', () => {
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible();
 
+    act(() => {
+      window.history.pushState(null, '', '/search');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Search' })
+    ).toBeVisible();
     consoleError.mockRestore();
   });
 });

@@ -23,7 +23,6 @@ export interface CommandInput {
   image?: string;
 }
 
-const IMAGE = 'ghcr.io/dagucloud/dagu';
 const INVITE_ENV = 'DAGU_WORKER_INVITE';
 // The image's data directory.
 const DATA_DIR = '/var/lib/dagu';
@@ -39,28 +38,9 @@ const MAX_LABEL_VALUE = 255;
 // The labels a worker sets from its own host.
 const BUILTIN_LABEL_KEYS = ['os', 'arch'];
 
-// A published release or prerelease tag, and the versions of builds that
-// no release is tagged with.
-const PUBLISHED_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9_.-]*)?$/;
-const DEV_BUILD = /^0\.0\.0$|-[0-9]+-g[0-9a-f]+$|-next$/;
-const MAX_IMAGE_TAG = 128;
-
-/**
- * The image of the server's own release, or undefined for a build that
- * has no published image. A worker never runs `latest`, which may be a
- * release that cannot join.
- */
-export function publishedImage(version: string): string | undefined {
-  const tag = version.replace(/^v/, '');
-  if (
-    !PUBLISHED_VERSION.test(tag) ||
-    DEV_BUILD.test(tag) ||
-    tag.length > MAX_IMAGE_TAG
-  ) {
-    return undefined;
-  }
-  return `${IMAGE}:${tag}`;
-}
+/** A release tag alone cannot establish an approved image digest for this fork. */
+export const publishedImage: (version: string) => string | undefined = () =>
+  undefined;
 
 /** Why a labels input is refused: a static message and its values. */
 export interface LabelsProblem {

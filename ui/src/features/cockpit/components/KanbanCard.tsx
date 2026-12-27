@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Archive } from 'lucide-react';
+import { Archive, Clock3, Timer } from 'lucide-react';
 import { components, Status } from '@/api/v1/schema';
 import {
   Tooltip,
@@ -8,9 +8,10 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import AutoRetryBadge from '@/features/dag-runs/components/common/AutoRetryBadge';
-import dayjs from '@/lib/dayjs';
+import { formatAbsoluteTime, formatElapsed } from '@/lib/dagRunTiming';
+import { useI18n } from '@/i18n/I18nProvider';
 import { RunStatusChip } from '@/features/dag-runs/components/common/RunStatusChip';
-import Ticker from '@/components/ui/ticker';
+import { useClock } from '@/hooks/useClock';
 import { I18nText } from '@/i18n/I18nText';
 
 type DAGRunSummary = components['schemas']['DAGRunSummary'];
@@ -21,36 +22,11 @@ interface Props {
   onArtifactsClick?: () => void;
 }
 
-function formatElapsed(run: DAGRunSummary): string {
-  const start = run.startedAt ? new Date(run.startedAt).getTime() : 0;
-  if (!start) return '';
-  const end =
-    run.status === Status.Running
-      ? Date.now()
-      : run.finishedAt
-        ? new Date(run.finishedAt).getTime()
-        : Date.now();
-  const seconds = Math.floor((end - start) / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  if (minutes < 60) return `${minutes}m ${secs}s`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m`;
-}
-
 function truncateParams(params: string | undefined, maxLen = 60): string {
   if (!params) return '';
   const clean =
     params.length > maxLen ? params.slice(0, maxLen) + '...' : params;
   return clean;
-}
-
-function formatScheduleTime(scheduleTime: string | undefined): string {
-  if (!scheduleTime) return '';
-  const parsed = dayjs(scheduleTime);
-  if (!parsed.isValid()) return '';
-  return parsed.format('MMM D, HH:mm:ss');
 }
 
 export function KanbanCard({
@@ -59,9 +35,14 @@ export function KanbanCard({
   onArtifactsClick,
 }: Props): React.ReactElement {
   const params = useMemo(() => truncateParams(run.params), [run.params]);
-  const scheduleTime = useMemo(
-    () => formatScheduleTime(run.scheduleTime),
-    [run.scheduleTime]
+  const { ts } = useI18n();
+  const scheduleTime = formatAbsoluteTime(run.scheduleTime);
+  const started = formatAbsoluteTime(run.startedAt);
+  const queued = formatAbsoluteTime(run.queuedAt);
+  const timestamp = started ?? queued;
+  const live = run.status === Status.Running;
+  const elapsed = useClock(live && started ? 1000 : null, (now) =>
+    formatElapsed(run.startedAt, live ? null : run.finishedAt, { live, now })
   );
   const showArtifacts = run.artifactsAvailable && !!onArtifactsClick;
 
@@ -77,7 +58,7 @@ export function KanbanCard({
 
   return (
     <motion.div
-      layoutId={run.dagRunId}
+      layoutId={JSON.stringify([run.name, run.dagRunId])}
       layout
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
@@ -85,82 +66,96 @@ export function KanbanCard({
       transition={{ duration: 0.2, ease: 'easeOut' }}
     >
       <div
-        className={`relative rounded-md border border-border bg-card transition-colors hover:bg-accent/50 focus-within:ring-2 focus-within:ring-ring ${showArtifacts ? 'min-h-20' : ''}`}
+        className={`relative rounded-md border border-border bg-card transition-colors hover:border-foreground/40 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring ${showArtifacts ? 'min-h-20' : ''}`}
       >
         <div
           role="button"
           tabIndex={0}
           onClick={onClick}
           onKeyDown={handleKeyDown}
-          className="w-full cursor-pointer rounded-md p-2 text-left focus:outline-none"
+          className="w-full cursor-pointer rounded-md p-2.5 text-left focus:outline-none"
         >
-          <div className="mb-1 flex items-start justify-between gap-2">
-            <span className="min-w-0 flex-1 truncate text-xs font-medium leading-tight">
+          <div className="flex min-w-0 items-center justify-between gap-1.5">
+            <span
+              className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5 text-foreground"
+              title={run.name}
+            >
               {run.name}
             </span>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              <RunStatusChip
-                name={run.name}
-                dagRunId={run.dagRunId}
-                status={run.status}
-                size="xs"
-              >
-                {run.statusLabel}
-              </RunStatusChip>
-              <AutoRetryBadge
-                status={run.status}
-                count={run.autoRetryCount}
-                limit={run.autoRetryLimit}
-                className="text-[11px]"
-              />
-            </div>
+            <RunStatusChip
+              name={run.name}
+              dagRunId={run.dagRunId}
+              status={run.status}
+              size="xs"
+            >
+              {run.statusLabel}
+            </RunStatusChip>
           </div>
-          {run.startedAt &&
-            (run.status === Status.Running ? (
-              <Ticker intervalMs={1000}>
-                {() => (
-                  <div
-                    className={`text-[11px] text-muted-foreground ${showArtifacts ? 'pr-10' : ''}`}
-                  >
-                    {formatElapsed(run)}
-                  </div>
+          <div
+            className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground"
+            title={run.dagRunId}
+          >
+            <span className="sr-only">{ts('Run ID:')} </span>
+            {run.dagRunId}
+          </div>
+          <AutoRetryBadge
+            status={run.status}
+            count={run.autoRetryCount}
+            limit={run.autoRetryLimit}
+            className="mt-1 text-[11px]"
+          />
+          <div className={showArtifacts ? 'mt-2 pr-9' : 'mt-2'}>
+            {timestamp && (
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] tabular-nums text-muted-foreground">
+                <span
+                  className="inline-flex items-center gap-1"
+                  title={timestamp}
+                >
+                  <Clock3 aria-hidden="true" className="size-3" />
+                  <span className="sr-only">
+                    {ts(started ? 'Started:' : 'Queued:')}{' '}
+                  </span>
+                  {timestamp.slice(-8)}
+                </span>
+                {started && elapsed && (
+                  <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                    <Timer
+                      aria-hidden="true"
+                      className="size-3 text-muted-foreground"
+                    />
+                    <span className="sr-only">{ts('Duration:')} </span>
+                    {elapsed}
+                  </span>
                 )}
-              </Ticker>
-            ) : (
-              <div
-                className={`text-[11px] text-muted-foreground ${showArtifacts ? 'pr-10' : ''}`}
-              >
-                {formatElapsed(run)}
               </div>
-            ))}
-          {scheduleTime && (
-            <div
-              className={`text-[11px] text-muted-foreground ${showArtifacts ? 'pr-10' : ''}`}
-            >
-              <I18nText text={"Scheduled"} /> {scheduleTime}
-            </div>
-          )}
-          {params && (
-            <div
-              className={`mt-0.5 truncate font-mono text-[11px] text-muted-foreground ${showArtifacts ? 'pr-10' : ''}`}
-            >
-              {params}
-            </div>
-          )}
+            )}
+            {scheduleTime && (
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                <I18nText text={'Scheduled'} /> {scheduleTime}
+              </div>
+            )}
+            {params && (
+              <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                {params}
+              </div>
+            )}
+          </div>
         </div>
         {showArtifacts && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={`View artifacts for ${run.name}`}
+                aria-label={ts('View artifacts for {name}', { name: run.name })}
                 className="absolute bottom-2 right-2 inline-flex size-7 items-center justify-center rounded-md border border-border bg-background/80 text-muted-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
                 onClick={() => onArtifactsClick?.()}
               >
                 <Archive className="h-4 w-4" />
               </button>
             </TooltipTrigger>
-            <TooltipContent><I18nText text={"View artifacts"} /></TooltipContent>
+            <TooltipContent>
+              <I18nText text={'View artifacts'} />
+            </TooltipContent>
           </Tooltip>
         )}
       </div>

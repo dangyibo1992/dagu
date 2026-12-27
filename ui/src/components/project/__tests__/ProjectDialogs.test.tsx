@@ -97,6 +97,20 @@ describe('CreateProjectDialog', () => {
     expect(nameField()).toHaveValue('billing');
   });
 
+  it('can return to automatic suggestions without submitting the form', async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    await user.type(displayNameField(), 'Ops');
+    await user.type(nameField(), '-custom');
+    await user.click(
+      screen.getByRole('button', { name: 'Use suggested name ops-2' })
+    );
+    expect(nameField()).toHaveValue('ops-2');
+    await user.type(displayNameField(), ' West');
+    expect(nameField()).toHaveValue('ops-west');
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
   it('asks for a name when the display name gives none', async () => {
     const user = userEvent.setup();
     renderCreate();

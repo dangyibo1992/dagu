@@ -1,0 +1,67 @@
+// Copyright The Dagu Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { defineMessages } from './define';
+
+export default defineMessages({
+  en: {
+    'Worker ID, label or run ID': 'Worker ID, label or run ID',
+    'Busy workers': 'Busy workers',
+    'Unhealthy worker': 'Unhealthy worker',
+    'Busy pollers': 'Busy pollers',
+    'Visible tasks': 'Visible tasks',
+    'Worker heartbeat': 'Worker heartbeat',
+    'Show all workers': 'Show all workers',
+    'Tasks on {worker}': 'Tasks on {worker}',
+    'Filter workers': 'Filter workers',
+    'Worker utilization': 'Worker utilization',
+  },
+  'zh-CN': {
+    'Worker ID, label or run ID': 'Worker ID、标签或运行 ID',
+    'Busy workers': '忙碌中',
+    'Unhealthy worker': '异常',
+    'Busy pollers': '忙碌轮询器',
+    'Visible tasks': '可见任务',
+    'Worker heartbeat': '心跳',
+    'Show all workers': '显示全部 Worker',
+    'Tasks on {worker}': '{worker} 上的任务',
+    'Filter workers': '筛选 Worker',
+    'Worker utilization': 'Worker 利用率',
+  },
+  ja: {
+    'Worker ID, label or run ID': 'Worker ID、ラベル、実行 ID',
+    'Busy workers': '稼働中',
+    'Unhealthy worker': '異常',
+    'Busy pollers': '使用中のポーラー',
+    'Visible tasks': '表示可能なタスク',
+    'Worker heartbeat': 'ハートビート',
+    'Show all workers': 'すべての Worker を表示',
+    'Tasks on {worker}': '{worker} のタスク',
+    'Filter workers': 'Worker の絞り込み',
+    'Worker utilization': 'Worker 使用率',
+  },
+  de: {
+    'Worker ID, label or run ID': 'Worker-ID, Label oder Lauf-ID',
+    'Busy workers': 'Beschäftigt',
+    'Unhealthy worker': 'Gestört',
+    'Busy pollers': 'Belegte Poller',
+    'Visible tasks': 'Sichtbare Aufgaben',
+    'Worker heartbeat': 'Heartbeat',
+    'Show all workers': 'Alle Worker anzeigen',
+    'Tasks on {worker}': 'Aufgaben auf {worker}',
+    'Filter workers': 'Worker filtern',
+    'Worker utilization': 'Worker-Auslastung',
+  },
+  fr: {
+    'Worker ID, label or run ID': 'ID de worker, libellé ou ID d’exécution',
+    'Busy workers': 'Occupés',
+    'Unhealthy worker': 'En erreur',
+    'Busy pollers': 'Pollers occupés',
+    'Visible tasks': 'Tâches visibles',
+    'Worker heartbeat': 'Signal de vie',
+    'Show all workers': 'Afficher tous les workers',
+    'Tasks on {worker}': 'Tâches sur {worker}',
+    'Filter workers': 'Filtrer les workers',
+    'Worker utilization': 'Utilisation des workers',
+  },
+});

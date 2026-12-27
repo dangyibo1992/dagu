@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
-import { Activity, Search } from 'lucide-react';
+import { Activity, Search, X } from 'lucide-react';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { AppBarContext } from '../contexts/AppBarContext';
@@ -47,7 +47,10 @@ import { useQuery } from '../hooks/api';
 import { useClock } from '../hooks/useClock';
 import { useSchedulerPause } from '../hooks/useSchedulerPause';
 import dayjs from '../lib/dayjs';
-import { workspaceSelectionQuery } from '../lib/workspace';
+import {
+  workspaceSelectionQuery,
+  workspaceTargetSelectionQuery,
+} from '../lib/workspace';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -198,13 +201,14 @@ function Dashboard(): React.ReactElement {
     kind: 'live',
   });
   const [filter, setFilter] = React.useState('');
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const [scale, setScale] = React.useState<LaneScale>('fit');
   const nowSeconds = useNowSeconds();
   const live = activityWindow.kind === 'live';
 
   React.useEffect(() => {
-    appBarContext.setTitle('Activity');
-  }, [appBarContext]);
+    appBarContext.setTitle(ts('Activity'));
+  }, [appBarContext, ts]);
 
   const {
     activity,
@@ -396,10 +400,16 @@ function Dashboard(): React.ReactElement {
         {/* The first screen reads top down: what needs a person, then the
             runs coming up and the ones going on, and only then the history,
             with the services last. Narrow screens stack in this order. */}
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-4">
           {live && (
             <>
               <NeedsAttention
+                key={JSON.stringify([remoteNode, workspaceQuery.workspace])}
+                workspace={
+                  workspaceTargetSelectionQuery(
+                    appBarContext.workspaceSelection
+                  )?.workspace
+                }
                 alerts={
                   activity ? systemAlerts(activity, schedulerRunning) : []
                 }
@@ -412,7 +422,7 @@ function Dashboard(): React.ReactElement {
                 remoteNode={remoteNode}
                 onChanged={() => void refresh()}
               />
-              <div className="grid min-w-0 gap-6 md:grid-cols-2">
+              <div className="grid min-w-0 gap-3 md:grid-cols-2">
                 <UpNext
                   upcoming={filteredActivity.upcoming}
                   remoteNode={remoteNode}
@@ -433,8 +443,8 @@ function Dashboard(): React.ReactElement {
             </>
           )}
           <section className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
                 <I18nText text={'Runs over time'} />
               </h2>
               {live && (
@@ -471,7 +481,7 @@ function Dashboard(): React.ReactElement {
                 <I18nText text={'No workflows match the filter.'} />
               </p>
             ) : (
-              <div className="rounded-lg border border-border bg-card px-3">
+              <div className="rounded-lg border border-border bg-card">
                 <ActivityLanes
                   runs={filteredLaneRuns}
                   active={filteredActivity.active}
@@ -544,18 +554,45 @@ function Dashboard(): React.ReactElement {
       )}
       {connectAgentDialog}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
+        <div className="relative min-w-0 basis-full sm:basis-64">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
+            ref={searchRef}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Escape' &&
+                filter &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                setFilter('');
+              }
+            }}
             placeholder={ts('Filter workflows...')}
             aria-label={ts('Filter workflows')}
-            className="h-9 w-56 pl-8"
+            className="h-9 w-full px-8"
           />
+          {filter && (
+            <Button
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+              aria-label={ts('Clear search (Esc)')}
+              className="absolute right-1 top-1"
+              onClick={() => {
+                setFilter('');
+                searchRef.current?.focus();
+              }}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
         </div>
         <Input
           type="date"

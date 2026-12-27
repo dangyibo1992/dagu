@@ -23,6 +23,7 @@ import {
 import { useErrorModal } from '@/components/ui/error-modal';
 import { useSimpleToast } from '@/components/ui/simple-toast';
 import { Spinner } from '@/components/ui/spinner';
+import { unknownOutcome, uncertain } from '@/features/dags/lib/runSafety';
 import { useCanWrite } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useResolvedTheme } from '@/contexts/UserPreference';
@@ -272,7 +273,8 @@ function DAGSpecReadOnly({
   const editorSpec = !hasLoadedSpec && data?.spec ? data.spec : editedSpec;
   const hasEdits =
     isEditableRetry && hasLoadedSpec && editorSpec !== sourceSpec;
-  const canRetryEditedSpec = config.permissions.runDags && isEditableRetry;
+  const canRetryEditedSpec =
+    canWrite && config.permissions.runDags && isEditableRetry;
   const canOpenSourceDAGDiff = hasEdits && !!sourceFileName;
 
   const previewEditedSpec = React.useCallback(async () => {
@@ -364,28 +366,30 @@ function DAGSpecReadOnly({
 
     setRetrySubmitting(true);
     try {
-      const { data: retryData, error: retryError } = await client.POST(
-        '/dag-runs/{name}/{dagRunId}/edit-retry',
-        {
-          params: {
-            path: {
-              name: dagName,
-              dagRunId,
-            },
-            query: {
-              remoteNode,
-            },
+      const {
+        data: retryData,
+        error: retryError,
+        response,
+      } = await client.POST('/dag-runs/{name}/{dagRunId}/edit-retry', {
+        params: {
+          path: {
+            name: dagName,
+            dagRunId,
           },
-          body: {
-            spec: editorSpec,
-            dagName,
-            skipSteps: orderedSelectedSkipSteps(
-              retryPreview.steps,
-              selectedSkipSteps
-            ),
+          query: {
+            remoteNode,
           },
-        }
-      );
+        },
+        body: {
+          spec: editorSpec,
+          dagName,
+          skipSteps: orderedSelectedSkipSteps(
+            retryPreview.steps,
+            selectedSkipSteps
+          ),
+        },
+      });
+      if (retryError && uncertain(response)) throw retryError;
       if (retryError) {
         showError(
           retryError.message || ts('Failed to retry edited DAG'),
@@ -394,6 +398,8 @@ function DAGSpecReadOnly({
         return;
       }
       if (!retryData?.dagRunId) {
+        setPreviewVisible(false);
+        setRetryPreview(null);
         showError(
           ts('Failed to retry edited DAG'),
           ts('The server did not return a new DAG-run ID.')
@@ -414,13 +420,10 @@ function DAGSpecReadOnly({
           remoteNode,
         })
       );
-    } catch (err) {
-      showError(
-        err instanceof Error && err.message
-          ? err.message
-          : ts('Failed to retry edited DAG'),
-        ts('Check your connection and try again.')
-      );
+    } catch {
+      setPreviewVisible(false);
+      setRetryPreview(null);
+      showError(ts(unknownOutcome));
     } finally {
       setRetrySubmitting(false);
     }
@@ -769,6 +772,8 @@ function DAGSpecReadOnly({
       <I18nProps>
         <ConfirmModal
           title={ts('Retry edited run')}
+          initialFocus="cancel"
+          submitOnEnter={false}
           buttonText={retrySubmitting ? 'Creating...' : 'Create new run'}
           visible={previewVisible}
           dismissModal={() => {
@@ -958,7 +963,7 @@ function DAGSpecReadOnly({
                                 )}
                               {!canReuse && ineligibleReason && (
                                 <div className="text-xs text-muted-foreground">
-                                  {ineligibleReason}
+                                  {ts(ineligibleReason)}
                                 </div>
                               )}
                             </div>

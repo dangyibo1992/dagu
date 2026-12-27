@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { hasStepProgress } from '@/features/dags/lib/hasStepProgress';
 import type { ApiDAGRunDetails } from '../../contracts';
 import { HANDLER_EVENTS } from '../../data/handlerMapping';
 import { nodesByStep } from '../../data/runFacts';
@@ -79,7 +80,7 @@ export function stepDockTabs(
   const scoped = scopeDetailsToStep(details, step);
   return stepViewTabs(
     dockTabsFor(dockFacts(scoped, { artifactEnabled: false }), {
-      stepProgress: !!nodesByStep(scoped).get(step)?.progressRevision,
+      stepProgress: hasStepProgress(nodesByStep(scoped).get(step)),
     })
   ).filter((tab) => tab !== 'definition');
 }

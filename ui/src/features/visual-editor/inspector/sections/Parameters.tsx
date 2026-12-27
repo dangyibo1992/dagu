@@ -5,6 +5,7 @@ import Form, { Templates } from '@rjsf/shadcn';
 import type { IChangeEvent } from '@rjsf/core';
 import type { FieldTemplateProps, RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
+import { Check, ChevronDown, ListFilter, LockKeyhole } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -14,11 +15,19 @@ import {
   type ComponentType,
   type ReactElement,
 } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   connectionNamePattern,
   NO_CONNECTIONS,
 } from '@/features/dags/components/dag-editor/connectionSchema';
 import { schemaFormTemplates } from '@/features/dags/components/dag-execution/schemaFormTemplates';
+import { httpHelp } from '@/features/workflow-workspace/messages/stepParamsUi';
 import { useCliProviders } from '@/hooks/useCliProviders';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
@@ -120,17 +129,117 @@ function PathFieldTemplate(props: FieldTemplateProps): ReactElement {
   if (path.length === 0) {
     return <BaseFieldTemplate {...props} />;
   }
-  const empty =
-    props.formData === undefined ||
-    props.formData === null ||
-    props.formData === '';
+  const empty = isEmptyField(props.formData);
   return (
     <div
       data-field-path={withFieldPath(path)}
+      data-parameter={path.length === 1 ? path[0] : undefined}
+      className="min-w-0 scroll-mt-3 [overflow-wrap:anywhere]"
       data-required={props.required ? 'true' : undefined}
       data-empty={empty ? 'true' : undefined}
     >
       <BaseFieldTemplate {...props} />
+    </div>
+  );
+}
+
+function isEmptyField(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
+}
+
+/** Navigate without filtering the form: hiding fields would discard widget drafts. */
+function ParameterNavigation({
+  fields,
+  required,
+  draft,
+}: {
+  fields: readonly string[];
+  required: readonly string[];
+  draft: Record<string, unknown>;
+}): ReactElement {
+  const { ts } = useI18n();
+  const target = useRef<HTMLElement | null>(null);
+  const [boxes, setBoxes] = useState<HTMLElement[]>([]);
+  const bar = useRef<HTMLDivElement>(null);
+  const filled = (name: string) => !isEmptyField(valueAt(draft, [name]));
+  const counted = required.length ? required : fields;
+  const values = {
+    filled: counted.filter(filled).length,
+    total: counted.length,
+  };
+  return (
+    <div
+      ref={bar}
+      className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-md border bg-muted/30 p-1"
+    >
+      <DropdownMenu
+        modal={false}
+        onOpenChange={(open) => {
+          if (!open) return;
+          target.current = null;
+          // Only list rendered fields. Conditional controls may not exist.
+          setBoxes(
+            Array.from(
+              bar.current?.parentElement?.querySelectorAll<HTMLElement>(
+                '[data-parameter]'
+              ) ?? []
+            )
+          );
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="h-auto min-h-7 whitespace-normal"
+          >
+            <ListFilter aria-hidden />
+            {ts('Jump to parameter')}
+            <ChevronDown aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-64 w-56 max-w-[85vw] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            const box = target.current;
+            target.current = null;
+            if (!box?.isConnected) return;
+            event.preventDefault();
+            const field = box.querySelector<HTMLElement>(
+              'input:not(:disabled):not([type=hidden]), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), summary'
+            );
+            if (!field) box.tabIndex = -1;
+            (field ?? box).focus({ preventScroll: true });
+            box.scrollIntoView?.({ block: 'start' });
+          }}
+        >
+          {boxes.map((box) => {
+            const name = box.dataset.parameter ?? '';
+            return (
+              <DropdownMenuItem
+                key={name}
+                textValue={name}
+                onSelect={() => {
+                  target.current = box;
+                }}
+              >
+                <span className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">
+                  {name}
+                  {required.includes(name) && <span className="ml-1">*</span>}
+                </span>
+                {filled(name) && <Check className="size-3.5" aria-hidden />}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span className="px-1.5 text-xs text-muted-foreground tabular-nums">
+        {required.length
+          ? ts('Required fields {filled}/{total}', values)
+          : ts('Fields set {filled}/{total}', values)}
+      </span>
     </div>
   );
 }
@@ -252,14 +361,25 @@ export function OtherKeys({
     return null;
   }
   return (
-    <div className="space-y-0.5" data-testid="ve-other-keys">
-      <div className="text-xs font-medium text-muted-foreground">
+    <div
+      className="min-w-0 space-y-1.5 rounded-md border bg-muted/30 p-2"
+      data-testid="ve-other-keys"
+    >
+      <div className="flex items-center gap-1.5 text-xs font-medium">
+        <LockKeyhole className="size-3.5" aria-hidden />
         <I18nText text="Other keys" />
       </div>
-      <ul className="space-y-0.5 text-xs">
+      <p className="text-xs text-muted-foreground">
+        <I18nText text="These fields are preserved. Edit them in YAML." />
+      </p>
+      <ul className="divide-y text-xs">
         {entries.map(([key, value]) => (
-          <li key={key} className="flex gap-1" data-field-path={`with.${key}`}>
-            <span className="font-mono text-foreground">{key}</span>
+          <li
+            key={key}
+            className="grid min-w-0 grid-cols-2 gap-2 py-1 font-mono"
+            data-field-path={`with.${key}`}
+          >
+            <span className="[overflow-wrap:anywhere]">{key}</span>
             <span className="truncate text-muted-foreground">
               {JSON.stringify(value)}
             </span>
@@ -544,6 +664,25 @@ export function ParametersSection({
     }),
     [formSchema, schema, action, ts]
   );
+  // Only localize known built-in help. Widget selection and validation use
+  // the original schema, and a custom action keeps its own descriptions.
+  const displaySchema = useMemo(() => {
+    if (
+      trimmedAction !== 'http.request' ||
+      !formSchema?.properties ||
+      customActions.some((hint) => hint.name.trim() === trimmedAction)
+    ) {
+      return formSchema;
+    }
+    const properties = { ...formSchema.properties };
+    for (const [name, source] of Object.entries(httpHelp)) {
+      const property = properties[name];
+      if (property?.description === source) {
+        properties[name] = { ...property, description: ts(source) };
+      }
+    }
+    return { ...formSchema, properties };
+  }, [trimmedAction, formSchema, customActions, ts]);
   const extraErrors = useMemo(
     () => issuesToErrorSchema(fieldIssues),
     [fieldIssues]
@@ -596,6 +735,13 @@ export function ParametersSection({
       data-field-path={keys ? undefined : 'with'}
       onBlur={flush}
     >
+      {!keys && !modelAction && shown.length >= 4 && (
+        <ParameterNavigation
+          fields={shown}
+          required={formSchema.required ?? []}
+          draft={draft}
+        />
+      )}
       {large && (
         <p className="text-xs text-muted-foreground">
           <I18nText text="Edit the other fields in YAML" />
@@ -620,7 +766,7 @@ export function ParametersSection({
       )}
       <Form
         tagName="div"
-        schema={formSchema as RJSFSchema}
+        schema={displaySchema as RJSFSchema}
         formData={draft}
         validator={validator}
         widgets={inspectorWidgets}

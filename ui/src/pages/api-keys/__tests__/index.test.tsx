@@ -299,6 +299,31 @@ describe('APIKeysPage', () => {
     }
   );
 
+  it('can set an expiry without changing the default for other keys', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderPage({ apiKeys: [] });
+    await user.click(screen.getByRole('button', { name: 'Create API Key' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), {
+      target: { value: 'short-lived' },
+    });
+    const expiry = within(dialog).getByRole('combobox', { name: 'Expires' });
+    expect(expiry).toHaveTextContent('No expiry');
+    await user.click(expiry);
+    await user.click(
+      await screen.findByRole('option', { name: 'Expires in 7 days' })
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ key: 'dagu_example' }),
+    });
+    const before = Date.now();
+    const body = await createKey(dialog, fetchMock);
+    const start = Date.parse(body.expiresAt) - 7 * 86_400_000;
+    expect(start).toBeGreaterThanOrEqual(before);
+    expect(start).toBeLessThanOrEqual(Date.now());
+  });
+
   it('creates a key for a service account', async () => {
     const user = userEvent.setup();
     client.GET.mockResolvedValue({
@@ -598,6 +623,73 @@ describe('APIKeysPage', () => {
 
   // Rows of one node must not stay to act on while another node's list
   // loads: an action would reach the new node with the old row.
+  it('combines key expiry with scope and prefix search, then clears the selection', async () => {
+    const { fetchMock } = renderPage({
+      apiKeys: [
+        {
+          ...makeAPIKey('1'),
+          expired: true,
+          expiresAt: '2026-05-12T00:00:00Z',
+          projectGrants: [{ project: 'Ops-West', role: UserRole.viewer }],
+        },
+        makeAPIKey('2'),
+      ],
+    });
+    await screen.findByTestId('api-key-search');
+    await waitFor(() =>
+      expect(screen.getAllByTestId('api-key-row')).toHaveLength(2)
+    );
+    const search = screen.getByTestId('api-key-search');
+    fireEvent.click(screen.getByTestId('api-key-filter-expired'));
+    fireEvent.change(search, { target: { value: 'ops-west' } });
+    expect(screen.getAllByTestId('api-key-row')).toHaveLength(1);
+    fireEvent.change(search, { target: { value: 'dagu_2' } });
+    expect(screen.queryByTestId('api-key-row')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear key filters' }));
+    expect(screen.getAllByTestId('api-key-row')).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('shows the key prefix and defaults to cancel when revoking', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderPage({ apiKeys: [makeAPIKey('1')] });
+    const row = await screen.findByTestId('api-key-row');
+    await user.click(within(row).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('dagu_1');
+    expect(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    ).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('does not replay an uncertain revoke or show a server error containing a secret', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderPage({ apiKeys: [makeAPIKey('1')] });
+    const row = await screen.findByTestId('api-key-row');
+    await user.click(within(row).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Revoke' });
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ message: 'dagu_private' }),
+    });
+    await user.click(confirm);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Revocation could not be confirmed.'
+    );
+    expect(document.body.innerHTML).not.toContain('dagu_private');
+    expect(confirm).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('DELETE');
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBeUndefined();
+  });
+
   it('drops the rows of the previous node when another is selected', async () => {
     const fetchMock = vi
       .fn()
@@ -861,6 +953,7 @@ describe('APIKeysPage', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Rotate' }));
 
+    await user.click(await screen.findByTestId('key-reveal'));
     expect(await screen.findByText('dagu_rotated')).toBeVisible();
     expect(client.POST).toHaveBeenCalledWith(
       '/service-accounts/{serviceAccountId}/keys',
@@ -904,6 +997,7 @@ describe('APIKeysPage', () => {
     expect(url).toContain('/api-keys/1');
     const body = JSON.parse(init.body as string);
     expect(body).not.toHaveProperty('attributionClass');
+    expect(body).not.toHaveProperty('expiresAt');
     expect(body.ownerUserId).toBe('user-alice');
   });
 
@@ -1027,6 +1121,25 @@ describe('APIKeyFormModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     await screen.findByText('API Key Created');
   }
+
+  it('masks the single-use display and copies without revealing the key', async () => {
+    await createKey({ mcpSurface: false });
+    const secret = 'dagu_test_secret';
+    expect(document.body.innerHTML).not.toContain(secret);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(secret)
+    );
+    expect(document.body.innerHTML).not.toContain(secret);
+    fireEvent.click(screen.getByRole('button', { name: 'Show API key' }));
+    expect(screen.getByText(secret)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide API key' }));
+    expect(document.body.innerHTML).not.toContain(secret);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText('API Key Created')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText('API Key Created')).toBeNull();
+  });
 
   it('copies a setup prompt carrying the MCP URL and the new key', async () => {
     await createKey({ mcpSurface: true });

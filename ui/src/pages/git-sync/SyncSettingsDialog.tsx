@@ -4,6 +4,7 @@
 import {
   CircleCheck,
   ChevronRight,
+  LockKeyhole,
   Link2,
   Loader2,
   PlugZap,
@@ -150,7 +151,6 @@ function urlAuthType(config: SyncConfig): SyncAuthConfigType {
 /** Reports whether config sets any of the options the form folds away. */
 function setsMoreOptions(config: SyncConfig): boolean {
   return !!(
-    config.path ||
     config.commit?.authorName ||
     config.commit?.authorEmail ||
     config.autoSync?.enabled ||
@@ -308,10 +308,10 @@ export function SyncSettingsDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !saving && onClose()}>
       <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+        className="flex max-h-[94dvh] w-[calc(100%-1rem)] flex-col gap-0 overflow-y-auto rounded-xl p-0 sm:max-w-2xl"
         hideCloseButton={saving}
       >
-        <DialogHeader>
+        <DialogHeader className="border-b px-4 py-4 pr-10 text-left [overflow-wrap:anywhere] sm:px-6 sm:pr-12">
           <DialogTitle>
             {setup ? ts('Set up Git sync') : ts('Git sync settings')}
           </DialogTitle>
@@ -326,7 +326,7 @@ export function SyncSettingsDialog({
                 )}
           </DialogDescription>
         </DialogHeader>
-        {body}
+        {config ? body : <div className="p-4 sm:p-6">{body}</div>}
       </DialogContent>
     </Dialog>
   );
@@ -418,6 +418,19 @@ function SettingsForm({
 
   const tokenSet = !!config.auth?.tokenSet;
   const sshKeySet = !!config.auth?.sshKeySet;
+  const reusesCredential =
+    (authType === SyncAuthConfigType.token &&
+      tokenSet &&
+      !form.token.remove &&
+      !form.token.value) ||
+    (authType === SyncAuthConfigType.ssh &&
+      sshKeySet &&
+      !form.sshKey.remove &&
+      !form.sshKey.value);
+  const changedDestination =
+    config.repository &&
+    form.repository.trim() &&
+    form.repository.trim() !== config.repository.trim();
   const problems: Problems = {};
   if (form.enabled) {
     if (usesGitHub) {
@@ -558,265 +571,289 @@ function SettingsForm({
   );
 
   return (
-    <form onSubmit={save} noValidate>
-      {fromConfig && (
-        <p
-          role="note"
-          className="mb-5 rounded-md bg-muted p-3 text-sm text-muted-foreground"
-        >
-          <I18nTemplate
-            text="{setting} in the server’s {file} or the {variables} environment variables set these settings. Change them there, or remove them to set them here."
-            values={{
-              setting: <code className="text-xs">git_sync</code>,
-              file: <code className="text-xs">config.yaml</code>,
-              variables: <code className="text-xs">DAGU_GITSYNC_*</code>,
-            }}
-          />
-        </p>
-      )}
-      <fieldset className="space-y-5" disabled={saving || fromConfig}>
-        <div className="space-y-3">
-          {offersGitHub && (
-            <ToggleGroup aria-label={ts('Repository source')}>
-              <ToggleButton
-                value="github"
-                groupValue={usesGitHub ? 'github' : 'url'}
-                onClick={() => chooseGitHub(true)}
-              >
-                GitHub
-              </ToggleButton>
-              <ToggleButton
-                value="url"
-                groupValue={usesGitHub ? 'github' : 'url'}
-                onClick={() => chooseGitHub(false)}
-              >
-                {ts('Git URL')}
-              </ToggleButton>
-            </ToggleGroup>
-          )}
-          {usesGitHub ? (
-            <>
-              <GitHubAccountField
-                github={github}
-                error={githubError}
-                onRetry={() => void reloadGitHub()}
-                account={account}
-                onChange={(value) =>
-                  // Another account reaches other repositories.
-                  update((prev) =>
-                    value === account?.accountId
-                      ? prev
-                      : { ...prev, accountId: value, repository: '' }
-                  )
-                }
-                problem={shown.account}
-              />
-              {account && github && (
-                <GitHubRepositoryField
-                  key={account.accountId}
-                  remoteNode={remoteNode}
-                  account={account}
-                  consoleUrl={github.consoleUrl}
-                  repository={form.repository}
-                  onPick={(repo) =>
-                    update((prev) => ({
-                      ...prev,
-                      repository: repo.url,
-                      branch: repo.defaultBranch,
-                    }))
-                  }
-                  problem={shown.repository}
-                />
-              )}
-              <div className="grid gap-3 sm:grid-cols-2">{branchField}</div>
-            </>
-          ) : (
-            <>
-              <div className="grid items-start gap-3 sm:grid-cols-[1fr_11rem]">
-                <TextField
-                  id="sync-repository"
-                  label={ts('Repository URL')}
-                  value={form.repository}
-                  onChange={(value) => set('repository', value)}
-                  placeholder="https://github.com/acme/dags.git"
-                  problem={shown.repository}
-                  mono
-                />
-                {branchField}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="sync-auth" className="text-sm">
-                  {ts('Authentication')}
-                </Label>
-                <Select
-                  value={authType}
-                  onValueChange={(value) =>
-                    set('authType', value as SyncAuthConfigType)
-                  }
-                  disabled={saving}
-                >
-                  <SelectTrigger
-                    id="sync-auth"
-                    size="sm"
-                    className="h-7 w-full"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={SyncAuthConfigType.token}>
-                      {ts('Access token over HTTPS')}
-                    </SelectItem>
-                    <SelectItem value={SyncAuthConfigType.ssh}>
-                      {ts('SSH key')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {authType === SyncAuthConfigType.ssh ? (
-                <>
-                  <SecretField
-                    id="sync-ssh-key"
-                    label={ts('SSH private key')}
-                    stored={sshKeySet}
-                    secret={form.sshKey}
-                    onChange={(value) => set('sshKey', value)}
-                    problem={shown.sshKey}
-                    multiline
-                  />
-                  <SecretField
-                    id="sync-ssh-passphrase"
-                    label={ts('Passphrase of the SSH key')}
-                    stored={!!config.auth?.sshPassphraseSet}
-                    secret={form.sshPassphrase}
-                    onChange={(value) => set('sshPassphrase', value)}
-                  />
-                </>
-              ) : (
-                <SecretField
-                  id="sync-token"
-                  label={ts('Token')}
-                  stored={tokenSet}
-                  secret={form.token}
-                  onChange={(value) => set('token', value)}
-                  problem={shown.token}
-                />
-              )}
-            </>
-          )}
-        </div>
-
-        <ToggleRow
-          id="sync-push"
-          label={ts('Publish edits made in Dagu to the repository')}
-          hint={ts(
-            'Off makes the DAGs read-only here: they change only in the repository.'
-          )}
-          checked={form.pushEnabled}
-          onChange={(value) => set('pushEnabled', value)}
-        />
-
-        <div className="space-y-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="-ml-2"
-            aria-expanded={moreOpen}
-            aria-controls="sync-more-options"
-            onClick={() => setMoreOpen(!moreOpen)}
+    <form onSubmit={save} noValidate className="min-w-0">
+      <div className="px-4 py-4 sm:px-6">
+        {fromConfig && (
+          <p
+            role="note"
+            className="mb-5 rounded-md bg-muted p-3 text-sm text-muted-foreground"
           >
-            <ChevronRight
-              className={cn(
-                'h-3 w-3 transition-transform',
-                moreOpen && 'rotate-90'
-              )}
+            <I18nTemplate
+              text="{setting} in the server’s {file} or the {variables} environment variables set these settings. Change them there, or remove them to set them here."
+              values={{
+                setting: <code className="text-xs">git_sync</code>,
+                file: <code className="text-xs">config.yaml</code>,
+                variables: <code className="text-xs">DAGU_GITSYNC_*</code>,
+              }}
             />
-            {ts('More options')}
-          </Button>
-          {moreOpen && (
-            <div id="sync-more-options" className="space-y-5">
+          </p>
+        )}
+        <fieldset className="min-w-0 space-y-4" disabled={saving || fromConfig}>
+          <div className="space-y-3">
+            {offersGitHub && (
+              <ToggleGroup aria-label={ts('Repository source')}>
+                <ToggleButton
+                  value="github"
+                  groupValue={usesGitHub ? 'github' : 'url'}
+                  onClick={() => chooseGitHub(true)}
+                >
+                  GitHub
+                </ToggleButton>
+                <ToggleButton
+                  value="url"
+                  groupValue={usesGitHub ? 'github' : 'url'}
+                  onClick={() => chooseGitHub(false)}
+                >
+                  {ts('Git URL')}
+                </ToggleButton>
+              </ToggleGroup>
+            )}
+            {usesGitHub ? (
+              <>
+                <GitHubAccountField
+                  github={github}
+                  error={githubError}
+                  onRetry={() => void reloadGitHub()}
+                  account={account}
+                  onChange={(value) =>
+                    // Another account reaches other repositories.
+                    update((prev) =>
+                      value === account?.accountId
+                        ? prev
+                        : { ...prev, accountId: value, repository: '' }
+                    )
+                  }
+                  problem={shown.account}
+                />
+                {account && github && (
+                  <GitHubRepositoryField
+                    key={account.accountId}
+                    remoteNode={remoteNode}
+                    account={account}
+                    consoleUrl={github.consoleUrl}
+                    repository={form.repository}
+                    onPick={(repo) =>
+                      update((prev) => ({
+                        ...prev,
+                        repository: repo.url,
+                        branch: repo.defaultBranch,
+                      }))
+                    }
+                    problem={shown.repository}
+                  />
+                )}
+              </>
+            ) : (
+              <TextField
+                id="sync-repository"
+                label={ts('Repository URL')}
+                value={form.repository}
+                onChange={(value) => set('repository', value)}
+                placeholder="https://github.com/acme/dags.git"
+                problem={shown.repository}
+                mono
+              />
+            )}
+            <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              {branchField}
               <TextField
                 id="sync-path"
                 label={ts('Folder in the repository')}
                 value={form.path}
                 onChange={(value) => set('path', value)}
-                hint={ts('Empty syncs the whole repository.')}
-                mono
-              />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TextField
-                  id="sync-author-name"
-                  label={ts('Commit author name')}
-                  value={form.authorName}
-                  onChange={(value) => set('authorName', value)}
-                  placeholder="Dagu"
-                />
-                <TextField
-                  id="sync-author-email"
-                  label={ts('Commit author email')}
-                  value={form.authorEmail}
-                  onChange={(value) => set('authorEmail', value)}
-                  placeholder="dagu@localhost"
-                  type="email"
-                />
-              </div>
-              <fieldset className="space-y-3">
-                <legend className="mb-3 text-sm font-medium">
-                  {ts('Auto-sync')}
-                </legend>
-                <ToggleRow
-                  id="sync-auto"
-                  label={ts('Pull from the repository on a schedule')}
-                  checked={form.autoSync}
-                  onChange={(value) => set('autoSync', value)}
-                />
-                {form.autoSync && (
-                  <div className="grid gap-3 pl-11 sm:grid-cols-2">
-                    <TextField
-                      id="sync-interval"
-                      label={ts('Interval in seconds')}
-                      value={form.interval}
-                      onChange={(value) => set('interval', value)}
-                      problem={shown.interval}
-                      inputMode="numeric"
-                    />
-                  </div>
-                )}
-                <ToggleRow
-                  id="sync-on-startup"
-                  label={ts('Pull when the server starts')}
-                  checked={form.onStartup}
-                  onChange={(value) => set('onStartup', value)}
-                />
-              </fieldset>
-              <TextField
-                id="sync-inventory"
-                label={ts('Node inventory file')}
-                value={form.inventoryPath}
-                onChange={(value) => set('inventoryPath', value)}
-                hint={ts(
-                  'Path from the repository root of a JSON file of node inventories that each pull applies. Empty leaves the inventories alone.'
-                )}
+                hint={
+                  !form.path.trim()
+                    ? ts('Empty syncs the whole repository.')
+                    : undefined
+                }
                 mono
               />
             </div>
-          )}
-        </div>
+            {!usesGitHub && (
+              <div className="grid items-start gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="sync-auth" className="text-sm">
+                    {ts('Authentication')}
+                  </Label>
+                  <Select
+                    value={authType}
+                    onValueChange={(value) =>
+                      set('authType', value as SyncAuthConfigType)
+                    }
+                    disabled={saving || fromConfig}
+                  >
+                    <SelectTrigger
+                      id="sync-auth"
+                      size="sm"
+                      className="h-8 w-full min-w-0"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={SyncAuthConfigType.token}>
+                        {ts('Access token over HTTPS')}
+                      </SelectItem>
+                      <SelectItem value={SyncAuthConfigType.ssh}>
+                        {ts('SSH key')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="min-w-0 space-y-3">
+                  {authType === SyncAuthConfigType.ssh ? (
+                    <>
+                      <SecretField
+                        id="sync-ssh-key"
+                        label={ts('SSH private key')}
+                        stored={sshKeySet}
+                        secret={form.sshKey}
+                        onChange={(value) => set('sshKey', value)}
+                        problem={shown.sshKey}
+                        multiline
+                      />
+                      <SecretField
+                        id="sync-ssh-passphrase"
+                        label={ts('Passphrase of the SSH key')}
+                        stored={!!config.auth?.sshPassphraseSet}
+                        secret={form.sshPassphrase}
+                        onChange={(value) => set('sshPassphrase', value)}
+                      />
+                    </>
+                  ) : (
+                    <SecretField
+                      id="sync-token"
+                      label={ts('Token')}
+                      stored={tokenSet}
+                      secret={form.token}
+                      onChange={(value) => set('token', value)}
+                      problem={shown.token}
+                    />
+                  )}
+                </div>
+                {changedDestination && reusesCredential && (
+                  <p
+                    role="note"
+                    className="flex items-start gap-2 border-t pt-2 text-xs sm:col-span-2"
+                  >
+                    <LockKeyhole
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0"
+                    />
+                    {ts(
+                      'The repository URL changed. Verify the destination before reusing saved credentials.'
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
-        {!setup && (
           <ToggleRow
-            id="sync-enabled"
-            label={ts('Sync with a Git repository')}
-            hint={ts('Off keeps the settings and stops pulls and publishes.')}
-            checked={form.enabled}
-            onChange={(value) => set('enabled', value)}
+            id="sync-push"
+            label={ts('Publish edits made in Dagu to the repository')}
+            hint={ts(
+              'Off makes the DAGs read-only here: they change only in the repository.'
+            )}
+            checked={form.pushEnabled}
+            onChange={(value) => set('pushEnabled', value)}
           />
-        )}
 
+          <div className="space-y-3 border-t pt-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="-ml-2"
+              aria-expanded={moreOpen}
+              aria-controls="sync-more-options"
+              onClick={() => setMoreOpen(!moreOpen)}
+            >
+              <ChevronRight
+                className={cn(
+                  'h-3 w-3 transition-transform',
+                  moreOpen && 'rotate-90'
+                )}
+              />
+              {ts('More options')}
+            </Button>
+            {moreOpen && (
+              <div id="sync-more-options" className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TextField
+                    id="sync-author-name"
+                    label={ts('Commit author name')}
+                    value={form.authorName}
+                    onChange={(value) => set('authorName', value)}
+                    placeholder="Dagu"
+                  />
+                  <TextField
+                    id="sync-author-email"
+                    label={ts('Commit author email')}
+                    value={form.authorEmail}
+                    onChange={(value) => set('authorEmail', value)}
+                    placeholder="dagu@localhost"
+                    type="email"
+                  />
+                </div>
+                <fieldset className="space-y-3">
+                  <legend className="mb-3 text-sm font-medium">
+                    {ts('Auto-sync')}
+                  </legend>
+                  <ToggleRow
+                    id="sync-auto"
+                    label={ts('Pull from the repository on a schedule')}
+                    checked={form.autoSync}
+                    onChange={(value) => set('autoSync', value)}
+                  />
+                  {form.autoSync && (
+                    <div className="grid gap-3 pl-11 sm:grid-cols-2">
+                      <TextField
+                        id="sync-interval"
+                        label={ts('Interval in seconds')}
+                        value={form.interval}
+                        onChange={(value) => set('interval', value)}
+                        problem={shown.interval}
+                        inputMode="numeric"
+                      />
+                    </div>
+                  )}
+                  <ToggleRow
+                    id="sync-on-startup"
+                    label={ts('Pull when the server starts')}
+                    checked={form.onStartup}
+                    onChange={(value) => set('onStartup', value)}
+                  />
+                </fieldset>
+                <TextField
+                  id="sync-inventory"
+                  label={ts('Node inventory file')}
+                  value={form.inventoryPath}
+                  onChange={(value) => set('inventoryPath', value)}
+                  hint={ts(
+                    'Path from the repository root of a JSON file of node inventories that each pull applies. Empty leaves the inventories alone.'
+                  )}
+                  mono
+                />
+              </div>
+            )}
+          </div>
+
+          {!setup && (
+            <ToggleRow
+              id="sync-enabled"
+              label={ts('Sync with a Git repository')}
+              hint={ts('Off keeps the settings and stops pulls and publishes.')}
+              checked={form.enabled}
+              onChange={(value) => set('enabled', value)}
+            />
+          )}
+        </fieldset>
+      </div>
+      <div className="sticky bottom-0 z-10 space-y-2 border-t bg-card px-4 py-3 sm:px-6">
         {error && (
           <div
             role="alert"
-            className="whitespace-pre-wrap break-words rounded-md bg-destructive/10 p-3 text-sm text-destructive"
+            className="max-h-24 overflow-auto whitespace-pre-wrap break-words rounded-md bg-destructive/10 p-3 text-sm text-destructive"
           >
             {error}
           </div>
@@ -830,54 +867,60 @@ function SettingsForm({
             {ts('The saved settings reach the repository.')}
           </p>
         )}
-      </fieldset>
-      <DialogFooter className="mt-5">
-        {!setup && (
-          <Button
-            type="button"
-            variant="outline"
-            className="sm:mr-auto"
-            disabled={saving || testing}
-            onClick={testConnection}
-          >
-            {testing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <PlugZap className="h-4 w-4" />
-            )}
-            {ts('Test connection')}
-          </Button>
+        {!setup && !fromConfig && (
+          <p id="sync-test-hint" className="text-xs text-muted-foreground">
+            {ts('Only the saved configuration is tested.')}
+          </p>
         )}
-        {!fromConfig && (
-          <>
+        <DialogFooter className="flex-row flex-wrap items-center justify-end gap-2 pt-0 sm:space-x-0">
+          {!setup && (
             <Button
               type="button"
-              variant="ghost"
-              disabled={saving}
-              onClick={onCancel}
+              variant="outline"
+              className="mr-auto"
+              aria-describedby={fromConfig ? undefined : 'sync-test-hint'}
+              disabled={saving || testing}
+              onClick={testConnection}
             >
-              <X className="h-4 w-4" />
-              {ts('Cancel')}
-            </Button>
-            <Button type="submit" variant="primary" disabled={saving}>
-              {saving ? (
+              {testing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
-              ) : setup ? (
-                <Link2 className="h-4 w-4" />
               ) : (
-                <Save className="h-4 w-4" />
+                <PlugZap className="h-4 w-4" />
               )}
-              {saving
-                ? setup
-                  ? ts('Connecting…')
-                  : ts('Saving...')
-                : setup
-                  ? ts('Connect')
-                  : ts('Save')}
+              {ts('Test connection')}
             </Button>
-          </>
-        )}
-      </DialogFooter>
+          )}
+          {!fromConfig && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={saving}
+                onClick={onCancel}
+              >
+                <X className="h-4 w-4" />
+                {ts('Cancel')}
+              </Button>
+              <Button type="submit" variant="primary" disabled={saving}>
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : setup ? (
+                  <Link2 className="h-4 w-4" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                {saving
+                  ? setup
+                    ? ts('Connecting…')
+                    : ts('Saving...')
+                  : setup
+                    ? ts('Connect')
+                    : ts('Save')}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </div>
     </form>
   );
 }
@@ -1015,6 +1058,8 @@ function SecretField({
   let hint: string | null = null;
   if (secret.remove) {
     hint = ts('Removed when you save, unless you enter a new one.');
+  } else if (stored && secret.value) {
+    hint = ts('Saving will replace the stored value.');
   } else if (stored) {
     hint = ts('Set. Leave it empty to keep it, or enter a new one.');
   }
@@ -1031,7 +1076,7 @@ function SecretField({
   };
   return (
     <div className="space-y-1.5">
-      <div className="flex min-h-7 items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <Label htmlFor={id} className="text-sm">
           {label}
         </Label>
@@ -1051,7 +1096,7 @@ function SecretField({
               type="button"
               variant="ghost"
               size="xs"
-              className="text-destructive"
+              className="h-5 text-muted-foreground hover:text-destructive"
               aria-label={ts('Remove the stored {credential}', {
                 credential: label,
               })}
@@ -1066,9 +1111,12 @@ function SecretField({
         <Textarea
           {...input}
           rows={4}
-          className="font-mono text-xs"
+          autoComplete="new-password"
+          className="font-mono text-xs text-transparent caret-foreground selection:text-transparent placeholder:text-muted-foreground [-webkit-text-security:disc] supports-[-webkit-text-security:disc]:text-foreground"
           placeholder={
-            stored ? '••••••••' : '-----BEGIN OPENSSH PRIVATE KEY-----'
+            stored && !secret.remove
+              ? '••••••••'
+              : '-----BEGIN OPENSSH PRIVATE KEY-----'
           }
         />
       ) : (
@@ -1077,7 +1125,7 @@ function SecretField({
           type="password"
           autoComplete="new-password"
           className="h-8"
-          placeholder={stored ? '••••••••' : undefined}
+          placeholder={stored && !secret.remove ? '••••••••' : undefined}
         />
       )}
       <FieldNote id={noteId} problem={problem} hint={hint} />

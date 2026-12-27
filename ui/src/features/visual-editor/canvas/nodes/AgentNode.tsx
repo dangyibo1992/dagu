@@ -118,13 +118,13 @@ function AgentNodeComponent({ data, selected }: NodeProps<StepFlowNode>) {
       data-testid={`ve-canvas-node-${node.key}`}
       data-shape="agent"
       className={cn(
-        'group relative flex h-full w-full flex-col gap-1 rounded-xl bg-primary/5 px-3 py-2 text-card-foreground',
+        'group relative flex h-full w-full flex-col gap-1 rounded-lg bg-card px-3 py-2 text-card-foreground',
         CARD_OUTLINE,
         cardStateClass(node, selected, data.highlighted)
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
           <Bot className="h-4 w-4" aria-hidden="true" />
         </span>
         <span className="text-sm font-semibold">{ts('Agent')}</span>
@@ -149,7 +149,7 @@ function AgentNodeComponent({ data, selected }: NodeProps<StepFlowNode>) {
         {agentRun && (
           <span
             data-testid="ve-canvas-hub-iterations"
-            className="shrink-0 rounded bg-primary/15 px-1.5 text-xs font-medium leading-5 text-primary"
+            className="shrink-0 rounded bg-muted px-1.5 text-xs font-medium leading-5 text-foreground"
           >
             {ts('Iterations: {count}', { count: agentRun.iterations })}
           </span>

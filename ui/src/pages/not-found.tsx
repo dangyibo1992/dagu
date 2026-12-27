@@ -19,6 +19,7 @@ function NotFoundPage() {
 
   return (
     <NotFoundState
+      search
       title={ts('Page not found')}
       description={
         <I18nTemplate

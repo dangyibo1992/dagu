@@ -286,6 +286,118 @@ describe('UsersPage', () => {
     expect(screen.queryByText('viewer')).not.toBeInTheDocument();
   });
 
+  function renderAccounts() {
+    return renderPage({
+      users: [
+        makeUser({
+          id: 'admin',
+          username: 'admin',
+          authProvider: UserAuthProvider.builtin,
+        }),
+        makeUser({ id: 'ops', username: 'ops', isDisabled: true }),
+      ],
+      managedRoleProviders: [],
+      managedWorkspaceAccessProviders: [],
+    });
+  }
+
+  it('combines status and username filters without reading the server again', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAccounts();
+    await screen.findByText('admin');
+    await user.click(screen.getByTestId('user-filter-disabled'));
+    expect(screen.queryByText('admin')).toBeNull();
+    await user.type(screen.getByRole('searchbox'), 'OPS');
+    expect(screen.getByText('ops')).toBeVisible();
+    await user.click(screen.getByTestId('user-filter-active'));
+    expect(screen.getByText('No users found')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('admin')).toBeVisible();
+    expect(screen.getByText('ops')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('explains why the signed-in account cannot be disabled or deleted', async () => {
+    const user = userEvent.setup();
+    renderAccounts();
+    await user.click(await screen.findByTestId('user-actions-admin'));
+    expect(
+      screen.getByText('You cannot disable or delete your own account.')
+    ).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Disable' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+  });
+
+  it('changes status only after confirming the target account', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAccounts();
+    const open = async () => {
+      await user.click(await screen.findByTestId('user-actions-ops'));
+      await user.click(screen.getByRole('menuitem', { name: 'Enable' }));
+      expect(
+        await screen.findByText('ops will be able to sign in again.')
+      ).toBeVisible();
+    };
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Enable' }));
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/users/ops?remoteNode=local',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ isDisabled: false }),
+      })
+    );
+  });
+
+  it('clears reset fields after failure and never displays a server echo', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAccounts();
+    await user.click(await screen.findByTestId('user-actions-admin'));
+    await user.click(screen.getByRole('menuitem', { name: 'Reset password' }));
+    const password = screen.getByLabelText('New Password');
+    const confirm = screen.getByLabelText('Confirm Password');
+    const submit = screen.getByRole('button', { name: 'Reset password' });
+    expect(password).toHaveAttribute('type', 'password');
+    expect(confirm).toHaveAttribute('type', 'password');
+    const secret = 'test-only-value';
+    await user.type(password, secret);
+    expect(submit).toBeDisabled();
+    await user.type(confirm, secret);
+    expect(submit).toBeEnabled();
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ message: secret }),
+    });
+    await user.click(submit);
+    expect(await screen.findByRole('alert')).not.toHaveTextContent(secret);
+    expect(password).toHaveValue('');
+    expect(confirm).toHaveValue('');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/users/admin/reset-password?remoteNode=local',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-token',
+        }),
+      })
+    );
+    await user.type(password, secret);
+    await user.type(confirm, secret);
+    await user.click(submit);
+    expect(
+      await screen.findByText('Password reset successfully!')
+    ).toBeVisible();
+    expect(screen.queryByLabelText('New Password')).toBeNull();
+  });
+
   it('offers password reset for local users', async () => {
     const user = userEvent.setup();
     renderPage({

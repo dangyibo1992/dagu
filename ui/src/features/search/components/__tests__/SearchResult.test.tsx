@@ -28,6 +28,78 @@ describe('SearchResult', () => {
     });
   });
 
+  it('shows only the matching source line in compact mode and escapes URL delimiters', () => {
+    render(
+      <MemoryRouter>
+        <SearchResult
+          type="dag"
+          compact
+          query="a[0]"
+          results={[
+            {
+              fileName: 'build#1',
+              name: 'Build',
+              project: 'infra',
+              workspace: 'ops',
+              matches: [
+                {
+                  line: 'steps:\n  - run: echo a[0]\n    name: next',
+                  startLine: 4,
+                  lineNumber: 5,
+                },
+              ],
+              hasMoreMatches: false,
+            },
+          ]}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/dags/build%231/spec?workspace=ops&project=infra'
+    );
+    expect(screen.getByText('a[0]').tagName).toBe('MARK');
+    expect(screen.getByText('5')).toBeVisible();
+    expect(screen.queryByText(/steps:|name: next/)).toBeNull();
+  });
+
+  it('keeps the project and cursor on retry without echoing the server error', async () => {
+    getMock.mockResolvedValueOnce({
+      error: { message: 'private failure details' },
+    });
+    render(
+      <MemoryRouter>
+        <SearchResult
+          type="dag"
+          query="test"
+          results={[
+            {
+              fileName: 'build',
+              name: 'Build',
+              project: 'infra',
+              matches: [],
+              nextMatchesCursor: 'next',
+              hasMoreMatches: true,
+            },
+          ]}
+        />
+      </MemoryRouter>
+    );
+    const more = screen.getByRole('button', { name: 'Show more matches' });
+    await userEvent.click(more);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Failed to load more matches'
+    );
+    expect(screen.queryByText(/private failure/)).toBeNull();
+    await userEvent.click(more);
+    expect(getMock.mock.calls[1]?.[1].params.query).toMatchObject({
+      project: 'infra',
+      cursor: 'next',
+      remoteNode: 'local',
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('loads more DAG matches without workspace query params when omitted', async () => {
     render(
       <MemoryRouter>

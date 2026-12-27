@@ -13,12 +13,27 @@ import (
 
 	aquaconfig "github.com/aquaproj/aqua/v2/pkg/config/aqua"
 	aquaregistryconfig "github.com/aquaproj/aqua/v2/pkg/config/registry"
+	aquainstallpackage "github.com/aquaproj/aqua/v2/pkg/installpackage"
 	aquaruntime "github.com/aquaproj/aqua/v2/pkg/runtime"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/tools"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestProxyUsesLiteralRoot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	rt := &aquaruntime.Runtime{GOOS: "windows", GOARCH: "amd64"}
+	target := filepath.Join(root, "proj[1]")
+	for _, dir := range []string{filepath.Join(root, "proj1"), target} {
+		proxy := filepath.Join(dir, "internal", "pkgs", "github_release", "github.com",
+			"aquaproj", "aqua-proxy", aquainstallpackage.ProxyVersion, "asset", "aqua-proxy.exe")
+		require.NoError(t, os.MkdirAll(filepath.Dir(proxy), 0o750))
+		require.NoError(t, os.WriteFile(proxy, nil, 0o600))
+		assert.Equal(t, dir == target, aquaProxyReady(target, rt))
+	}
+}
 
 func TestInstallRejectsForeignRegistryPath(t *testing.T) {
 	t.Parallel()

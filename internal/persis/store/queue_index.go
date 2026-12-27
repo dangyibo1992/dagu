@@ -20,6 +20,10 @@ import (
 
 const queueIndexVersion = 1
 
+// An interrupted enqueue can leave the index version unchanged. Check the
+// item IDs on first use and periodically, independently of cache freshness.
+const queueIndexCheckInterval = 30 * time.Second
+
 type queueReadIndex struct {
 	Version  int      `json:"version"`
 	Revision int64    `json:"revision"`
@@ -397,10 +401,36 @@ func (s *QueueStore) loadOrRebuildQueueIndexLocked(ctx context.Context, name str
 	if err != nil {
 		return nil, err
 	}
-	if ok {
+	if !ok {
+		return s.rebuildQueueIndexLocked(ctx, name)
+	}
+	if last, checked := s.checkedAt[name]; checked && time.Since(last) < queueIndexCheckInterval {
 		return idx, nil
 	}
-	return s.rebuildQueueIndexLocked(ctx, name)
+	ids, err := s.queueRecordIDs(ctx, queueItemPrefix(name))
+	if err != nil {
+		return nil, err
+	}
+	if !idx.matchesRecords(name, ids) {
+		// Re-read the IDs inside the revision-checked rebuild. Another
+		// process may have enqueued an item since the comparison.
+		return s.rebuildQueueIndexLocked(ctx, name)
+	}
+	s.checkedAt[name] = time.Now()
+	return idx, nil
+}
+
+func (idx *queueReadIndex) matchesRecords(name string, ids []string) bool {
+	if len(ids) != idx.total() {
+		return false
+	}
+	for _, id := range ids {
+		q, item, ok := splitQueueRecordID(id)
+		if !ok || q != name || idx.findItemOffset(item) < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // loadQueueIndexLocked returns the named queue's stored index, and false
@@ -455,6 +485,9 @@ func (s *QueueStore) rebuildQueueIndexLocked(ctx context.Context, name string) (
 		rebuilt = idx
 		return nil
 	})
+	if err == nil && rebuilt.total() > 0 {
+		s.checkedAt[name] = time.Now()
+	}
 	return rebuilt, err
 }
 
@@ -517,6 +550,7 @@ func (s *QueueStore) saveQueueIndexLocked(
 	recordID := queueIndexRecordID(name)
 	if idx.total() == 0 {
 		delete(s.indices, name)
+		delete(s.checkedAt, name)
 		if current == nil {
 			return nil
 		}
@@ -559,6 +593,7 @@ func (s *QueueStore) invalidateQueueIndexLocked(ctx context.Context, name string
 // again from its items, and returns why it could not.
 func (s *QueueStore) dropQueueIndexLocked(ctx context.Context, name string) error {
 	delete(s.indices, name)
+	delete(s.checkedAt, name)
 	recordID := queueIndexRecordID(name)
 	return retryConflict(ctx, func(ctx context.Context) error {
 		rec, err := s.col.Get(ctx, recordID)

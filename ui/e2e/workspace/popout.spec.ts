@@ -10,6 +10,7 @@ import { expect, runToEnd, signIn, subRunOf, test } from './fixtures';
 // parity:shell-log-tabs parity:shell-stream-param
 
 const BOTH_STREAMS = `
+shell: ["sh"]
 steps:
   - name: both
     run: |
@@ -106,6 +107,18 @@ test.describe('workspace pop-out logs', { tag: '@desktop' }, () => {
     });
     await expect(output).not.toContainText('popout-stdout-marker');
 
+    const sources = view.getByTestId('log-sources');
+    await sources.getByRole('button', { name: 'Scheduler log' }).click();
+    await expect(view).toHaveAttribute('data-tab', 'dagRun-log');
+    await expect(view.getByTestId('execution-log-toolbar')).toBeVisible();
+    await sources
+      .getByRole('combobox', { name: 'Select step log' })
+      .selectOption('both');
+    await expect(output).toContainText('popout-stdout-marker');
+    await view.getByRole('button', { name: 'stderr', exact: true }).click();
+    await expect(output).toContainText('popout-stderr-marker');
+    await expect(popout).toHaveURL(/[?&]stream=stderr(&|$)/);
+
     // A root run links back to the workspace on the same step log: the
     // workflow route, with ?run, ?step and ?dock, and no Executions path.
     const back = popout
@@ -118,6 +131,7 @@ test.describe('workspace pop-out logs', { tag: '@desktop' }, () => {
     await expect(back).toHaveAttribute('href', /[?&]step=both(&|$)/);
     await expect(back).toHaveAttribute('href', /[?&]dock=log(&|$)/);
     await expect(back).not.toHaveAttribute('href', /\/executions/);
+    await expect(back).toHaveAttribute('href', /[?&]stream=stderr(&|$)/);
     await back.click();
     await expect
       .poll(() => new URL(popout.url()).pathname, { timeout: 30_000 })
@@ -129,6 +143,9 @@ test.describe('workspace pop-out logs', { tag: '@desktop' }, () => {
     await expect(popout.getByTestId('ww-dock')).toHaveAttribute(
       'data-state',
       'open'
+    );
+    await expect(popout.getByTestId('ww-step-log')).toContainText(
+      'popout-stderr-marker'
     );
     await popout.close();
   });

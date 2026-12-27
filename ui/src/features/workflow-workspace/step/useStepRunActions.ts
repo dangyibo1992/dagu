@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { setStepStatus } from '@/features/dags/lib/runSafety';
 import {
   createElement,
   Fragment,
@@ -416,37 +417,36 @@ export function useStepRunActions(
   const openLogs = useCallback((t: StepRunTarget) => dock.openStep(t), [dock]);
 
   const submitStatus = useCallback(
-    async (step: components['schemas']['Step'], status: NodeStatus) => {
-      if (!details) return;
-      const sub = isSubDAGRun(details);
-      const path = {
-        name: sub ? details.rootDAGRunName : details.name,
-        dagRunId: sub ? details.rootDAGRunId : details.dagRunId,
-        stepName: step.name,
-      };
-      const { error } = sub
-        ? await client.PATCH(
-            '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/status',
-            {
-              params: {
-                path: { ...path, subDAGRunId: details.dagRunId },
-                query: { remoteNode },
-              },
-              body: { status },
-            }
-          )
-        : await client.PATCH(
-            '/dag-runs/{name}/{dagRunId}/steps/{stepName}/status',
-            {
-              params: { path, query: { remoteNode } },
-              body: { status },
-            }
-          );
-      if (error) {
+    async (
+      step: components['schemas']['Step'],
+      status: NodeStatus,
+      stillCurrent?: () => boolean
+    ) => {
+      if (!(details && can(step.name).setStatus)) return;
+      const result = await setStepStatus(
+        client,
+        details,
+        remoteNode,
+        step.name,
+        status
+      );
+      if (stillCurrent && !stillCurrent()) return;
+      if (!result.ok) {
+        if (result.uncertain) {
+          setStatusStep(null);
+          await refreshHolder();
+        }
         showError(
-          error.message || ts('Failed to update status'),
-          ts('Please try again or check the server connection.')
+          ts(result.error),
+          result.uncertain
+            ? undefined
+            : ts('Please try again or check the server connection.')
         );
+        return;
+      }
+      if (result.reconciled) {
+        setStatusStep(null);
+        await refreshHolder();
         return;
       }
       setStatusStep(null);
@@ -457,7 +457,17 @@ export function useStepRunActions(
       run.applyNodeStatus(step.name, status);
       await run.refresh();
     },
-    [client, details, refreshHolder, remoteNode, run, showError, subRun, ts]
+    [
+      can,
+      client,
+      details,
+      refreshHolder,
+      remoteNode,
+      run,
+      showError,
+      subRun,
+      ts,
+    ]
   );
 
   // The step view of the step is open: its columns can follow the run.
@@ -592,8 +602,11 @@ export function useStepRunActions(
   const dialogs = createElement(
     Fragment,
     null,
-    statusNode
+    statusNode && details
       ? createElement(StatusUpdateModal, {
+          run: details,
+          allowed: can(statusNode.step.name).setStatus,
+          current: statusNode.status,
           visible: true,
           step: statusNode.step,
           dismissModal: () => setStatusStep(null),

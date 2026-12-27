@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select';
 import type { components } from '@/api/v1/schema';
 import { cn } from '@/lib/utils';
+import { sidebarSelectorClass } from '@/components/sidebarSelector';
 import {
   sanitizeWorkspaceName,
   sanitizeWorkspaceSelection,
@@ -242,42 +243,17 @@ export function WorkspaceSelector({
         >
           <SelectTrigger
             aria-label={t('common.workspace')}
-            className={cn(
-              'text-xs',
+            className={
               variant === 'sidebar'
-                ? 'h-9 text-sidebar-foreground rounded-md bg-sidebar-hover border-sidebar-border hover:bg-sidebar-active'
-                : 'w-40 py-1',
-              collapsed &&
-                'w-9 bg-transparent border-transparent hover:bg-sidebar-hover px-2 [&>svg:last-child]:hidden'
-            )}
-            style={
-              variant === 'sidebar'
-                ? {
-                    transition:
-                      'width 280ms cubic-bezier(0.4, 0, 0.2, 1), background-color 150ms ease, border-color 150ms ease, padding 280ms cubic-bezier(0.4, 0, 0.2, 1)',
-                    width: collapsed ? '36px' : '100%',
-                    paddingLeft: collapsed ? '9px' : '12px',
-                    paddingRight: collapsed ? '9px' : '12px',
-                  }
-                : undefined
+                ? sidebarSelectorClass(collapsed)
+                : 'w-40 py-1 text-xs'
             }
-            title={collapsed ? selectionLabel : undefined}
+            title={variant === 'sidebar' ? selectionLabel : undefined}
           >
             {variant === 'sidebar' ? (
-              <div className="flex items-center gap-2 min-w-0">
-                <Folders
-                  size={18}
-                  className="text-sidebar-foreground flex-shrink-0"
-                />
-                <span
-                  className="overflow-hidden whitespace-nowrap min-w-0"
-                  style={{
-                    transition:
-                      'opacity 200ms cubic-bezier(0.4, 0, 0.2, 1), max-width 280ms cubic-bezier(0.4, 0, 0.2, 1)',
-                    opacity: collapsed ? 0 : 1,
-                    maxWidth: collapsed ? '0px' : '150px',
-                  }}
-                >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Folders size={16} className="shrink-0" />
+                <span className={collapsed ? 'sr-only' : 'min-w-0 truncate'}>
                   <SelectValue placeholder={t('common.selectWorkspace')} />
                 </span>
               </div>

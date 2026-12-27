@@ -32,22 +32,30 @@ const latestAttemptLookback = 10
 
 // Store manages DAG run status files on the local filesystem.
 type Store struct {
-	baseDir         string
-	artifactDir     string
-	paths           runpath.Mapper
-	cache           *fileutil.Cache[*ir.DAGRunStatus]
-	retryCandidates retryCandidateCache
-	listTuning      statusListTuning
+	definitionLookup func(*ir.DAG) (string, string)
+	baseDir          string
+	artifactDir      string
+	paths            runpath.Mapper
+	cache            *fileutil.Cache[*ir.DAGRunStatus]
+	retryCandidates  retryCandidateCache
+	listTuning       statusListTuning
 }
 
 // StoreOption configures filesystem DAG-run storage.
 type StoreOption func(*options)
 
 type options struct {
+	definitionLookup         func(*ir.DAG) (string, string)
 	fileCache                *fileutil.Cache[*ir.DAGRunStatus]
 	artifactDir              string
 	paths                    runpath.Mapper
 	retryCandidateCacheLimit int
+}
+
+// WithDefinitionLookup captures the definition hash and verified Git commit
+// of each new attempt in this project.
+func WithDefinitionLookup(lookup func(*ir.DAG) (string, string)) StoreOption {
+	return func(o *options) { o.definitionLookup = lookup }
 }
 
 // WithHistoryFileCache sets the file cache for Store.
@@ -96,12 +104,13 @@ func newOptions(baseDir string, opts []StoreOption) options {
 func NewStore(baseDir string, opts ...StoreOption) *Store {
 	cfg := newOptions(baseDir, opts)
 	return &Store{
-		baseDir:         baseDir,
-		artifactDir:     cfg.artifactDir,
-		paths:           cfg.paths,
-		cache:           cfg.fileCache,
-		retryCandidates: retryCandidateCache{limit: cfg.retryCandidateCacheLimit},
-		listTuning:      defaultStatusListTuning,
+		definitionLookup: cfg.definitionLookup,
+		baseDir:          baseDir,
+		artifactDir:      cfg.artifactDir,
+		paths:            cfg.paths,
+		cache:            cfg.fileCache,
+		retryCandidates:  retryCandidateCache{limit: cfg.retryCandidateCacheLimit},
+		listTuning:       defaultStatusListTuning,
 	}
 }
 
@@ -392,6 +401,7 @@ func (store *Store) CreateAttempt(ctx context.Context, req persis.DAGRunCreateAt
 	if err != nil {
 		return nil, fmt.Errorf("failed to create attempt: %w", err)
 	}
+	attempt.definitionLookup = store.definitionLookup
 	attempt.SetDAG(req.DAG)
 
 	return attempt, nil
@@ -440,6 +450,7 @@ func (store *Store) newChildAttempt(ctx context.Context, req persis.DAGRunCreate
 		logger.Error(ctx, "Failed to create sub dag-run attempt", tag.Error(err))
 		return nil, err
 	}
+	attempt.definitionLookup = store.definitionLookup
 	attempt.SetDAG(req.DAG)
 
 	return attempt, nil

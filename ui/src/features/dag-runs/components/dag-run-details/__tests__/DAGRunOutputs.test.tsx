@@ -99,6 +99,22 @@ describe('DAGRunOutputs', () => {
     );
   });
 
+  it.each([
+    ['other', 'run-42'],
+    ['nightly', 'other'],
+  ])(
+    'rejects output metadata for a different workflow or run: %s/%s',
+    (dagName, dagRunId) => {
+      const data = outputs({ answer: 'wrong result' });
+      answer({
+        data: { ...data, metadata: { ...data.metadata, dagName, dagRunId } },
+      });
+      render(<DAGRunOutputs verifyRun dagName="nightly" dagRunId="run-42" />);
+      expect(screen.queryByText('wrong result')).toBeNull();
+      expect(screen.getByText('No outputs available')).toBeVisible();
+    }
+  );
+
   it('shows Loading before the first answer', () => {
     answer({ isLoading: true });
     renderOutputs();

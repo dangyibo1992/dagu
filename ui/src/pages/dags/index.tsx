@@ -14,7 +14,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { useErrorModal } from '@/components/ui/error-modal';
 import { AppBarContext } from '../../contexts/AppBarContext';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { WorkflowShortcutsProvider } from '@/features/dags/components/dag-list/WorkflowShortcuts';
 import {
+  useAuth,
   useCanManageViews,
   useCanWriteForWorkspace,
   useWorkspaceWriteCheck,
@@ -282,6 +285,11 @@ function DAGsContent() {
     [workspaceSelection]
   );
   const workspaceKey = workspaceSelectionKey(workspaceSelection);
+  const { user } = useAuth();
+  const project = useRequestProject();
+  const shortcutKey =
+    'workflow-shortcuts:' +
+    JSON.stringify([user?.id, project, remoteNode, workspaceKey]);
   const searchStateScope = JSON.stringify({
     remoteNode,
     workspace: workspaceKey,
@@ -728,7 +736,7 @@ function DAGsContent() {
           return {
             fileName,
             error: error
-              ? error.message || 'The delete request failed'
+              ? error.message || ts('The delete request failed')
               : undefined,
           };
         } catch (error) {
@@ -737,7 +745,7 @@ function DAGsContent() {
             error:
               error instanceof Error
                 ? error.message
-                : 'Unexpected server error',
+                : ts('Unexpected server error'),
           };
         }
       };
@@ -762,7 +770,7 @@ function DAGsContent() {
 
       return results;
     },
-    [client, mutate, remoteNode, resetLoadedPages]
+    [client, mutate, remoteNode, resetLoadedPages, ts]
   );
 
   // Pinning moves a workflow across pages, so the list reloads from page one.
@@ -911,7 +919,7 @@ function DAGsContent() {
       applyFilters(workflowFilterViewFromView(view).filters, view.id, true);
     } catch (error) {
       setWorkflowViewError(
-        error instanceof Error ? error.message : 'Failed to save workflow view'
+        error instanceof Error ? error.message : ts('Failed to save view')
       );
       throw error;
     }
@@ -943,9 +951,7 @@ function DAGsContent() {
       );
     } catch (error) {
       setWorkflowViewError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to update workflow view'
+        error instanceof Error ? error.message : ts('Failed to update view')
       );
       throw error;
     }
@@ -975,7 +981,7 @@ function DAGsContent() {
       setWorkflowViewError(
         error instanceof Error
           ? error.message
-          : 'Failed to update the default workflow view'
+          : ts('Failed to update the default view')
       );
       throw error;
     }
@@ -1004,7 +1010,7 @@ function DAGsContent() {
       setWorkflowViewError(
         error instanceof Error
           ? error.message
-          : 'Failed to update the starred workflow view'
+          : ts('Failed to update the starred view')
       );
       throw error;
     }
@@ -1032,9 +1038,7 @@ function DAGsContent() {
       );
     } catch (error) {
       setWorkflowViewError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to rename the workflow view'
+        error instanceof Error ? error.message : ts('Failed to rename view')
       );
       throw error;
     }
@@ -1050,9 +1054,7 @@ function DAGsContent() {
       }
     } catch (error) {
       setWorkflowViewError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to delete workflow view'
+        error instanceof Error ? error.message : ts('Failed to delete view')
       );
       throw error;
     }
@@ -1087,7 +1089,9 @@ function DAGsContent() {
 
   // The activity is read once the list has rows to draw it in, so that the
   // list does not wait for it.
-  const showsActivity = useListShowsActivity();
+  const showsActivity = useListShowsActivity(
+    !preferences.hiddenWorkflowColumns?.includes('Activity')
+  );
   const activityFileNames = React.useMemo(
     () => dagFiles.map((dag) => dag.fileName),
     [dagFiles]
@@ -1145,7 +1149,7 @@ function DAGsContent() {
           typeof response.error === 'object' &&
           'message' in response.error
             ? String(response.error.message)
-            : 'Failed to load more workflows';
+            : ts('Failed to load more workflows');
         setLoadMoreError(message);
         return;
       }
@@ -1173,7 +1177,7 @@ function DAGsContent() {
       setLoadMoreError(
         caughtError instanceof Error
           ? caughtError.message
-          : 'Failed to load more workflows'
+          : ts('Failed to load more workflows')
       );
     } finally {
       if (loadMoreControllerRef.current === controller) {
@@ -1183,7 +1187,7 @@ function DAGsContent() {
         setIsLoadingMore(false);
       }
     }
-  }, [client, headOrder, isLoadingMore, nextPage, queryParams]);
+  }, [client, headOrder, isLoadingMore, nextPage, queryParams, ts]);
 
   // The first page is live; the pages after it are read once. When the first
   // page gains or loses a workflow, as a sort by status or last run does when
@@ -1253,103 +1257,120 @@ function DAGsContent() {
   );
 
   return (
-    <div className="flex min-h-full flex-col">
-      <DAGListHeader onRefresh={refreshFn} />
-      {filtersReady && data ? (
-        <>
-          <DAGErrors
-            dags={dagFiles}
-            errors={data.errors || []}
-            hasError={(errorCount > 0 || data.errors?.length > 0) && !isLoading}
-          />
-          <DAGTable
-            dags={dagFiles}
-            activity={activity}
-            group={group}
-            refreshFn={refreshFn}
-            searchText={searchText}
-            handleSearchTextChange={searchTextChange}
-            searchLabels={searchLabels}
-            handleSearchLabelsChange={searchLabelsChange}
-            activeOnly={activeOnly}
-            handleActiveOnlyChange={handleActiveOnlyChange}
-            isLoading={isLoading}
-            sortField={sortField}
-            sortOrder={sortOrder}
-            onSortChange={handleSortChange}
-            workflowViews={workflowViews}
-            activeWorkflowViewId={activeWorkflowViewId}
-            defaultWorkflowViewId={defaultWorkflowViewId}
-            isAllWorkflowsView={isAllWorkflowsView}
-            isWorkflowViewEdited={isWorkflowViewEdited}
-            areWorkflowFiltersSaved={areWorkflowFiltersSaved}
-            canManageWorkflowViews={canManageWorkflowViews}
-            canDeleteDAGs={canDeleteDAGs}
-            workflowViewError={workflowViewError}
-            onSelectWorkflowView={handleSelectWorkflowView}
-            onShowAllWorkflows={handleShowAllWorkflows}
-            onResetWorkflowView={handleResetWorkflowView}
-            onSaveWorkflowView={handleSaveWorkflowView}
-            onUpdateWorkflowView={handleUpdateWorkflowView}
-            onSetDefaultWorkflowView={handleSetDefaultWorkflowView}
-            onSetPinnedWorkflowView={handleSetPinnedWorkflowView}
-            onDeleteWorkflowView={handleDeleteWorkflowView}
-            onRenameWorkflowView={handleRenameWorkflowView}
-            onDeleteDAGs={handleDeleteDAGs}
-            canEditDAG={canWriteDAG}
-            canPinDAG={canWriteDAG}
-            onSetDAGPinned={handleSetDAGPinned}
-            resultCount={data.pagination.totalRecords}
-            isRequestFiltered={
-              !!requestFilters.searchText ||
-              requestFilters.searchLabels.length > 0 ||
-              requestFilters.activeOnly
-            }
-            onSetDAGsPinned={handleSetDAGsPinned}
-          />
-          <div className="mt-3 flex flex-col items-center gap-2">
-            {loadMoreError && (
-              <div className="text-sm text-error">{loadMoreError}</div>
-            )}
-            {hasMore ? (
-              <>
-                <div ref={loadMoreSentinelRef} className="h-4 w-full" />
-                {isLoadingMore ? (
-                  <div className="text-sm text-muted-foreground">
-                    <I18nText text={'Loading more workflows...'} />
-                  </div>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleLoadMore()}
-                  >
-                    {loadMoreError ? (
-                      <I18nText text={'Retry loading more'} />
-                    ) : (
-                      <I18nText text={'Load more workflows'} />
-                    )}
-                  </Button>
-                )}
-              </>
-            ) : dagFiles.length > 0 ? (
-              <div className="text-sm text-muted-foreground">
-                <I18nText text={'All workflows are displayed.'} />
-              </div>
-            ) : null}
-          </div>
-        </>
-      ) : error ? (
-        <LoadErrorState
-          title={ts("Couldn't load workflows")}
-          error={error}
-          onRetry={() => void mutate()}
+    <WorkflowShortcutsProvider
+      key={shortcutKey}
+      storageKey={shortcutKey}
+      workflows={filtersReady && data ? dagFiles : []}
+    >
+      <div className="flex min-h-full flex-col">
+        <DAGListHeader
+          onRefresh={refreshFn}
+          resultCount={filtersReady ? data?.pagination.totalRecords : undefined}
         />
-      ) : (
-        <PageLoading />
-      )}
-    </div>
+        {filtersReady && data ? (
+          <>
+            <DAGErrors
+              dags={dagFiles}
+              errors={data.errors || []}
+              hasError={
+                (errorCount > 0 || data.errors?.length > 0) && !isLoading
+              }
+            />
+            <DAGTable
+              dags={dagFiles}
+              activity={activity}
+              group={group}
+              refreshFn={refreshFn}
+              searchText={searchText}
+              handleSearchTextChange={searchTextChange}
+              searchLabels={searchLabels}
+              handleSearchLabelsChange={searchLabelsChange}
+              onClearFilters={() =>
+                patchFilters(
+                  { searchText: '', searchLabels: [], activeOnly: false },
+                  true
+                )
+              }
+              activeOnly={activeOnly}
+              handleActiveOnlyChange={handleActiveOnlyChange}
+              isLoading={isLoading}
+              sortField={sortField}
+              sortOrder={sortOrder}
+              onSortChange={handleSortChange}
+              workflowViews={workflowViews}
+              activeWorkflowViewId={activeWorkflowViewId}
+              defaultWorkflowViewId={defaultWorkflowViewId}
+              isAllWorkflowsView={isAllWorkflowsView}
+              isWorkflowViewEdited={isWorkflowViewEdited}
+              areWorkflowFiltersSaved={areWorkflowFiltersSaved}
+              canManageWorkflowViews={canManageWorkflowViews}
+              canDeleteDAGs={canDeleteDAGs}
+              workflowViewError={workflowViewError}
+              onSelectWorkflowView={handleSelectWorkflowView}
+              onShowAllWorkflows={handleShowAllWorkflows}
+              onResetWorkflowView={handleResetWorkflowView}
+              onSaveWorkflowView={handleSaveWorkflowView}
+              onUpdateWorkflowView={handleUpdateWorkflowView}
+              onSetDefaultWorkflowView={handleSetDefaultWorkflowView}
+              onSetPinnedWorkflowView={handleSetPinnedWorkflowView}
+              onDeleteWorkflowView={handleDeleteWorkflowView}
+              onRenameWorkflowView={handleRenameWorkflowView}
+              onDeleteDAGs={handleDeleteDAGs}
+              canEditDAG={canWriteDAG}
+              canPinDAG={canWriteDAG}
+              onSetDAGPinned={handleSetDAGPinned}
+              resultCount={data.pagination.totalRecords}
+              isRequestFiltered={
+                !!requestFilters.searchText ||
+                requestFilters.searchLabels.length > 0 ||
+                requestFilters.activeOnly
+              }
+              onSetDAGsPinned={handleSetDAGsPinned}
+            />
+            <div className="mt-3 flex flex-col items-center gap-2">
+              {loadMoreError && (
+                <div className="text-sm text-error">{loadMoreError}</div>
+              )}
+              {hasMore ? (
+                <>
+                  <div ref={loadMoreSentinelRef} className="h-4 w-full" />
+                  {isLoadingMore ? (
+                    <div className="text-sm text-muted-foreground">
+                      <I18nText text={'Loading more workflows...'} />
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleLoadMore()}
+                    >
+                      {loadMoreError ? (
+                        <I18nText text={'Retry loading more'} />
+                      ) : (
+                        <I18nText text={'Load more workflows'} />
+                      )}
+                    </Button>
+                  )}
+                </>
+              ) : dagFiles.length > 0 ? (
+                <div className="text-sm text-muted-foreground">
+                  <I18nText text={'All workflows are displayed.'} />
+                </div>
+              ) : null}
+            </div>
+          </>
+        ) : error ? (
+          <LoadErrorState
+            title={ts("Couldn't load workflows")}
+            error={error}
+            onRetry={() => void mutate()}
+          />
+        ) : (
+          <PageLoading />
+        )}
+      </div>
+    </WorkflowShortcutsProvider>
   );
 }
 

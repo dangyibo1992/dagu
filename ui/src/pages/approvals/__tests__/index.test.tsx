@@ -1,7 +1,13 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -136,6 +142,163 @@ beforeEach(() => {
 });
 
 describe('approvals page', () => {
+  it('displays the review scope and excludes conflicting project rows', async () => {
+    mockPages([
+      {
+        dagRuns: [
+          makeRun({ name: 'example', dagRunId: 'run-a', project: 'proj-1' }),
+          makeRun({ name: 'example', dagRunId: 'run-b', project: 'proj-2' }),
+        ],
+      },
+    ]);
+    render(pageTree({ remoteNode: 'node-2' }));
+    const scope = screen.getByTestId('approval-scope');
+    expect(scope).toHaveTextContent('proj-1');
+    expect(scope).toHaveTextContent('node-2');
+    expect(await screen.findByTestId('approval-open')).toHaveAttribute(
+      'href',
+      expect.stringContaining('run=run-a')
+    );
+    expect(screen.queryByText('run-b')).toBeNull();
+  });
+
+  it('filters by elapsed wait, keeping unknown and future times separate', async () => {
+    const now = Date.now();
+    const at = (hours: number) =>
+      new Date(now - hours * 3_600_000).toISOString();
+    const waiting = (dagRunId: string, finishedAt: string) =>
+      makeRun({ name: 'release', dagRunId, startedAt: at(48), finishedAt });
+    mockPages([
+      {
+        dagRuns: [
+          waiting('just-now', at(0)),
+          waiting('one-hour', at(1)),
+          waiting('one-day', at(24)),
+          waiting('future', at(-1)),
+          waiting('missing', ''),
+        ],
+      },
+    ]);
+    render(pageTree());
+    expect(await screen.findByTestId('approval-wait-all')).toHaveTextContent(
+      '5'
+    );
+    expect(screen.getByTestId('approval-wait-recent')).toHaveTextContent('1');
+    expect(screen.getByTestId('approval-wait-hour')).toHaveTextContent('1');
+    expect(screen.getByTestId('approval-wait-day')).toHaveTextContent('1');
+    expect(screen.getByTestId('approval-wait-unknown')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('approval-wait-day'));
+    expect(screen.getByTestId('approval-open')).toHaveAttribute(
+      'href',
+      expect.stringContaining('run=one-day')
+    );
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'one-hour' },
+    });
+    expect(screen.getByText('No matches')).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reset waiting filters' })
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.getAllByTestId('approval-open')).toHaveLength(5);
+    expect(getMock).toHaveBeenCalledOnce();
+  });
+
+  it('opens only a unique text match on Enter and keeps the scope in log links', async () => {
+    mockPages([
+      {
+        dagRuns: [
+          makeRun({ name: 'release', dagRunId: 'one' }),
+          makeRun({ name: 'release', dagRunId: 'two' }),
+        ],
+      },
+    ]);
+    render(pageTree({ remoteNode: 'node-2' }));
+    const search = await screen.findByRole('textbox');
+    const log = screen.getByRole('link', { name: 'View logs for two' });
+    const query = new URL((log as HTMLAnchorElement).href).searchParams;
+    expect(Object.fromEntries(query)).toMatchObject({
+      remoteNode: 'node-2',
+      workspace: 'all',
+      project: 'proj-1',
+      run: 'two',
+      dock: 'log',
+    });
+    const open = vi.fn();
+    screen
+      .getAllByTestId('approval-open')
+      .forEach((link) => link.addEventListener('click', open));
+    fireEvent.change(search, { target: { value: 'release' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.change(search, { target: { value: 'two' } });
+    fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(open).toHaveBeenCalledOnce();
+    expect(open.mock.calls[0]?.[0].target).toBe(
+      screen.getByTestId('approval-open')
+    );
+  });
+
+  it('searches only loaded names and run IDs, including pages added while filtered', async () => {
+    mockPages([
+      {
+        dagRuns: [
+          makeRun({ name: 'Install', dagRunId: 'patch-01' }),
+          makeRun({ name: 'Backup', dagRunId: 'patch-02' }),
+        ],
+        nextCursor: 'c1',
+      },
+      { dagRuns: [makeRun({ name: 'Backup', dagRunId: 'patch-03' })] },
+    ]);
+    render(pageTree());
+    const filter = await screen.findByRole('textbox', {
+      name: 'Filter loaded runs by workflow or run ID',
+    });
+    fireEvent.change(filter, { target: { value: '  INStall ' } });
+    expect(screen.getByRole('link', { name: 'Install' })).toBeVisible();
+    expect(screen.queryByText('patch-02')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1/2');
+    fireEvent.change(filter, { target: { value: 'PATCH-03' } });
+    expect(screen.getByText('No matches')).toBeVisible();
+    expect(getMock).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('patch-03')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('1/3');
+    expect(screen.queryByText('patch-02')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('run=patch-03')
+    );
+    fireEvent.keyDown(filter, { key: 'Escape', isComposing: true });
+    expect(filter).toHaveValue('PATCH-03');
+    fireEvent.keyDown(filter, { key: 'Escape' });
+    expect(filter).toHaveValue('');
+    expect(filter).toHaveFocus();
+    expect(screen.getAllByRole('link', { name: 'Open' })).toHaveLength(3);
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the filter on request and when the project changes', async () => {
+    mockPages([
+      { dagRuns: [makeRun({ name: 'private', dagRunId: 'alpha' })] },
+      { dagRuns: [makeRun({ name: 'next', dagRunId: 'beta' })] },
+    ]);
+    const view = render(pageTree());
+    const filter = await screen.findByRole('textbox');
+    fireEvent.change(filter, { target: { value: 'miss' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search (Esc)' }));
+    expect(filter).toHaveFocus();
+    expect(filter).toHaveValue('');
+    fireEvent.change(filter, { target: { value: 'private' } });
+    projectValue = 'proj-2';
+    view.rerender(pageTree());
+    expect(await screen.findByRole('link', { name: 'next' })).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.queryByText('alpha')).not.toBeInTheDocument();
+  });
+
   it('loads one bounded page, sorts oldest wait first, and loads more on demand', async () => {
     mockPages([
       {
@@ -177,7 +340,9 @@ describe('approvals page', () => {
       screen.getByText('Loaded waiting runs: 1, oldest wait first')
     ).toBeInTheDocument();
     expect(
-      screen.getByText('More waiting runs may exist; load more to extend this list.')
+      screen.getByText(
+        'More waiting runs may exist; load more to extend this list.'
+      )
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open' })).toBeInTheDocument();
 
@@ -206,7 +371,9 @@ describe('approvals page', () => {
     expect(
       screen.getByText('Loaded waiting runs: 2, oldest wait first')
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more' })
+    ).not.toBeInTheDocument();
     expect(getMock).toHaveBeenCalledTimes(2);
   });
 
@@ -289,6 +456,11 @@ describe('approvals page', () => {
       screen.getByTitle(formatAbsoluteTime(validEarly.finishedAt) ?? '')
     ).toBeInTheDocument();
     expect(
+      screen.getByText(
+        formatAbsoluteTime(validEarly.finishedAt, { seconds: false }) ?? ''
+      )
+    ).toHaveAttribute('datetime', validEarly.finishedAt);
+    expect(
       screen.getByTitle(formatAbsoluteTime(validLate.finishedAt) ?? '')
     ).toBeInTheDocument();
     expect(
@@ -298,9 +470,7 @@ describe('approvals page', () => {
       screen.queryByTitle(formatAbsoluteTime('2024-05-01T07:00:00Z') ?? '')
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTitle(
-        formatAbsoluteTime(unknownReversed.finishedAt) ?? ''
-      )
+      screen.queryByTitle(formatAbsoluteTime(unknownReversed.finishedAt) ?? '')
     ).not.toBeInTheDocument();
     expect(screen.getAllByText('Start time unknown')).toHaveLength(3);
     expect(screen.queryByText(/Waiting since/i)).not.toBeInTheDocument();
@@ -324,10 +494,8 @@ describe('approvals page', () => {
       screen.queryByRole('button', { name: /approve|reject/i })
     ).not.toBeInTheDocument();
     const open = screen.getByRole('link', { name: 'Open' });
-    expect(open).toHaveAttribute(
-      'href',
-      expect.stringContaining('/dags/etl?')
-    );
+    expect(open).toHaveAccessibleDescription('Verify in run');
+    expect(open).toHaveAttribute('href', expect.stringContaining('/dags/etl?'));
     const href = open.getAttribute('href') ?? '';
     expect(href).toContain('run=run-a');
     expect(href).toContain('dock=actions');
@@ -408,13 +576,17 @@ describe('approvals page', () => {
       expect(screen.getAllByRole('link', { name: 'etl' })).toHaveLength(2);
     });
     expect(getMock).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more' })
+    ).not.toBeInTheDocument();
 
     projectValue = 'proj-2';
     view.rerender(pageTree());
 
     expect(screen.queryByRole('link', { name: 'etl' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more' })
+    ).not.toBeInTheDocument();
     expect(screen.getByText('Loading...')).toBeInTheDocument();
     expect(getMock).toHaveBeenCalledTimes(3);
     expect(queryOf(2)).toMatchObject({

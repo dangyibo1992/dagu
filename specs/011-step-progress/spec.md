@@ -2,7 +2,7 @@
 
 Implemented for [fork issue #1](https://github.com/dangyibo1992/dagu/issues/1).
 The [operator guide](../../docs/automation/step-progress.md) defines the V1
-line protocol, limits, examples, recovery and log API.
+and V2 line protocols, limits, examples, recovery and log API.
 
 A maintenance step can keep a temporary machine alive across provisioning,
 patching and verification. A phase describes work inside that step. Only the
@@ -14,4 +14,9 @@ The identity is a run attempt, a step, its local execution number and a
 server-assigned sequence. A retry or repeat using the same log gets its own
 execution number. A manual retry writing a new attempt directory starts at
 one. Old records remain readable without migration or a scan of old logs.
-Distributed transport and per-item views inside foreach are outside V1.
+
+V2 addresses each concurrently running phase by an explicit ID scoped to
+one step execution. V1 retains a separate sequential phase. Starting or
+ending a V2 phase never changes a sibling. An attempt ending without all
+reports closes every remaining phase as interrupted or canceled.
+Distributed transport and per-item views inside foreach remain out of scope.

@@ -103,11 +103,26 @@ function withConfig(node: React.ReactNode) {
 
 function renderPage() {
   const setTitle = vi.fn();
+  const slackChannel = {
+    id: 'slack',
+    name: 'Operations',
+    type: 'slack',
+    enabled: true,
+  };
+  mocks.useQuery.mockImplementation((path: string) => ({
+    data:
+      path === '/notification-channels'
+        ? { channels: [slackChannel] }
+        : {
+            enabled: true,
+            routes: [{ channelId: slackChannel.id, enabled: true }],
+          },
+  }));
 
   render(
     <MemoryRouter>
       <AppBarContext.Provider value={{ setTitle } as never}>
-        <NotificationsPage />
+        {withConfig(<NotificationsPage />)}
       </AppBarContext.Provider>
     </MemoryRouter>
   );
@@ -277,6 +292,15 @@ describe('NotificationsPage', () => {
         'Manage Feishu, Lark, Slack, email, webhook, Telegram, Teams and local command destinations.'
       )
     ).toBeVisible();
+    expect(screen.getByTestId('coverage-dag.run.failed')).toHaveTextContent(
+      '1'
+    );
+    expect(
+      screen.getByRole('link', { name: /Failures in the last 7 days/ })
+    ).toHaveAttribute(
+      'href',
+      '/dag-runs?status=2&dateMode=preset&preset=last7days'
+    );
     expect(setTitle).toHaveBeenCalledWith('Notifications');
   });
 });
@@ -408,10 +432,6 @@ describe('NotificationChannelsPage', () => {
   });
   it('confirms the intended personal destination before sending a read-only sample', async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    onTestFinished(() => {
-      confirm.mockRestore();
-    });
     renderChannelsPage({}, [
       {
         id: 'personal',
@@ -427,7 +447,14 @@ describe('NotificationChannelsPage', () => {
       },
     ]);
     await user.click(await screen.findByRole('button', { name: 'Test' }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('ou_demo'));
+    expect(screen.getByTestId('channel-test-preview')).toHaveTextContent(
+      'ou_demo'
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByTestId('channel-test-preview')
+    ).not.toBeInTheDocument();
     expect(mocks.client.POST).not.toHaveBeenCalled();
   });
 
@@ -637,6 +664,48 @@ describe('NotificationChannelsPage', () => {
     ).toBeVisible();
   });
 
+  it('combines channel status and search and blocks email tests without SMTP', async () => {
+    const user = userEvent.setup();
+    renderChannelsPage({}, [
+      slackChannel,
+      {
+        id: 'email',
+        name: 'Ops email',
+        type: 'email',
+        enabled: false,
+        email: { to: ['ops@example.com'] },
+      },
+    ]);
+    await user.click(screen.getByTestId('channel-filter-disabled'));
+    expect(screen.queryByRole('listitem', { name: 'slack-test' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
+    await user.type(screen.getByRole('searchbox'), 'slack');
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('listitem', { name: 'slack-test' })).toBeVisible();
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+  });
+
+  it('validates SMTP ports and hides credentials echoed by the server', async () => {
+    const user = userEvent.setup();
+    mocks.client.PUT.mockResolvedValue({
+      error: { message: 'Invalid password abc-test-secret' },
+    });
+    renderChannelsPage({ smtp: { host: 'smtp.example.com', port: '587' } });
+    await user.click(screen.getByRole('button', { name: 'Configure' }));
+    const port = screen.getByPlaceholderText('Port');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.clear(port);
+    await user.type(port, '65536');
+    expect(save).toBeDisabled();
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(port);
+    await user.type(port, '465');
+    await user.click(save);
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Failed to save email delivery');
+    expect(error).not.toHaveTextContent('abc-test-secret');
+  });
+
   it('cancels channel edits and creation without saving', async () => {
     const user = userEvent.setup();
     renderChannelsPage({}, [slackChannel]);
@@ -775,10 +844,8 @@ describe('NotificationChannelsPage', () => {
         remoteNode
       );
       const row = within(screen.getByRole('listitem', { name: 'Desktop' }));
-      // The row lists only the first line of the command.
-      expect(
-        row.getByText('Local command · notify-send "Dagu" "$DAG_NAME"')
-      ).toBeVisible();
+      expect(row.getByText('Local command · Command hidden')).toBeVisible();
+      expect(row.queryByText(/notify-send/)).not.toBeInTheDocument();
       const controls = [
         row.getByRole('switch', { name: 'Toggle Desktop' }),
         row.getByRole('button', { name: 'Test' }),
@@ -861,6 +928,11 @@ describe('NotificationChannelsPage', () => {
     });
     renderChannelsPage({}, [{ ...slackChannel, enabled: false }]);
     await user.click(screen.getByRole('button', { name: 'Test' }));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    expect(screen.getByTestId('channel-test-preview')).not.toHaveTextContent(
+      'https://'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test delivered')).toBeVisible();
     expect(mocks.client.POST).toHaveBeenCalledWith(
       '/notification-channels/{channelId}/test',
@@ -872,6 +944,7 @@ describe('NotificationChannelsPage', () => {
       }
     );
     await user.click(screen.getByRole('button', { name: 'Test' }));
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Destination unavailable'
     );
@@ -1683,6 +1756,8 @@ describe('NotificationRulesPage', () => {
     renderRulesPage();
     await user.click(screen.getByRole('checkbox', { name: 'Failed' }));
     await user.click(screen.getByRole('button', { name: 'Test channel' }));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test delivered')).toBeVisible();
     expect(mocks.client.POST).toHaveBeenCalledWith(
       '/notification-channels/{channelId}/test',
@@ -1706,6 +1781,8 @@ describe('NotificationRulesPage', () => {
     });
     renderRulesPage();
     await user.click(screen.getByRole('button', { name: 'Test channel' }));
+    expect(mocks.client.POST).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Destination unavailable'
     );

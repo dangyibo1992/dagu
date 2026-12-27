@@ -9,6 +9,7 @@ import { ScrollText, X } from 'lucide-react';
 import React from 'react';
 import NodeStatusChip from '../common/NodeStatusChip';
 import { StepDetails } from './StepDetails';
+import { hasStepProgress } from '@/features/dags/lib/hasStepProgress';
 import { StepProgressPanel } from './StepProgressPanel';
 import type { RightPanelId } from '@/contexts/RightPanelContext';
 import { StepSideDrawer } from './StepSideDrawer';
@@ -101,7 +102,7 @@ function StepRuntimeSection({
           </div>
         </div>
       )}
-      {dagRun && node.progressRevision && (
+      {dagRun && hasStepProgress(node) && (
         <StepProgressPanel
           run={dagRun}
           node={node}

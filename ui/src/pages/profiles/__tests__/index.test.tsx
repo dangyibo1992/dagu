@@ -210,6 +210,20 @@ describe('ProfilesPage', () => {
     expect(global.every(([, init]) => init != null)).toBe(true);
   });
 
+  it('masks profile secrets and clears the draft before editing a variable', async () => {
+    isAdminMock.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Edit API_TOKEN' }));
+    const field = screen.getByLabelText('Value');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(field).toHaveValue('');
+    await user.type(field, 'temporary-value');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getAllByRole('button', { name: 'Variable' })[0]!);
+    expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('');
+  });
+
   it('copies a profile through its actions menu', async () => {
     isAdminMock.mockReturnValue(true);
     postMock.mockResolvedValue({

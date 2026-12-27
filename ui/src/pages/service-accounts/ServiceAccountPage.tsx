@@ -36,13 +36,12 @@ import { I18nProps } from '@/i18n/I18nProps';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
-import dayjs from '@/lib/dayjs';
 import { surfaceLabel } from '../api-keys/keyForm';
 import { AccountDialog, KeyDialog, RotateKeyDialog } from './dialogs';
 import {
   AccessSummary,
+  useAccountTime,
   AccountState,
-  KeyExpiry,
   ManagedBadge,
   NoPermission,
   orFailure,
@@ -72,6 +71,46 @@ export default function ServiceAccountPage() {
   );
 }
 
+function AccountImpact({
+  account,
+  keys,
+  remoteNode,
+}: {
+  account: ServiceAccount;
+  keys: APIKey[];
+  remoteNode: string;
+}) {
+  const { ts } = useI18n();
+  return (
+    <div
+      data-testid="service-account-impact"
+      className="mt-3 grid min-w-0 gap-2 rounded-md border bg-muted/30 p-3 text-xs [overflow-wrap:anywhere]"
+    >
+      <span>
+        {ts('Server')} <bdi className="font-mono">{remoteNode}</bdi>
+      </span>
+      <AccessSummary account={account} />
+      <div className="border-t pt-2 font-medium">
+        {ts('API Keys')} · {account.keyCount}
+      </div>
+      {keys.map((key) => (
+        <div
+          key={key.id}
+          className="flex flex-wrap items-center gap-x-2 gap-y-1"
+        >
+          <bdi>{key.name}</bdi>
+          <span className="text-muted-foreground">
+            {key.allowedSurfaces
+              .map((surface) => surfaceLabel(surface))
+              .join(' · ')}
+          </span>
+          {key.expired && <Badge>{ts('Expired')}</Badge>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function AccountView({
   serviceAccountId,
   remoteNode,
@@ -81,6 +120,7 @@ function AccountView({
 }) {
   const client = useClient();
   const navigate = useNavigate();
+  const accountTime = useAccountTime();
   const { ts } = useI18n();
   const appBarContext = useContext(AppBarContext);
   const [account, setAccount] = useState<ServiceAccount | null>(null);
@@ -88,8 +128,10 @@ function AccountView({
   const [notFound, setNotFound] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sync, setSync] = useState<'pending' | 'ready' | 'failed'>('pending');
+  const blocked = sync !== 'ready';
   const [editing, setEditing] = useState(false);
-  const [disabling, setDisabling] = useState(false);
+  const [nextDisabled, setNextDisabled] = useState<boolean | null>(null);
   const [deleting, setDeleting] = useState(false);
   // undefined: no key dialog; null: a new key.
   const [keyDialog, setKeyDialog] = useState<APIKey | null | undefined>();
@@ -107,12 +149,13 @@ function AccountView({
   );
 
   useEffect(() => {
-    appBarContext.setTitle('Service Accounts');
-  }, [appBarContext]);
+    appBarContext.setTitle(ts('Service Accounts'));
+  }, [appBarContext, ts]);
 
   const fetchAccount = useCallback(async () => {
     const read = ++latestRead.current;
-    const { data, error, response } = await orFailure(
+    setSync('pending');
+    const { data, response } = await orFailure(
       client.GET('/service-accounts/{serviceAccountId}', {
         params: { path: { serviceAccountId }, query: { remoteNode } },
       })
@@ -120,9 +163,12 @@ function AccountView({
     if (read !== latestRead.current) return;
     // The selected node decides whether the user manages accounts there.
     setForbidden(response.status === 403);
+    setSync(data ? 'ready' : 'failed');
     if (data) {
       const kept = (key: APIKey | null | undefined) =>
         !key || data.apiKeys.some((k) => k.id === key.id);
+      setNextDisabled(null);
+      setDeleting(false);
       setAccount(data.serviceAccount);
       setKeys(data.apiKeys);
       setNotFound(false);
@@ -135,7 +181,7 @@ function AccountView({
       return;
     }
     setNotFound(response.status === 404);
-    setError(error?.message || 'Failed to load the service account');
+    setError('Failed to load the service account');
   }, [client, serviceAccountId, remoteNode]);
 
   useEffect(() => {
@@ -146,8 +192,11 @@ function AccountView({
   const settle = (result: APIResult, request: Request) => {
     if (!result.response.ok) {
       setError(refusalMessage(result, request));
-      // A key or account gone, or out of reach, leaves the page stale.
-      if (result.response.status === 404) void fetchAccount();
+      // A lost response can mean the change was already applied.
+      const { status } = result.response;
+      if (status === 404 || status === 403 || status === 0 || status >= 500)
+        void fetchAccount();
+      else setSync('ready');
       return;
     }
     setError(null);
@@ -155,7 +204,8 @@ function AccountView({
   };
 
   const setDisabled = async (disabled: boolean) => {
-    setDisabling(false);
+    setSync('pending');
+    setNextDisabled(null);
     settle(
       await orFailure(
         client.PATCH('/service-accounts/{serviceAccountId}', {
@@ -168,6 +218,7 @@ function AccountView({
   };
 
   const deleteAccount = async () => {
+    setSync('pending');
     setDeleting(false);
     const result = await orFailure(
       client.DELETE('/service-accounts/{serviceAccountId}', {
@@ -185,6 +236,7 @@ function AccountView({
     const key = deletingKey;
     setDeletingKey(null);
     if (!key) return;
+    setSync('pending');
     settle(
       await orFailure(
         client.DELETE('/service-accounts/{serviceAccountId}/keys/{keyId}', {
@@ -219,22 +271,40 @@ function AccountView({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container flex min-w-0 flex-col gap-3">
       {error && (
         <div
           role="alert"
-          className="p-3 text-sm text-destructive bg-destructive/10 rounded-md"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 p-3 text-sm [overflow-wrap:anywhere]"
         >
           {ts(error)}
+          {sync === 'failed' && (
+            <Button
+              size="xs"
+              onClick={() => {
+                setError(null);
+                void fetchAccount();
+              }}
+            >
+              {ts('Retry')}
+            </Button>
+          )}
         </div>
       )}
 
+      {sync === 'pending' && !account && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {ts('Loading...')}
+        </p>
+      )}
       {account && (
         <>
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-[-0.01em]">
-                <span className="truncate">{account.name}</span>
+              <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-[-0.01em]">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {account.name}
+                </span>
                 <span className="text-sm font-normal">
                   <AccountState disabled={account.disabled} />
                 </span>
@@ -255,9 +325,10 @@ function AccountView({
                 </p>
               )}
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex flex-wrap gap-2">
               {!managed && (
                 <Button
+                  disabled={blocked}
                   size="sm"
                   variant="outline"
                   className="h-8"
@@ -269,20 +340,22 @@ function AccountView({
               )}
               {account.disabled ? (
                 <Button
+                  disabled={blocked}
                   size="sm"
                   variant="outline"
                   className="h-8"
-                  onClick={() => void setDisabled(false)}
+                  onClick={() => setNextDisabled(false)}
                 >
                   <CheckCircle className="h-4 w-4 mr-1.5" />
                   <I18nText text={'Enable'} />
                 </Button>
               ) : (
                 <Button
+                  disabled={blocked}
                   size="sm"
                   variant="outline"
                   className="h-8"
-                  onClick={() => setDisabling(true)}
+                  onClick={() => setNextDisabled(true)}
                 >
                   <Ban className="h-4 w-4 mr-1.5" />
                   <I18nText text={'Disable'} />
@@ -290,6 +363,7 @@ function AccountView({
               )}
               {!managed && (
                 <Button
+                  disabled={blocked}
                   size="sm"
                   variant="outline"
                   className="h-8 text-destructive"
@@ -302,19 +376,20 @@ function AccountView({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border bg-card px-3 py-2">
             <h2 className="text-sm font-semibold">
               <I18nText text={'Access'} />
             </h2>
             <AccessSummary account={account} />
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">
-              <I18nText text={'API Keys'} />
+              <I18nText text={'API Keys'} /> · {keys.length}
             </h2>
             {!managed && (
               <Button
+                disabled={blocked}
                 size="sm"
                 variant="primary"
                 className="h-8"
@@ -326,133 +401,144 @@ function AccountView({
             )}
           </div>
 
-          <div className="card-obsidian overflow-auto">
-            <Table className="text-xs">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[200px]">
-                    <I18nText text={'Name'} />
-                  </TableHead>
-                  <TableHead className="w-[140px]">
-                    <I18nText text={'Surfaces'} />
-                  </TableHead>
-                  <TableHead className="w-[100px]">
-                    <I18nText text={'Key Prefix'} />
-                  </TableHead>
-                  <TableHead className="w-[180px]">
-                    <I18nText text={'Created'} />
-                  </TableHead>
-                  <TableHead className="w-[180px]">
-                    <I18nText text={'Last Used'} />
-                  </TableHead>
-                  <TableHead className="w-[180px]">
-                    <I18nText text={'Expires'} />
-                  </TableHead>
-                  <TableHead className="w-[80px]">
-                    <span className="sr-only">
-                      <I18nText text={'Actions'} />
-                    </span>
-                  </TableHead>
+          <Table className="text-xs @max-5xl:block">
+            <TableHeader className="@max-5xl:sr-only">
+              <TableRow>
+                <TableHead className="w-[200px]">
+                  <I18nText text={'Name'} />
+                </TableHead>
+                <TableHead className="w-[140px]">
+                  <I18nText text={'Surfaces'} />
+                </TableHead>
+                <TableHead className="w-[100px]">
+                  <I18nText text={'Key Prefix'} />
+                </TableHead>
+                <TableHead className="w-[180px]">
+                  <I18nText text={'Created'} />
+                </TableHead>
+                <TableHead className="w-[180px]">
+                  <I18nText text={'Last Used'} />
+                </TableHead>
+                <TableHead className="w-[180px]">
+                  <I18nText text={'Expires'} />
+                </TableHead>
+                <TableHead className="w-[80px]">
+                  <span className="sr-only">
+                    <I18nText text={'Actions'} />
+                  </span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="@max-5xl:block">
+              {keys.length === 0 ? (
+                <TableRow className="@max-5xl:block">
+                  <TableCell
+                    colSpan={7}
+                    className="text-center text-muted-foreground py-8 @max-5xl:block"
+                  >
+                    <I18nText text={'This account has no keys.'} />
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {keys.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={7}
-                      className="text-center text-muted-foreground py-8"
-                    >
-                      <I18nText text={'This account has no keys.'} />
+              ) : (
+                keys.map((key) => (
+                  <TableRow
+                    key={key.id}
+                    className="@max-5xl:grid @max-5xl:grid-cols-[minmax(0,1fr)_auto] @max-5xl:items-center @max-5xl:gap-2 @max-5xl:p-3 @max-5xl:[&>td]:p-0"
+                  >
+                    <TableCell className="min-w-0 font-medium [overflow-wrap:anywhere]">
+                      <div className="flex flex-col">
+                        {key.name}
+                        {key.description && (
+                          <span className="whitespace-normal break-words text-xs text-muted-foreground">
+                            {key.description}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="@max-5xl:col-span-2">
+                      <div className="flex flex-wrap gap-1">
+                        {key.allowedSurfaces.map((surface) => (
+                          <Badge key={surface} variant="outline">
+                            {surfaceLabel(surface)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="@max-5xl:col-span-2">
+                      <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
+                        {key.keyPrefix}...
+                      </code>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground @max-5xl:col-span-2">
+                      <span aria-hidden className="mr-2 @5xl:hidden">
+                        {ts('Created')}
+                      </span>
+                      {accountTime(key.createdAt)}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground @max-5xl:col-span-2">
+                      <span aria-hidden className="mr-2 @5xl:hidden">
+                        {ts('Last Used')}
+                      </span>
+                      {accountTime(key.lastUsedAt)}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground @max-5xl:col-span-2">
+                      <span aria-hidden className="mr-2 @5xl:hidden">
+                        {ts('Expires')}
+                      </span>
+                      {key.expired ? (
+                        <Badge>{ts('Expired')}</Badge>
+                      ) : key.expiresAt ? (
+                        accountTime(key.expiresAt)
+                      ) : (
+                        ts('No expiry')
+                      )}
+                    </TableCell>
+                    <TableCell className="@max-5xl:col-start-2 @max-5xl:row-start-1">
+                      {!managed && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              disabled={blocked}
+                              variant="ghost"
+                              size="icon"
+                              aria-label={ts('Actions for {name}', {
+                                name: key.name,
+                              })}
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => setKeyDialog(key)}>
+                              <Pencil className="h-4 w-4 mr-2" />
+                              <I18nText text={'Edit'} />
+                            </DropdownMenuItem>
+                            {/* An expired key has nothing left to hand
+                                over; Create key replaces it. */}
+                            {!key.expired && (
+                              <DropdownMenuItem
+                                onClick={() => setRotatingKey(key)}
+                              >
+                                <RotateCw className="h-4 w-4 mr-2" />
+                                <I18nText text={'Rotate'} />
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem
+                              onClick={() => setDeletingKey(key)}
+                              className="text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4 mr-2" />
+                              <I18nText text={'Delete'} />
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
                     </TableCell>
                   </TableRow>
-                ) : (
-                  keys.map((key) => (
-                    <TableRow key={key.id}>
-                      <TableCell className="font-medium">
-                        <div className="flex flex-col">
-                          {key.name}
-                          {key.description && (
-                            <span className="whitespace-normal break-words text-xs text-muted-foreground">
-                              {key.description}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {key.allowedSurfaces.map((surface) => (
-                            <Badge key={surface} variant="outline">
-                              {surfaceLabel(surface)}
-                            </Badge>
-                          ))}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                          {key.keyPrefix}...
-                        </code>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {dayjs(key.createdAt).format('MMM D, YYYY HH:mm')}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {key.lastUsedAt ? (
-                          dayjs(key.lastUsedAt).format('MMM D, YYYY HH:mm')
-                        ) : (
-                          <I18nText text={'Never'} />
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        <KeyExpiry apiKey={key} />
-                      </TableCell>
-                      <TableCell>
-                        {!managed && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={ts('Actions for {name}', {
-                                  name: key.name,
-                                })}
-                              >
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onClick={() => setKeyDialog(key)}
-                              >
-                                <Pencil className="h-4 w-4 mr-2" />
-                                <I18nText text={'Edit'} />
-                              </DropdownMenuItem>
-                              {/* An expired key has nothing left to hand
-                                over; Create key replaces it. */}
-                              {!key.expired && (
-                                <DropdownMenuItem
-                                  onClick={() => setRotatingKey(key)}
-                                >
-                                  <RotateCw className="h-4 w-4 mr-2" />
-                                  <I18nText text={'Rotate'} />
-                                </DropdownMenuItem>
-                              )}
-                              <DropdownMenuItem
-                                onClick={() => setDeletingKey(key)}
-                                className="text-destructive"
-                              >
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                <I18nText text={'Delete'} />
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                ))
+              )}
+            </TableBody>
+          </Table>
 
           {editing && (
             <AccountDialog
@@ -506,21 +592,36 @@ function AccountView({
 
           <I18nProps>
             <ConfirmModal
-              title="Disable service account"
-              buttonText="Disable"
-              visible={disabling}
-              dismissModal={() => setDisabling(false)}
-              onSubmit={() => void setDisabled(true)}
+              title={
+                nextDisabled
+                  ? 'Disable service account'
+                  : 'Enable service account'
+              }
+              buttonText={nextDisabled ? 'Disable' : 'Enable'}
+              visible={nextDisabled !== null}
+              dismissModal={() => setNextDisabled(null)}
+              onSubmit={() => {
+                if (nextDisabled !== null) void setDisabled(nextDisabled);
+              }}
               initialFocus="cancel"
+              submitOnEnter={false}
+              restoreFocus
             >
               <p>
                 <I18nTemplate
                   text={
-                    'Disable "{name}"? Its keys stop working until the account is enabled again.'
+                    nextDisabled
+                      ? 'Disable "{name}"? Its keys stop working until the account is enabled again.'
+                      : 'Enable "{name}"? Its unexpired keys can use the account’s permissions again.'
                   }
                   values={{ name: account.name }}
                 />
               </p>
+              <AccountImpact
+                account={account}
+                keys={keys}
+                remoteNode={remoteNode}
+              />
             </ConfirmModal>
           </I18nProps>
 
@@ -532,6 +633,8 @@ function AccountView({
               dismissModal={() => setDeleting(false)}
               onSubmit={() => void deleteAccount()}
               initialFocus="cancel"
+              submitOnEnter={false}
+              restoreFocus
             >
               <p>
                 <I18nTemplate
@@ -541,6 +644,11 @@ function AccountView({
                   values={{ name: account.name }}
                 />
               </p>
+              <AccountImpact
+                account={account}
+                keys={keys}
+                remoteNode={remoteNode}
+              />
             </ConfirmModal>
           </I18nProps>
 
@@ -552,6 +660,8 @@ function AccountView({
               dismissModal={() => setDeletingKey(null)}
               onSubmit={() => void deleteKey()}
               initialFocus="cancel"
+              submitOnEnter={false}
+              restoreFocus
             >
               <p>
                 <I18nTemplate
@@ -560,6 +670,12 @@ function AccountView({
                   }
                   values={{ name: deletingKey?.name ?? '' }}
                 />
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                <bdi>{remoteNode}</bdi> / <bdi>{account.name}</bdi> ·{' '}
+                {deletingKey?.allowedSurfaces
+                  .map((surface) => surfaceLabel(surface))
+                  .join(' · ')}
               </p>
             </ConfirmModal>
           </I18nProps>

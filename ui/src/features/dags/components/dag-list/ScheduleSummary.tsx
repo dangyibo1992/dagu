@@ -1,8 +1,21 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Webhook } from 'lucide-react';
-import { useMemo, type ReactNode } from 'react';
+import { ArrowRight, CalendarClock, Webhook } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
+import { projectLink } from '@/lib/project';
 import { Badge } from '@/components/ui/badge';
 import RelativeTime from '@/components/ui/relative-time';
 import Ticker from '@/components/ui/ticker';
@@ -86,36 +99,42 @@ function ScheduleList({
 }) {
   return (
     <ul
-      className="grid grid-cols-[auto_auto_auto] items-baseline gap-x-3 gap-y-1"
+      className="min-w-0 divide-y divide-border text-xs"
       data-testid="schedule-list"
     >
       {summary.entries.map((entry) => {
-        const soonest = summary.nextRun !== null && entry === summary.lead;
-        const next = summary.suspended
-          ? null
-          : formatAbsoluteTime(entry.next, { seconds: false });
+        const next =
+          summary.nextRun && formatAbsoluteTime(entry.next, { seconds: false });
+        const soonest =
+          next && entry.next?.getTime() === summary.nextRun?.getTime();
         return (
-          // One row of three cells; the grid aligns the cells of all rows.
-          <li key={entry.id} className="contents">
-            <span
-              className={cn(
-                soonest && 'font-medium',
-                !entry.wording && 'font-mono'
-              )}
-            >
-              {wordingText(ts, entry)}
+          <li
+            key={entry.id}
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5"
+          >
+            <div className="min-w-0 flex-1 basis-36 space-y-1 [overflow-wrap:anywhere]">
+              <span
+                className={cn('font-medium', !entry.wording && 'font-mono')}
+              >
+                {wordingText(ts, entry)}
+              </span>
               {entry.profile && (
-                <span className="ml-1.5 font-normal text-muted-foreground">
+                <span className="ml-1.5 text-muted-foreground">
                   {ts('profile {name}', { name: entry.profile })}
                 </span>
               )}
-            </span>
-            <span className="font-mono text-muted-foreground">
-              {entry.wording && entry.kind === 'cron' ? entry.expression : ''}
-            </span>
-            <span className="flex items-center justify-end gap-1 tabular-nums text-muted-foreground">
+              {entry.wording && (
+                <code
+                  className="block text-[11px] text-muted-foreground"
+                  dir="ltr"
+                >
+                  {entry.expression}
+                </code>
+              )}
+            </div>
+            <span className="flex flex-wrap items-center gap-1.5 tabular-nums">
               {soonest && (
-                <Badge variant="primary" size="sm">
+                <Badge size="sm" className="bg-foreground text-background">
                   {ts('Next')}
                 </Badge>
               )}
@@ -126,6 +145,23 @@ function ScheduleList({
         );
       })}
     </ul>
+  );
+}
+
+function ScheduleSettingsLink({ fileName }: { fileName: string }) {
+  const { ts } = useI18n();
+  const remoteNode = useRemoteNode();
+  const project = useRequestProject();
+  const { search } = useLocation();
+  const workspace = new URLSearchParams(search).get('workspace') ?? undefined;
+  const url = buildDAGPageURL({ fileName, remoteNode, workspace });
+  return (
+    <Button asChild size="sm" className="justify-self-end">
+      <Link to={projectLink(url + '&panel=cron', project)}>
+        {ts('Open schedule settings')}
+        <ArrowRight aria-hidden="true" />
+      </Link>
+    </Button>
   );
 }
 
@@ -192,6 +228,7 @@ function ScheduleText({
 function ScheduleBody({ dag }: { dag: DAGFile }) {
   const { ts } = useI18n();
   const { tz } = useConfig();
+  const [open, setOpen] = useState(false);
   const now = new Date();
   const summary = summarizeSchedules(dag.dag.schedule ?? [], now, {
     suspended: dag.suspended,
@@ -202,29 +239,55 @@ function ScheduleBody({ dag }: { dag: DAGFile }) {
     <span className="flex min-w-0 items-center gap-1">
       <ScheduleText summary={summary} ts={ts} now={now} />
       {summary.extra > 0 && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={ts('Show all {count} schedules', {
-                count: summary.entries.length,
-              })}
-              className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <Badge size="sm">+{summary.extra}</Badge>
-            </button>
-          </TooltipTrigger>
-          {/* The list is in a portal, but its clicks reach the row in React. */}
-          <TooltipContent
-            side="bottom"
-            align="start"
-            className="w-auto max-w-sm"
+        <Dialog open={open} onOpenChange={setOpen}>
+          <Tooltip>
+            <DialogTrigger asChild>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={ts('Show all {count} schedules', {
+                    count: summary.entries.length,
+                  })}
+                  className="shrink-0 rounded-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Badge size="sm">+{summary.extra}</Badge>
+                </button>
+              </TooltipTrigger>
+            </DialogTrigger>
+            {!open && (
+              <TooltipContent
+                side="bottom"
+                align="start"
+                className="w-[min(25rem,calc(100vw-2rem))] max-h-[50vh] overflow-y-auto px-3"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <ScheduleList summary={summary} ts={ts} />
+              </TooltipContent>
+            )}
+          </Tooltip>
+          <DialogContent
+            className="max-h-[85dvh] max-w-[min(34rem,calc(100vw-1.5rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 rounded-xl p-5"
             onClick={(event) => event.stopPropagation()}
           >
-            <ScheduleList summary={summary} ts={ts} />
-          </TooltipContent>
-        </Tooltip>
+            <DialogHeader className="min-w-0 pr-6">
+              <DialogTitle className="flex min-w-0 items-center gap-2">
+                <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{dag.dag.name || dag.fileName}</span>
+              </DialogTitle>
+              <DialogDescription>
+                {ts('All schedules')} ·{' '}
+                {ts('Preview times in {zone}', {
+                  zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                })}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="min-h-0 overflow-y-auto rounded-lg border border-border px-3">
+              <ScheduleList summary={summary} ts={ts} />
+            </div>
+            <ScheduleSettingsLink fileName={dag.fileName} />
+          </DialogContent>
+        </Dialog>
       )}
     </span>
   );

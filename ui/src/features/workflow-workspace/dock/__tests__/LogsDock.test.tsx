@@ -260,7 +260,15 @@ afterEach(() => {
 // parity:log-side-panel
 // parity:embed-workflow-overview-summary
 describe('LogsDock frame', () => {
-  it('restores Progress only for the step with phase records', () => {
+  it('offers Progress for an enabled step before its first report', () => {
+    const details = run('r1', [
+      node('job', NodeStatus.Running, { progressEnabled: true }),
+    ]);
+    renderDock(details, '/dags/demo?run=r1&step=job&dock=progress');
+    expect(screen.getByTestId('body-progress')).toBeVisible();
+  });
+
+  it('restores Progress for a step with phase records from an older server', () => {
     const details = run('r1', [
       node('plain'),
       node('job', NodeStatus.Running, { progressRevision: 'v1' }),

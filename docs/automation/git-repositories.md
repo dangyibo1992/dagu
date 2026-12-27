@@ -8,6 +8,31 @@ rewrite `config.yaml` or migrate existing checkouts: the default
 project keeps its settings, and each other project starts with Git sync
 off until it is configured.
 
+## Trace the version used by a run
+
+Read the run details with `GET /dag-runs/{name}/{dagRunId}` in the run's
+project. The `dagRunDetails` object can include three fields.
+
+| Field | Meaning |
+| --- | --- |
+| `definitionId` | The saved workflow identifier. A workflow can have a different display name. |
+| `definitionHash` | `sha256:` followed by the full SHA-256 hash of the YAML bytes captured for this attempt. |
+| `gitCommit` | The full commit ID verified when the attempt's definition was saved. |
+
+Git sync verifies the tracked path, sync status and hash against the
+execution YAML, the file on disk, and the Git blob at the last completed
+sync. A local edit, conflict, missing clone or unavailable state leaves
+`gitCommit` absent. A [pinned release](git-publish.md) can instead
+verify the file against its release manifest. Neither check needs a
+remote connection. Each project uses its own source and sync state.
+
+Subsequent pulls leave recorded versions unchanged. Inspect the specific
+attempt when comparing retries. Older runs can lack these fields. If a
+commit is missing, use the hash to compare YAML versions and leave the
+Git origin unknown. The hash covers the workflow YAML alone. Parameters,
+base configuration, credentials and supporting files can change the
+execution independently.
+
 ## Repository picker
 
 Open the Git sync page to see the compact repository picker above the

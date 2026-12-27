@@ -455,7 +455,7 @@ func planEditRetrySteps(
 			ineligibleReasons[node.Step.Name] = reason
 			continue
 		}
-		if reason := missingEditedRetryOutputReason(node, editedStep); reason != "" {
+		if reason := editRetryReuseBlock(node, editedStep); reason != "" {
 			plan.ineligible = append(plan.ineligible, editRetryIneligibleStep{name: node.Step.Name, reason: reason})
 			ineligibleReasons[node.Step.Name] = reason
 			continue
@@ -524,7 +524,12 @@ func editRetrySourceStatusReason(node *ir.Node) string {
 	return fmt.Sprintf("source step status is %s, not reusable", node.Status.String())
 }
 
-func missingEditedRetryOutputReason(node *ir.Node, editedStep ir.Step) string {
+func editRetryReuseBlock(node *ir.Node, editedStep ir.Step) string {
+	// A decision belongs to the reviewed definition, not to its step name.
+	if node.Step.Approval != nil || editedStep.Approval != nil ||
+		node.Step.HumanTask != nil || editedStep.HumanTask != nil {
+		return "approval and human task steps require a new decision for an edited run"
+	}
 	if editedStep.Output == "" {
 		return ""
 	}
@@ -651,6 +656,7 @@ func (a *API) logEditRetryAudit(ctx context.Context, requestDAGName string, plan
 		"trigger_type":      ir.TriggerTypeRetry.String(),
 		"source_attempt_id": plan.sourceAttempt.ID(),
 	}
+	a.recordWorkflowAction(ctx, actionEditedRetry, plan.editedDAG.Name, plan.newDAGRunID)
 	a.logAudit(ctx, audit.CategoryDAG, "dag_edit_retry", details)
 	logger.Info(ctx, "Edit retry dag-run launched",
 		tag.DAG(plan.editedDAG.Name),

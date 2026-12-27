@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 )
 
 // Paths returns the files the entries name, in order and each once. An
@@ -122,7 +125,11 @@ func expand(path, workDir string) ([]string, error) {
 	if _, err := os.Lstat(resolved); err == nil || !strings.ContainsAny(path, "*?[") {
 		return []string{resolved}, nil
 	}
-	matches, err := filepath.Glob(resolved)
+	dir, pattern, err := globParts(path, workDir)
+	if err != nil {
+		return nil, err
+	}
+	matches, err := fileutil.GlobIn(dir, pattern)
 	if err != nil {
 		return nil, fmt.Errorf("files pattern %s: %w", path, err)
 	}
@@ -131,6 +138,50 @@ func expand(path, workDir string) ([]string, error) {
 	}
 	slices.Sort(matches)
 	return matches, nil
+}
+
+// globParts keeps the working directory and home expansion out of the
+// pattern. An absolute reference inside workDir has the same meaning as
+// its relative form, even when workDir itself contains brackets.
+func globParts(entry, workDir string) (string, string, error) {
+	if filepath.IsAbs(entry) && workDir != "" {
+		if rel, err := filepath.Rel(workDir, entry); err == nil && filepath.IsLocal(rel) {
+			entry = rel
+		}
+	}
+	vol := filepath.VolumeName(entry)
+	name := filepath.ToSlash(entry[len(vol):])
+	// On Unix a backslash escapes the following pattern character.
+	start := strings.IndexAny(name, "*?[\\")
+	if start < 0 {
+		start = len(name)
+	}
+	start = strings.LastIndexByte(name[:start], '/') + 1
+	base, err := abs(vol+filepath.FromSlash(name[:start]), workDir)
+	if err != nil {
+		return "", "", err
+	}
+	pattern := path.Clean(name[start:])
+	// Keep the existing parent-directory semantics, including when a
+	// wildcard and '..' cancel out. GlobIn accepts only local patterns.
+	for {
+		head, rest, more := strings.Cut(pattern, "/")
+		if head == ".." {
+			base, pattern = filepath.Dir(base), rest
+			continue
+		}
+		// An absolute path can also name a literal bracketed directory
+		// outside workDir. Prefer that directory when it exists.
+		if !filepath.IsAbs(entry) || !more || strings.ContainsAny(head, "*?\\") {
+			break
+		}
+		child := filepath.Join(base, head)
+		if info, err := os.Stat(child); err != nil || !info.IsDir() {
+			break
+		}
+		base, pattern = child, rest
+	}
+	return base, pattern, nil
 }
 
 // abs makes path absolute: a leading ~ is the home directory, and a

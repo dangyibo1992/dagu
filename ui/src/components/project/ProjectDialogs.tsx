@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import React from 'react';
-import { ArchiveRestore, Check, Loader2, Trash2, X } from 'lucide-react';
+import {
+  ArchiveRestore,
+  Check,
+  FolderGit2,
+  Loader2,
+  LockKeyhole,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -34,6 +42,19 @@ import {
 const DELETE_TIMEOUT_MS = 65_000;
 
 type Translate = ReturnType<typeof useI18n>['ts'];
+const dialogClass =
+  'w-[calc(100%-1.5rem)] max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-xl p-4 [overflow-wrap:anywhere] sm:p-6';
+const footerClass = 'gap-2 border-t border-border pt-4 sm:space-x-0';
+
+function DisplayNameCount({ value }: { value: string }) {
+  const { locale } = useI18n();
+  return (
+    <span aria-hidden className="text-xs tabular-nums text-muted-foreground">
+      {[...value].length.toLocaleString(locale)} /{' '}
+      {MAX_DISPLAY_NAME_LENGTH.toLocaleString(locale)}
+    </span>
+  );
+}
 
 /** The text that tells why a request failed: the server's when it has one. */
 function failureText(error: unknown, ts: Translate): string {
@@ -134,6 +155,7 @@ export function CreateProjectDialog({
   // A display name that gives no name, such as one in Japanese, asks the
   // admin to type the name.
   const needsTypedName = !nameTyped && name === '' && displayName.trim() !== '';
+  const suggestion = nameTyped ? suggestProjectName(displayName, taken) : '';
 
   const changeDisplayName = (value: string) => {
     setDisplayName(value);
@@ -174,8 +196,8 @@ export function CreateProjectDialog({
       open={open}
       onOpenChange={(next) => !next && !submitting && onClose()}
     >
-      <DialogContent className="sm:max-w-lg" hideCloseButton={submitting}>
-        <DialogHeader>
+      <DialogContent className={dialogClass} hideCloseButton={submitting}>
+        <DialogHeader className="pr-6 text-left">
           <DialogTitle>{ts('New project')}</DialogTitle>
           <DialogDescription>
             {ts(
@@ -185,7 +207,10 @@ export function CreateProjectDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="project-display-name">{ts('Display name')}</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="project-display-name">{ts('Display name')}</Label>
+              <DisplayNameCount value={displayName} />
+            </div>
             <Input
               id="project-display-name"
               value={displayName}
@@ -211,7 +236,13 @@ export function CreateProjectDialog({
             </p>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="project-name">{ts('Name')}</Label>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <Label htmlFor="project-name">{ts('Name')}</Label>
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <LockKeyhole aria-hidden className="size-3 shrink-0" />
+                {ts('Fixed after creation')}
+              </span>
+            </div>
             <Input
               id="project-name"
               value={name}
@@ -225,6 +256,19 @@ export function CreateProjectDialog({
               className="font-mono"
             />
             <div id={nameHintId} className="space-y-1 text-xs">
+              {suggestion && suggestion !== name && (
+                <button
+                  type="button"
+                  className="block max-w-full rounded text-left underline underline-offset-2 focus-visible:outline-ring"
+                  disabled={submitting}
+                  onClick={() => {
+                    setName(suggestion);
+                    setNameTyped(false);
+                  }}
+                >
+                  {ts('Use suggested name')} <code>{suggestion}</code>
+                </button>
+              )}
               {shownProblem ? (
                 <p className="text-destructive">
                   {problemText(shownProblem, ts)}
@@ -243,13 +287,14 @@ export function CreateProjectDialog({
               </p>
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+            <FolderGit2 aria-hidden className="mt-0.5 size-4 shrink-0" />
             {ts(
               'When the projects directory already has a directory of this name, such as one a git checkout brought, its DAG files, base config, and wiki become the project’s.'
             )}
           </p>
           <DialogError message={error} />
-          <DialogFooter>
+          <DialogFooter className={footerClass}>
             <Button
               type="button"
               variant="ghost"
@@ -341,8 +386,11 @@ export function DisplayNameDialog({
       open={!!project}
       onOpenChange={(next) => !next && !submitting && onClose()}
     >
-      <DialogContent className="sm:max-w-md" hideCloseButton={submitting}>
-        <DialogHeader>
+      <DialogContent
+        className={dialogClass + ' sm:max-w-md'}
+        hideCloseButton={submitting}
+      >
+        <DialogHeader className="pr-6 text-left">
           <DialogTitle>{ts('Change display name')}</DialogTitle>
           <DialogDescription>
             {ts(
@@ -353,9 +401,12 @@ export function DisplayNameDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="project-new-display-name">
-              {ts('Display name')}
-            </Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="project-new-display-name">
+                {ts('Display name')}
+              </Label>
+              <DisplayNameCount value={displayName} />
+            </div>
             <Input
               id="project-new-display-name"
               value={displayName}
@@ -380,7 +431,7 @@ export function DisplayNameDialog({
             </p>
           </div>
           <DialogError message={error} />
-          <DialogFooter>
+          <DialogFooter className={footerClass}>
             <Button
               type="button"
               variant="ghost"
@@ -476,8 +527,8 @@ export function DeleteProjectDialog({
       open={!!project}
       onOpenChange={(next) => !next && !submitting && onClose()}
     >
-      <DialogContent className="sm:max-w-lg" hideCloseButton={submitting}>
-        <DialogHeader>
+      <DialogContent className={dialogClass} hideCloseButton={submitting}>
+        <DialogHeader className="pr-6 text-left">
           <DialogTitle>{ts('Delete project')}</DialogTitle>
           <DialogDescription>
             {ts(
@@ -509,7 +560,7 @@ export function DeleteProjectDialog({
             </p>
           )}
           <DialogError message={error} />
-          <DialogFooter>
+          <DialogFooter className={footerClass}>
             <Button
               type="button"
               variant="ghost"
@@ -601,8 +652,8 @@ export function RestoreProjectDialog({
       open={!!unattached}
       onOpenChange={(next) => !next && !submitting && onClose()}
     >
-      <DialogContent className="sm:max-w-lg" hideCloseButton={submitting}>
-        <DialogHeader>
+      <DialogContent className={dialogClass} hideCloseButton={submitting}>
+        <DialogHeader className="pr-6 text-left">
           <DialogTitle>{ts('Restore project')}</DialogTitle>
           <DialogDescription>
             {ts(
@@ -612,7 +663,7 @@ export function RestoreProjectDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogError message={error} />
-        <DialogFooter>
+        <DialogFooter className={footerClass}>
           <Button
             type="button"
             variant="ghost"
@@ -708,8 +759,8 @@ export function DeleteStateDialog({
       open={!!unattached}
       onOpenChange={(next) => !next && !submitting && onClose()}
     >
-      <DialogContent className="sm:max-w-lg" hideCloseButton={submitting}>
-        <DialogHeader>
+      <DialogContent className={dialogClass} hideCloseButton={submitting}>
+        <DialogHeader className="pr-6 text-left">
           <DialogTitle>{ts('Delete state directories')}</DialogTitle>
           <DialogDescription>
             {ts(
@@ -718,7 +769,7 @@ export function DeleteStateDialog({
             )}
           </DialogDescription>
         </DialogHeader>
-        <ul className="space-y-0.5 break-all rounded-md bg-muted/40 p-2 font-mono text-xs">
+        <ul className="max-h-40 divide-y overflow-auto break-all rounded-lg border border-border bg-muted/30 px-3 font-mono text-xs [&>li]:py-2">
           {unattached?.paths.map((path) => (
             <li key={path}>{path}</li>
           ))}
@@ -739,7 +790,7 @@ export function DeleteStateDialog({
             />
           </div>
           <DialogError message={error} />
-          <DialogFooter>
+          <DialogFooter className={footerClass}>
             <Button
               type="button"
               variant="ghost"

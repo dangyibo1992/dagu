@@ -575,6 +575,7 @@ func (h *remoteTaskHandler) createRemoteHandlers(run remoteRun, dagName string) 
 		},
 		run.owner,
 	)
+	reporter.progress = statusPusher
 	return runHandlers{
 		status:    statusPusher,
 		logs:      reporter,
@@ -714,6 +715,7 @@ func (h *remoteTaskHandler) loadWorkspaceDAG(ctx context.Context, task *coordina
 	}
 
 	loadOpts := []spec.LoadOption{
+		spec.WithName(task.Target),
 		spec.WithDefaultWorkingDir(workspace.dir),
 		spec.WithSkills(convert.SkillsFromTask(task)),
 	}
@@ -727,15 +729,12 @@ func (h *remoteTaskHandler) loadWorkspaceDAG(ctx context.Context, task *coordina
 	}
 	loadOpts = append(loadOpts, spec.WithParams(params), spec.WithQueue(task.QueueName))
 
-	dag, err := spec.Load(ctx, workspace.dagFile, loadOpts...)
+	// An inline child shares its parent's workspace. Apply the task's
+	// parameters to its own definition, keeping the workspace for paths.
+	dag, err := spec.LoadYAMLAt(ctx, []byte(task.Definition), workspace.dagFile, loadOpts...)
 	if err != nil {
 		cleanupFunc()
 		return nil, fmt.Errorf("failed to load DAG from workspace: %w", err)
-	}
-	if localDAG, ok := dag.LocalDAGs[task.Target]; ok {
-		dag = localDAG.Clone()
-	} else {
-		dag.Name = task.Target
 	}
 	dag.SourceFile = task.SourceFile
 	if task.BaseConfigWorkspace != nil || (dag.BaseConfigWorkspace != nil && *dag.BaseConfigWorkspace == "") {
@@ -842,6 +841,9 @@ func (h *remoteTaskHandler) executeDAGRun(
 	attemptID := task.AttemptId
 	statusPusher := run.handlers.status
 	logStreamer := run.handlers.logs
+	if reporter, ok := logStreamer.(*remoteRunReporter); ok && reporter.progress != nil {
+		defer reporter.progress.CloseProgress()
+	}
 	artifactUploader := run.handlers.artifacts
 
 	// Create temporary directory for local operations

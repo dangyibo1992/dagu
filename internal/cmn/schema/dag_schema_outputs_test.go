@@ -50,7 +50,7 @@ func TestDAGSchemaStepProgress(t *testing.T) {
 func TestDAGSchemaStepProgressExamples(t *testing.T) {
 	t.Parallel()
 	resolved := mustResolveDAGSchema(t)
-	for _, name := range []string{"shell", "python", "kubernetes"} {
+	for _, name := range []string{"shell", "python", "parallel", "kubernetes"} {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "step-progress", name+".yaml"))
 			require.NoError(t, err)

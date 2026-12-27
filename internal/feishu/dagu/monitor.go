@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,7 +48,9 @@ type WaitReader interface {
 // MonitorConfig wires the monitor to the run events, Dagu, the card
 // store, and the chat.
 type MonitorConfig struct {
-	Resolve func(context.Context, feishu.Target) (feishu.Scope, error)
+	projectsEnabled bool
+	project         projectKey
+	Resolve         func(context.Context, feishu.Target) (feishu.Scope, error)
 	// Events is the run event store the monitor follows. Nil means the
 	// server records no run events, so the monitor cannot start.
 	Events eventstore.NotificationReader
@@ -243,7 +246,7 @@ func (m *Monitor) poll(ctx context.Context, cursor *eventstore.DAGRunCursor) {
 	seen := map[runKey]bool{}
 	for _, event := range events {
 		key, ok := eventRun(event)
-		if !ok || seen[key] || !allowsDAG(settings, key.DAG) {
+		if !ok || seen[key] || !m.allowsDAG(settings, key.DAG) {
 			continue
 		}
 		seen[key] = true
@@ -262,7 +265,7 @@ func (m *Monitor) poll(ctx context.Context, cursor *eventstore.DAGRunCursor) {
 }
 
 func (m *Monitor) process(ctx context.Context, s opssettings.FeishuSettings, key runKey) bool {
-	if !allowsDAG(s, key.DAG) || m.reconcileRun(ctx, s, key) {
+	if !m.allowsDAG(s, key.DAG) || m.reconcileRun(ctx, s, key) {
 		delete(m.retry, key)
 		return true
 	}
@@ -274,8 +277,9 @@ func (m *Monitor) process(ctx context.Context, s opssettings.FeishuSettings, key
 }
 
 func allowedCard(s opssettings.FeishuSettings, b feishu.Binding) bool {
-	return b.Scope.AppID == s.AppID && b.Scope.ChatID == s.ChatID && b.Scope.TenantKey == s.TenantKey &&
-		s.Allows(b.Waiting.Target.DAGName, b.Waiting.Target.StepName)
+	t := b.Waiting.Target
+	chat, allowed := s.ApprovalChat(t.Project, t.ProjectID, t.DAGName, t.StepName)
+	return allowed && chat != "" && b.Scope == feishu.DefaultScope(s.AppID, s.TenantKey, chat, s.Platform)
 }
 
 // eventRun names the root run an event changed. A nested run's event
@@ -296,8 +300,10 @@ func eventRun(event *eventstore.Event) (runKey, bool) {
 }
 
 // allowsDAG reports whether the allowlist names any step of the workflow.
-func allowsDAG(s opssettings.FeishuSettings, dag string) bool {
-	return slices.ContainsFunc(s.Routes, func(r opssettings.FeishuRoute) bool { return r.DAG == dag })
+func (m *Monitor) allowsDAG(s opssettings.FeishuSettings, dag string) bool {
+	return slices.ContainsFunc(s.Routes, func(r opssettings.FeishuRoute) bool {
+		return r.DAG == dag && r.Project == m.cfg.project.name && r.ProjectID == m.cfg.project.id
+	})
 }
 
 // reconcileAll reconciles the runs of every card the store holds whose
@@ -332,7 +338,9 @@ func (m *Monitor) reconcileRun(ctx context.Context, settings opssettings.FeishuS
 	ok := true
 	live := map[string]Wait{}
 	for _, w := range waits {
-		if !settings.Allows(key.DAG, w.Instance.Target.StepName) {
+		t := w.Instance.Target
+		_, allowed := settings.ApprovalChat(t.Project, t.ProjectID, key.DAG, t.StepName)
+		if !allowed || t.ProjectID != m.cfg.project.id || t.Project != m.cfg.project.name {
 			continue
 		}
 		if m.cfg.Resolve != nil {
@@ -346,7 +354,7 @@ func (m *Monitor) reconcileRun(ctx context.Context, settings opssettings.FeishuS
 			}
 		}
 		live[w.Instance.ID] = w
-		display := m.display(w.Prompt, w.Instance.Target)
+		display := m.display(w.Prompt, w.Instance)
 		var err error
 		if w.WebOnly != "" {
 			err = m.cfg.Sender.SendWebDecisionCard(ctx, w.Instance, display, w.WebOnly)
@@ -430,7 +438,7 @@ func (m *Monitor) reconcileCard(ctx context.Context, settings opssettings.Feishu
 	var prompt string
 	if status != nil {
 		node, err := status.NodeByName(target.StepName)
-		if err != nil || node == nil || waitingID(status, node) != b.Waiting.ID {
+		if err != nil || node == nil || !sameReview(status, node, b.Waiting) {
 			status = nil
 		} else {
 			prompt = approvalPrompt(node)
@@ -440,7 +448,9 @@ func (m *Monitor) reconcileCard(ctx context.Context, settings opssettings.Feishu
 		switch {
 		case status.Status.IsTerminal():
 			phase = finalPhase(status.Status)
-		case d.Outcome == feishu.OutcomeApproved && status.Status != ir.Waiting:
+		case d.Outcome == feishu.OutcomeApproved && status.Status == ir.Running:
+			phase = feishu.PhaseRunning
+		case d.Outcome == feishu.OutcomeApproved && status.Status == ir.Queued:
 			phase = feishu.PhaseResuming
 		}
 	}
@@ -463,7 +473,7 @@ func (m *Monitor) reconcileCard(ctx context.Context, settings opssettings.Feishu
 		res.Status = feishu.StatusSuperseded
 		res.Reason = settledReason(status, target.StepName)
 	}
-	return m.cfg.Sender.UpdateCard(ctx, reference, m.display(prompt, target), res)
+	return m.cfg.Sender.UpdateCard(ctx, reference, m.display(prompt, b.Waiting), res)
 }
 
 // Retry from current Dagu state and permissions, never from cached content.
@@ -535,14 +545,54 @@ func (m *Monitor) references(key runKey) []string {
 // the approval prompt the workflow's author wrote, and the run link. It
 // comes from the allowlisted workflow alone; no output, command, or
 // variable is read for it.
-func (m *Monitor) display(prompt string, target feishu.Target) feishu.CardDisplay {
+func (m *Monitor) display(prompt string, w feishu.WaitingInstance) feishu.CardDisplay {
+	return reviewDisplay(prompt, w, m.cfg.PublicURL, m.cfg.projectsEnabled)
+}
+
+func reviewDisplay(prompt string, w feishu.WaitingInstance, publicURL func() string, projectsEnabled bool) feishu.CardDisplay {
+	target := w.Target
+	if credentialURL.MatchString(prompt) {
+		prompt = ""
+	}
 	d := feishu.CardDisplay{Workflow: target.DAGName, Step: target.StepName, Prompt: prompt, ApproveConfirm: "Approval resumes this workflow and may incur charges. Verify the account, product, quantity and total or limit before confirming.", Details: []string{"Run: " + target.RunID}}
-	if m.cfg.PublicURL != nil {
-		if base := strings.TrimRight(m.cfg.PublicURL(), "/"); base != "" {
+	d.Details = append(d.Details, "Project: "+shown(target.Project, "default"), "Attempt: "+target.AttemptID, "Review iteration: "+strconv.Itoa(w.Iteration),
+		"Runtime profile: "+shown(w.Profile, "unavailable"), "Git commit: "+shown(w.GitCommit, "unavailable"),
+		"Workflow: "+shown(w.DefinitionHash, "hash unavailable"), "File snapshot: "+shown(w.BundleDigest, "none recorded"))
+	if prompt == "" {
+		d.Details = append(d.Details, "Change summary unavailable. Review the run in Dagu.")
+	}
+	if publicURL != nil {
+		base := strings.TrimRight(publicURL(), "/")
+		u, err := url.Parse(base)
+		if err == nil && u.User == nil && u.Host != "" && u.RawQuery == "" && u.Fragment == "" && (u.Scheme == "https" || u.Scheme == "http") {
 			d.RunURL = base + "/dag-runs/" + url.PathEscape(target.DAGName) + "/" + url.PathEscape(target.RunID)
+			if projectsEnabled || target.Project != "" {
+				d.RunURL += "?project=" + url.QueryEscape(shown(target.Project, "default"))
+			}
 		}
 	}
 	return d
+}
+
+func shown(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+	return fallback
+}
+
+// A resumed worker can omit the old bundle marker. Only a settled step
+// on the same attempt may reuse the reviewed digest for phase tracking.
+func sameReview(status *ir.DAGRunStatus, node *ir.Node, w feishu.WaitingInstance) bool {
+	if waitingIDFor(status, node, w.Target) == w.ID {
+		return true
+	}
+	if status.WaitingBundle != nil || node.Status == ir.NodeWaiting || w.BundleDigest == "" {
+		return false
+	}
+	copyStatus := *status
+	copyStatus.WaitingBundle = &ir.WaitingBundle{Digest: w.BundleDigest, DAGPath: w.BundlePath}
+	return waitingIDFor(&copyStatus, node, w.Target) == w.ID
 }
 
 // finalPhase is the phase a run's end means for a card.

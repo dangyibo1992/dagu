@@ -8,6 +8,34 @@ import { getBreadcrumbItems } from '../ContentNavigation';
 const last = (list: string[]) => list[list.length - 1];
 
 describe('getBreadcrumbItems', () => {
+  it('uses the localized resource and credential page names', () => {
+    for (const locale of ['en', 'zh-CN', 'ja', 'de', 'fr'] as const) {
+      const profiles = getBreadcrumbItems('/profiles', (key) =>
+        translate(locale, key)
+      );
+      expect(profiles[profiles.length - 1]?.label).toBe(
+        translate(locale, 'navigation.profilesSecrets')
+      );
+      for (const page of ['operations', 'roles']) {
+        const path = `/administration/${page}`;
+        const items = getBreadcrumbItems(path, (key) => translate(locale, key));
+        expect(items.slice(1)).toEqual([
+          {
+            label: translate(locale, 'navigation.administration'),
+            to: '/administration',
+          },
+          {
+            label: translate(
+              locale,
+              page === 'roles' ? 'administration.roles' : 'navigation.settings'
+            ),
+            to: path,
+          },
+        ]);
+      }
+    }
+  });
+
   // The last segment of a workflow page comes from the catalog, so the
   // Executions page of a workflow reads in the language of the user.
   it('translates the Executions segment of a workflow page', () => {
@@ -105,6 +133,20 @@ describe('getBreadcrumbItems', () => {
       { label: 'Administration', to: '/administration' },
       { label: 'Projects', to: '/projects' },
       { label: 'Migration report', to: '/projects/migration-report' },
+    ]);
+  });
+
+  it('names role and SSO pages without linking operators to administration', () => {
+    expect(
+      getBreadcrumbItems('/sso-users', undefined, '', false, false, false)
+    ).toEqual([
+      { label: 'Home', to: '/home' },
+      { label: 'SSO users', to: '/sso-users' },
+    ]);
+    expect(getBreadcrumbItems('/administration/roles')).toEqual([
+      { label: 'Home', to: '/home' },
+      { label: 'Administration', to: '/administration' },
+      { label: 'Role management', to: '/administration/roles' },
     ]);
   });
 

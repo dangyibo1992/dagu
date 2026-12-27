@@ -155,6 +155,71 @@ func TestCardDoesNotInheritLaterReview(t *testing.T) {
 	require.NotContains(t, sender.result.Reason, "rejected")
 }
 
+func TestCardPinsReviewedFilesAndProject(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	status, _, err := f.source.Waits(ctx, f.ref())
+	require.NoError(t, err)
+	status.WaitingBundle = &ir.WaitingBundle{Digest: strings.Repeat("a", 64), DAGPath: "review.yaml"}
+	status.GitCommit = strings.Repeat("f", 40)
+	status.ProfileName = "production"
+	project := projectKey{"pay", "project1"}
+	w := waitsIn(status, project)[0]
+	node := status.Nodes[0]
+	require.True(t, sameReview(status, node, w.Instance))
+	require.NotEqual(t, w.Instance.ID, waitsIn(status, projectKey{"pay", "project2"})[0].Instance.ID)
+	d := reviewDisplay(w.Prompt, w.Instance, func() string { return "https://dagu.example/?token=private" }, true)
+	require.Empty(t, d.RunURL)
+	require.Contains(t, d.Details, "Git commit: "+status.GitCommit)
+	require.Contains(t, d.Details, "File snapshot: "+status.WaitingBundle.Digest)
+	for _, link := range []string{"https://user:password@repo.example/", "https://repo.example/work?private_token=secret"} {
+		node.Step.Approval.Prompt = "Inspect " + link
+		wait := waitsIn(status, project)[0]
+		require.NotEmpty(t, wait.WebOnly)
+		require.Empty(t, wait.Prompt)
+	}
+	node.Step.Approval.Prompt = w.Prompt
+	status.WaitingBundle.Digest = strings.Repeat("b", 64)
+	require.False(t, sameReview(status, node, w.Instance))
+	status.WaitingBundle = nil
+	require.False(t, sameReview(status, node, w.Instance))
+	node.Status = ir.NodeSucceeded
+	require.True(t, sameReview(status, node, w.Instance))
+	status.GitCommit = strings.Repeat("a", 40)
+	require.False(t, sameReview(status, node, w.Instance))
+}
+
+func TestCardBlockedResumeCanProgressOnlyForward(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	store, err := feishu.NewFileStore(filepath.Join(t.TempDir(), "cards.json"))
+	require.NoError(t, err)
+	b := feishu.Binding{Reference: "ref", MessageID: "msg", Waiting: f.wait("charge").Instance,
+		Scope: feishu.DefaultScope(f.settings.AppID, f.settings.TenantKey, f.settings.ChatID, ""), ExpiresAt: time.Now().Add(time.Hour)}
+	require.NoError(t, store.SaveBinding(ctx, b))
+	_, claimed, err := store.Claim(ctx, feishu.Decision{Reference: b.Reference, Action: feishu.ActionApprove, By: feishu.Actor{UserID: fixtureBob, OpenID: fixtureOpenID}, State: feishu.DecisionClaimed, Outcome: feishu.OutcomeUnknown, Phase: feishu.PhaseUnknown, ClaimedAt: time.Now()})
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NoError(t, store.Resolve(ctx, b.Reference, feishu.OutcomeApproved, feishu.PhaseBlocked, time.Now()))
+	sender := &failingSender{}
+	m, err := NewMonitor(MonitorConfig{Events: &feed{}, Waits: f.source, Cards: store, Sender: sender, Settings: f.source.Settings})
+	require.NoError(t, err)
+	status, _, err := f.source.Waits(ctx, f.ref())
+	require.NoError(t, err)
+	status.Nodes[0].Status = ir.NodeSucceeded
+	for _, tc := range []struct {
+		status ir.Status
+		phase  feishu.Phase
+	}{
+		{ir.Queued, feishu.PhaseResuming}, {ir.Running, feishu.PhaseRunning}, {ir.Queued, feishu.PhaseRunning}, {ir.Succeeded, feishu.PhaseSucceeded}, {ir.Failed, feishu.PhaseSucceeded},
+	} {
+		status.Status = tc.status
+		require.NoError(t, m.reconcileCard(ctx, f.settings, runKey{fixtureDAGName, fixtureDAGRunID}, b.Reference, status, nil))
+		require.Equal(t, tc.phase, sender.result.Phase)
+	}
+	require.Equal(t, 3, sender.updates)
+}
+
 func TestMonitorRecovery(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()

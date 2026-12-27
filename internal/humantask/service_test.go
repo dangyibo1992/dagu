@@ -266,6 +266,11 @@ func TestConcurrentAdmissionRecovery(t *testing.T) {
 }
 
 func TestAdmissionIndexFailure(t *testing.T) {
+	t.Run("resume before listing", func(t *testing.T) { checkAdmissionIndexRecovery(t, false) })
+	t.Run("list before resume", func(t *testing.T) { checkAdmissionIndexRecovery(t, true) })
+}
+
+func checkAdmissionIndexRecovery(t *testing.T, listFirst bool) {
 	fixture, _, queueDir := newFileServiceFixture(t)
 	fixture.service.QueueStore = store.NewQueueStore(&interruptedQueueCollection{Collection: file.NewCollection(queueDir)})
 	require.Panics(t, func() { _, _ = fixture.completeReview(t) })
@@ -298,15 +303,26 @@ func TestAdmissionIndexFailure(t *testing.T) {
 		}},
 	}
 	assert.False(t, ResumePending(approvalOnly))
-	page, err := queueStore.ListCursor(t.Context(), fixture.dag.ProcGroup(), "", 10)
-	require.NoError(t, err)
-	require.Len(t, page.Items, 1)
-
 	fixture.service.QueueStore = store.NewQueueStore(file.NewCollection(queueDir))
+	if listFirst {
+		page, err := fixture.service.QueueStore.ListCursor(t.Context(), fixture.dag.ProcGroup(), "", 10)
+		require.NoError(t, err)
+		require.Len(t, page.Items, 2)
+		unpublished, err = queue.ResumeAdmissionUnpublished(t.Context(), queueStore, fixture.dag, status)
+		require.NoError(t, err)
+		require.False(t, unpublished, "a fresh reader repairs the persisted index")
+	}
 	result, err := fixture.service.Resume(t.Context(), fixture.dag.Name, fixture.status.DAGRunID)
 	require.NoError(t, err)
 	assert.False(t, result.Queued, "reuse the already written item")
-	page, err = fixture.service.QueueStore.ListCursor(t.Context(), fixture.dag.ProcGroup(), "", 10)
+	// Observe the result of Resume before a list can repair the index.
+	status, err = attempt.ReadStatusUncached(t.Context())
+	require.NoError(t, err)
+	assert.False(t, status.ResumeAdmission.Admitted)
+	unpublished, err = queue.ResumeAdmissionUnpublished(t.Context(), fixture.service.QueueStore, fixture.dag, status)
+	require.NoError(t, err)
+	assert.False(t, unpublished)
+	page, err := fixture.service.QueueStore.ListCursor(t.Context(), fixture.dag.ProcGroup(), "", 10)
 	require.NoError(t, err)
 	require.Len(t, page.Items, 2)
 	matches := 0
@@ -318,12 +334,6 @@ func TestAdmissionIndexFailure(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, matches)
-	status, err = attempt.ReadStatusUncached(t.Context())
-	require.NoError(t, err)
-	assert.False(t, status.ResumeAdmission.Admitted)
-	unpublished, err = queue.ResumeAdmissionUnpublished(t.Context(), fixture.service.QueueStore, fixture.dag, status)
-	require.NoError(t, err)
-	assert.False(t, unpublished)
 }
 
 type failedQueueIndexCollection struct{ persis.Collection }

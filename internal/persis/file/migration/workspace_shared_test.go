@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	filedagrun "github.com/dagucloud/dagu/v2/internal/persis/file/dagrun"
@@ -29,7 +30,11 @@ import (
 // one workspace with one name move that name's state once.
 func TestRunSplitsSharedDAGName(t *testing.T) {
 	t.Parallel()
-	in := newWorkspaceInstall(t)
+	root := t.TempDir()
+	in := newWorkspaceInstallAt(t, filepath.Join(root, "proj[1]"))
+	other := newWorkspaceInstallAt(t, filepath.Join(root, "proj1"))
+	otherRuns := filepath.Join(other.root, "data", "dag-runs")
+	otherRun := other.writeRun(t, otherRuns, "report", "run_other", []string{"workspace=billing"}, 1)
 	in.writeFile(t, "dags/report.yaml", "labels:\n  - workspace: billing\nsteps:\n  - run: echo billing\n")
 	in.writeFile(t, "dags/report-default.yaml", "name: report\nsteps:\n  - run: echo default\n")
 	in.writeFile(t, "dags/dup-a.yaml", "name: dup\nlabels:\n  - workspace: billing\nsteps:\n  - run: echo a\n")
@@ -60,6 +65,8 @@ func TestRunSplitsSharedDAGName(t *testing.T) {
 		return filepath.Join(state, project, "runs", "report", "dag-runs", "2026", "01", "02", run)
 	}
 	assert.DirExists(t, runDir("billing", billingRun))
+	assert.NoDirExists(t, runDir("billing", otherRun))
+	assert.DirExists(t, filepath.Join(otherRuns, "report", "dag-runs", "2026", "01", "02", otherRun))
 	assert.NoDirExists(t, runDir("default", billingRun))
 	assert.DirExists(t, runDir("default", defaultRun))
 	for _, attempt := range []string{"1", "2"} {
@@ -292,7 +299,8 @@ func (in *workspaceInstall) writeRun(t *testing.T, runs, name, runID string, lab
 	root := filedagrun.NewDataRoot(runs, name)
 	run, err := root.CreateDAGRun(at, runID)
 	require.NoError(t, err)
-	matches, err := filepath.Glob(filepath.Join(runs, filedagrun.DAGDirName(runs, name), "dag-runs", "2026", "01", "02", filedagrun.DAGRunDirPrefix+"*_"+runID))
+	day := filepath.Join(runs, filedagrun.DAGDirName(runs, name), "dag-runs", "2026", "01", "02")
+	matches, err := fileutil.GlobIn(day, filedagrun.DAGRunDirPrefix+"*_"+runID)
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
 	runDir := filepath.Base(matches[0])

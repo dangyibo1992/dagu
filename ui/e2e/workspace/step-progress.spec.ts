@@ -99,6 +99,75 @@ steps:
   await expect(tab).toHaveCount(0);
 });
 
+test('keeps parallel phases independent during execution and after reload @desktop', async ({
+  page,
+  request,
+  inlineDAG,
+}) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  const { stateDir } = await loadStack();
+  const gate = (name: string) => marker(stateDir, name);
+  const { fileName, dagName, token } = await inlineDAG(
+    (name) => `
+shell: sh
+steps:
+  - name: batch
+    progress: true
+    run: |
+      echo '::dagu::{"version":2,"event":"phase_start","id":"a","name":"Work"}'
+      echo '::dagu::{"version":2,"event":"phase_start","id":"b","name":"Work"}'
+      echo '::dagu::{"version":2,"event":"progress","id":"b","current":3,"total":4}'
+      echo '::dagu::{"version":2,"event":"progress","id":"a","current":1,"total":5}'
+      while [ ! -f "${gate(name)}.next" ]; do sleep 0.2; done
+      echo '::dagu::{"version":2,"event":"phase_end","id":"b","status":"failed"}'
+      echo '::dagu::{"version":2,"event":"progress","id":"a","current":4,"total":5}'
+      while [ ! -f "${gate(name)}.done" ]; do sleep 0.2; done
+      echo '::dagu::{"version":2,"event":"phase_end","id":"a","status":"success"}'
+`,
+    'e2e-parallel'
+  );
+  const runId = await startDAG(request, token, fileName);
+  const panel = page.getByTestId('ww-step-panel');
+  const tab = panel.getByRole('tab', { name: 'Progress', exact: true });
+  const progress = panel.getByTestId('step-progress');
+  const a = progress.getByRole('progressbar', { name: 'Work (a) #1' });
+  const b = progress.getByRole('progressbar', { name: 'Work (b) #2' });
+  const next = gate(dagName) + '.next';
+  const done = gate(dagName) + '.done';
+  try {
+    await openWorkspace(page, dagPath(fileName, runId) + '&step=batch');
+    await tab.press('Enter', { timeout: 30_000 });
+    const summary = page.getByTestId('ve-node-progress');
+    await expect(summary).toContainText('Running 2');
+    await expect(progress).toContainText('Running 2');
+    await expect(a).toHaveAttribute('aria-valuenow', '1');
+    await expect(b).toHaveAttribute('aria-valuenow', '3');
+    await writeFile(next, '');
+    await expect(progress).toContainText('Failed 1', { timeout: 30_000 });
+    await expect(summary).toContainText('Failed 1');
+    await expect(summary).toContainText('Running 1');
+    await expect(progress).toContainText('Running 1');
+    await expect(a).toHaveAttribute('aria-valuenow', '4');
+    await expect(b).toHaveAttribute('aria-valuenow', '3');
+  } finally {
+    await Promise.all([writeFile(next, ''), writeFile(done, '')]);
+  }
+  await waitForRunStatus(request, token, dagName, runId, ['succeeded']);
+  await page.reload();
+  await tab.click({ timeout: 30_000 });
+  await expect(
+    progress
+      .getByRole('listitem')
+      .filter({ has: page.getByText('a', { exact: true }) })
+  ).toContainText('Succeeded');
+  await expect(
+    progress
+      .getByRole('listitem')
+      .filter({ has: page.getByText('b', { exact: true }) })
+  ).toContainText('Failed');
+});
+
 test('pages from progress to the final event past a low log estimate @desktop', async ({
   page,
   request,

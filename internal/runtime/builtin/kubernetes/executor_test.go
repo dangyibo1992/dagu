@@ -103,7 +103,11 @@ func TestStepProgress(t *testing.T) {
 	chunks := []string{
 		"pull complete\n::da",
 		`gu::{"event":"phase_start","name":"patch"}` + "\r",
-		"\n" + `::dagu::{"event":"progress","current":2`,
+		"\n" + `::dagu::{"version":2,"event":"phase_start","id":"a","name":"work"}` + "\n",
+		`::dagu::{"version":2,"event":"phase_start","id":"b","name":"work"}` + "\n",
+		`::dagu::{"version":2,"event":"progress","id":"a","current":1,"total":2}` + "\n",
+		`::dagu::{"version":2,"event":"phase_end","id":"b","status":"skipped"}` + "\n",
+		`::dagu::{"event":"progress","current":2`,
 		`6,"total":40,"message":"Applying updates"}` + "\n",
 	}
 	final := `::dagu::{"event":"phase_end","name":"patch","status":"success"}`
@@ -121,7 +125,10 @@ func TestStepProgress(t *testing.T) {
 			}
 			require.Eventually(t, func() bool {
 				h, err := stepprogress.Read(node.GetStdout(), 0)
-				if err != nil || len(h.Phases) != 1 {
+				if err != nil || len(h.Phases) != 3 {
+					return false
+				}
+				if h.Phases[1].Status != "running" || h.Phases[2].Status != "skipped" {
 					return false
 				}
 				p := h.Phases[0]
@@ -144,7 +151,12 @@ func TestStepProgress(t *testing.T) {
 	require.Equal(t, 7, node.GetExitCode())
 	history, err := stepprogress.Read(node.GetStdout(), 0)
 	require.NoError(t, err)
-	require.Len(t, history.Phases, 1)
+	require.Len(t, history.Phases, 3)
+	assert.Equal(t, "a", history.Phases[1].ID)
+	assert.Equal(t, "interrupted", history.Phases[1].Status)
+	require.NotNil(t, history.Phases[1].Current)
+	assert.Equal(t, int64(1), *history.Phases[1].Current)
+	assert.Equal(t, "skipped", history.Phases[2].Status)
 	assert.Equal(t, "success", history.Phases[0].Status)
 	assert.Equal(t, "patch", history.Phases[0].Name)
 	assert.NotNil(t, history.Phases[0].FinishedAt)

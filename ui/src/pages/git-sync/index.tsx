@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { useErrorModal } from '@/components/ui/error-modal';
 import { IconButton } from '@/components/ui/icon-button';
+import { ToggleGroup, ToggleButton } from '@/components/ui/toggle-group';
+import { getQueryErrorMessage } from '@/lib/queryErrors';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RelativeTime } from '@/components/ui/relative-time';
@@ -57,6 +59,7 @@ import {
   Search,
   Settings,
   Trash2,
+  X,
 } from 'lucide-react';
 import React, {
   useCallback,
@@ -143,7 +146,7 @@ function defaultCommitMessage(
 }
 
 export default function GitSyncPage() {
-  const { ts } = useI18n();
+  const { ts, locale } = useI18n();
   const appBarContext = useContext(AppBarContext);
   const { setTitle } = appBarContext;
   const client = useClient();
@@ -163,11 +166,15 @@ export default function GitSyncPage() {
   const [publishTarget, setPublishTarget] = useState<{
     itemId: string;
     force: boolean;
+    remoteDeleted: boolean;
   } | null>(null);
   const [itemMessage, setItemMessage] = useState('');
   const [commitMessage, setCommitMessage] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [revertItem, setRevertItem] = useState<string | null>(null);
+  const [revertItem, setRevertItem] = useState<{
+    itemId: string;
+    remoteDeleted: boolean;
+  } | null>(null);
   const [forgetItem, setForgetItem] = useState<string | null>(null);
   const [deleteItem, setDeleteItem] = useState<string | null>(null);
   const [moveItem, setMoveItem] = useState<string | null>(null);
@@ -175,6 +182,9 @@ export default function GitSyncPage() {
   const [deleteMissingModal, setDeleteMissingModal] = useState(false);
   const [batchDeleteModal, setBatchDeleteModal] = useState(false);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
+  const [fileFilter, setFileFilter] = useState<'all' | 'changes' | 'conflicts'>(
+    'all'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   // A bulk toggle only changes the default and clears individual exceptions.
   const [folders, setFolders] = useState(() => ({
@@ -190,8 +200,8 @@ export default function GitSyncPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
-    setTitle('Git Sync');
-  }, [setTitle]);
+    setTitle(ts('Git Sync'));
+  }, [setTitle, ts]);
 
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
 
@@ -316,7 +326,9 @@ export default function GitSyncPage() {
     userTouchedSelectionRef.current = false;
     prevPublishableRef.current = '[]';
     setSelectedItems(new Set());
-  }, [remoteNode]);
+    setFileFilter('all');
+    setSearchQuery('');
+  }, [remoteNode, project]);
 
   const allKnownItemIds = useMemo(
     () => new Set(syncRows.map(({ itemId }) => itemId)),
@@ -367,7 +379,7 @@ export default function GitSyncPage() {
   }, [syncRows]);
 
   const query = deferredSearchQuery.trim().toLowerCase();
-  const filteredRows = useMemo(
+  const matchingRows = useMemo(
     () =>
       syncRows.filter(
         ({ itemId, item, kind }) =>
@@ -380,13 +392,37 @@ export default function GitSyncPage() {
     [syncRows, typeFilter, query]
   );
 
+  const changes = useMemo(() => matchingRows.filter(isChange), [matchingRows]);
+  const conflicts = useMemo(
+    () => changes.filter((row) => row.item.status === SyncStatus.conflict),
+    [changes]
+  );
+  const filters = [
+    ['all', 'All', matchingRows],
+    ['changes', 'Changes', changes],
+    ['conflicts', 'Conflicts', conflicts],
+  ] as const;
+  const filteredRows =
+    fileFilter === 'all'
+      ? matchingRows
+      : fileFilter === 'changes'
+        ? changes
+        : conflicts;
+  const revealMatches = !!query || fileFilter !== 'all';
+  const resetFilters = () => {
+    setSearchQuery('');
+    setFileFilter('all');
+    setTypeFilter(null);
+  };
+
   const hasFolders = useMemo(
     () => filteredRows.some((row) => row.item.filePath.includes('/')),
     [filteredRows]
   );
   const isFolderOpen = useCallback(
-    (id: string) => !!query || folders.open !== folders.exceptions.has(id),
-    [folders, query]
+    (id: string) =>
+      revealMatches || folders.open !== folders.exceptions.has(id),
+    [folders, revealMatches]
   );
   const toggleFolder = (id: string) =>
     setFolders((previous) => {
@@ -405,10 +441,10 @@ export default function GitSyncPage() {
   // Synced files fold while changes are shown; a search opens every section.
   const isExpanded = useCallback(
     (section: SyncStatus) =>
-      query !== '' ||
+      revealMatches ||
       (sectionOverrides[section] ??
         (section !== SyncStatus.synced || !hasChanges)),
-    [query, sectionOverrides, hasChanges]
+    [revealMatches, sectionOverrides, hasChanges]
   );
   const toggleSection = (section: SyncStatus) =>
     setSectionOverrides((prev) => ({
@@ -420,7 +456,7 @@ export default function GitSyncPage() {
   const firstShown = useMemo(() => {
     let first: SyncRow | undefined;
     for (const row of filteredRows) {
-      if (!query && row.item.filePath.includes('/')) continue;
+      if (!revealMatches && row.item.filePath.includes('/')) continue;
       if (!isExpanded(row.item.status)) continue;
       if (
         !first ||
@@ -432,9 +468,9 @@ export default function GitSyncPage() {
         first = row;
     }
     return first?.itemId;
-  }, [filteredRows, query, isExpanded]);
+  }, [filteredRows, revealMatches, isExpanded]);
   const activeId =
-    activeParam && rowByID.has(activeParam)
+    activeParam && filteredRows.some((row) => row.itemId === activeParam)
       ? activeParam
       : wide
         ? (firstShown ?? null)
@@ -448,6 +484,7 @@ export default function GitSyncPage() {
     const target = syncRows.find((row) => row.item.filePath === path);
     if (target) {
       setSearchQuery('');
+      setFileFilter('all');
       updateParams((params) => {
         params.delete('type');
         params.set('item', target.itemId);
@@ -536,10 +573,28 @@ export default function GitSyncPage() {
     [selectedItems, rowByID]
   );
 
+  // Filters never change what the batch actions will affect.
+  const hiddenSelected = useMemo(
+    () =>
+      selectedInRows -
+      filteredRows.reduce(
+        (count, { itemId }) => count + Number(selectedItems.has(itemId)),
+        0
+      ),
+    [selectedInRows, filteredRows, selectedItems]
+  );
+
   const batchMessage = defaultCommitMessage(publishableSelectedIds, ts);
   const publishItem = publishTarget?.itemId ?? null;
   const publishConflict = !!publishTarget?.force;
   const missingCount = status?.counts?.missing || 0;
+
+  const reportError = (error: unknown, fallback: string) =>
+    showError(redactGitText(getQueryErrorMessage(error, ts(fallback))));
+  const failureDetails = (failures: components['schemas']['SyncError'][]) =>
+    failures.map(({ itemId, message }) =>
+      redactGitText(itemId ? itemId + ': ' + message : message)
+    );
 
   // Handlers
   const handlePull = async () => {
@@ -549,7 +604,20 @@ export default function GitSyncPage() {
         params: { query: { remoteNode } },
       });
       if (response.error) {
-        showError(response.error.message || 'Pull failed');
+        reportError(response.error, 'Pull failed');
+      } else if (response.data?.errors?.length) {
+        showError(
+          ts('Some files could not be pulled'),
+          undefined,
+          undefined,
+          failureDetails(response.data.errors)
+        );
+      } else if (response.data?.conflicts?.length) {
+        showToast(
+          ts('Pull completed with conflicts: {count}', {
+            count: response.data.conflicts.length,
+          })
+        );
       } else {
         showToast(
           ts('Pulled {synced}, removed {deleted}', {
@@ -559,7 +627,7 @@ export default function GitSyncPage() {
         );
       }
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Pull failed');
+      reportError(err, 'Pull failed');
     } finally {
       setIsPulling(false);
       // A failed pull records its error in the status.
@@ -598,7 +666,7 @@ export default function GitSyncPage() {
         },
       });
       if (response.error) {
-        showError(response.error.message || 'Publish failed');
+        reportError(response.error, 'Publish failed');
         return;
       }
       showToast(ts('Published {item}', { item: itemId }));
@@ -606,7 +674,7 @@ export default function GitSyncPage() {
       setItemMessage('');
       publishSucceeded([itemId]);
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Publish failed');
+      reportError(err, 'Publish failed');
     } finally {
       setIsPublishing(false);
     }
@@ -625,7 +693,7 @@ export default function GitSyncPage() {
         },
       });
       if (response.error) {
-        showError(response.error.message || 'Publish failed');
+        reportError(response.error, 'Publish failed');
         return;
       }
       // A batch publishes what it can; the files that failed stay selected.
@@ -648,14 +716,12 @@ export default function GitSyncPage() {
           ts('Some files were not published'),
           undefined,
           undefined,
-          failures.map(({ itemId, message }) =>
-            itemId ? `${itemId}: ${message}` : message
-          )
+          failureDetails(failures)
         );
       }
       publishSucceeded(published);
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Publish failed');
+      reportError(err, 'Publish failed');
     } finally {
       setIsPublishing(false);
     }
@@ -667,13 +733,13 @@ export default function GitSyncPage() {
         params: { path: { itemId }, query: { remoteNode } },
       });
       if (response.error) {
-        showError(response.error.message || 'Discard failed');
+        reportError(response.error, 'Discard failed');
       } else {
         showToast(ts('Discarded changes to {item}', { item: itemId }));
         mutateStatus();
       }
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Discard failed');
+      reportError(err, 'Discard failed');
     }
   };
 
@@ -685,7 +751,7 @@ export default function GitSyncPage() {
     void mutateRepositories();
     if (saved.warnings?.length) {
       showError(
-        saved.warnings.join('\n'),
+        saved.warnings.map(redactGitText).join('\n'),
         undefined,
         ts('The settings are saved, with a warning')
       );
@@ -697,14 +763,16 @@ export default function GitSyncPage() {
   const itemActions: SyncItemActions = {
     canWrite,
     pushEnabled,
-    onPublish: (itemId) => {
+    onPublish: (itemId, remoteDeleted) => {
       setItemMessage('');
       setPublishTarget({
         itemId,
+        remoteDeleted,
         force: rowByID.get(itemId)?.item.status === SyncStatus.conflict,
       });
     },
-    onDiscard: setRevertItem,
+    onDiscard: (itemId, remoteDeleted) =>
+      setRevertItem({ itemId, remoteDeleted }),
     onForget: setForgetItem,
     onDelete: setDeleteItem,
     onMove: setMoveItem,
@@ -727,7 +795,11 @@ export default function GitSyncPage() {
     return statusError ? (
       <LoadErrorState
         title={ts("Couldn't load Git sync status")}
-        error={statusError}
+        error={{
+          message: redactGitText(
+            getQueryErrorMessage(statusError, ts('The server did not respond.'))
+          ),
+        }}
         onRetry={() => void mutateStatus()}
       />
     ) : (
@@ -788,6 +860,18 @@ export default function GitSyncPage() {
   }
 
   const repository = repositoryLabel(status.repository ?? '');
+  const repoName = redactGitText(repository.name);
+  const repositoryHref =
+    repository.href && redactGitText(repository.href) === repository.href
+      ? repository.href
+      : undefined;
+  const branch = redactGitText(status.branch ?? '');
+  const entries = repositoriesData?.repositories;
+  const showPicker =
+    !!repositoriesError ||
+    !entries ||
+    entries.length > 1 ||
+    (projectsOn && entries[0]?.project !== project);
   const lastSyncFailed =
     status.lastSyncStatus === 'error' || status.summary === SyncSummary.error;
   const kindsShown = syncKindFilters.filter(
@@ -828,87 +912,95 @@ export default function GitSyncPage() {
             )}
           </p>
         </>
+      ) : fileFilter !== 'all' ? (
+        <p>{ts('No files match these filters')}</p>
       ) : query ? (
         <p>{ts('No files match “{query}”', { query: searchQuery.trim() })}</p>
       ) : (
         <p>{ts('No files of this type')}</p>
       )}
+      {syncRows.length > 0 && !hiddenSelected && (
+        <Button variant="link" size="xs" onClick={resetFilters}>
+          {ts('Clear all filters')}
+        </Button>
+      )}
     </div>
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <RepositoryPicker
-        repositories={repositoriesData?.repositories}
-        error={repositoriesError}
-        onRetry={() => void mutateRepositories()}
-      />
-      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-            {ts('Git Sync')}
-          </h1>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <FolderGit2 className="size-3.5 shrink-0" aria-hidden />
-              {repository.href ? (
-                <a
-                  href={repository.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="truncate font-mono text-foreground underline-offset-2 hover:underline"
-                  title={repository.name}
-                >
-                  {repository.name}
-                </a>
-              ) : (
-                <span
-                  className="truncate font-mono text-foreground"
-                  title={repository.name}
-                >
-                  {repository.name}
-                </span>
-              )}
-              {config?.path && (
-                <span className="font-mono">
-                  /{config.path.replace(/^\/+/, '')}
-                </span>
-              )}
-            </span>
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-auto">
+      <header className="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
+        <h1 className="min-w-0 text-xl font-semibold tracking-tight">
+          {ts('Git Sync')}
+        </h1>
+        <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+          {projectsOn && (
             <span
-              className="inline-flex items-center gap-1 font-mono text-foreground"
-              title={ts('Branch')}
+              className="max-w-full truncate font-medium text-foreground"
+              title={projectLabel}
             >
-              <GitBranch
-                className="size-3.5 text-muted-foreground"
-                aria-hidden
-              />
-              {status.branch}
+              {projectLabel}
             </span>
-            {status.lastSyncAt && (
-              <span className="inline-flex items-center gap-1">
-                <I18nTemplate
-                  text="Synced {time}"
-                  values={{
-                    time: <RelativeTime timestamp={status.lastSyncAt} />,
-                  }}
+          )}
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <FolderGit2 className="size-3.5 shrink-0" aria-hidden />
+            {repositoryHref ? (
+              <a
+                href={repositoryHref}
+                target="_blank"
+                rel="noreferrer"
+                className="truncate font-mono text-foreground underline-offset-2 hover:underline"
+                title={repoName}
+              >
+                {repoName}
+              </a>
+            ) : (
+              <span
+                className="truncate font-mono text-foreground"
+                title={repoName}
+              >
+                {repoName}
+              </span>
+            )}
+            {config?.path && (
+              <span className="max-w-[45%] truncate font-mono">
+                /{redactGitText(config.path).replace(/^\/+/, '')}
+              </span>
+            )}
+          </span>
+          <span
+            className="inline-flex min-w-0 max-w-full items-center gap-1 rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-foreground"
+            title={ts('Branch')}
+          >
+            <GitBranch className="size-3.5 text-muted-foreground" aria-hidden />
+            <span className="truncate">{branch}</span>
+          </span>
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {status.lastSyncAt ? (
+              <>
+                {ts('Last sync')}{' '}
+                <RelativeTime
+                  timestamp={status.lastSyncAt}
+                  fallback={ts('Never synced')}
                 />
-                {status.lastSyncCommit && (
-                  <CommitHash hash={status.lastSyncCommit} />
-                )}
-              </span>
+              </>
+            ) : (
+              ts('Never synced')
             )}
-            {config?.autoSync?.enabled && !!config.autoSync.interval && (
-              <span>
-                {ts('Pulls every {interval}', {
-                  interval: formatInterval(config.autoSync.interval),
-                })}
-              </span>
+            {status.lastSyncCommit && (
+              <CommitHash hash={status.lastSyncCommit} />
             )}
-            {!pushEnabled && <span>{ts('Read-only')}</span>}
-          </div>
+          </span>
+          {config?.autoSync?.enabled && !!config.autoSync.interval && (
+            <span>
+              {ts('Pulls every {interval}', {
+                interval: formatInterval(config.autoSync.interval),
+              })}
+            </span>
+          )}
+          {!pushEnabled && <span>{ts('Read-only')}</span>}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="col-start-2 row-start-1 flex items-center gap-1">
           <IconButton
             icon={RefreshCw}
             label={ts('Refresh status')}
@@ -930,7 +1022,7 @@ export default function GitSyncPage() {
             disabled={isPulling || !canWrite}
             title={
               canWrite
-                ? ts('Pull from {branch}', { branch: status.branch ?? '' })
+                ? ts('Pull from {branch}', { branch: branch })
                 : ts('Write permission required')
             }
           >
@@ -940,11 +1032,23 @@ export default function GitSyncPage() {
         </div>
       </header>
 
+      {showPicker && (
+        <RepositoryPicker
+          repositories={entries}
+          error={repositoriesError}
+          onRetry={() => void mutateRepositories()}
+        />
+      )}
+      {!!statusError && (
+        <Banner tone="info" icon={Info}>
+          {ts('Sync status may be outdated. Refresh to try again.')}
+        </Banner>
+      )}
       {lastSyncFailed && (
         <Banner tone="error" icon={CircleAlert}>
           <p className="font-medium">{ts('The last sync failed')}</p>
           {status.lastError && (
-            <p className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[11px] opacity-90">
+            <p className="mt-0.5 max-h-24 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] opacity-90">
               {redactGitText(status.lastError)}
             </p>
           )}
@@ -955,18 +1059,22 @@ export default function GitSyncPage() {
           <I18nTemplate
             text="Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes."
             values={{
-              path: <code className="font-mono">{status.pendingPath}</code>,
+              path: (
+                <code className="font-mono [overflow-wrap:anywhere]">
+                  {redactGitText(status.pendingPath)}
+                </code>
+              ),
             }}
           />
         </Banner>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-card">
+      <div className="flex min-h-[20rem] min-w-0 flex-1 overflow-hidden rounded-lg border bg-card">
         <section
           aria-label={ts('Files')}
-          className="flex min-h-0 w-full flex-col lg:w-[22rem] lg:shrink-0 lg:border-r xl:w-[26rem]"
+          className="flex min-h-0 min-w-0 w-full flex-col lg:w-[22rem] lg:shrink-0 lg:border-r xl:w-[26rem]"
         >
-          <div className="flex shrink-0 items-center gap-1.5 border-b p-2">
+          <div className="flex shrink-0 items-center gap-1.5 p-2">
             <div className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -977,15 +1085,33 @@ export default function GitSyncPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape' && searchQuery) {
+                  if (
+                    e.key === 'Escape' &&
+                    searchQuery &&
+                    !e.nativeEvent.isComposing
+                  ) {
                     e.preventDefault();
                     setSearchQuery('');
                   }
                 }}
                 placeholder={ts('Filter files')}
-                className="h-7 pl-7 text-xs"
+                className="h-8 pl-7 pr-7 text-xs"
                 aria-label={ts('Filter files')}
               />
+              {searchQuery && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={ts('Clear search (Esc)')}
+                  className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchRef.current?.focus();
+                  }}
+                >
+                  <X aria-hidden />
+                </Button>
+              )}
             </div>
             <Select
               value={typeFilter ?? ALL_KINDS}
@@ -995,7 +1121,7 @@ export default function GitSyncPage() {
             >
               <SelectTrigger
                 size="sm"
-                className="h-7 w-auto max-w-[45%] text-xs"
+                className="h-8 min-w-0 w-auto max-w-[40%] text-xs"
                 aria-label={ts('File type')}
               >
                 <SelectValue />
@@ -1017,7 +1143,7 @@ export default function GitSyncPage() {
                 ))}
               </SelectContent>
             </Select>
-            {hasFolders && !query && (
+            {hasFolders && !revealMatches && (
               <>
                 <IconButton
                   label={ts('Expand all folders')}
@@ -1035,13 +1161,39 @@ export default function GitSyncPage() {
             )}
           </div>
 
+          {syncRows.length > 0 && (
+            <div className="shrink-0 border-b px-2 pb-2">
+              <ToggleGroup
+                aria-label={ts('Filter by sync status')}
+                className="flex w-full flex-wrap"
+              >
+                {filters.map(([value, label, rows]) => (
+                  <ToggleButton
+                    key={value}
+                    value={value}
+                    groupValue={fileFilter}
+                    onClick={() => setFileFilter(value)}
+                    className="h-auto min-h-7 flex-1 gap-1.5 px-2 py-1 tabular-nums focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
+                  >
+                    {value === 'conflicts' && rows.length > 0 && (
+                      <span
+                        aria-hidden
+                        className="size-1.5 shrink-0 rounded-full bg-destructive"
+                      />
+                    )}
+                    {ts(label)} {rows.length.toLocaleString(locale)}
+                  </ToggleButton>
+                ))}
+              </ToggleGroup>
+            </div>
+          )}
           {status.summary === SyncSummary.synced &&
             syncRows.length > 0 &&
-            !query && (
+            !revealMatches && (
               <p className="flex shrink-0 items-center gap-1.5 border-b px-3 py-2 text-xs text-muted-foreground">
                 <CircleCheck className="size-3.5 text-success" aria-hidden />
                 {ts('Everything is in sync with {branch}', {
-                  branch: status.branch ?? '',
+                  branch: branch,
                 })}
               </p>
             )}
@@ -1063,17 +1215,34 @@ export default function GitSyncPage() {
               isExpanded={isExpanded}
               isFolderOpen={isFolderOpen}
               onToggleFolder={toggleFolder}
-              onToggleSection={query ? undefined : toggleSection}
+              onToggleSection={revealMatches ? undefined : toggleSection}
               sectionActions={sectionActions}
               empty={listEmpty}
             />
           </div>
 
+          {canPublish && hiddenSelected > 0 && (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-t bg-muted/40 px-3 py-1 text-xs">
+              <span role="status">
+                {ts('Selected outside this view: {count}', {
+                  count: hiddenSelected,
+                })}
+              </span>
+              <Button
+                variant="link"
+                className="h-auto p-0 text-xs"
+                size="xs"
+                onClick={resetFilters}
+              >
+                {ts('Clear all filters')}
+              </Button>
+            </div>
+          )}
           {canPublish && (publishableIds.length > 0 || selectedInRows > 0) && (
             <PublishComposer
               publishable={publishableIds.length > 0}
               count={publishableSelectedIds.length}
-              branch={status.branch ?? ''}
+              branch={branch}
               defaultMessage={batchMessage}
               message={commitMessage}
               onMessageChange={setCommitMessage}
@@ -1168,13 +1337,15 @@ export default function GitSyncPage() {
               {ts('Publish {item}', { item: publishItem ?? '' })}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {publishConflict
-                ? ts(
-                    'The repository changed this file too. Publishing replaces its version with the one here.'
-                  )
-                : ts('Commits the file to {branch} and pushes it.', {
-                    branch: status.branch ?? '',
-                  })}
+              {publishTarget?.remoteDeleted
+                ? ts('Publishing restores the file in the repository.')
+                : publishConflict
+                  ? ts(
+                      'The repository changed this file too. Publishing replaces its version with the one here.'
+                    )
+                  : ts('Commits the file to {branch} and pushes it.', {
+                      branch: branch,
+                    })}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1214,7 +1385,11 @@ export default function GitSyncPage() {
                 disabled={isPublishing}
               >
                 {isPublishing ? <Spinner /> : <ArrowUpFromLine />}
-                {publishConflict ? ts('Replace and publish') : ts('Publish')}
+                {publishTarget?.remoteDeleted
+                  ? ts('Restore and publish')
+                  : publishConflict
+                    ? ts('Replace and publish')
+                    : ts('Publish')}
               </Button>
             </DialogFooter>
           </form>
@@ -1223,25 +1398,35 @@ export default function GitSyncPage() {
 
       {/* Revert Confirmation Modal */}
       <ConfirmModal
-        title={ts('Discard changes')}
-        buttonText={ts('Discard')}
+        title={
+          revertItem?.remoteDeleted
+            ? ts('Accept deletion')
+            : ts('Discard changes')
+        }
+        buttonText={
+          revertItem?.remoteDeleted ? ts('Delete local file') : ts('Discard')
+        }
         initialFocus="cancel"
         visible={!!revertItem}
         dismissModal={() => setRevertItem(null)}
         onSubmit={() => {
           if (revertItem) {
-            void handleDiscard(revertItem);
+            void handleDiscard(revertItem.itemId);
           }
           setRevertItem(null);
         }}
       >
         <p className="text-sm text-muted-foreground">
           <I18nTemplate
-            text="Discard local changes to {item}? This cannot be undone."
+            text={
+              revertItem?.remoteDeleted
+                ? 'Delete the local file {item}? This cannot be undone.'
+                : 'Discard local changes to {item}? This cannot be undone.'
+            }
             values={{
               item: (
                 <span className="font-mono font-medium text-foreground">
-                  {revertItem}
+                  {revertItem?.itemId}
                 </span>
               ),
             }}
@@ -1369,7 +1554,7 @@ function Banner({
         'flex shrink-0 items-start gap-2 rounded-md border px-3 py-2 text-xs',
         tone === 'error'
           ? 'border-destructive/30 bg-destructive/10 text-destructive'
-          : 'border-info/30 bg-info/10 text-info'
+          : 'border-border bg-muted/50 text-foreground'
       )}
     >
       <Icon className="mt-px size-3.5 shrink-0" />

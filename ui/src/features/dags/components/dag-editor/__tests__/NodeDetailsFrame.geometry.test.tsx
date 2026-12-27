@@ -13,6 +13,7 @@ import {
   type NdvScope,
   type NdvState,
 } from '../NodeDetailsFrame';
+import { PanelColumnProvider } from '../../step-details/PanelShell';
 import { executionOrder } from '../stepOrder';
 
 type Dag = components['schemas']['DAGDetails'];
@@ -94,6 +95,22 @@ describe('node view layout by width', () => {
     expect(ndvLayout('medium', 'expanded', 528)).toBe('tabs');
     expect(ndvLayout('medium', 'expanded')).toBe('columns');
     expect(ndvLayout('narrow', 'expanded', 2000)).toBe('sheet');
+  });
+
+  it('measures the new frame when the workspace mounts its portal layer', () => {
+    const layer = document.createElement('div');
+    const column = { workflow: null, yaml: null, launcher: null, layer };
+    const view = render(
+      <PanelColumnProvider value={null}>{frame()}</PanelColumnProvider>
+    );
+    measured(784);
+    view.rerender(
+      <PanelColumnProvider value={column}>{frame()}</PanelColumnProvider>
+    );
+    expect(within(layer).getByTestId('ndv')).toHaveAttribute(
+      'data-layout',
+      'tabs'
+    );
   });
 
   it('measures the frame and switches the expanded frame to tabs', () => {

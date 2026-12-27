@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -17,16 +19,19 @@ import {
 import { useI18n } from '@/i18n/I18nProvider';
 import { ConnectDialog } from '@/pages/connections/ConnectDialog';
 import { MCPCredential } from '@/pages/connections/mcp';
-import {
-  hasWizard,
-  NewConnectionDialog,
-} from '@/pages/connections/NewConnectionDialog';
+import { hasWizard } from '@/pages/connections/wizard';
 import {
   type Connection,
   connectRoute,
   useFetchToken,
 } from '@/pages/connections/shared';
 import type { SearchPickerHandle } from '../SearchPicker';
+
+const NewConnectionDialog = lazy(() =>
+  import('@/pages/connections/NewConnectionDialog').then((module) => ({
+    default: module.NewConnectionDialog,
+  }))
+);
 
 const SIGN_IN_ONLY = [MCPCredential.signIn] as const;
 
@@ -244,17 +249,19 @@ export function useConnectionActions({
     dialogs: (
       <>
         {flow?.step === 'add' && (
-          <NewConnectionDialog
-            workspace={workspace}
-            existing={list.map((connection) => connection.name)}
-            offers={(provider) => connectionFits(use, provider)}
-            // Only mcp_servers takes a static mcp connection, and no
-            // connection field is one.
-            mcpCredentials={SIGN_IN_ONLY}
-            open
-            onClose={() => setFlow(null)}
-            onCreated={created}
-          />
+          <Suspense fallback={<span role="status">{ts('Loading...')}</span>}>
+            <NewConnectionDialog
+              workspace={workspace}
+              existing={list.map((connection) => connection.name)}
+              offers={(provider) => connectionFits(use, provider)}
+              // Only mcp_servers takes a static mcp connection, and no
+              // connection field is one.
+              mcpCredentials={SIGN_IN_ONLY}
+              open
+              onClose={() => setFlow(null)}
+              onCreated={created}
+            />
+          </Suspense>
         )}
         {signIn}
       </>

@@ -361,8 +361,9 @@ func (oc *OutputCoordinator) setup(ctx context.Context, data NodeData) (err erro
 }
 
 func (oc *OutputCoordinator) startPhases(ctx context.Context, name string, continuous bool, changed func()) {
+	sink, _ := GetDAGContext(ctx).LogWriterFactory.(stepprogress.RemoteSink)
 	oc.mu.Lock()
-	if oc.stdoutFile == nil || oc.closed {
+	if (oc.stdoutFile == nil && sink == nil) || oc.closed {
 		oc.mu.Unlock()
 		return
 	}
@@ -375,13 +376,20 @@ func (oc *OutputCoordinator) startPhases(ctx context.Context, name string, conti
 	}
 	oc.mu.Unlock()
 
-	newRecorder := stepprogress.NewRecorder
-	if continuous {
-		newRecorder = stepprogress.NewContinuousRecorder
+	var recorder *stepprogress.Recorder
+	if sink != nil {
+		recorder = stepprogress.NewRemoteRecorder(attempt, continuous, masker.MaskLogString, func(history stepprogress.History) {
+			sink.ReportStepProgress(ctx, name, history)
+		})
+	} else {
+		newRecorder := stepprogress.NewRecorder
+		if continuous {
+			newRecorder = stepprogress.NewContinuousRecorder
+		}
+		recorder = newRecorder(path, attempt, masker.MaskLogString, func(err error) {
+			logger.Warn(ctx, "Failed to save step progress", tag.Step(name), tag.Error(err))
+		}, changed)
 	}
-	recorder := newRecorder(path, attempt, masker.MaskLogString, func(err error) {
-		logger.Warn(ctx, "Failed to save step progress", tag.Step(name), tag.Error(err))
-	}, changed)
 	oc.mu.Lock()
 	oc.phases = recorder
 	oc.mu.Unlock()
@@ -790,6 +798,9 @@ func (oc *OutputCoordinator) setupRemoteWriters(ctx context.Context, data NodeDa
 
 	// Create streaming writers for stdout and stderr
 	oc.stdoutWriter = oc.newStreamWriter(factory.NewStepWriter(ctx, stepName, runctx.StreamTypeStdout))
+	if oc.stdoutFileName != data.State.Stdout {
+		oc.phaseAttempt = 0
+	}
 	oc.stdoutFileName = data.State.Stdout // Keep path for status reporting
 
 	// Check if stdout and stderr should be merged

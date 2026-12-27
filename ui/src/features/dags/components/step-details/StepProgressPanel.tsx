@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { ChevronLeft, ChevronRight, ScrollText } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
-import useSWR from 'swr';
-import type { components } from '@/api/v1/schema';
+import { memo, useState, type ReactNode } from 'react';
+import { hasStepProgress } from '@/features/dags/lib/hasStepProgress';
+import { NodeStatus, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { useRequestProject } from '@/contexts/ProjectContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
-import { isSubDAGRun } from '@/features/dags/hooks/useStepLogQuery';
-import { useClient } from '@/hooks/api';
+import { useStepProgress } from '@/features/dags/hooks/useStepProgress';
 import { useClock } from '@/hooks/useClock';
-import { usePageVisible } from '@/hooks/usePageVisible';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatAbsoluteTime, formatElapsed } from '@/lib/dagRunTiming';
 import {
@@ -28,75 +26,6 @@ type Props = {
   node: components['schemas']['Node'];
   onViewLog?: () => void;
 };
-
-const ROOT = '/dag-runs/{name}/{dagRunId}/steps/{stepName}/log';
-const SUB =
-  '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}/steps/{stepName}/log';
-
-// A revision invalidates one snapshot. Keeping it out of the cache key prevents
-// a long-running command from accumulating a history in the browser cache.
-function useProgress({ run, node }: Props, progressAttempt?: number) {
-  const client = useClient();
-  const remoteNode = useRemoteNode();
-  const project = useRequestProject();
-  const visible = usePageVisible();
-  const sub = isSubDAGRun(run);
-  const path = {
-    name: sub ? run.rootDAGRunName : run.name,
-    dagRunId: sub ? run.rootDAGRunId : run.dagRunId,
-    stepName: node.step.name,
-  };
-  const query = { remoteNode, progress: true, progressAttempt };
-  const execution = node.retryCount + '/' + node.doneCount;
-  const { data, error, isValidating, mutate } = useSWR(
-    [
-      'step-progress',
-      sub ? SUB : ROOT,
-      {
-        project,
-        path,
-        query,
-        id: run.dagRunId,
-        attempt: run.attemptId,
-      },
-    ],
-    async () => {
-      const result = sub
-        ? await client.GET(SUB, {
-            params: { path: { ...path, subDAGRunId: run.dagRunId }, query },
-          })
-        : await client.GET(ROOT, { params: { path, query } });
-      if (result.error) throw result.error;
-      return { execution, history: result.data?.progress ?? null };
-    },
-    { refreshInterval: 0, shouldRetryOnError: false, dedupingInterval: 0 }
-  );
-
-  // While one request is in flight, coalesce run updates into a single read of
-  // the newest revision. A terminal transition can close a phase after a crash.
-  const revision = [
-    execution,
-    node.status,
-    progressAttempt ?? node.progressRevision,
-  ].join('/');
-  const seen = useRef({ revision, progressAttempt });
-  useEffect(() => {
-    // Selecting another attempt changes the SWR key and triggers its own read.
-    if (seen.current.progressAttempt !== progressAttempt) {
-      seen.current = { revision, progressAttempt };
-      return;
-    }
-    if (!visible || isValidating || seen.current.revision === revision) return;
-    seen.current = { revision, progressAttempt };
-    void mutate();
-  }, [visible, isValidating, progressAttempt, revision, mutate]);
-  // A retry clears the previous snapshot immediately, even with a slow read.
-  const history =
-    !error && (progressAttempt || data?.execution === execution)
-      ? data?.history
-      : undefined;
-  return { history, error, mutate };
-}
 
 const statuses: Record<Phase['status'], [string, StatusTone]> = {
   running: ['Running', 'running'],
@@ -120,20 +49,39 @@ const PhaseRow = memo(function PhaseRow(phase: Phase) {
       ? Math.round((current / total) * 100)
       : null;
   return (
-    <li className="flex items-start gap-2 py-2">
+    <li
+      className={cn(
+        'flex items-start gap-2 px-2.5 py-2.5',
+        phase.status === 'failed' && 'bg-muted/50'
+      )}
+    >
       <span className="mt-0.5 min-w-5 shrink-0 text-right font-mono text-[11px] text-muted-foreground">
         #{phase.sequence}
       </span>
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <bdi className="break-words font-medium text-foreground [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <bdi className="min-w-0 break-words text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">
             {phase.name}
           </bdi>
-          <span className={cn('font-medium', readableToneText(tone))}>
+          {phase.id && (
+            <bdi className="min-w-0 rounded border border-border px-1 font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+              {phase.id}
+            </bdi>
+          )}
+          <span
+            className={cn(
+              'ml-auto inline-flex items-center gap-1.5 font-medium',
+              readableToneText(tone)
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn('size-1.5 rounded-full', toneClasses(tone).dot)}
+            />
             {ts(label)}
           </span>
           <span
-            className="ml-auto whitespace-nowrap font-mono tabular-nums text-muted-foreground"
+            className="min-w-10 whitespace-nowrap text-right font-mono tabular-nums text-muted-foreground"
             title={formatAbsoluteTime(phase.startedAt) ?? undefined}
           >
             {duration}
@@ -142,30 +90,46 @@ const PhaseRow = memo(function PhaseRow(phase: Phase) {
         {phase.message && (
           <p
             dir="auto"
-            className="whitespace-pre-wrap break-words text-muted-foreground [overflow-wrap:anywhere]"
+            className={cn(
+              'whitespace-pre-wrap break-words leading-5 [overflow-wrap:anywhere]',
+              phase.status === 'failed'
+                ? 'text-foreground'
+                : 'text-muted-foreground'
+            )}
           >
             {phase.message}
           </p>
         )}
         {percent !== null && (
-          <div className="flex flex-wrap items-center gap-x-2 tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-2 pt-0.5 tabular-nums">
             <div
               role="progressbar"
-              aria-label={phase.name}
+              aria-label={
+                phase.id
+                  ? `${phase.name} (${phase.id}) #${phase.sequence}`
+                  : phase.name
+              }
               aria-valuenow={current}
               aria-valuemin={0}
               aria-valuemax={total}
-              className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-muted"
+              className="h-1 min-w-12 flex-1 overflow-hidden rounded-full bg-border"
             >
               <div
-                className={cn('h-full rounded-full', toneClasses(tone).dot)}
+                className={cn(
+                  'h-full rounded-full',
+                  phase.status === 'failed'
+                    ? toneClasses(tone).dot
+                    : live
+                      ? 'bg-foreground'
+                      : 'bg-muted-foreground/60'
+                )}
                 style={{ width: percent + '%' }}
               />
             </div>
-            <span className="text-muted-foreground">
+            <span className="min-w-10 text-right text-muted-foreground">
               {current}/{total}
             </span>
-            <span className="font-medium">{percent}%</span>
+            <span className="min-w-9 text-right font-medium">{percent}%</span>
           </div>
         )}
       </div>
@@ -173,43 +137,101 @@ const PhaseRow = memo(function PhaseRow(phase: Phase) {
   );
 });
 
-/** Only mounted for a selected step with recorded progress. */
-export function StepProgressPanel(props: Props) {
-  const { run, node } = props;
-  // A choice of an older attempt belongs to one step in one run.
-  const key = JSON.stringify([
-    useRequestProject(),
-    useRemoteNode(),
-    run.name,
-    run.dagRunId,
-    run.attemptId,
-    node.step.name,
-  ]);
-  if (!node.progressRevision) return null;
-  return <Progress key={key} {...props} />;
+function PhaseList({ phases }: { phases: Phase[] }) {
+  const { ts } = useI18n();
+  const [filter, setFilter] = useState<Phase['status'] | null>(null);
+  const parallel = phases.some((phase) => phase.id);
+  const running: Phase[] = [];
+  const failed: Phase[] = [];
+  const finished: Phase[] = [];
+  const counts = new Map<Phase['status'], number>();
+  for (const phase of phases) {
+    if (phase.status === 'running') running.push(phase);
+    else if (parallel && phase.status === 'failed') failed.push(phase);
+    else finished.push(phase);
+    counts.set(phase.status, (counts.get(phase.status) ?? 0) + 1);
+  }
+  const newest = phases[phases.length - 1];
+  if (!newest) return null;
+  // Never leave the list empty when the last running phase completes.
+  if (filter && !counts.has(filter)) setFilter(null);
+  const rows = [...running, ...failed.reverse(), ...finished.reverse()];
+  return (
+    <>
+      {parallel ? (
+        <div
+          role="group"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-label={ts('Filter phases by status')}
+          className="flex flex-wrap items-center gap-1 tabular-nums"
+        >
+          <Button
+            type="button"
+            variant={filter === null ? 'default' : 'ghost'}
+            size="xs"
+            aria-pressed={filter === null}
+            onClick={() => setFilter(null)}
+          >
+            {ts('All')} {phases.length}
+          </Button>
+          {Object.entries(statuses).map(([status, [label, tone]]) => {
+            const value = status as Phase['status'];
+            const count = counts.get(value);
+            return count ? (
+              <Button
+                key={status}
+                type="button"
+                size="xs"
+                variant={filter === value ? 'default' : 'ghost'}
+                aria-pressed={filter === value}
+                onClick={() => setFilter(filter === value ? null : value)}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('size-1.5 rounded-full', toneClasses(tone).dot)}
+                />
+                {ts(label)} {count}
+              </Button>
+            ) : null;
+          })}
+        </div>
+      ) : (
+        <span className="sr-only" role="status">
+          {newest.name} {ts(statuses[newest.status]?.[0] ?? 'Unknown')}
+        </span>
+      )}
+      <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+        {rows
+          .filter((phase) => !filter || phase.status === filter)
+          .map((phase) => (
+            <PhaseRow key={phase.sequence} {...phase} />
+          ))}
+      </ol>
+    </>
+  );
 }
 
-function Progress(props: Props) {
+function ProgressFrame(props: Props & { children?: ReactNode }) {
   const { ts } = useI18n();
-  const [selected, setSelected] = useState<number>();
-  const { history, error, mutate } = useProgress(props, selected);
-  if (history === null && !selected) return null;
-  const latest = history?.latestAttempt;
-  const earliest = history?.earliestAttempt ?? 1;
-  const attempt = history?.attempt;
-  const newest = history?.phases[history.phases.length - 1];
-
+  const worker = props.run.workerId !== 'local' && props.run.workerId;
   return (
     <section
       data-testid="step-progress"
       aria-label={ts('Progress')}
-      className="space-y-1.5 text-xs"
+      className="space-y-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        <h3 className="font-medium">{ts('Progress')}</h3>
-        <span className="text-muted-foreground">
-          {ts('Reported by the program')}
-        </span>
+        <h3 className="text-sm font-semibold">{ts('Progress')}</h3>
+        {worker ? (
+          <bdi className="min-w-0 break-all rounded border px-1 font-mono text-muted-foreground">
+            {worker}
+          </bdi>
+        ) : (
+          <span className="text-muted-foreground">
+            {ts('Reported by the program')}
+          </span>
+        )}
         {props.onViewLog && (
           <Button
             type="button"
@@ -223,6 +245,80 @@ function Progress(props: Props) {
           </Button>
         )}
       </div>
+      {props.children ?? (
+        <p className="rounded-md border bg-muted/30 px-2 py-1.5 text-muted-foreground">
+          {worker && !props.run.stepProgressSupported
+            ? ts(
+                'This worker has not advertised progress support. Older workers cannot send phase reports.'
+              )
+            : ts('No progress reported yet.')}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function LastReport({
+  reportedAt,
+  live,
+}: {
+  reportedAt: string;
+  live: boolean;
+}) {
+  const { ts } = useI18n();
+  const time = formatAbsoluteTime(reportedAt);
+  const elapsed = useClock(live && time ? 1000 : null, (now) =>
+    live ? formatElapsed(reportedAt, undefined, { live, now }) : null
+  );
+  if (!time) return null;
+  return (
+    <p className="flex flex-wrap gap-x-1.5 text-muted-foreground tabular-nums">
+      {ts('Last progress report')}
+      <time dateTime={reportedAt} data-testid="step-last-report">
+        {time}
+      </time>
+      {elapsed && <span>{ts('{elapsed} ago', { elapsed })}</span>}
+    </p>
+  );
+}
+
+/** A step with no saved phases can explain the absence without reading any logs. */
+export function StepProgressPanel(props: Props) {
+  const { run, node } = props;
+  // A choice of an older attempt belongs to one step in one run.
+  const key = JSON.stringify([
+    useRequestProject(),
+    useRemoteNode(),
+    run.name,
+    run.dagRunId,
+    run.attemptId,
+    node.step.name,
+  ]);
+  if (!hasStepProgress(node)) return null;
+  if (!node.progressRevision) return <ProgressFrame {...props} />;
+  return <Progress key={key} {...props} />;
+}
+
+function Progress(props: Props) {
+  const { ts } = useI18n();
+  const [selected, setSelected] = useState<number>();
+  const { history, error, mutate } = useStepProgress(
+    {
+      run: props.run,
+      stepName: props.node.step.name,
+      revision: props.node.progressRevision,
+    },
+    props.node,
+    selected
+  );
+  if (history === null && !selected)
+    return props.node.progressEnabled ? <ProgressFrame {...props} /> : null;
+  const latest = history?.latestAttempt;
+  const earliest = history?.earliestAttempt ?? 1;
+  const attempt = history?.attempt;
+
+  return (
+    <ProgressFrame {...props}>
       {latest && latest > 1 && attempt && (
         <div className="flex flex-wrap items-center gap-1">
           <IconButton
@@ -261,6 +357,19 @@ function Progress(props: Props) {
           {ts('Latest attempt')}
         </Button>
       )}
+      {history?.reportedAt && (
+        <LastReport
+          reportedAt={history.reportedAt}
+          live={attempt === latest && props.node.status === NodeStatus.Running}
+        />
+      )}
+      {history?.gap && (
+        <p className="rounded-md border bg-muted/30 px-2 py-1.5">
+          {ts(
+            'Some progress reports were missed. This gap does not indicate a step failure.'
+          )}
+        </p>
+      )}
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2">
           {ts('Could not load progress.')}
@@ -270,30 +379,20 @@ function Progress(props: Props) {
         </div>
       ) : history === undefined ? (
         <p role="status">{ts('Loading...')}</p>
-      ) : !history || !newest ? (
+      ) : !history?.phases.length ? (
         <p className="text-muted-foreground">
           {ts('No phases reported for this attempt.')}
         </p>
       ) : (
         <>
-          <span className="sr-only" role="status">
-            {newest.name} {ts(statuses[newest.status]?.[0] ?? 'Unknown')}
-          </span>
-          <ol className="divide-y divide-border border-y border-border">
-            {history.phases
-              .slice()
-              .reverse()
-              .map((phase) => (
-                <PhaseRow key={phase.sequence} {...phase} />
-              ))}
-          </ol>
+          <PhaseList key={attempt} phases={history.phases} />
           {history.truncated && (
             <p className="text-muted-foreground">
-              {ts('Earlier phases were trimmed.')}
+              {ts('Some phases were omitted.')}
             </p>
           )}
         </>
       )}
-    </section>
+    </ProgressFrame>
   );
 }

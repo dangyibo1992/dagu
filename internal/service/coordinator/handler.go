@@ -3377,6 +3377,9 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 		return nil, status.Error(codes.FailedPrecondition, "status reporting not configured: DAG run storage not available")
 	}
 	if req.GetStatus() == nil {
+		if len(req.GetStepProgressSnapshots()) != 0 {
+			return h.reportStepProgress(ctx, req)
+		}
 		return nil, status.Error(codes.InvalidArgument, "status is required")
 	}
 
@@ -3387,6 +3390,7 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 	}
 	// Only an authenticated claim can identify the files of a checkpoint.
 	dagRunStatus.WaitingBundle = nil
+	dagRunStatus.StepProgressSupported = req.StepProgressSupported
 	if len(dagRunStatus.Labels) == 0 {
 		dagRunStatus.Labels = splitTaskLabels(req.Labels)
 	}
@@ -3438,6 +3442,7 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 			if err := h.transformArtifactPaths(ctx, bootstrappedAttempt, nil, dagRunStatus); err != nil {
 				return nil, status.Error(codes.Internal, "failed to resolve artifact path: "+err.Error())
 			}
+			progressSaved := h.saveAttachedProgress(ctx, req, dagRunStatus)
 			recordRunOutputs(ctx, bootstrappedAttempt, dagRunStatus)
 			if err := bootstrappedAttempt.Write(ctx, *dagRunStatus); err != nil {
 				h.closeCachedAttemptForRun(ctx, context.WithoutCancel(ctx), dagRunStatus.DAGRunID, bootstrappedAttempt.ID())
@@ -3449,7 +3454,7 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 			h.syncReportedStatus(ctx, h.attemptOwnership(), req.WorkerId, dagRunStatus, bootstrappedAttempt.ID())
 			h.closeCachedInactiveAttempt(ctx, dagRunStatus, bootstrappedAttempt)
 
-			return &coordinatorv1.ReportStatusResponse{Accepted: true, SavedAttemptId: dagRunStatus.AttemptID}, nil
+			return &coordinatorv1.ReportStatusResponse{Accepted: true, SavedAttemptId: dagRunStatus.AttemptID, StepProgressAccepted: progressSaved}, nil
 		}
 		if errors.Is(err, dagrun.ErrDAGRunIDNotFound) || errors.Is(err, dagrun.ErrNoStatusData) {
 			logRejectedRemoteStatusUpdate(ctx, req.WorkerId, dagRunStatus, nil, remoteAttemptRejectedLeaseInactive)
@@ -3552,6 +3557,7 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 		logger.Error(ctx, "Failed to save the files of a waiting run", tag.RunID(dagRunStatus.DAGRunID), tag.Error(err))
 		return nil, status.Error(codes.Internal, "failed to save the files of a waiting run")
 	}
+	progressSaved := h.saveAttachedProgress(ctx, req, dagRunStatus)
 	if dagRunStatus.Status == ir.Waiting {
 		h.closeCachedAttemptForRun(ctx, context.WithoutCancel(ctx), dagRunStatus.DAGRunID, latestAttempt.ID())
 		persisted, swapped, err := h.stores(ctx).DAGRunRepository.CompareAndSwapLatestAttemptStatus(
@@ -3603,7 +3609,7 @@ func (h *Handler) ReportStatus(ctx context.Context, req *coordinatorv1.ReportSta
 	h.syncReportedStatus(ctx, ownership, req.WorkerId, dagRunStatus, attempt.ID())
 	h.closeCachedInactiveAttempt(ctx, dagRunStatus, attempt)
 
-	return &coordinatorv1.ReportStatusResponse{Accepted: true, SavedAttemptId: dagRunStatus.AttemptID}, nil
+	return &coordinatorv1.ReportStatusResponse{Accepted: true, SavedAttemptId: dagRunStatus.AttemptID, StepProgressAccepted: progressSaved}, nil
 }
 
 // Once the status is persisted, finish tracking even if the worker disconnects.

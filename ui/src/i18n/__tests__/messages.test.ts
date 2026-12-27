@@ -51,6 +51,10 @@ describe('translations', () => {
     );
   });
 
+  it('keeps every German catalog key aligned with English', () => {
+    expect(Object.keys(messages.de).sort()).toEqual(Object.keys(messages.en).sort());
+  });
+
   it('names French in every language', () => {
     expect(translate('en', 'language.french')).toBe('French');
     expect(translate('zh-CN', 'language.french')).toBe('法语');
@@ -82,6 +86,7 @@ describe('translations', () => {
 
     expect(Object.keys(staticMessages['zh-CN']).sort()).toEqual(englishKeys);
     expect(Object.keys(staticMessages.ja).sort()).toEqual(englishKeys);
+    expect(Object.keys(staticMessages.de).sort()).toEqual(englishKeys);
     expect(Object.keys(staticMessages.fr).sort()).toEqual(englishKeys);
   });
 

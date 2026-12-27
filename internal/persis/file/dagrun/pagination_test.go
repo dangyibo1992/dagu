@@ -502,12 +502,20 @@ func TestQueryStatusesRejectsInvalidLabelFilter(t *testing.T) {
 // A store under a path with glob metacharacters still lists its runs.
 func TestQueryStatusesUnderGlobCharacters(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "data[1]")
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "proj[1]")
 	store := NewStore(dir)
 	repo := persis.NewDAGRunRepository(store, NewWorkDirStore(filepath.Join(dir, ".work"), dir),
 		persis.DAGRunRepositoryOptions{Location: time.Local})
 	ctx := t.Context()
 	dag := &ir.DAG{Name: "approval"}
+	root := store.dataRoot(dag.Name)
+	other := NewDataRoot(filepath.Join(parent, "proj1"), dag.Name)
+	now := time.Now()
+	_, err := other.CreateDAGRun(persis.NewUTC(now), "other")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(root.dagRunsDir, 0o750))
+	require.True(t, root.IsEmpty(), "a sibling project's run must not count")
 	attempt, err := repo.CreateAttempt(ctx, dag, time.Now(), "run-1", persis.DAGRunCreateAttemptOptions{})
 	require.NoError(t, err)
 	require.NoError(t, attempt.Open(ctx))
@@ -517,4 +525,8 @@ func TestQueryStatusesUnderGlobCharacters(t *testing.T) {
 	page, err := store.QueryStatuses(ctx, persis.DAGRunStatusQuery{Statuses: []ir.Status{ir.Waiting}, Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
+	require.False(t, root.IsEmpty())
+	runs := root.listDAGRunsInRange(ctx, persis.NewUTC(now.Add(-time.Hour)), persis.NewUTC(now.Add(time.Hour)), nil)
+	require.Len(t, runs, 1)
+	require.Equal(t, "run-1", runs[0].dagRunID)
 }

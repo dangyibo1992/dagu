@@ -19,6 +19,7 @@ import {
   RunDateMode,
   RunDatePreset,
   RunSpecificPeriod,
+  Status,
   ViewSpecType,
   ViewWorkspaceScope,
 } from '@/api/v1/schema';
@@ -507,6 +508,195 @@ describe('DAGRuns page', () => {
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent(
       'All Statuses'
     );
+  });
+
+  it('applies one status shortcut at a time and keeps other filters', async () => {
+    const user = userEvent.setup();
+    renderPage(
+      vi.fn(),
+      '/dag-runs?name=demo&labels=env%3Dtest&backfill=only&dateMode=preset&preset=last7days'
+    );
+    const group = within(screen.getByRole('group', { name: 'Run status' }));
+    const failed = group.getByRole('button', { name: 'Failed' });
+    const running = group.getByRole('button', { name: 'Running' });
+    await user.click(failed);
+    expect(failed).toHaveAttribute('aria-pressed', 'true');
+    expect(lastRunQuery()).toMatchObject({
+      status: [Status.Failed],
+      name: 'demo',
+      labels: 'env=test',
+      backfill: 'only',
+    });
+    expect(locationSearchParams().get('preset')).toBe('last7days');
+    await user.keyboard('{ArrowRight}{Enter}');
+    expect(running).toHaveAttribute('aria-pressed', 'true');
+    expect(failed).toHaveAttribute('aria-pressed', 'false');
+    expect(locationSearchParams().get('status')).toBe(String(Status.Running));
+    expect(lastRunQuery()['status']).toEqual([Status.Running]);
+    await user.click(running);
+    expect(lastRunQuery()['status']).toBeUndefined();
+    expect(lastRunQuery()['name']).toBe('demo');
+  });
+
+  it('clears saved view filters and draft text without dropping unrelated URL state', async () => {
+    const user = userEvent.setup();
+    sharedRunViewState.views = [
+      makeRunView({
+        isDefault: true,
+        dagName: 'demo',
+        runStatus: String(Status.Waiting),
+      }),
+    ];
+    renderPage(vi.fn(), '/dag-runs?view=failed-runs&project=ops');
+    expect(screen.getByRole('button', { name: 'Waiting' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    const id = screen.getByPlaceholderText('Filter by Run ID...');
+    await user.type(id, 'unsubmitted');
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(id).toHaveValue('');
+    expect(lastRunQuery()['name']).toBeUndefined();
+    expect(lastRunQuery()['status']).toBeUndefined();
+    expect(locationSearchParams().get('view')).toBe('all');
+    expect(locationSearchParams().get('project')).toBe('ops');
+    expect(updateRunViewMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps status shortcuts and reset out of the fixed backfill scope', () => {
+    renderPage(vi.fn(), '/dag-runs?backfillId=bf123456');
+    expect(screen.queryByRole('group', { name: 'Run status' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Clear all filters' })
+    ).toBeNull();
+  });
+
+  it('can clear the applied query even after erasing the unsubmitted draft', async () => {
+    const user = userEvent.setup();
+    renderPage(vi.fn(), '/dag-runs?name=busy');
+    await user.clear(screen.getByPlaceholderText('Filter by workflow name...'));
+    expect(lastRunQuery()['name']).toBe('busy');
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(lastRunQuery()['name']).toBeUndefined();
+    expect(locationSearchParams().has('name')).toBe(false);
+  });
+
+  it('removes individual applied filters without submitting a pending name or modifying the saved view', async () => {
+    const user = userEvent.setup();
+    sharedRunViewState.views = [
+      makeRunView({
+        dagName: 'deploy',
+        dagRunId: 'task-77',
+        labels: ['team=ops', 'env=test'],
+        runStatus: String(Status.Failed),
+        backfill: RunBackfillFilter.only,
+      }),
+    ];
+    renderPage(vi.fn(), '/dag-runs?view=failed-runs&project=ops');
+    const group = within(screen.getByTestId('applied-run-filters'));
+    const name = screen.getByPlaceholderText('Filter by workflow name...');
+    fireEvent.change(name, { target: { value: 'draft' } });
+    expect(screen.getByText('Pending changes')).toBeVisible();
+    expect(group.queryByText('draft')).toBeNull();
+    await user.click(group.getByRole('button', { name: 'Remove team=ops' }));
+    expect(lastRunQuery()).toMatchObject({
+      labels: 'env=test',
+      name: 'deploy',
+      dagRunId: 'task-77',
+      status: [Status.Failed],
+    });
+    expect(name).toHaveValue('draft');
+    await user.click(
+      group.getByRole('button', { name: 'Remove Status Failed' })
+    );
+    await user.click(
+      group.getByRole('button', { name: 'Remove Backfill runs only' })
+    );
+    await user.click(
+      group.getByRole('button', { name: 'Remove Run ID task-77' })
+    );
+    await user.click(
+      group.getByRole('button', { name: 'Remove Workflow deploy' })
+    );
+    expect(lastRunQuery()).toMatchObject({
+      name: undefined,
+      dagRunId: undefined,
+      labels: 'env=test',
+      backfill: undefined,
+      status: undefined,
+    });
+    expect(name).toHaveValue('draft');
+    const query = locationSearchParams();
+    expect(query.get('project')).toBe('ops');
+    expect(query.get('view')).toBe('failed-runs');
+    expect(query.get('name')).toBe('');
+    expect(query.get('dagRunId')).toBe('');
+    expect(query.get('backfill')).toBe('all');
+    expect(updateRunViewMock).not.toHaveBeenCalled();
+  });
+
+  it('shows actual bounds with timezone and keeps a reversed draft range out of the query', async () => {
+    const user = userEvent.setup();
+    renderPage(
+      vi.fn(),
+      '/dag-runs?name=demo&dateMode=custom&fromDate=2026-09-15T00:00&toDate=2026-09-16T00:00',
+      { tzOffsetInSec: 19800 }
+    );
+    const filters = screen.getByTestId('applied-run-filters');
+    expect(filters).toHaveTextContent(
+      '2026-09-15 00:00 → 2026-09-16 00:00 (+05:30)'
+    );
+    const previous = lastRunQuery();
+    const [from] = screen.getAllByPlaceholderText('YYYY-MM-DD HH:mm:ss');
+    fireEvent.change(from!, { target: { value: '2026-09-17 00:00:00' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'End time must be later'
+    );
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    fireEvent.keyDown(from!, { key: 'Enter' });
+    expect(lastRunQuery()).toEqual(previous);
+    await user.click(
+      within(filters).getByRole('button', { name: 'Reset range to today' })
+    );
+    expect(locationSearchParams().get('preset')).toBe('today');
+    expect(lastRunQuery()['name']).toBe('demo');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('extends an empty result range without dropping the applied status', async () => {
+    const user = userEvent.setup();
+    renderPage(vi.fn(), '/dag-runs?status=2');
+    await user.click(
+      screen.getByRole('button', { name: 'Search the last 7 days' })
+    );
+    expect(locationSearchParams().get('preset')).toBe('last7days');
+    await user.click(
+      screen.getByRole('button', { name: 'Search the last 30 days' })
+    );
+    expect(locationSearchParams().get('preset')).toBe('last30days');
+    expect(lastRunQuery()['status']).toEqual([Status.Failed]);
+    expect(
+      screen.queryByRole('button', { name: 'Search the last 7 days' })
+    ).toBeNull();
+  });
+
+  it('shows the loaded page count and refreshes without discarding filters', async () => {
+    const refresh = vi.fn();
+    usePaginatedDAGRunsMock.mockReturnValue({
+      dagRuns: [{ name: 'demo', dagRunId: 'run-1' }],
+      isInitialLoading: false,
+      isLoadingMore: false,
+      hasMore: true,
+      refresh,
+      loadMore: vi.fn(),
+    });
+    renderPage(vi.fn(), '/dag-runs?name=demo');
+    expect(screen.getByText('Loaded 1')).toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(lastRunQuery()['name']).toBe('demo');
   });
 
   // Without the overlay of the app around it, a run opens on its page.

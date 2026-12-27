@@ -141,6 +141,7 @@ vi.mock('../../dock/DockContext', async () => {
     return () => host.dockListeners.delete(listener);
   };
   return {
+    dockPinnedOpen: () => false,
     useDock: () => useSyncExternalStore(subscribe, () => ws.dock),
     useDockCommands: () => ws.dock,
   };

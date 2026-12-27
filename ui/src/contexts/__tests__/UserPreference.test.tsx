@@ -23,6 +23,42 @@ describe('UserPreferencesProvider', () => {
     vi.restoreAllMocks();
   });
 
+  it('safely restores desktop density and only optional workflow columns', () => {
+    localStorage.setItem(
+      'user_preferences',
+      JSON.stringify({
+        density: 'compact',
+        hiddenWorkflowColumns: [
+          'Select',
+          'Schedule',
+          'Name',
+          'Schedule',
+          'Actions',
+        ],
+      })
+    );
+    const { result, unmount } = renderHook(() => useUserPreferences(), {
+      wrapper,
+    });
+    expect(result.current.preferences.hiddenWorkflowColumns).toEqual([
+      'Schedule',
+    ]);
+    expect(document.documentElement.dataset.density).toBe('compact');
+    act(() => result.current.updatePreference('density', 'standard'));
+    expect(document.documentElement.dataset.density).toBe('standard');
+    unmount();
+    expect(document.documentElement.dataset.density).toBeUndefined();
+    localStorage.setItem(
+      'user_preferences',
+      '{"density":true,"hiddenWorkflowColumns":"bad"}'
+    );
+    const restored = renderHook(() => useUserPreferences(), { wrapper });
+    expect(restored.result.current.preferences.density).toBe('standard');
+    expect(restored.result.current.preferences.hiddenWorkflowColumns).toEqual(
+      []
+    );
+  });
+
   it('copies legacy Wiki sorting preferences without deleting them', () => {
     localStorage.setItem(
       'user_preferences',

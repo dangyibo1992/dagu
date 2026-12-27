@@ -61,12 +61,16 @@ func TestStepPhaseHistory(t *testing.T) {
 		}
 		require.Nil(t, get("main/log?progress=true").Progress)
 		first := stepprogress.NewRecorder(log, 1, nil, nil, nil)
-		_, err = io.WriteString(first.Stdout, `::dagu::{"event":"phase_start","name":"prepare"}`)
+		_, err = io.WriteString(first.Stdout, `::dagu::{"event":"phase_start","name":"prepare"}
+::dagu::{"version":2,"event":"phase_start","id":"a","name":"parallel"}`)
 		first.Finish(false)
 		require.NoError(t, err)
 		second := stepprogress.NewRecorder(log, 2, nil, nil, nil)
 		_, err = io.WriteString(second.Stdout, `::dagu::{"event":"phase_start","name":"install"}
+::dagu::{"version":2,"event":"phase_start","id":"a","name":"parallel"}
 ::dagu::{"event":"progress","current":26,"total":40,"message":"private detail"}
+::dagu::{"version":2,"event":"progress","id":"a","current":2,"total":3}
+::dagu::{"version":2,"event":"phase_end","id":"a","status":"failed"}
 ::dagu::{"event":"phase_end","name":"install","status":"success"}`)
 		second.Finish(false)
 		require.NoError(t, err)
@@ -82,8 +86,13 @@ func TestStepPhaseHistory(t *testing.T) {
 		require.Empty(t, latest.Content)
 		require.NotNil(t, latest.Progress)
 		require.Equal(t, 2, latest.Progress.Attempt)
-		require.Len(t, latest.Progress.Phases, 1)
+		require.Len(t, latest.Progress.Phases, 2)
 		phase := latest.Progress.Phases[0]
+		require.Nil(t, phase.Id)
+		parallel := latest.Progress.Phases[1]
+		require.Equal(t, "a", *parallel.Id)
+		require.Equal(t, int64(2), *parallel.Current)
+		require.Equal(t, api.StepPhaseStatusFailed, parallel.Status)
 		require.Equal(t, "install", phase.Name)
 		require.Equal(t, api.StepPhaseStatusSuccess, phase.Status)
 		require.Equal(t, int64(26), *phase.Current)
@@ -95,7 +104,10 @@ func TestStepPhaseHistory(t *testing.T) {
 		require.NotNil(t, prior)
 		require.Equal(t, 1, prior.Attempt)
 		require.Equal(t, 2, prior.LatestAttempt)
-		require.Len(t, prior.Phases, 1)
+		require.Len(t, prior.Phases, 2)
+		require.Equal(t, "a", *prior.Phases[1].Id)
+		require.Nil(t, prior.Phases[1].Current)
+		require.Equal(t, api.StepPhaseStatusInterrupted, prior.Phases[1].Status)
 		require.Equal(t, "prepare", prior.Phases[0].Name)
 		require.Equal(t, api.StepPhaseStatusInterrupted, prior.Phases[0].Status)
 		require.Nil(t, get("main/log?progress=true&progressAttempt=3").Progress)

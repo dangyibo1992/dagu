@@ -70,7 +70,8 @@ function renderSelector(
   path: string,
   overrides: Partial<ProjectContextValue> = {},
   guard?: LeaveGuard,
-  collapsed = false
+  collapsed = false,
+  variant: 'header' | 'sidebar' = 'sidebar'
 ) {
   const selectProject = vi.fn();
   const value: ProjectContextValue = {
@@ -86,7 +87,7 @@ function renderSelector(
   render(
     <MemoryRouter initialEntries={[path]}>
       <ProjectProvider value={value}>
-        <ProjectSelector collapsed={collapsed} />
+        <ProjectSelector collapsed={collapsed} variant={variant} />
         <Location />
         {guard && <DraftPage guard={guard} />}
       </ProjectProvider>
@@ -147,9 +148,11 @@ describe('ProjectSelector', () => {
     renderSelector('/dags', { projects: [OPS] });
     const user = userEvent.setup();
     await user.click(screen.getByRole('combobox', { name: 'Project' }));
-    expect(
-      screen.getAllByRole('option').map((option) => option.textContent)
-    ).toEqual(['Operations', 'New project…', 'Manage projects']);
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(3);
+    expect(options[0]).toHaveAccessibleName('Operations');
+    expect(options[1]).toHaveAccessibleName('New project…');
+    expect(options[2]).toHaveAccessibleName('Manage projects');
 
     await user.click(screen.getByRole('option', { name: 'Manage projects' }));
     await waitFor(() => expect(location()).toBe('/projects'));
@@ -226,10 +229,45 @@ describe('ProjectSelector', () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole('combobox', { name: 'Project' }));
-    expect(
-      screen.getAllByRole('option').map((option) => option.textContent)
-    ).toEqual(['Operations', 'Infrastructure Team']);
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(2);
+    expect(options[0]).toHaveAccessibleName('Operations');
+    expect(options[0]).toHaveAccessibleDescription('ops Developer');
+    expect(options[1]).toHaveAccessibleName('Infrastructure Team');
+    expect(options[1]).toHaveAccessibleDescription('infra Developer');
   });
+
+  it.each(['header', 'sidebar'] as const)(
+    'distinguishes equal display names and switches by keyboard in the %s',
+    async (variant) => {
+      const { selectProject } = renderSelector(
+        '/dags',
+        {
+          projects: [
+            OPS,
+            { ...project('stage', 'Operations'), role: UserRole.viewer },
+          ],
+        },
+        undefined,
+        false,
+        variant
+      );
+      const selector = screen.getByRole('combobox', { name: 'Project' });
+      expect(selector).toHaveTextContent('ops');
+      expect(selector).toHaveAttribute('title', 'Operations (ops)');
+      const user = userEvent.setup();
+      selector.focus();
+      await user.keyboard('{Enter}');
+      const stage = screen.getByRole('option', { name: 'Operations stage' });
+      expect(stage).toHaveAccessibleDescription('Viewer');
+      await user.keyboard('s');
+      await waitFor(() => expect(stage).toHaveFocus());
+      expect(selectProject).not.toHaveBeenCalled();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(selectProject).toHaveBeenCalledWith('stage'));
+      expect(clientGET).not.toHaveBeenCalled();
+    }
+  );
 
   // The icon rail has no room for the name: it shows the initials of the
   // project, names it in the tooltip, and opens the list.
@@ -387,7 +425,9 @@ describe('ProjectSelector', () => {
     await choose('Infrastructure Team');
 
     await waitFor(() => expect(selectProject).toHaveBeenCalledWith('infra'));
-    await waitFor(() => expect(location()).toBe('/queues/shared?project=infra'));
+    await waitFor(() =>
+      expect(location()).toBe('/queues/shared?project=infra')
+    );
   });
 
   it('shows the connection list when the other project lacks the connection', async () => {

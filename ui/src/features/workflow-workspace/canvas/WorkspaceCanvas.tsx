@@ -9,7 +9,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { AUTO_FIT_DELAY_MS } from '@/features/visual-editor/canvas/useAutoFit';
 import { subscribeClock } from '@/hooks/useClock';
+import { createPortal } from 'react-dom';
+import { WorkspacePresetMenu } from '../layout/WorkspacePresetMenu';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useActiveRightPanel } from '@/contexts/RightPanelContext';
 import DAGSpec from '@/features/dags/components/dag-editor/DAGSpec';
@@ -352,10 +355,12 @@ function MountAfterDockYield({
  * undo history and the panels are kept. It takes no key while hidden.
  */
 export function WorkspaceCanvas({
+  layoutSlot,
   fileName,
   dagData,
   workspaceName = null,
 }: {
+  layoutSlot?: HTMLDivElement | null;
   fileName: string;
   dagData: DAGPageData;
   workspaceName?: string | null;
@@ -393,12 +398,23 @@ export function WorkspaceCanvas({
   // of a right column beside the graph zone, which only the user opens,
   // switches and collapses. A phone keeps them as panels over the zone.
   const columnMode = useMediaQuery(WIDE_QUERY, true);
-  const [columnTab, setColumnTab] = useRightColumn();
+  const [columnTab, setColumnTab] = useRightColumn(!!(url.run || url.dock));
   const columnTabRef = useRef(columnTab);
   columnTabRef.current = columnTab;
   // A maximized column covers the graph zone and takes the room of
   // Activity. A collapse ends it: the column opens beside the graph again.
   const [columnMaximized, setColumnMaximized] = useState(false);
+  const [fitLayout, setFitLayout] = useState(false);
+  // Fit once after the layout has committed and ResizeObserver has
+  // published the new canvas bounds. Manual resizing preserves the zoom.
+  useEffect(() => {
+    if (!fitLayout || !handle) return;
+    const timer = window.setTimeout(() => {
+      handle.fitView();
+      setFitLayout(false);
+    }, AUTO_FIT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [fitLayout, handle]);
   const [workflowRoot, setWorkflowRoot] = useState<HTMLDivElement | null>(null);
   const [yamlRoot, setYamlRoot] = useState<HTMLDivElement | null>(null);
   const [launcherRoot, setLauncherRoot] = useState<HTMLDivElement | null>(null);
@@ -673,7 +689,13 @@ export function WorkspaceCanvas({
   // The expanded step view and a maximized column hold the room of the Run
   // panel; Activity comes back when they close. A right panel (a launcher,
   // the Workflow, the YAML) sits in the zone above Activity: both stay open.
-  useDockYield(paneActive && (shownNdv === 'expanded' || columnFills));
+  // A step's side panel duplicates the activity tabs. Keep both only for
+  // an explicit dock link or when the user pinned Activity open.
+  const fullView = shownNdv === 'expanded' || columnFills;
+  useDockYield(
+    paneActive && (fullView || (columnMode && panelStep !== null && !url.dock)),
+    !fullView
+  );
   // Esc in the YAML of the step view closes the view too.
   useEscInStepYaml({
     active: paneActive,
@@ -736,6 +758,27 @@ export function WorkspaceCanvas({
     // The graph zone and, on a wide window, the right column beside it. The
     // row is the box that the column takes its width from.
     <div className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-row">
+      {layoutSlot &&
+        columnMode &&
+        paneActive &&
+        !stepViewOpen &&
+        createPortal(
+          <WorkspacePresetMenu
+            hasRun={run.hasRun}
+            onApply={(preset, arrange) =>
+              guard(() => {
+                stepPanel.close();
+                handle?.closeLauncher?.();
+                setColumnMaximized(false);
+                setColumnTab(preset === 'edit' ? 'yaml' : null);
+                arrange(preset);
+                // Debugging follows the failed step instead of fitting the graph.
+                setFitLayout(preset !== 'debug');
+              })
+            }
+          />,
+          layoutSlot
+        )}
       {/* The graph zone: every right panel and the expanded node view sit
         inside this box (absolute) and never beyond it, under the row of the
         canvas toolbars, which a panel never moves or covers. */}

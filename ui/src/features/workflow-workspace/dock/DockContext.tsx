@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Status } from '@/api/v1/schema';
+import { hasStepProgress } from '@/features/dags/lib/hasStepProgress';
 import type { RunViewFacts } from '@/features/dags/lib/runViewTabs';
 import { writeLocalStorage } from '@/lib/local-storage-migration';
 import { useWorkspaceData } from '../data/context';
@@ -33,7 +34,12 @@ import {
 import { stepDockTabs } from './tabs/stepScope';
 import { LAPTOP_QUERY, matchesQuery, WIDE_QUERY } from '@/lib/breakpoints';
 
+export type WorkspacePreset = 'edit' | 'monitor' | 'debug';
+
 export interface DockController {
+  arrange?(preset: WorkspacePreset): void;
+  chartVisible?: boolean;
+  toggleChart?(): void;
   open: boolean;
   tab: DockTab;
   height: number;
@@ -106,6 +112,7 @@ export const DOCK_HEIGHT_KEY = 'dagu.workspace.dockHeight';
 // that version does not apply to a panel that starts collapsed.
 export const DOCK_OPEN_KEY = 'dagu.workspace.dockOpen.v2';
 const DOCK_TAB_KEY = 'dagu.workspace.dockTab';
+const CHART_VISIBLE_KEY = 'dagu.workspace.historyChart';
 
 // The window keeps this much above an open dock: the bar and the floor of
 // the main zone (MAIN_ZONE_FLOOR_CLASS).
@@ -143,6 +150,10 @@ export function storedDockOpen(): boolean {
   const stored = readStored(DOCK_OPEN_KEY);
   if (stored !== null) return stored === 'true';
   return matchesQuery(LAPTOP_QUERY, false);
+}
+
+export function dockPinnedOpen(): boolean {
+  return readStored(DOCK_OPEN_KEY) === 'true';
 }
 
 function readStored(key: string): string | null {
@@ -257,9 +268,22 @@ export function DockProvider({ children }: { children: ReactNode }) {
   const runLinked = url.run !== null && !isRunRedirect(location.state);
   // A phone shows one view: a link to the YAML or a step view shows that.
   const phoneView = url.ndv !== null && !matchesQuery(WIDE_QUERY, true);
-  const [openState, setOpenState] = useState(
-    () => !phoneView && (url.dock !== null || runLinked || storedDockOpen())
-  );
+  const [openState, setOpenState] = useState(() => {
+    if (phoneView) return false;
+    if (url.dock !== null || runLinked) return true;
+    // A new definition has no activity yet. Respect an explicit choice.
+    return (
+      (run.hasRun || readStored(DOCK_OPEN_KEY) !== null) && storedDockOpen()
+    );
+  });
+  const [chartVisible, setChartVisible] = useState(() => {
+    const saved = readStored(CHART_VISIBLE_KEY);
+    return saved === null ? !runLinked && !url.dock : saved === 'true';
+  });
+  const toggleChart = useCallback(() => {
+    setChartVisible(!chartVisible);
+    writeLocalStorage(CHART_VISIBLE_KEY, String(!chartVisible));
+  }, [chartVisible]);
   const [startedRuns, setStartedRuns] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -326,7 +350,7 @@ export function DockProvider({ children }: { children: ReactNode }) {
     step &&
     !url.sub &&
     !url.item &&
-    run.nodeByStep.get(step)?.progressRevision
+    hasStepProgress(run.nodeByStep.get(step))
   );
   const tabs = useMemo(
     () => dockTabsFor(facts, { loading, stepProgress }),
@@ -409,6 +433,36 @@ export function DockProvider({ children }: { children: ReactNode }) {
     [show]
   );
   const openRunLog = useCallback(() => show('log', NO_STEP), [show]);
+  // Apply the preset only on request. Later run events must never move the
+  // user's panels. Preset heights leave the manually dragged height intact.
+  const arrange = useCallback(
+    (preset: WorkspacePreset) => {
+      setMaximized(false);
+      setAuto(null);
+      setOpen(preset !== 'edit');
+      if (preset === 'edit') {
+        setUrl({ dock: null, ndv: null, ...NO_STEP }, { replace: true });
+        return;
+      }
+      setChartVisible(false);
+      const debug = preset === 'debug';
+      const step = debug ? (run.failedStep ?? url.step) : null;
+      const tab = debug ? 'log' : 'timeline';
+      setChosenTab(tab);
+      setHeight(clampDockHeight(window.innerHeight * (debug ? 0.44 : 0.31)));
+      setUrl(
+        {
+          ...NO_STEP,
+          dock: tab,
+          ndv: null,
+          step,
+          stream: step && step === run.failedStep ? 'stderr' : null,
+        },
+        { replace: true }
+      );
+    },
+    [run.failedStep, url.step, setOpen, setUrl]
+  );
   const dropAutoStep = useCallback(() => setAuto(null), []);
 
   const yieldToView = useCallback(
@@ -471,8 +525,28 @@ export function DockProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<DockController>(
-    () => ({ open, tab, height, maximized, autoStep, ...commands }),
-    [open, tab, height, maximized, autoStep, commands]
+    () => ({
+      open,
+      tab,
+      height,
+      maximized,
+      autoStep,
+      arrange,
+      chartVisible,
+      toggleChart,
+      ...commands,
+    }),
+    [
+      open,
+      tab,
+      height,
+      maximized,
+      autoStep,
+      arrange,
+      chartVisible,
+      toggleChart,
+      commands,
+    ]
   );
 
   const frame = useMemo<DockFrame>(

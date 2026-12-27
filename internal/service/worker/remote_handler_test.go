@@ -2071,6 +2071,7 @@ steps:
 	loaded, err := handler.loadDAG(context.Background(), &coordinatorv1.Task{
 		Target:                     "rollout",
 		ParentDagRunName:           "rollout",
+		Definition:                 string(definition),
 		DagRunId:                   "run-1",
 		TargetWorkerId:             "tokyo-gw",
 		BoundNode:                  "tokyo-gw",
@@ -2122,18 +2123,25 @@ func TestLoadDAGSelectsInlineTargetFromWorkspace(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "input.txt"), []byte("input"), 0o600))
+	const selected = `name: child
+params:
+  - name: FILE
+    required: true
+steps:
+  - name: child-step
+    run: cat ${params.FILE}
+    dependencies: input.txt
+`
 	definition := []byte(`name: root
 labels: [workspace=ops]
+params:
+  - name: PARENT
+    required: true
 steps:
   - name: root-step
     run: echo root
 ---
-name: child
-steps:
-  - name: child-step
-    run: cat input.txt
-    dependencies: input.txt
-`)
+` + selected)
 	desc, archive, err := workspacebundle.PackDirectory(root, workspacebundle.PackOptions{
 		DAGPath:  "dag.yaml",
 		DAGData:  definition,
@@ -2145,8 +2153,12 @@ steps:
 		data:                        archive,
 	}
 	handler := &remoteTaskHandler{coordinatorClient: client, config: &config.Config{}}
+	workspace := "ops"
 	task := &coordinatorv1.Task{
 		Target:                     "child",
+		Definition:                 selected,
+		Params:                     "FILE=input.txt",
+		BaseConfigWorkspace:        &workspace,
 		DagRunId:                   "run-1",
 		WorkspaceBundleDigest:      desc.Digest,
 		WorkspaceBundleSize:        desc.Size,
@@ -2161,6 +2173,11 @@ steps:
 	require.NotNil(t, loaded.workspaceSeed)
 	require.Len(t, loaded.dag.Steps, 1)
 	assert.Equal(t, "child-step", loaded.dag.Steps[0].Name)
+	assert.Equal(t, []string{"FILE=input.txt"}, loaded.dag.Params)
+	assert.Equal(t, []byte(selected), loaded.dag.YamlData)
+	content, err := os.ReadFile(filepath.Join(loaded.dag.WorkingDir, "input.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "input", string(content))
 	baseDir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(baseDir, "ops"), 0750))
 	require.NoError(t, os.WriteFile(filepath.Join(baseDir, "ops", "base.yaml"), []byte("smtp:\n  host: ops.example\n"), 0600))

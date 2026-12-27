@@ -792,7 +792,11 @@ describe('RunSplitButton', () => {
     expect(
       within(dialog).getByRole('heading', { name: 'Reschedule as a new run?' })
     ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
+    const reschedule = within(dialog).getByRole('button', {
+      name: 'Reschedule',
+    });
+    await waitFor(() => expect(reschedule).toBeEnabled());
+    fireEvent.click(reschedule);
 
     await waitFor(() =>
       expect(h.client.POST).toHaveBeenCalledWith(

@@ -5,7 +5,7 @@ import type { FieldTemplateProps, TemplatesType } from '@rjsf/utils';
 import { getTemplate, getUiOptions, titleId } from '@rjsf/utils';
 
 import { cn } from '@/lib/utils';
-import { ParamLabel } from './ParamLabel';
+import { ParamHint, ParamLabel } from './ParamLabel';
 import { schemaFormTemplates } from './schemaFormTemplates';
 
 /**
@@ -16,6 +16,8 @@ import { schemaFormTemplates } from './schemaFormTemplates';
 function ParamFieldTemplate({
   id,
   fieldPathId,
+  formData,
+  onChange,
   children,
   displayLabel,
   rawErrors = [],
@@ -52,6 +54,28 @@ function ParamFieldTemplate({
   const showLabel = displayLabel && uiOptions.widget !== 'checkbox';
   const hasErrors = rawErrors.length > 0;
   const name = fieldPathId.path[fieldPathId.path.length - 1];
+  const scalarDefault = ['boolean', 'string', 'number'].includes(
+    typeof schema.default
+  );
+  const atDefault = scalarDefault && formData === schema.default;
+  const canReset = scalarDefault && !atDefault && !readonly && !disabled;
+  const hint =
+    fieldPathId.path.length === 1 &&
+    typeof name === 'string' &&
+    !uiOptions.placeholder &&
+    !schema.readOnly &&
+    !(hasErrors && !canReset) ? (
+      <ParamHint
+        name={name}
+        required={required}
+        atDefault={atDefault}
+        onReset={
+          canReset
+            ? () => onChange(schema.default, fieldPathId.path, undefined, id)
+            : undefined
+        }
+      />
+    ) : null;
 
   return (
     <WrapIfAdditionalTemplate
@@ -71,18 +95,21 @@ function ParamFieldTemplate({
       uiSchema={uiSchema}
       registry={registry}
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-1.5">
         {showLabel && (
-          <ParamLabel
-            id={titleId(id)}
-            htmlFor={id}
-            name={typeof name === 'string' ? name : undefined}
-            label={label}
-            className={cn('leading-none', hasErrors && 'text-destructive')}
-          >
-            {label}
-            {required ? '*' : null}
-          </ParamLabel>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <ParamLabel
+              id={titleId(id)}
+              htmlFor={id}
+              name={typeof name === 'string' ? name : undefined}
+              label={label}
+              className={cn(hasErrors && 'text-destructive')}
+            >
+              {label}
+              {required ? '*' : null}
+            </ParamLabel>
+            {hint}
+          </div>
         )}
         {showLabel && rawDescription && (
           <div
@@ -94,7 +121,14 @@ function ParamFieldTemplate({
             {description}
           </div>
         )}
-        {children}
+        {!showLabel && schema.type === 'boolean' ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
+            {children}
+            {hint}
+          </div>
+        ) : (
+          children
+        )}
         {errors}
         {help}
       </div>

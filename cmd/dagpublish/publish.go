@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -325,7 +326,7 @@ func stageRelease(out, sha string, tree *object.Tree, files []stagedFile) (bool,
 		_ = os.RemoveAll(stagingDir)
 		return false, err
 	}
-	if err := writeReleaseFiles(stagingDir, tree, files); err != nil {
+	if err := writeReleaseFiles(stagingDir, sha, tree, files); err != nil {
 		_ = os.RemoveAll(stagingDir)
 		return false, err
 	}
@@ -336,7 +337,7 @@ func stageRelease(out, sha string, tree *object.Tree, files []stagedFile) (bool,
 	return true, nil
 }
 
-func writeReleaseFiles(stagingDir string, tree *object.Tree, files []stagedFile) error {
+func writeReleaseFiles(stagingDir, sha string, tree *object.Tree, files []stagedFile) error {
 	for _, f := range files {
 		data, err := readBlob(tree, f)
 		if err != nil {
@@ -348,6 +349,15 @@ func writeReleaseFiles(stagingDir string, tree *object.Tree, files []stagedFile)
 		}
 		if err := os.WriteFile(dst, data, filePerm); err != nil {
 			return fmt.Errorf("write %s: %w", f.relPath, err)
+		}
+		// Use the pinned blob, never a mutable checkout or active release.
+		name, record := gitsync.PublishedDefinitionRecord(sha, f.relPath, gitsync.ComputeContentHash(data))
+		path := filepath.Join(stagingDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), dirPerm); err != nil {
+			return fmt.Errorf("create definition manifest: %w", err)
+		}
+		if err := os.WriteFile(path, record, filePerm); err != nil {
+			return fmt.Errorf("record definition %s: %w", f.relPath, err)
 		}
 	}
 	return nil

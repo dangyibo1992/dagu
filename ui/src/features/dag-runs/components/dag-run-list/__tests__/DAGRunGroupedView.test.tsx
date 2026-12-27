@@ -36,6 +36,41 @@ function renderView(view: React.ReactElement) {
 }
 
 describe('DAGRunGroupedView', () => {
+  it('shows the latest outcome and duration alongside the status counts before expanding', () => {
+    const first = {
+      name: 'batch',
+      dagRunId: 'one',
+      status: Status.Failed,
+      statusLabel: StatusLabel.failed,
+      artifactsAvailable: false,
+      autoRetryCount: 0,
+      triggerType: TriggerType.manual,
+      queuedAt: '2026-03-13T09:00:00Z',
+      startedAt: '2026-03-13T09:01:00Z',
+      finishedAt: '2026-03-13T09:01:30Z',
+    };
+    renderView(
+      <DAGRunGroupedView
+        dagRuns={[
+          first,
+          {
+            ...first,
+            dagRunId: 'two',
+            status: Status.Success,
+            statusLabel: StatusLabel.succeeded,
+            queuedAt: '-',
+            startedAt: '2026-03-13T10:01:00Z',
+            finishedAt: '2026-03-13T10:01:12Z',
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText('12s')).toBeVisible();
+    expect(screen.getByText('1 Failed')).toBeVisible();
+    expect(screen.queryByText('one')).toBeNull();
+    expect(screen.queryByText('two')).toBeNull();
+  });
+
   it('shows a loading row instead of the empty state while the first page loads', () => {
     renderView(<DAGRunGroupedView dagRuns={[]} isLoading />);
 

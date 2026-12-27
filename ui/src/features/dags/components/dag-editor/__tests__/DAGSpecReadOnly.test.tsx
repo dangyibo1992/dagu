@@ -287,21 +287,21 @@ describe('DAGSpecReadOnly with the canvas preview', () => {
     const ring = (step: string) =>
       screen.getByTestId(`ve-canvas-node-${step}`).classList;
     expect(reviewCard('extract')).toHaveClass('border-primary');
-    expect(ring('extract')).toContain('ring-primary');
+    expect(ring('extract')).toContain('ring-foreground');
 
     fireEvent.click(screen.getByTestId('ve-canvas-node-load'));
     expect(reviewCard('load')).toHaveClass('border-primary');
     expect(reviewCard('extract')).not.toHaveClass('border-primary');
-    expect(ring('load')).toContain('ring-primary');
-    expect(ring('extract')).not.toContain('ring-primary');
+    expect(ring('load')).toContain('ring-foreground');
+    expect(ring('extract')).not.toContain('ring-foreground');
 
     // A click on the empty canvas keeps the reviewed step.
     fireEvent.click(screen.getByTestId('flow'));
     expect(reviewCard('load')).toHaveClass('border-primary');
 
     fireEvent.click(reviewCard('extract')!);
-    expect(ring('extract')).toContain('ring-primary');
-    expect(ring('load')).not.toContain('ring-primary');
+    expect(ring('extract')).toContain('ring-foreground');
+    expect(ring('load')).not.toContain('ring-foreground');
   });
 
   it('creates the new run from the canvas preview', async () => {

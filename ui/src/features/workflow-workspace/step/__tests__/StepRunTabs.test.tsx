@@ -264,6 +264,12 @@ describe('StepRunTabs with a run', () => {
 });
 
 describe('StepRunTabs with the selected run', () => {
+  it('offers progress for an enabled step with no reports', () => {
+    const merge = node('merge', NodeStatus.Running, { progressEnabled: true });
+    setup('r2', selected(run('r2', [merge])));
+    expect(screen.getByRole('tab', { name: 'Progress' })).toBeVisible();
+  });
+
   it('offers progress for the selected step via keyboard and can return to its log', () => {
     const merge = node('merge', NodeStatus.Running, { progressRevision: 'v1' });
     setup('r2', selected(run('r2', [merge])));

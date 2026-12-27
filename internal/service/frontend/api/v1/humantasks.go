@@ -110,7 +110,7 @@ func (a *API) CompleteHumanTask(
 		return nil, errors.New("validated human-task input is missing from the request context")
 	}
 
-	service := a.humanTaskService()
+	service := a.humanTaskService(ctx, status, reviewParams(request.Params))
 	completedBy, completedByID := manualActionSubject(ctx)
 	result, err := service.Complete(a.withEventContext(ctx), humantask.CompleteRequest{
 		ExpectedIteration: request.Params.ExpectedIteration,
@@ -165,7 +165,7 @@ func (a *API) PushBackHumanTask(
 	}
 
 	by, byID := manualActionSubject(ctx)
-	result, err := a.humanTaskService().PushBack(a.withEventContext(ctx), humantask.PushBackRequest{
+	result, err := a.humanTaskService(ctx, status, reviewParams(request.Params)).PushBack(a.withEventContext(ctx), humantask.PushBackRequest{
 		DAGName:           request.Name,
 		DAGRunID:          request.DagRunId,
 		StepID:            request.StepId,
@@ -206,7 +206,7 @@ func (a *API) ResumeHumanTaskDAGRun(
 		return nil, err
 	}
 
-	result, err := a.humanTaskService().Resume(a.withEventContext(ctx), request.Name, request.DagRunId)
+	result, err := a.humanTaskService(ctx, status, reviewParams{}).Resume(a.withEventContext(ctx), request.Name, request.DagRunId)
 	if err != nil {
 		a.logHumanTaskResume(ctx, request.Name, request.DagRunId, result, err)
 		return resumeHumanTaskErrorResponse(ctx, err)
@@ -248,8 +248,9 @@ func (a *API) authorizeHumanTaskMutation(
 	return status, nil
 }
 
-func (a *API) humanTaskService() *humantask.Service {
+func (a *API) humanTaskService(ctx context.Context, status *ir.DAGRunStatus, params reviewParams) *humantask.Service {
 	return &humantask.Service{
+		ReviewGuard:      a.humanReviewGuard(ctx, status, params),
 		DAGRunRepository: a.dagRunRepository,
 		QueueStore:       a.queueStore,
 		ProcRepository:   a.procRepository,

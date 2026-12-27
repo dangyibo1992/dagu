@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   components,
+  DAGRunDetailsWaitingBundleState as Bundle,
   NodeStatus,
   NodeStatusLabel,
   Status,
@@ -25,6 +26,15 @@ type Details = components['schemas']['DAGRunDetails'];
 type Node = components['schemas']['Node'];
 
 const postMock = vi.hoisted(() => vi.fn());
+const permissions = vi.hoisted(() => vi.fn<() => string[] | undefined>());
+vi.mock('@/lib/authSession', async (original) => ({
+  ...(await original<object>()),
+  opsPermissions: permissions,
+}));
+const canExecute = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/contexts/AuthContext', () => ({
+  useCanExecuteForWorkspace: canExecute,
+}));
 const requestProject = vi.hoisted(() => vi.fn(() => 'alpha'));
 
 vi.mock('@/contexts/ProjectContext', () => ({
@@ -115,11 +125,217 @@ afterEach(() => {
 });
 
 describe('ApprovalTab', () => {
-  it('renders every waiting approval as before without a step filter', () => {
-    const { container } = render(
-      <ApprovalTab dagRun={approvalRun()} dagName="release" />
+  it('respects the restricted operation list when it only grants execution', () => {
+    permissions.mockReturnValueOnce(['view', 'execute']);
+    render(
+      <ApprovalTab dagRun={approvalRun()} dagName="release" stepName="gate-a" />
     );
-    expect(container.innerHTML).toBe(BASE_ALL);
+    for (const name of ['Approve', 'Retry', 'Reject'])
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('revokes the open review and disables every decision when run permission is lost', () => {
+    const run = approvalRun({ workspace: 'prod' });
+    const page = () => (
+      <ApprovalTab dagRun={run} dagName="release" stepName="gate-a" />
+    );
+    const { rerender } = render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    canExecute.mockReturnValueOnce(false);
+    rerender(page());
+    expect(canExecute).toHaveBeenCalledWith('prod');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    for (const name of ['Approve', 'Retry', 'Reject'])
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('does not expose a card or a log from a different project', () => {
+    render(
+      <ApprovalTab
+        dagRun={approvalRun({ project: 'other' })}
+        dagName="release"
+      />
+    );
+    expect(screen.queryByTestId('approval-review-card')).toBeNull();
+    expect(screen.queryByText('ready for review')).toBeNull();
+  });
+
+  it.each([
+    { attemptId: 'attempt-2' },
+    { approvalProjectId: 'recreated' },
+    { waitingBundleDigest: 'f'.repeat(64) },
+  ])('drops the dialog when its scope changes %j', (change) => {
+    const page = (extra: Partial<Details>) => (
+      <ApprovalTab
+        dagRun={approvalRun({
+          approvalProjectId: 'p1',
+          attemptId: 'attempt-1',
+          waitingBundleState: Bundle.verified,
+          waitingBundleDigest: 'a'.repeat(64),
+          ...extra,
+        })}
+        dagName="release"
+        stepName="gate-a"
+      />
+    );
+    const { rerender } = render(page({}));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    rerender(page(change));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['Approve', 'Retry', 'Reject'])(
+    'binds %s to the reviewed attempt, project, digest and iteration',
+    async (name) => {
+      const digest = 'a'.repeat(64);
+      const run = approvalRun({
+        attemptId: 'attempt-1',
+        approvalProjectId: 'p1',
+        waitingBundleState: Bundle.verified,
+        waitingBundleDigest: digest,
+        gitCommit: 'b'.repeat(40),
+        profileName: 'prod',
+      });
+      render(<ApprovalTab dagRun={run} dagName="release" stepName="gate-b" />);
+      fireEvent.click(screen.getByRole('button', { name }));
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByTestId('review-scope')).toHaveTextContent('alpha');
+      expect(dialog.getByTestId('review-scope')).toHaveTextContent('prod');
+      expect(dialog.getByTestId('review-scope')).toHaveTextContent(
+        'b'.repeat(40)
+      );
+      if (name !== 'Reject')
+        fireEvent.change(dialog.getByLabelText(/reason/), {
+          target: { value: 'reviewed' },
+        });
+      fireEvent.click(dialog.getByRole('button', { name }));
+      await waitFor(() => expect(postMock).toHaveBeenCalledOnce());
+      expect(postMock.mock.calls[0]?.[1].params.query).toMatchObject({
+        expectedAttemptId: 'attempt-1',
+        expectedProjectId: 'p1',
+        expectedBundleDigest: digest,
+        expectedIteration: 2,
+      });
+    }
+  );
+
+  it.each([Bundle.missing, Bundle.unavailable])(
+    'leaves rejection available for %s files',
+    (state) => {
+      render(
+        <ApprovalTab
+          dagRun={approvalRun({ waitingBundleState: state })}
+          dagName="release"
+          stepName="gate-a"
+        />
+      );
+      for (const name of ['Approve', 'Retry'])
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Restore the reviewed files'
+      );
+    }
+  );
+
+  it('reads back a timed-out decision and prevents a second submission from that review', async () => {
+    const run = approvalRun({
+      waitingBundleState: Bundle.none,
+      attemptId: 'a',
+    });
+    const GET = vi.fn().mockResolvedValue({ data: { dagRunDetails: run } });
+    vi.mocked(useClient).mockReturnValue({
+      POST: postMock,
+      GET,
+    } as unknown as ReturnType<typeof useClient>);
+    postMock.mockResolvedValueOnce({ response: { status: 504 } });
+    const onChanged = vi.fn();
+    render(
+      <ApprovalTab
+        dagRun={run}
+        dagName="release"
+        stepName="gate-b"
+        onChanged={onChanged}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(/reason/), {
+      target: { value: 'checked' },
+    });
+    const submit = dialog.getByRole('button', { name: 'Approve' });
+    fireEvent.click(submit);
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'still shows this review as pending'
+    );
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(postMock).toHaveBeenCalledOnce();
+    expect(postMock.mock.calls[0]?.[1].params.query.expectedBundleDigest).toBe(
+      'none'
+    );
+    expect(GET).toHaveBeenCalledWith('/dag-runs/{name}/{dagRunId}', {
+      params: {
+        path: { name: 'release', dagRunId: 'run-1' },
+        query: { remoteNode: 'worker-a' },
+      },
+      cache: 'no-store',
+    });
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it('keeps each prompt, output and action scoped to its approval', () => {
+    render(<ApprovalTab dagRun={approvalRun()} dagName="release" />);
+    const cards = screen.getAllByTestId('approval-review-card');
+    expect(cards).toHaveLength(2);
+    cards.forEach((card, i) => {
+      const step = i === 0 ? 'gate-a' : 'gate-b';
+      expect(within(card).getByText('Approve ' + step + '?')).toBeVisible();
+      expect(card).toHaveTextContent('ready for review');
+      for (const name of ['Approve', 'Retry', 'Reject'])
+        expect(within(card).getByRole('button', { name })).toBeEnabled();
+    });
+    expect(cards[1]).toHaveTextContent('tests are red');
+  });
+
+  it('requires an explicit decision after typing, including during IME composition', () => {
+    render(
+      <ApprovalTab dagRun={approvalRun()} dagName="release" stepName="gate-a" />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const input = dialog.getByLabelText(/reason/);
+    const submit = dialog.getByRole('button', { name: 'Approve' });
+    fireEvent.change(input, { target: { value: '  ' } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'checked' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(postMock).not.toHaveBeenCalled();
+    expect(submit).toBeEnabled();
+    expect(dialog.getByText('Required fields 1/1')).toBeVisible();
+    expect(dialog.getByText('run-1')).toBeVisible();
+  });
+
+  it('shows optional inputs once and allows approval without them', async () => {
+    const node = approvalNode('gate-a', {
+      step: { name: 'gate-a', approval: { input: ['note', 'note'] } },
+    });
+    render(
+      <ApprovalTab dagRun={approvalRun({ nodes: [node] })} dagName="release" />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('note')).toHaveValue('');
+    const submit = dialog.getByRole('button', { name: 'Approve' });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(postMock.mock.calls[0]?.[1].body.inputs).toBeUndefined();
   });
 
   it('renders the empty state as before without a step filter', () => {
@@ -379,7 +595,5 @@ describe('ApprovalTab', () => {
   });
 });
 
-const BASE_ALL =
-  '<div class="space-y-4"><div class="bg-surface border border-border rounded-lg p-4 space-y-3"><div class="flex items-start justify-between gap-4"><div class="space-y-1"><div class="flex items-center gap-2"><span class="text-sm font-semibold">gate-a</span></div><div class="text-base whitespace-pre-wrap">Approve gate-a?</div></div><div class="flex shrink-0 gap-2"><button data-slot="button" class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-input bg-card shadow-sm hover:border-border-strong hover:bg-muted h-8 px-3 text-xs text-destructive hover:text-destructive"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ban h-4 w-4" aria-hidden="true"><path d="M4.929 4.929 19.07 19.071"></path><circle cx="12" cy="12" r="10"></circle></svg>Reject</button><button data-slot="button" class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-input bg-card text-foreground shadow-sm hover:border-border-strong hover:bg-muted h-8 px-3 text-xs"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw h-4 w-4" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>Retry</button><button data-slot="button" class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-primary-fill bg-primary-fill text-primary-foreground shadow-sm hover:border-primary-fill-hover hover:bg-primary-fill-hover h-8 px-3 text-xs"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check h-4 w-4" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div></div><div><div class="text-xs font-medium text-muted-foreground mb-1">Step Output</div><div class="max-h-[400px] overflow-y-auto rounded border border-border"><div class="bg-muted rounded overflow-hidden border border-border"><div class="overflow-x-auto max-h-[400px] overflow-y-auto"><pre class="font-mono text-xs text-foreground p-2"><div class="flex px-1 py-0.5"><span class="text-muted-foreground mr-3 select-none w-12 text-right flex-shrink-0">1</span><span class="whitespace-pre-wrap break-all flex-grow"><span>ready for review</span></span></div></pre></div></div></div></div></div><div class="bg-surface border border-border rounded-lg p-4 space-y-3"><div class="flex items-start justify-between gap-4"><div class="space-y-1"><div class="flex items-center gap-2"><span class="text-sm font-semibold">gate-b</span><span class="text-xs font-normal text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Iteration 2</span></div><div class="text-base whitespace-pre-wrap">Approve gate-b?</div></div><div class="flex shrink-0 gap-2"><button data-slot="button" class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-input bg-card shadow-sm hover:border-border-strong hover:bg-muted h-8 px-3 text-xs text-destructive hover:text-destructive"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ban h-4 w-4" aria-hidden="true"><path d="M4.929 4.929 19.07 19.071"></path><circle cx="12" cy="12" r="10"></circle></svg>Reject</button><button data-slot="button" class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-input bg-card text-foreground shadow-sm hover:border-border-strong hover:bg-muted h-8 px-3 text-xs"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw h-4 w-4" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>Retry</button><button data-slot="button" class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-primary-fill bg-primary-fill text-primary-foreground shadow-sm hover:border-primary-fill-hover hover:bg-primary-fill-hover h-8 px-3 text-xs"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check h-4 w-4" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div></div><div><div class="text-xs font-medium text-muted-foreground mb-1.5">Push-back History</div><div class="space-y-2"><div class="rounded-md border border-border bg-muted/30 px-3 py-2"><div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><span class="font-medium text-foreground/90">Iteration 1</span><span class="text-muted-foreground">by <span class="text-foreground/80">alice</span></span></div><div class="mt-1 text-xs text-muted-foreground"><span class="font-medium">Inputs:</span> <span class="font-mono text-foreground/80 break-all">reason="tests are red"</span></div></div></div></div><div><div class="text-xs font-medium text-muted-foreground mb-1">Step Output</div><div class="max-h-[400px] overflow-y-auto rounded border border-border"><div class="bg-muted rounded overflow-hidden border border-border"><div class="overflow-x-auto max-h-[400px] overflow-y-auto"><pre class="font-mono text-xs text-foreground p-2"><div class="flex px-1 py-0.5"><span class="text-muted-foreground mr-3 select-none w-12 text-right flex-shrink-0">1</span><span class="whitespace-pre-wrap break-all flex-grow"><span>ready for review</span></span></div></pre></div></div></div></div></div></div>';
 const BASE_EMPTY =
   '<div class="text-center text-muted-foreground py-8 text-sm">No steps awaiting approval.</div>';

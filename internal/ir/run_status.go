@@ -294,6 +294,8 @@ type DAGRunStatus struct {
 	PIDStartedAt  int64                  `json:"pidStartedAt,omitempty"`
 	Nodes         []*Node                `json:"nodes,omitempty"`
 	AgentSessions []AgentSessionResource `json:"agentSessions,omitempty"`
+	// StepProgressSupported identifies a worker that reports phase snapshots.
+	StepProgressSupported bool `json:"stepProgressSupported,omitempty"`
 	// ModelUsageRecorded marks a status written by an engine that records
 	// each step's model usage, so a run that shows none used no model
 	// rather than ran before the engine recorded it.
@@ -345,6 +347,9 @@ type DAGRunStatus struct {
 	// DefinitionDigest identifies the YAML the run ran, as DefinitionDigest
 	// computes it.
 	DefinitionDigest string `json:"definitionDigest,omitempty"`
+	// DefinitionHash and GitCommit are captured with the attempt's definition.
+	DefinitionHash string `json:"definitionHash,omitempty"`
+	GitCommit      string `json:"gitCommit,omitempty"`
 	// SuspendFlagName is retained for histories written before DefinitionID was introduced.
 	SuspendFlagName string   `json:"suspendFlagName,omitempty"`
 	Log             string   `json:"log,omitempty"`
@@ -547,6 +552,16 @@ func (st *DAGRunStatus) DAGDefinitionID() string {
 		return st.DefinitionID
 	}
 	return st.SuspendFlagName
+}
+
+// SetDefinitionVersion carries the saved attempt's provenance into a worker
+// or live status only if its execution digest agrees with the snapshot.
+func (st *DAGRunStatus) SetDefinitionVersion(hash, commit string) {
+	st.DefinitionHash, st.GitCommit = "", ""
+	if hash == "" || (st.DefinitionDigest != "" && !strings.HasPrefix(hash, "sha256:"+st.DefinitionDigest)) {
+		return
+	}
+	st.DefinitionHash, st.GitCommit = hash, commit
 }
 
 // NodesInRunOrder returns the run's step nodes together with the lifecycle

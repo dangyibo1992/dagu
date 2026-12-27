@@ -4,3 +4,5 @@
 - [x] T004 Extend the authorized log API, generated clients and live run detail revisions.
 - [x] T005 Add accessible progress, prior attempts and log navigation to the Step view.
 - [x] T006 Exercise shell, Python, simulated Jobs, browser reload, server restart and denial of anonymous access.
+- [x] T007 Add independent V2 phases alongside V1 with masked IDs and bounded history that protects active phases.
+- [x] T008 Show active phases and status counts, test interleaved updates and reload, and document the threaded example.

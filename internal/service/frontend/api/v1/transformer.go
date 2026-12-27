@@ -536,6 +536,9 @@ func toDAGRunDetails(s ir.DAGRunStatus, convertNode func(*ir.Node) api.Node) api
 	}
 
 	return api.DAGRunDetails{
+		DefinitionId:           stringOrNil(s.DAGDefinitionID()),
+		DefinitionHash:         stringOrNil(s.DefinitionHash),
+		GitCommit:              stringOrNil(s.GitCommit),
 		AgentTasks:             agentTaskProgress(s.Nodes),
 		AgentEvents:            agentTimeline(s.Nodes),
 		RootDAGRunName:         s.Root.Name,
@@ -570,6 +573,7 @@ func toDAGRunDetails(s ir.DAGRunStatus, convertNode func(*ir.Node) api.Node) api
 		Status:                 api.Status(s.Status),
 		StatusLabel:            api.StatusLabel(s.Status.String()),
 		WorkerId:               ptrOf(s.WorkerID),
+		StepProgressSupported:  boolOrNil(s.StepProgressSupported),
 		Process:                toDAGRunProcess(s),
 		HumanTaskResumePending: humanTaskResumePending,
 		ApprovalResumePending:  approvalPending,

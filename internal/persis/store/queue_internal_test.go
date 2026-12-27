@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -234,4 +235,90 @@ func TestQueueIndexRefusesHeldItem(t *testing.T) {
 	assert.False(t, idx.append(queue.QueuePriorityLow, high, "", ir.NewDAGRunRef("etl", "run-1")))
 	assert.False(t, idx.appendUnattributed(queue.QueuePriorityLow, low+".json"))
 	assert.Equal(t, 2, idx.total())
+}
+
+type queueScanCounter struct {
+	*testutil.MemoryCollection
+	scans int
+}
+
+func (c *queueScanCounter) RecordIDs(ctx context.Context, prefix string) ([]string, error) {
+	c.scans++
+	return c.MemoryCollection.RecordIDs(ctx, prefix)
+}
+
+func TestQueueIndexRechecksMembership(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		col := &queueScanCounter{MemoryCollection: testutil.NewMemoryBackend().Collection("queue").(*testutil.MemoryCollection)}
+		writer := NewQueueStore(col)
+		require.NoError(t, writer.Enqueue(ctx, "shared", queue.QueuePriorityLow, ir.NewDAGRunRef("dag", "first")))
+		// The writer stopped after creating an item, leaving a valid older index.
+		second, err := writer.createQueueItem(ctx, "shared", queue.QueuePriorityHigh, ir.NewDAGRunRef("dag", "second"), "", time.Now().UTC())
+		require.NoError(t, err)
+		reader := NewQueueStore(col)
+		read := func() []string {
+			t.Helper()
+			var ids []string
+			cursor := ""
+			for {
+				page, err := reader.ListCursor(ctx, "shared", cursor, 1)
+				require.NoError(t, err)
+				require.Len(t, page.Items, 1)
+				run, err := page.Items[0].Data()
+				require.NoError(t, err)
+				ids = append(ids, run.ID)
+				if !page.HasMore {
+					return ids
+				}
+				require.NotEqual(t, cursor, page.NextCursor)
+				cursor = page.NextCursor
+			}
+		}
+		require.Equal(t, []string{"second", "first"}, read())
+		before, err := reader.Revision(ctx, "shared")
+		require.NoError(t, err)
+		scans := col.scans
+		for range 5 {
+			require.Equal(t, []string{"second", "first"}, read())
+		}
+		assert.Equal(t, scans, col.scans, "paging must not rescan the queue")
+
+		// A replacement can leave the same count. Revision must discover the
+		// change even if no reader has tried to load the missing item.
+		require.NoError(t, col.Delete(ctx, queueRecordID("shared", second)))
+		_, err = writer.createQueueItem(ctx, "shared", queue.QueuePriorityHigh, ir.NewDAGRunRef("dag", "third"), "", time.Now().UTC())
+		require.NoError(t, err)
+		time.Sleep(queueIndexCheckInterval)
+		after, err := reader.Revision(ctx, "shared")
+		require.NoError(t, err)
+		require.NotEqual(t, before, after)
+		require.Equal(t, []string{"third", "first"}, read())
+		scans = col.scans
+		time.Sleep(queueIndexCheckInterval)
+		require.Equal(t, []string{"third", "first"}, read())
+		assert.Equal(t, scans+1, col.scans, "a matching index requires just one scan")
+	})
+}
+
+func TestQueueIndexRecoveryPreservesProjectIsolation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	col := testutil.NewMemoryBackend().Collection("queue")
+	writer := NewServerQueueStore(col)
+	ref := ir.NewDAGRunRef("same", "run")
+	require.NoError(t, writer.enqueue(ctx, "shared", queue.QueuePriorityLow, ref, "other"))
+	itemID, err := writer.createQueueItem(ctx, "shared", queue.QueuePriorityHigh, ref, "mine", time.Now().UTC())
+	require.NoError(t, err)
+	reader := NewServerQueueStore(col)
+	for range 2 {
+		line, err := reader.ReadShared(ctx, "shared", func(project string) bool { return project == "mine" })
+		require.NoError(t, err)
+		assert.Equal(t, 1, line.Hidden())
+		page, err := line.Page(ctx, "", 10)
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		assert.Equal(t, itemID, page.Items[0].ID())
+	}
 }

@@ -164,6 +164,71 @@ afterEach(() => {
 });
 
 describe('SetupPage', () => {
+  it('focuses the invalid field and describes the correction without submitting', () => {
+    renderPage();
+    const name = screen.getByLabelText('Username');
+    const password = screen.getByLabelText('Password');
+    const confirm = screen.getByLabelText('Confirm Password');
+    const submit = screen.getByRole('button', { name: 'Create account' });
+    const fill = (input: HTMLElement, value: string) =>
+      fireEvent.change(input, { target: { value } });
+    fill(name, ' a ');
+    fill(password, 'short');
+    fill(confirm, 'other');
+    fireEvent.click(submit);
+    expect(name).toHaveFocus();
+    expect(name).toHaveAccessibleDescription(/at least 3/);
+    fill(name, 'admin');
+    fireEvent.click(submit);
+    expect(password).toHaveFocus();
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    fill(password, 'password123');
+    fireEvent.click(submit);
+    expect(confirm).toHaveFocus();
+    expect(confirm).toHaveAccessibleDescription('Passwords do not match');
+    fill(confirm, 'password123');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(setupMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the submitted fields stable and prevents a duplicate request', () => {
+    setupMock.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    createAdmin();
+    const name = screen.getByLabelText('Username');
+    expect(name).toHaveAttribute('readonly');
+    const form = name.closest('form')!;
+    expect(form).toHaveAttribute('aria-busy', 'true');
+    fireEvent.submit(form);
+    expect(setupMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns to login when another administrator has finished setup', async () => {
+    setupMock.mockRejectedValueOnce(
+      Object.assign(new Error('Already completed'), { status: 403 })
+    );
+    renderPage();
+    createAdmin();
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith('/login', {
+        replace: true,
+        state: null,
+      })
+    );
+    expect(completeSetupMock).not.toHaveBeenCalled();
+  });
+
+  it('does not expose unexpected server errors on setup failure', async () => {
+    setupMock.mockRejectedValueOnce(new Error('private/server/path'));
+    renderPage();
+    createAdmin();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Setup failed');
+    expect(screen.queryByText(/private/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Create account' })
+    ).toBeEnabled();
+  });
+
   it('completes onboarding after creating the admin account', async () => {
     renderPage();
 

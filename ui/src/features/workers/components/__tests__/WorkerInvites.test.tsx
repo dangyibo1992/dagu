@@ -152,6 +152,58 @@ describe('WorkerInvites', () => {
     expect(await screen.findByText('No invites')).toBeInTheDocument();
   });
 
+  it('filters the visible short ID, address and invite state without another request', async () => {
+    server.invites = invitesAnswer([
+      invite('abcdef12-private', {
+        kind: WorkerInviteKind.reusable,
+        createdBy: 'Alice',
+      }),
+      invite('expiring', {
+        expiresAt: hoursFromNow(1),
+        address: 'worker.internal:3000',
+      }),
+      invite('used', { useCount: 1 }),
+    ]);
+    renderInvites();
+    expect(await rows()).toHaveLength(3);
+    const search = screen.getByTestId('worker-invite-search');
+    await userEvent.type(search, 'ALICE');
+    expect(await rows()).toHaveLength(1);
+    expect(screen.getByRole('listitem')).toHaveTextContent('abcdef12');
+    await userEvent.clear(search);
+    await userEvent.type(search, 'private');
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'worker.internal');
+    expect(screen.getByRole('listitem')).toHaveTextContent('expiring');
+    await userEvent.clear(search);
+    await userEvent.click(screen.getByTestId('invite-filter-unlimited'));
+    expect(screen.getByRole('listitem')).toHaveTextContent('Alice');
+    await userEvent.click(screen.getByTestId('invite-filter-ended'));
+    expect(screen.getByRole('listitem')).toHaveTextContent('used');
+    expect(reads()).toBe(1);
+  });
+
+  it('blocks deletion if the invite was used after opening the dialog', async () => {
+    const original = invite('a4611fb6-hidden', { createdBy: 'Alice' });
+    server.invites = invitesAnswer([original]);
+    const { refresh } = renderInvites();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Delete invite a4611fb6/ })
+    );
+    const preview = screen.getByTestId('worker-invite-review');
+    expect(preview).toHaveTextContent('Alice');
+    expect(preview).not.toHaveTextContent('-hidden');
+    server.invites = invitesAnswer([{ ...original, useCount: 1 }]);
+    refresh();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    );
+    expect(server.requests.some((item) => item.method === 'DELETE')).toBe(
+      false
+    );
+  });
+
   it('lists a single-use invite with its ID, creator, times, and uses', async () => {
     server.invites = invitesAnswer([
       invite('a4611fb6-951a', {

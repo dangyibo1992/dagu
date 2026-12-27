@@ -5,6 +5,11 @@ import type { components } from '@/api/v1/schema';
 
 type DAGFile = components['schemas']['DAGFile'];
 
+/** Where the browser keeps the checklist's state for a server. */
+export function gettingStartedKey(remoteNode: string): string {
+  return `dagu.gettingStarted:${remoteNode}`;
+}
+
 /** File of the first-launch example whose failing step recovers on retry. */
 export const RETRY_EXAMPLE_FILE = 'example-06-retry-on-failure';
 

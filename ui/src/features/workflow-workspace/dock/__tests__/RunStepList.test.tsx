@@ -321,16 +321,19 @@ describe('RunStepList', () => {
   // parity:steps-last-run
   it('shows when each step started and ticks a running duration', () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-15T02:00:05Z'));
+    vi.setSystemTime(new Date(2026, 0, 15, 2, 0, 5));
     renderList(
       run(
         'run-1',
         [
           node('live', NodeStatus.Running, {
-            startedAt: '2026-01-15T02:00:00Z',
+            startedAt: new Date(2026, 0, 15, 2).toISOString(),
             finishedAt: '-',
           }),
-          node('done'),
+          node('done', NodeStatus.Success, {
+            startedAt: new Date(2026, 0, 15, 2).toISOString(),
+            finishedAt: new Date(2026, 0, 15, 2, 0, 3).toISOString(),
+          }),
         ],
         Status.Running
       )
@@ -639,6 +642,86 @@ describe('RunStepList duration', () => {
       const slot = within(rowOf(name)).getByTestId('run-step-duration');
       expect(slot).toHaveClass('min-w-[7ch]', 'tabular-nums');
     }
+  });
+});
+
+describe('RunStepList filters', () => {
+  const sample = () =>
+    run(
+      'r1',
+      [
+        node('build', NodeStatus.Success),
+        node('check', NodeStatus.Failed),
+        node('publish', NodeStatus.Aborted),
+        node('verify', NodeStatus.PartialSuccess),
+        node('cleanup', NodeStatus.Skipped),
+      ],
+      Status.Failed,
+      { onFailure: node('notify', NodeStatus.Rejected) }
+    );
+
+  it('filters to problems and navigates only their rows without changing selection', () => {
+    const { container, onSelect } = renderList(sample(), { selected: 'build' });
+    const problems = screen.getByRole('button', { name: 'Problem steps (4)' });
+    fireEvent.click(problems);
+    expect(problems).toHaveAttribute('aria-pressed', 'true');
+    expect(outline(container)).toEqual([
+      'summary',
+      'check',
+      'publish',
+      'verify',
+      '# Lifecycle handlers',
+      'notify',
+    ]);
+    expect(onSelect).not.toHaveBeenCalled();
+    const list = screen.getByRole('list', { name: 'Run steps' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(onSelect).toHaveBeenLastCalledWith('check');
+    fireEvent.keyDown(list, { key: 'End' });
+    expect(onSelect).toHaveBeenLastCalledWith('notify');
+    fireEvent.click(problems);
+    expect(rowOf('build')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('searches names and handler events and opens the first result after composition', () => {
+    const { container, onSelect } = renderList(sample());
+    const input = screen.getByRole('searchbox', { name: 'Search run steps' });
+    fireEvent.change(input, { target: { value: '  ONFAIL ' } });
+    expect(outline(container)).toEqual([
+      'summary',
+      '# Lifecycle handlers',
+      'notify',
+    ]);
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledWith('notify');
+    expect(within(rowOf('notify')).getByRole('button')).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'Che' } });
+    expect(outline(container)).toEqual(['summary', 'check']);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).toHaveValue('');
+    expect(rowOf('build')).toBeVisible();
+  });
+
+  it('combines an exact status and search and allows clearing an empty result', async () => {
+    const { container, onSelect } = renderList(sample());
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Filter steps by status' })
+    );
+    await userEvent.click(
+      screen.getByRole('menuitemradio', { name: /Failed.*1/ })
+    );
+    expect(outline(container)).toEqual(['summary', 'check']);
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'build' } });
+    expect(screen.getByText('No steps match these filters')).toBeVisible();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('');
+    expect(outline(container)).toHaveLength(8);
   });
 });
 

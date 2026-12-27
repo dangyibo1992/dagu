@@ -4,10 +4,17 @@
 package stepprogress
 
 import (
+	"context"
 	"io/fs"
 	"sync"
 	"time"
 )
+
+// RemoteSink lets a worker log factory accept an already masked snapshot.
+// ReportStepProgress must not wait for a network call or retain the context.
+type RemoteSink interface {
+	ReportStepProgress(ctx context.Context, step string, history History)
+}
 
 const (
 	updateInterval = time.Second / 2
@@ -25,6 +32,7 @@ type Recorder struct {
 	updates, transitions chan struct{}
 	stop, done           chan struct{}
 	finish               sync.Once
+	publish              func(History)
 }
 
 // NewRecorder resets progress before the executor starts. changed invalidates
@@ -41,7 +49,7 @@ func NewContinuousRecorder(stdoutPath string, attempt int, mask func(string) str
 	return newRecorder(stdoutPath, h, mask, warn, changed)
 }
 
-func newRecorder(stdoutPath string, history History, mask func(string) string, warn func(error), changed func()) *Recorder {
+func makeRecorder(mask func(string) string) *Recorder {
 	r := &Recorder{
 		updates:     make(chan struct{}, 1),
 		transitions: make(chan struct{}, 1),
@@ -50,6 +58,29 @@ func newRecorder(stdoutPath string, history History, mask func(string) string, w
 	}
 	r.tracker = NewTracker(mask, r.notify)
 	r.Stdout, r.Stderr = r.tracker.Stream(), r.tracker.Stream()
+	return r
+}
+
+// NewRemoteRecorder uses the same stream parser, mask, retention limits and
+// coalescing as a local execution. The coordinator owns the output files.
+func NewRemoteRecorder(attempt int, continuous bool, mask func(string) string, publish func(History)) *Recorder {
+	r := makeRecorder(mask)
+	r.publish = publish
+	history := History{Attempt: attempt, Phases: []Phase{}}
+	if continuous {
+		history.EarliestAttempt = max(1, attempt-continuousAttempts+1)
+	}
+	if attempt > 1 {
+		// Clear an earlier phase even when the next execution stays silent.
+		history.Revision++
+		publish(history)
+	}
+	go r.run("", history, false, nil, nil)
+	return r
+}
+
+func newRecorder(stdoutPath string, history History, mask func(string) string, warn func(error), changed func()) *Recorder {
+	r := makeRecorder(mask)
 	if stdoutPath == "" || history.Attempt < 1 {
 		if warn != nil {
 			warn(fs.ErrInvalid)
@@ -96,6 +127,11 @@ func (r *Recorder) run(stdout string, history History, reset bool, warn func(err
 	save := func(final bool) {
 		history.Phases, history.Truncated = r.tracker.Snapshot()
 		if len(history.Phases) == 0 {
+			return
+		}
+		if r.publish != nil {
+			history.Revision++
+			r.publish(history)
 			return
 		}
 		if err := writeHistory(path, history); err != nil {

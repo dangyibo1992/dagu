@@ -198,13 +198,13 @@ describe('DetailsCanvas with a host overlay and selection', () => {
 
     const ring = (step: string) =>
       screen.getByTestId(`ve-canvas-node-${step}`).classList;
-    expect(ring('say')).toContain('ring-primary');
-    expect(ring('shout')).not.toContain('ring-primary');
+    expect(ring('say')).toContain('ring-foreground');
+    expect(ring('shout')).not.toContain('ring-foreground');
 
     fireEvent.click(screen.getByTestId('ve-canvas-node-shout'));
     expect(onSelectStep).toHaveBeenLastCalledWith('shout');
     // The caller did not change its selection, so the mark stays.
-    expect(ring('say')).toContain('ring-primary');
-    expect(ring('shout')).not.toContain('ring-primary');
+    expect(ring('say')).toContain('ring-foreground');
+    expect(ring('shout')).not.toContain('ring-foreground');
   });
 });

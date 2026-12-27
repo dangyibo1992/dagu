@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GitCommitHorizontal } from 'lucide-react';
 import type { components } from '@/api/v1/schema';
+import { useI18n } from '@/i18n/I18nProvider';
 
 type History = components['schemas']['SyncLineHistory'];
 type Anchor = { index: number; left: number; top: number; above: boolean };
@@ -17,6 +18,7 @@ function HoverLines({
   children: ReactNode;
   history: History;
 }) {
+  const { locale, ts } = useI18n();
   const [anchor, setAnchor] = useState<Anchor>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const current = useRef<number | undefined>(undefined);
@@ -87,7 +89,7 @@ function HoverLines({
                 className="ml-auto shrink-0 text-muted-foreground"
                 dateTime={commit.committedAt}
               >
-                {new Date(commit.committedAt).toLocaleString()}
+                {new Date(commit.committedAt).toLocaleString(locale)}
               </time>
             </div>
             <p className="my-1.5 line-clamp-3 break-words leading-5">
@@ -96,7 +98,9 @@ function HoverLines({
             <div className="flex items-center gap-1.5 text-muted-foreground">
               <GitCommitHorizontal size={14} />
               <code>{commit.hash.slice(0, 8)}</code>
-              <span className="ml-auto">L{anchor.index + 1}</span>
+              <span className="ml-auto">
+                {ts('Line {number}', { number: anchor.index + 1 })}
+              </span>
             </div>
           </div>,
           document.body
@@ -116,11 +120,13 @@ export function SourceLines({
     <table className="w-full border-collapse font-mono text-xs leading-5">
       <tbody>
         {lines.map((line, index) => (
-          <tr className="hover:bg-primary/5" key={index}>
-            <td className="w-12 select-none pr-3 text-right align-top text-[11px] text-muted-foreground">
+          <tr className="hover:bg-muted/60" key={index}>
+            <td className="w-10 select-none border-r bg-muted/30 px-2 text-right align-top text-[11px] tabular-nums text-muted-foreground sm:w-12">
               {index + 1}
             </td>
-            <td className="whitespace-pre-wrap break-all pr-4">{line}</td>
+            <td className="whitespace-pre-wrap px-3 [overflow-wrap:anywhere]">
+              {line}
+            </td>
           </tr>
         ))}
       </tbody>

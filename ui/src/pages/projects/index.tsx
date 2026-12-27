@@ -12,9 +12,12 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Search,
   Trash2,
+  Users,
+  X,
 } from 'lucide-react';
-import { ProjectState, type components } from '@/api/v1/schema';
+import { ProjectState, type UserRole, type components } from '@/api/v1/schema';
 import {
   InlineLoadError,
   LoadErrorState,
@@ -22,6 +25,9 @@ import {
 } from '@/components/PageStates';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
+import { Input } from '@/components/ui/input';
+import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,11 +44,11 @@ import {
 } from '@/components/ui/table';
 import Title from '@/components/ui/title';
 import { AppBarContext } from '@/contexts/AppBarContext';
+import { useConfig } from '@/contexts/ConfigContext';
 import { useProjects } from '@/contexts/ProjectContext';
 import { useQuery } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
-import dayjs from '@/lib/dayjs';
-import { DEFAULT_PROJECT_NAME, type Project } from '@/lib/project';
+import { DEFAULT_PROJECT_NAME, findProject, type Project } from '@/lib/project';
 import { isNotFoundQueryError } from '@/lib/queryErrors';
 import {
   CreateProjectDialog,
@@ -54,6 +60,13 @@ import {
 } from '@/components/project/ProjectDialogs';
 
 const MIGRATION_REPORT_PATH = '/projects/migration-report';
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'Admin',
+  manager: 'Manager',
+  developer: 'Developer',
+  operator: 'Operator',
+  viewer: 'Viewer',
+};
 
 type UnattachedStateDir = components['schemas']['UnattachedStateDir'];
 
@@ -75,6 +88,7 @@ function unattachedProjects(dirs: UnattachedStateDir[]): UnattachedProject[] {
 export default function ProjectsPage(): React.ReactElement {
   const { t, ts } = useI18n();
   const appBar = React.useContext(AppBarContext);
+  const config = useConfig();
   const remoteNode = appBar.selectedRemoteNode || 'local';
   const { refresh: refreshSelector } = useProjects();
   const [creating, setCreating] = React.useState(false);
@@ -107,27 +121,37 @@ export default function ProjectsPage(): React.ReactElement {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
+    <div className="@container flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-96">
           <Title>{t('navigation.projects')}</Title>
-          <p className="text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted-foreground">
             {ts(
               'Each project has its own DAGs, runs, settings, and access. Pages show its display name; links and the CLI use its name.'
             )}
           </p>
         </div>
-        {/* The dialog checks a new name against the loaded list. */}
-        <Button
-          size="sm"
-          variant="primary"
-          className="h-8"
-          disabled={!list.data}
-          onClick={() => setCreating(true)}
-        >
-          <Plus className="h-4 w-4" />
-          {ts('New project')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {config?.authMode === 'builtin' && (
+            <Button asChild size="sm" variant="outline" className="h-8">
+              <Link to="/users">
+                <Users aria-hidden />
+                {t('navigation.users')}
+              </Link>
+            </Button>
+          )}
+          {/* The dialog checks a new name against the loaded list. */}
+          <Button
+            size="sm"
+            variant="primary"
+            className="h-8"
+            disabled={!list.data}
+            onClick={() => setCreating(true)}
+          >
+            <Plus className="h-4 w-4" />
+            {ts('New project')}
+          </Button>
+        </div>
       </div>
 
       <MigrationReportNotice remoteNode={remoteNode} />
@@ -147,30 +171,12 @@ export default function ProjectsPage(): React.ReactElement {
       )}
       {!list.data && !list.error && <PageLoading />}
       {list.data && (
-        <div className="card-obsidian overflow-auto">
-          <Table className="text-xs">
-            <TableHeader>
-              <TableRow>
-                <TableHead>{ts('Project')}</TableHead>
-                <TableHead className="w-[120px]">{ts('State')}</TableHead>
-                <TableHead className="w-[160px]">{ts('Created')}</TableHead>
-                <TableHead className="w-[60px]">
-                  <span className="sr-only">{ts('Actions')}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {projects.map((project) => (
-                <ProjectRow
-                  key={project.name}
-                  project={project}
-                  onRename={() => setRenaming(project)}
-                  onDelete={() => setDeleting(project)}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <ProjectList
+          key={remoteNode}
+          projects={projects}
+          onRename={setRenaming}
+          onDelete={setDeleting}
+        />
       )}
 
       <CreateProjectDialog
@@ -223,29 +229,197 @@ export default function ProjectsPage(): React.ReactElement {
   );
 }
 
+function ProjectList({
+  projects,
+  onRename,
+  onDelete,
+}: {
+  projects: Project[];
+  onRename: (project: Project) => void;
+  onDelete: (project: Project) => void;
+}): React.ReactElement {
+  const { ts, locale } = useI18n();
+  const { project } = useProjects();
+  const current = findProject(projects, project);
+  const [search, setSearch] = React.useState('');
+  const [attentionOnly, setAttentionOnly] = React.useState(false);
+  const term = search.trim().toLowerCase();
+  const matches = term
+    ? projects.filter(
+        ({ name, displayName }) =>
+          name.toLowerCase().includes(term) ||
+          displayName.toLowerCase().includes(term)
+      )
+    : projects;
+  const attention = matches.filter(
+    ({ state }) =>
+      state === ProjectState.missing || state === ProjectState.deleting
+  );
+  const visible = attentionOnly ? attention : matches;
+  const formatter = React.useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    [locale]
+  );
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 grow basis-64 @2xl:max-w-sm">
+          <Search
+            aria-hidden
+            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            aria-label={ts('Search projects')}
+            placeholder={ts('Project name or display name')}
+            className="h-9 px-9"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Escape' &&
+                search &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                setSearch('');
+              }
+            }}
+          />
+          {search && (
+            <IconButton
+              icon={X}
+              label={ts('Clear search (Esc)')}
+              size="sm"
+              className="absolute right-1 top-1/2 -translate-y-1/2"
+              onClick={() => setSearch('')}
+            />
+          )}
+        </div>
+        <ToggleGroup
+          aria-label={ts('Filter projects by state')}
+          className="min-h-9 flex-wrap @max-2xl:grow"
+        >
+          <ToggleButton
+            value="all"
+            groupValue={attentionOnly ? 'attention' : 'all'}
+            onClick={() => setAttentionOnly(false)}
+            className="grow gap-2 tabular-nums"
+          >
+            {ts('All')} {matches.length.toLocaleString(locale)}
+          </ToggleButton>
+          <ToggleButton
+            value="attention"
+            groupValue={attentionOnly ? 'attention' : 'all'}
+            onClick={() => setAttentionOnly(true)}
+            className="grow gap-2 tabular-nums"
+            title={ts('Missing or deleting projects')}
+          >
+            {ts('Needs attention')} {attention.length.toLocaleString(locale)}
+          </ToggleButton>
+        </ToggleGroup>
+      </div>
+      <Table className="table-fixed text-xs @max-2xl:block">
+        <TableHeader className="@max-2xl:sr-only">
+          <TableRow>
+            <TableHead>{ts('Project')}</TableHead>
+            <TableHead className="w-32">{ts('State')}</TableHead>
+            <TableHead className="w-36">{ts('Your role')}</TableHead>
+            <TableHead className="w-48">{ts('Created')}</TableHead>
+            <TableHead className="w-14">
+              <span className="sr-only">{ts('Actions')}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="@max-2xl:block">
+          {!visible.length && (
+            <TableRow className="@max-2xl:block">
+              <TableCell
+                colSpan={5}
+                className="py-8 text-center text-sm text-muted-foreground @max-2xl:block"
+              >
+                <p role="status">
+                  {projects.length
+                    ? ts('No matching projects')
+                    : ts('No projects yet')}
+                </p>
+                {(search || attentionOnly) && (
+                  <Button
+                    className="mt-2"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSearch('');
+                      setAttentionOnly(false);
+                    }}
+                  >
+                    {ts('Clear all filters')}
+                  </Button>
+                )}
+              </TableCell>
+            </TableRow>
+          )}
+          {visible.map((item) => (
+            <ProjectRow
+              key={item.name}
+              project={item}
+              current={current === item}
+              formatter={formatter}
+              onRename={() => onRename(item)}
+              onDelete={() => onDelete(item)}
+            />
+          ))}
+        </TableBody>
+      </Table>
+    </>
+  );
+}
+
 function ProjectRow({
   project,
+  current,
+  formatter,
   onRename,
   onDelete,
 }: {
   project: Project;
+  current: boolean;
+  formatter: Intl.DateTimeFormat;
   onRename: () => void;
   onDelete: () => void;
 }): React.ReactElement {
   const { ts } = useI18n();
   const isDefault = project.name === DEFAULT_PROJECT_NAME;
   const deleting = project.state === ProjectState.deleting;
+  const created = new Date(project.createdAt);
   return (
-    <TableRow>
-      <TableCell className="whitespace-normal">
-        <div className="flex items-center gap-2">
-          <Folders className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className="font-medium text-foreground break-words">
-            {project.displayName}
-          </span>
+    <TableRow
+      aria-current={current || undefined}
+      className="aria-current:bg-muted/40 @max-2xl:grid @max-2xl:grid-cols-[1fr_auto] @max-2xl:items-center @max-2xl:gap-2 @max-2xl:p-3 @max-2xl:[&>td]:p-0"
+    >
+      <TableCell className="min-w-0 whitespace-normal [overflow-wrap:anywhere] py-3">
+        <div className="flex items-start gap-2">
+          <Folders
+            aria-hidden
+            className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+          />
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 text-sm font-medium text-foreground">
+              {project.displayName}
+            </span>
+            {current && (
+              <Badge variant="outline" className="bg-background text-[11px]">
+                {ts('Current project')}
+              </Badge>
+            )}
+          </div>
         </div>
         {project.displayName !== project.name && (
-          <div className="ml-5.5 font-mono text-muted-foreground">
+          <div className="ml-6 mt-0.5 font-mono text-xs text-muted-foreground">
             {project.name}
           </div>
         )}
@@ -254,13 +428,22 @@ function ProjectRow({
           <InPlaceFiles files={project.inPlaceFiles} />
         )}
       </TableCell>
-      <TableCell>
+      <TableCell className="@max-2xl:col-start-1 @max-2xl:row-start-2">
         <StateBadge state={project.state} />
       </TableCell>
-      <TableCell className="text-muted-foreground">
-        {dayjs(project.createdAt).format('MMM D, YYYY HH:mm')}
+      <TableCell className="text-xs text-muted-foreground @max-2xl:col-span-2 @max-2xl:row-start-3">
+        <span className="@2xl:hidden">{ts('Your role')} · </span>
+        {ts(ROLE_LABELS[project.role])}
       </TableCell>
-      <TableCell>
+      <TableCell className="text-xs tabular-nums text-muted-foreground @max-2xl:col-span-2 @max-2xl:row-start-4">
+        <span className="@2xl:hidden">{ts('Created')} · </span>
+        {Number.isNaN(created.getTime()) ? (
+          '—'
+        ) : (
+          <time dateTime={project.createdAt}>{formatter.format(created)}</time>
+        )}
+      </TableCell>
+      <TableCell className="@max-2xl:col-start-2 @max-2xl:row-start-1 @max-2xl:self-start">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -328,7 +511,11 @@ function StateNote({
     );
   }
   if (!text) return null;
-  return <p className="ml-5.5 mt-1 text-muted-foreground">{text}</p>;
+  return (
+    <p className="ml-6 mt-1 text-xs leading-relaxed text-muted-foreground">
+      {text}
+    </p>
+  );
 }
 
 /**
@@ -338,7 +525,7 @@ function StateNote({
 function InPlaceFiles({ files }: { files: string[] }): React.ReactElement {
   const { ts } = useI18n();
   return (
-    <details className="ml-5.5 mt-1 text-muted-foreground">
+    <details className="ml-6 mt-1 text-xs text-muted-foreground">
       <summary className="cursor-pointer select-none hover:text-foreground">
         {ts('Files that run in place: {count}', { count: files.length })}
       </summary>
@@ -380,7 +567,7 @@ function PathWarnings({
           </h2>
           <ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-muted-foreground">
             {warnings.map((warning) => (
-              <li key={warning} className="break-words">
+              <li key={warning} className="[overflow-wrap:anywhere]">
                 {warning}
               </li>
             ))}
@@ -429,9 +616,12 @@ function UnattachedState({
       </div>
       <ul className="mt-2 divide-y divide-warning/20">
         {unattached.map((item) => (
-          <li key={item.name} className="flex items-start gap-3 py-2 pl-6">
+          <li
+            key={item.name}
+            className="flex flex-col items-start gap-3 py-2 pl-6 @2xl:flex-row"
+          >
             <div className="min-w-0 flex-1">
-              <div className="font-mono text-sm font-medium text-foreground">
+              <div className="font-mono text-sm font-medium text-foreground [overflow-wrap:anywhere]">
                 {item.name}
               </div>
               <ul className="font-mono text-xs text-muted-foreground break-all">
@@ -440,7 +630,7 @@ function UnattachedState({
                 ))}
               </ul>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 variant="outline"

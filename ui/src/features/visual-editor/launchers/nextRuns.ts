@@ -72,8 +72,12 @@ export function nextRuns(
   from: Date = new Date(),
   tz?: string
 ): Date[] | null {
-  const prefixed = CRON_ZONE_PREFIX.exec(expression);
-  const body = prefixed ? expression.slice(prefixed[0].length) : expression;
+  const normalized = expression.trim().replace(/\s+/g, ' ');
+  const prefixed = CRON_ZONE_PREFIX.exec(normalized);
+  const body = prefixed ? normalized.slice(prefixed[0].length) : normalized;
+  // cron-parser pads short drafts and accepts seconds. Neither represents
+  // the five fields of the scheduler; its descriptors are separate syntax.
+  if (!body.startsWith('@') && body.split(' ').length !== 5) return null;
   const zone = prefixed ? prefixZone(prefixed[1]!, tz) : (tz ?? '');
   if (zone === null) return null;
   try {

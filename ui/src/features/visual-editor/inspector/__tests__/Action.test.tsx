@@ -140,6 +140,17 @@ function setup(step: StepView, readOnly = false) {
 }
 
 describe('ActionSection', () => {
+  it('previews the proposed action and allows cancellation without edits', () => {
+    const { onEdit, pick } = setup(httpStep);
+    pick(/jq filter/);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      'Switch to jq.filter'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it('removes the parameters after the confirm', () => {
     const { onEdit, pick } = setup(httpStep);
     pick(/jq filter/);

@@ -33,15 +33,15 @@ function outlineClass(
   highlighted: boolean | undefined
 ): string {
   if (selected) {
-    return 'stroke-primary';
+    return 'stroke-foreground';
   }
   if (highlighted) {
-    return 'stroke-primary/60';
+    return 'stroke-foreground/60';
   }
   // The light theme draws a 1.5 px darker outline, as the cards do. A host
   // that spotlights the node (data-spotlit) gives it the light of the cursor.
   const width =
-    '[stroke-width:1.5px] dark:[stroke-width:1px] group-data-[spotlit]/node:stroke-primary/60 group-data-[spotlit]/node:[stroke-width:2px]';
+    '[stroke-width:1.5px] dark:[stroke-width:1px] group-data-[spotlit]/node:stroke-foreground/60 group-data-[spotlit]/node:[stroke-width:2px]';
   return node.run
     ? `${statusStrokeClass(node.run.status)} ${width}`
     : `stroke-node-line ${width}`;

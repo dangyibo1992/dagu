@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useState,
   type ContextType,
   type ReactNode,
 } from 'react';
@@ -16,6 +17,7 @@ import { RightPanelProvider } from '@/contexts/RightPanelContext';
 import { startRequestBody } from '@/features/dags/components/dag-execution/startRequest';
 import { DAGContext } from '@/features/dags/contexts/DAGContext';
 import { useClient } from '@/hooks/api';
+import { useI18n } from '@/i18n/I18nProvider';
 import { WorkflowBar } from './bar/WorkflowBar';
 import { RunStartProvider } from './bar/RunStartContext';
 import { useShowRun } from './bar/useShowRun';
@@ -52,6 +54,7 @@ function useStartThenShow(
   parentEnqueue: Enqueue | undefined
 ): Enqueue {
   const client = useClient();
+  const { ts } = useI18n();
   const remoteNode = useRemoteNode();
   const showRun = useShowRun();
   const { noteUserRun } = useDockCommands();
@@ -76,7 +79,7 @@ function useStartThenShow(
         ? client.POST('/dags/{fileName}/start', init)
         : client.POST('/dags/{fileName}/enqueue', init));
       if (error) {
-        throw new Error(error.message || 'Failed to start DAG execution.');
+        throw new Error(error.message || ts('Failed to start DAG execution.'));
       }
       if (data?.dagRunId) {
         noteUserRun?.(data.dagRunId);
@@ -96,6 +99,7 @@ function useStartThenShow(
       showRun,
       noteUserRun,
       showToast,
+      ts,
     ]
   );
 }
@@ -168,6 +172,7 @@ export const WorkflowWorkspace = memo(function WorkflowWorkspace({
   standaloneRun = null,
 }: WorkflowWorkspaceProps) {
   const dag = dagData.dag;
+  const [layoutSlot, setLayoutSlot] = useState<HTMLDivElement | null>(null);
 
   if (!dag) return null;
 
@@ -193,6 +198,7 @@ export const WorkflowWorkspace = memo(function WorkflowWorkspace({
                         <WorkspaceLayout
                           bar={
                             <WorkflowBar
+                              layoutSlotRef={setLayoutSlot}
                               fileName={fileName}
                               dagData={dagData}
                               workspaceName={workspaceName}
@@ -205,6 +211,7 @@ export const WorkflowWorkspace = memo(function WorkflowWorkspace({
                             >
                               <StepLinksHost>
                                 <WorkspaceCanvas
+                                  layoutSlot={layoutSlot}
                                   fileName={fileName}
                                   dagData={dagData}
                                   workspaceName={workspaceName}

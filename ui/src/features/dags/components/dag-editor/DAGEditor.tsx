@@ -21,6 +21,7 @@ import type { ReferenceEditorState } from '@/features/visual-editor/references/e
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { buildEditorOptions } from './editorOptions';
 import { EditorSkeleton } from './EditorSkeleton';
+import { YamlEditorBar } from './YamlEditorBar';
 import { ISSUE_MARKER_OWNER } from './issueMarkers';
 import {
   registerQuickFixSource,
@@ -76,6 +77,8 @@ export interface CursorPosition {
  * Props for the DAGEditor component
  */
 type Props = {
+  /** Contextual schema help supplied by the surrounding YAML view. */
+  docsControl?: React.ReactNode;
   /** Current YAML content */
   value: string;
   /** Callback function when content changes */
@@ -126,6 +129,7 @@ type Props = {
  * for editing or viewing DAG definitions
  */
 function DAGEditor({
+  docsControl,
   value,
   onChange,
   readOnly = false,
@@ -399,30 +403,32 @@ function DAGEditor({
     return () => observer.disconnect();
   }, []);
 
-  /**
-   * Initialize editor after mounting
-   */
+  // An open editor can become writable or change language without remounting.
+  const suggestLabel = ts('Show suggestions');
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!isEditorMounted || !editor || readOnly) return;
+    const suggest = editor.addAction({
+      id: 'dagu.triggerSuggest',
+      label: suggestLabel,
+      precondition:
+        '!editorReadonly && editorHasCompletionItemProvider && !suggestWidgetVisible',
+      keybindings: [
+        monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space,
+        monaco.KeyMod.WinCtrl | monaco.KeyCode.Space,
+      ],
+      keybindingContext: 'textInputFocus',
+      run: async (activeEditor) => {
+        await activeEditor.getAction('editor.action.triggerSuggest')?.run();
+      },
+    });
+    return () => suggest.dispose();
+  }, [isEditorMounted, readOnly, suggestLabel]);
+
   const editorDidMount = (editor: monaco.editor.IStandaloneCodeEditor) => {
     editorRef.current = editor;
     setIsEditorMounted(true);
     onEditorMountRef.current?.(editor);
-
-    if (!readOnly) {
-      editor.addAction({
-        id: 'dagu.triggerSuggest',
-        label: 'Trigger Autocomplete',
-        precondition:
-          '!editorReadonly && editorHasCompletionItemProvider && !suggestWidgetVisible',
-        keybindings: [
-          monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space,
-          monaco.KeyMod.WinCtrl | monaco.KeyCode.Space,
-        ],
-        keybindingContext: 'textInputFocus',
-        run: async (activeEditor) => {
-          await activeEditor.getAction('editor.action.triggerSuggest')?.run();
-        },
-      });
-    }
 
     // Prevent 'f' key from propagating to prevent fullscreen shortcuts
     // when user is typing in the editor
@@ -468,7 +474,7 @@ function DAGEditor({
     document.documentElement.classList.contains('dark');
 
   return (
-    <div className={cn('relative h-full', className)}>
+    <div className={cn('relative flex h-full min-h-0 flex-col', className)}>
       {skeleton && (
         <EditorSkeleton
           text={value ?? ''}
@@ -482,7 +488,7 @@ function DAGEditor({
       <div
         data-settled={settled}
         className={cn(
-          'h-full',
+          'min-h-0 flex-1',
           // It fades in, and hides at once: the text of a new model never
           // shows while it is fading out.
           settled
@@ -507,6 +513,13 @@ function DAGEditor({
           loading={null}
         />
       </div>
+      {isEditorMounted && editorRef.current && (
+        <YamlEditorBar
+          editor={editorRef.current}
+          readOnly={readOnly}
+          docsControl={docsControl}
+        />
+      )}
     </div>
   );
 }

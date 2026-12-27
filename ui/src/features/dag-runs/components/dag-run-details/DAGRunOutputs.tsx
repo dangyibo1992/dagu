@@ -65,6 +65,8 @@ type Props = {
    * count, the status, the completion time and the attempt.
    */
   bare?: boolean;
+  /** A run selected from the artifact index must match its stored output metadata. */
+  verifyRun?: boolean;
 };
 
 const EMPTY_POLL_MS = 2000;
@@ -81,6 +83,7 @@ function DAGRunOutputs({
   prettyValues = false,
   pollWhileEmpty = false,
   bare = false,
+  verifyRun = false,
 }: Props) {
   const messageClass = cn('text-sm text-muted-foreground', padded && 'p-4');
   const { ts } = useI18n();
@@ -164,7 +167,13 @@ function DAGRunOutputs({
     );
   }
 
-  if (error || !data) {
+  const mismatched =
+    verifyRun &&
+    data &&
+    Object.keys(data.outputs ?? {}).length > 0 &&
+    (data.metadata?.dagName !== dagName ||
+      data.metadata?.dagRunId !== dagRunId);
+  if (error || !data || mismatched) {
     return (
       <div className={messageClass}>
         <I18nText text={'No outputs available'} />

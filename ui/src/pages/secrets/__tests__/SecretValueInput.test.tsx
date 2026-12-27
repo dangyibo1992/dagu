@@ -56,6 +56,20 @@ describe('SecretValueInput', () => {
     expect(latest()).toBe('line one\nline two');
   });
 
+  it('requires an explicit reveal for every multi-line entry', async () => {
+    const user = userEvent.setup();
+    renderInput();
+    await user.click(screen.getByLabelText('Multi-line or file'));
+    const input = screen.getByRole('textbox');
+    expect(input).toHaveClass('text-transparent');
+    await user.click(screen.getByLabelText('Show value'));
+    expect(input).not.toHaveClass('text-transparent');
+    await user.click(screen.getByRole('button', { name: 'File' }));
+    await user.click(screen.getByRole('button', { name: 'Text' }));
+    expect(screen.getByLabelText('Show value')).not.toBeChecked();
+    expect(screen.getByRole('textbox')).toHaveClass('text-transparent');
+  });
+
   it('reads a file without showing its contents', async () => {
     const user = userEvent.setup();
     const { latest } = renderInput();

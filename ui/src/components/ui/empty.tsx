@@ -15,7 +15,7 @@ function Empty({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="empty"
       className={cn(
-        'flex min-w-0 flex-col items-center gap-5 px-6 py-12 text-center text-balance md:py-16',
+        'flex min-w-0 flex-col items-center gap-4 px-4 py-8 text-center text-balance sm:px-6 md:py-12',
         className
       )}
       {...props}
@@ -27,7 +27,10 @@ function EmptyHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="empty-header"
-      className={cn('flex max-w-md flex-col items-center gap-2', className)}
+      className={cn(
+        'flex w-full min-w-0 max-w-md flex-col items-center gap-2 [overflow-wrap:anywhere]',
+        className
+      )}
       {...props}
     />
   );
@@ -77,7 +80,7 @@ function EmptyDescription({ className, ...props }: React.ComponentProps<'p'>) {
     <p
       data-slot="empty-description"
       className={cn(
-        'text-sm/relaxed break-words text-muted-foreground [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-foreground',
+        'min-w-0 max-w-full text-sm/relaxed [overflow-wrap:anywhere] text-muted-foreground [&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-foreground',
         className
       )}
       {...props}
@@ -90,7 +93,7 @@ function EmptyContent({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="empty-content"
       className={cn(
-        'flex flex-wrap items-center justify-center gap-2',
+        'flex min-w-0 max-w-full flex-wrap items-center justify-center gap-2 [&_button]:h-auto [&_button]:min-h-8 [&_button]:max-w-full [&_button]:whitespace-normal [&_a]:h-auto [&_a]:min-h-8 [&_a]:max-w-full [&_a]:whitespace-normal',
         className
       )}
       {...props}

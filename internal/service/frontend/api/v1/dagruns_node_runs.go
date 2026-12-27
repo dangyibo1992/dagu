@@ -141,6 +141,9 @@ func readNodeRuns(node *ir.Node) (*ir.NodeRuns, error) {
 func toNodeWithRuns(node *ir.Node) api.Node {
 	result := toNode(node)
 	result.NodeRuns = nodeRunCounts(node)
+	if node != nil && node.Step.Progress {
+		result.ProgressEnabled = ptrOf(true)
+	}
 	if node != nil && node.Step.Progress && node.Stdout != "" {
 		result.ProgressRevision = stringOrNil(stepprogress.Revision(node.Stdout))
 	}

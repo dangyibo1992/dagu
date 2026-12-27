@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"slices"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
@@ -62,7 +61,7 @@ func (h *Handler) keepWaitingBundle(ctx context.Context, attempt dagrun.Attempt,
 	if report.Status != ir.Waiting && !report.Status.IsTerminal() {
 		return nil
 	}
-	if !goesOnAfterWait(report) && !(lease.WorkspaceBundleReviewed && len(ir.PendingStepRetriesFromStatus(report)) > 0) {
+	if !workspacebundle.ContinuesAfterWait(report) && !(lease.WorkspaceBundleReviewed && len(ir.PendingStepRetriesFromStatus(report)) > 0) {
 		return nil
 	}
 	if lease.Project != scopeOf(ctx) || lease.AttemptID != attempt.ID() || lease.AttemptID != report.AttemptID {
@@ -84,13 +83,8 @@ func (h *Handler) keepWaitingBundle(ctx context.Context, attempt dagrun.Attempt,
 	return nil
 }
 
-func goesOnAfterWait(previous *ir.DAGRunStatus) bool {
-	return previous.Status == ir.Waiting || (previous.Status == ir.Queued && previous.Resume) ||
-		slices.ContainsFunc(previous.Nodes, func(node *ir.Node) bool { return node != nil && node.Status == ir.NodeWaiting })
-}
-
 func resumesWaitingBundle(previous *ir.DAGRunStatus) bool {
-	return goesOnAfterWait(previous) || (previous.WaitingBundle != nil && len(ir.PendingStepRetriesFromStatus(previous)) > 0)
+	return workspacebundle.ResumesReview(previous)
 }
 
 // restoreWaitingBundle runs before consulting the live source or the cache.
@@ -104,7 +98,8 @@ func (h *Handler) restoreWaitingBundle(ctx context.Context, task *coordinatorv1.
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
-	if !goesOnAfterWait(previous) && len(ir.PendingStepRetriesFromStatus(previous)) == 0 {
+	afterWait := workspacebundle.ContinuesAfterWait(previous)
+	if !afterWait && len(ir.PendingStepRetriesFromStatus(previous)) == 0 {
 		return nil
 	}
 	root := ir.DAGRunRef{Name: task.RootDagRunName, ID: task.RootDagRunId}
@@ -118,7 +113,7 @@ func (h *Handler) restoreWaitingBundle(ctx context.Context, task *coordinatorv1.
 		if previous.WaitingBundle != nil {
 			return missingWaitingBundle()
 		}
-		if !goesOnAfterWait(previous) {
+		if !afterWait {
 			return nil
 		}
 		candidate, err := loadDispatchWorkspaceDAG(ctx, task, []byte(task.Definition), "")

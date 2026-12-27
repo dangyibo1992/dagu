@@ -43,7 +43,7 @@ export function SchemaDocSidebar({
   const activeSchema = schemaOverride ?? baseSchema;
   const hasSchemaOverride = !!schemaOverride;
   const { propertyInfo, siblingProperties, loading, error } = useSchemaLookup(
-    path,
+    isOpen ? path : [],
     yamlContent,
     schemaOverride
   );

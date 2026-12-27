@@ -22,9 +22,11 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  type LucideIcon,
   PencilLine,
   Search,
   Trash2,
+  Workflow,
 } from 'lucide-react';
 import React, {
   useCallback,
@@ -44,7 +46,10 @@ import LiveSwitch from '../common/LiveSwitch';
 import ActivityBars from './ActivityBars';
 import ServiceActivityStrip from './ServiceActivityStrip';
 import { DAGRecentRuns } from './DAGRecentRuns';
-import { LastRunCell, ServiceStateChip } from './LastRunCell';
+import { WorkflowDisplayOptions } from './WorkflowDisplayOptions';
+import { useRecordWorkflowVisit, WorkflowFavorite } from './WorkflowShortcuts';
+import { useUserPreferences } from '@/contexts/UserPreference';
+import { LastRunCell, RunDuration, ServiceStateChip } from './LastRunCell';
 import { ScheduleLine } from './ScheduleSummary';
 import { ServiceDAGNextRun } from '@/features/service-dags/components/ServiceDAGState';
 import { isServiceDAG } from '../../../../lib/dagSchedule';
@@ -62,7 +67,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import ConfirmDialog from '@/components/ui/confirm-dialog';
-import { Input } from '@/components/ui/input';
+import { DAGListToolbar } from './DAGListToolbar';
 import {
   Table,
   TableBody,
@@ -71,7 +76,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { LabelCombobox } from '@/components/ui/label-combobox';
 import {
   Tooltip,
   TooltipContent,
@@ -84,7 +88,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { AppBarContext } from '../../../../contexts/AppBarContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useCanManageWebhooks } from '@/contexts/AuthContext';
@@ -131,11 +134,15 @@ function DAGNameLink({
   fileName: string;
   children: React.ReactNode;
 }) {
+  const visit = useRecordWorkflowVisit();
   return (
     <PeekLink
       peek={{ dag: fileName }}
-      className="block truncate text-sm font-medium text-foreground hover:underline"
-      onClick={(event) => event.stopPropagation()}
+      className="block truncate text-base font-semibold text-foreground hover:underline"
+      onClick={(event) => {
+        event.stopPropagation();
+        visit?.(fileName);
+      }}
     >
       {children}
     </PeekLink>
@@ -191,27 +198,26 @@ interface DAGCardProps {
  * middle click or a Ctrl click opens a new tab.
  */
 function EditDAGButton({ dag }: { dag: components['schemas']['DAGFile'] }) {
+  const { ts } = useI18n();
   const remoteNode = useRemoteNode();
   return (
-    <I18nProps>
-      <Button
-        asChild
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Edit workflow ${dag.dag.name}`}
-        title="Edit workflow"
+    <Button
+      asChild
+      variant="ghost"
+      size="icon-sm"
+      aria-label={ts('Edit workflow {name}', { name: dag.dag.name })}
+      title={ts('Edit workflow')}
+    >
+      <Link
+        to={buildDAGPageURL({
+          fileName: dag.fileName,
+          remoteNode,
+          yaml: true,
+        })}
       >
-        <Link
-          to={buildDAGPageURL({
-            fileName: dag.fileName,
-            remoteNode,
-            yaml: true,
-          })}
-        >
-          <PencilLine className="h-4 w-4" />
-        </Link>
-      </Button>
-    </I18nProps>
+        <PencilLine className="h-4 w-4" />
+      </Link>
+    </Button>
   );
 }
 
@@ -273,6 +279,8 @@ function DAGCard({
   showGroup = false,
   className = '',
 }: DAGCardProps) {
+  const { ts } = useI18n();
+  const visit = useRecordWorkflowVisit();
   const fileName = dag.fileName;
   const title = dag.dag.name;
   const status = dag.latestDAGRun?.status;
@@ -290,7 +298,7 @@ function DAGCard({
     <div
       tabIndex={0}
       data-peek-shown={isShown || undefined}
-      className={`card-obsidian p-2.5 cursor-pointer hover:bg-white/[0.05] transition-colors duration-300 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${status === Status.Running ? 'animate-running-row' : ''} ${isShown ? SHOWN_CARD : ''} ${className}`}
+      className={`card-obsidian group/row p-2.5 cursor-pointer hover:bg-white/[0.05] transition-colors duration-300 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${status === Status.Running ? 'animate-running-row' : ''} ${isShown ? SHOWN_CARD : ''} ${className}`}
       onClick={onOpen}
       onKeyDown={onOwnEnter(onOpen)}
     >
@@ -303,7 +311,7 @@ function DAGCard({
               onClick={(event) => event.stopPropagation()}
             >
               <Checkbox
-                aria-label={`Select workflow ${title}`}
+                aria-label={ts('Select workflow {name}', { name: title })}
                 checked={isDeleteSelected}
                 onCheckedChange={() => onToggleDeleteSelection(fileName)}
               />
@@ -321,14 +329,18 @@ function DAGCard({
             )}
             <PeekLink
               peek={{ dag: fileName }}
-              className="font-medium text-xs truncate flex-1 min-w-0 hover:underline"
-              onClick={(event) => event.stopPropagation()}
+              className="font-medium text-sm truncate flex-1 min-w-0 hover:underline"
+              onClick={(event) => {
+                event.stopPropagation();
+                visit?.(fileName);
+              }}
             >
               {title}
             </PeekLink>
           </div>
         </div>
         <div className="flex flex-shrink-0 items-center gap-1">
+          <WorkflowFavorite dag={dag} />
           <PinToggle
             name={title}
             pinned={dag.pinned}
@@ -371,6 +383,7 @@ function DAGCard({
               timestamp={dag.latestDAGRun.startedAt}
               absolute={dag.latestDAGRun.startedAt}
             />
+            {!isService && <RunDuration run={dag.latestDAGRun} />}
           </span>
         )}
       </div>
@@ -443,10 +456,12 @@ function DAGCard({
           </span>
         </div>
         <div
-          className="flex flex-shrink-0 items-center"
+          className="flex shrink-0 items-center gap-0.5"
           onClick={(e) => e.stopPropagation()}
         >
+          {canEdit && <EditDAGButton dag={dag} />}
           <DAGActions
+            listRow
             dag={dag.dag}
             status={dag.latestDAGRun}
             fileName={fileName}
@@ -454,25 +469,14 @@ function DAGCard({
             refresh={refreshFn}
             service={service}
           />
-          {canEdit && (
-            <ActionSlot>
-              <EditDAGButton dag={dag} />
-            </ActionSlot>
-          )}
         </div>
       </div>
     </div>
   );
 }
 
-// The actions of a row sit in fixed slots of 40 px, as in DAGActions: Start,
-// Retry, Stop and Edit, plus the padding of the cell.
-const ACTIONS_WIDTH = 4 * 40 + 16;
-
-/** The fixed slot of Edit, beside the slots of DAGActions. */
-function ActionSlot({ children }: { children: React.ReactNode }) {
-  return <span className="flex w-10 shrink-0 justify-center">{children}</span>;
-}
+// Edit, Start and More, two gaps and the padding of the cell.
+const ACTIONS_WIDTH = 3 * 32 + 2 * 2 + 16;
 
 /**
  * The strip of a table row. Its click handler keeps its identity while
@@ -570,6 +574,7 @@ type Props = {
   activeOnly: boolean;
   /** Handler for the active workflow filter */
   handleActiveOnlyChange: (activeOnly: boolean) => void;
+  onClearFilters?: () => void;
   /** Loading state */
   isLoading?: boolean;
   /** Pagination props */
@@ -722,7 +727,8 @@ const deleteSelectionColumn = columnHelper.display({
       </I18nProps>
     </div>
   ),
-  cell: ({ row, table }) => {
+  cell: function DeleteSelectionCell({ row, table }) {
+    const { ts } = useI18n();
     const data = row.original;
     if (data.kind === ItemKind.Group) {
       const fileNames = (data.subRows ?? [])
@@ -739,22 +745,20 @@ const deleteSelectionColumn = columnHelper.display({
           className="flex h-8 items-center justify-center"
           onClick={(event) => event.stopPropagation()}
         >
-          <I18nProps>
-            <Checkbox
-              className="size-3.5"
-              aria-label={`Select group ${data.name}`}
-              checked={
-                selected === 0
-                  ? false
-                  : selected === fileNames.length
-                    ? true
-                    : 'indeterminate'
-              }
-              onCheckedChange={() =>
-                table.options.meta?.onToggleGroupDeleteSelection?.(fileNames)
-              }
-            />
-          </I18nProps>
+          <Checkbox
+            className="size-3.5"
+            aria-label={ts('Select group {name}', { name: data.name })}
+            checked={
+              selected === 0
+                ? false
+                : selected === fileNames.length
+                  ? true
+                  : 'indeterminate'
+            }
+            onCheckedChange={() =>
+              table.options.meta?.onToggleGroupDeleteSelection?.(fileNames)
+            }
+          />
         </div>
       );
     }
@@ -766,7 +770,7 @@ const deleteSelectionColumn = columnHelper.display({
       >
         <Checkbox
           className="size-3.5"
-          aria-label={`Select workflow ${data.dag.dag.name}`}
+          aria-label={ts('Select workflow {name}', { name: data.dag.dag.name })}
           checked={table.options.meta?.isDeleteSelected?.(fileName) ?? false}
           onCheckedChange={() =>
             table.options.meta?.onToggleDeleteSelection?.(fileName)
@@ -895,6 +899,7 @@ const defaultColumns = [
               <DAGNameLink fileName={data.dag.fileName}>
                 {getValue()}
               </DAGNameLink>
+              <WorkflowFavorite dag={data.dag} />
             </div>
 
             {description && (
@@ -1018,8 +1023,8 @@ const defaultColumns = [
   // Removed Started At and Finished At columns
   columnHelper.accessor('kind', {
     id: 'LastRun',
-    size: 88,
-    minSize: 76,
+    size: 142,
+    minSize: 120,
     header: () => (
       <span className="text-xs">
         <I18nText text={'Last Run'} />
@@ -1033,6 +1038,7 @@ const defaultColumns = [
       return (
         <LastRunCell
           dag={data.dag}
+          onOpenRun={table.options.meta?.onOpenRun}
           serviceState={
             table.options.meta?.services?.get(data.dag.fileName)?.state
           }
@@ -1153,14 +1159,16 @@ const defaultColumns = [
       if (data.kind === ItemKind.Group) {
         return null;
       }
-      // Assuming DAGActions is refactored or compatible
       return (
-        // Wrap DAGActions in a div and stop propagation on its click
         <div
-          className="flex items-center justify-center"
+          className="flex items-center justify-end gap-0.5"
           onClick={(e) => e.stopPropagation()}
         >
+          {table.options.meta?.canEditDAG?.(data.dag) && (
+            <EditDAGButton dag={data.dag} />
+          )}
           <DAGActions
+            listRow
             dag={data.dag.dag}
             status={data.dag.latestDAGRun}
             fileName={data.dag.fileName}
@@ -1168,11 +1176,6 @@ const defaultColumns = [
             refresh={table.options.meta?.refreshFn}
             service={table.options.meta?.services?.get(data.dag.fileName)}
           />
-          {table.options.meta?.canEditDAG?.(data.dag) && (
-            <ActionSlot>
-              <EditDAGButton dag={data.dag} />
-            </ActionSlot>
-          )}
         </div>
       );
     },
@@ -1207,14 +1210,14 @@ function getDefaultSortOrder(field: string): string {
 }
 
 function WorkflowsEmptyState({
-  icon,
+  icon: Icon,
   heading,
   description,
   descriptionValues,
   showAllButton,
   onShowAllWorkflows,
 }: {
-  icon: string;
+  icon: LucideIcon;
   heading: string;
   description: string;
   descriptionValues?: Record<string, string>;
@@ -1223,7 +1226,9 @@ function WorkflowsEmptyState({
 }) {
   return (
     <>
-      <div className="text-6xl mb-4">{icon}</div>
+      <div className="mb-3 rounded-lg border bg-muted/50 p-3 text-muted-foreground">
+        <Icon aria-hidden="true" className="size-6" />
+      </div>
       <h3 className="text-lg font-medium text-foreground mb-2">
         <I18nText text={heading} />
       </h3>
@@ -1240,19 +1245,6 @@ function WorkflowsEmptyState({
       </div>
     </>
   );
-}
-
-function buildGrepSearchUrl(searchText: string): string {
-  const params = new URLSearchParams();
-  const query = searchText.trim();
-
-  if (query) {
-    params.set('q', query);
-    params.set('scope', 'dags');
-    return `/search?${params.toString()}`;
-  }
-
-  return '/search';
 }
 
 // --- Header Component for Server-side Sorting ---
@@ -1329,6 +1321,7 @@ function DAGTable({
   handleSearchLabelsChange,
   activeOnly,
   handleActiveOnlyChange,
+  onClearFilters,
   isLoading = false,
   pagination,
   sortField = 'name',
@@ -1364,7 +1357,15 @@ function DAGTable({
   // Status and LastRun sorts are disabled when the list total exceeds the
   // server cap, because the server would sort by name instead.
   const runSortDisabled = (resultCount ?? 0) > maxRunSortDAGs;
-  const peekOrOpen = usePeekOrOpen();
+  const open = usePeekOrOpen();
+  const visit = useRecordWorkflowVisit();
+  const peekOrOpen = useCallback<typeof open>(
+    (target, event) => {
+      visit?.(target.dag);
+      open(target, event);
+    },
+    [open, visit]
+  );
   const isShown = usePeekShown();
   useRevealShownRow();
   // The webhook cells read webhooks only for a user who may manage them, on
@@ -1372,6 +1373,14 @@ function DAGTable({
   const canManageWebhooks = useCanManageWebhooks();
   const remoteNode = useRemoteNode();
   const showWebhooks = canManageWebhooks && remoteNode === 'local';
+  const { preferences } = useUserPreferences();
+  const columnVisibility = useMemo(
+    () =>
+      Object.fromEntries(
+        preferences.hiddenWorkflowColumns.map((id) => [id, false])
+      ),
+    [preferences.hiddenWorkflowColumns]
+  );
   const columns = useMemo(() => {
     const shown = showWebhooks
       ? defaultColumns
@@ -1404,7 +1413,10 @@ function DAGTable({
   // The view off screen stays in the DOM, hidden: only the view on screen
   // draws strips.
   const placement = useActivityPlacement();
-  const rowActivity = placement.column ? activity : undefined;
+  const rowActivity =
+    placement.column && columnVisibility.Activity !== false
+      ? activity
+      : undefined;
   const cardActivity = placement.cards ? activity : undefined;
   const [deleteTargets, setDeleteTargets] = useState<
     components['schemas']['DAGFile'][] | null
@@ -1604,20 +1616,26 @@ function DAGTable({
         );
         setDeleteError(
           failedFileNames.size === 1
-            ? 'The workflow could not be deleted. Review the error below and retry.'
-            : 'Some workflows could not be deleted. Review the errors below and retry.'
+            ? ts(
+                'The workflow could not be deleted. Review the error below and retry.'
+              )
+            : ts(
+                'Some workflows could not be deleted. Review the errors below and retry.'
+              )
         );
       } else {
         setDeleteTargets(null);
       }
     } catch (error) {
       setDeleteError(
-        error instanceof Error ? error.message : 'Failed to delete workflows'
+        error instanceof Error
+          ? error.message
+          : ts('Failed to delete workflows')
       );
     } finally {
       setIsDeleting(false);
     }
-  }, [deleteTargets, onDeleteDAGs]);
+  }, [deleteTargets, onDeleteDAGs, ts]);
 
   useEffect(() => {
     const nameFilter = columnFilters.find((f) => f.id === 'Name');
@@ -1797,6 +1815,7 @@ function DAGTable({
     state: {
       expanded,
       columnFilters,
+      columnVisibility,
     },
     onExpandedChange: handleExpandedChange,
     meta: {
@@ -1843,6 +1862,12 @@ function DAGTable({
   const panelWidth = useContext(PanelWidthContext);
 
   const useCardView = panelWidth !== null && panelWidth < CARD_VIEW_THRESHOLD;
+  const displayOptions = !useCardView && (
+    <WorkflowDisplayOptions
+      showWebhooks={showWebhooks}
+      showActivity={placement.column}
+    />
+  );
   const activityColumn = activityColumnClasses(
     panelWidth,
     activity !== undefined
@@ -1866,7 +1891,7 @@ function DAGTable({
     !activeOnly;
   const emptyState = activeWorkflowViewName
     ? {
-        icon: '🔍',
+        icon: Search,
         heading: 'No workflows found',
         description:
           'No workflows match the “{view}” view. Try adjusting its filters or show all workflows.',
@@ -1874,12 +1899,12 @@ function DAGTable({
       }
     : isPristineAllView
       ? {
-          icon: '🌱',
+          icon: Workflow,
           heading: 'No workflows yet',
           description: 'Create your first workflow to get started.',
         }
       : {
-          icon: '🔍',
+          icon: Search,
           heading: 'No workflows found',
           description:
             'There are no workflows matching your current filters. Try adjusting your search criteria or labels.',
@@ -1894,129 +1919,83 @@ function DAGTable({
           isLoading ? 'opacity-70 pointer-events-none' : ''
         }`}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <ViewSelector
-            kind="workflow"
-            views={workflowViews}
-            activeViewId={activeWorkflowViewId}
-            defaultViewId={defaultWorkflowViewId}
-            isAllView={isAllWorkflowsView}
-            isActiveViewEdited={isWorkflowViewEdited}
-            filtersAlreadySaved={areWorkflowFiltersSaved}
-            canManageViews={canManageWorkflowViews}
-            error={workflowViewError}
-            onSelectView={onSelectWorkflowView}
-            onShowAll={onShowAllWorkflows}
-            onResetView={onResetWorkflowView}
-            onSaveView={onSaveWorkflowView}
-            onUpdateView={onUpdateWorkflowView}
-            onSetDefault={onSetDefaultWorkflowView}
-            onSetPinned={onSetPinnedWorkflowView}
-            onDeleteView={onDeleteWorkflowView}
-            onRenameView={onRenameWorkflowView}
-          />
-
-          {/* Search input */}
-          <I18nProps>
-            <Input
-              type="text"
-              placeholder="Filter by workflow name..."
-              value={searchText}
-              onChange={(e) => handleSearchTextChange(e.target.value)}
-              className="w-[180px]"
+        <DAGListToolbar
+          viewSelector={
+            <ViewSelector
+              compact
+              kind="workflow"
+              views={workflowViews}
+              activeViewId={activeWorkflowViewId}
+              defaultViewId={defaultWorkflowViewId}
+              isAllView={isAllWorkflowsView}
+              isActiveViewEdited={isWorkflowViewEdited}
+              filtersAlreadySaved={areWorkflowFiltersSaved}
+              canManageViews={canManageWorkflowViews}
+              error={workflowViewError}
+              onSelectView={onSelectWorkflowView}
+              onShowAll={onShowAllWorkflows}
+              onResetView={onResetWorkflowView}
+              onSaveView={onSaveWorkflowView}
+              onUpdateView={onUpdateWorkflowView}
+              onSetDefault={onSetDefaultWorkflowView}
+              onSetPinned={onSetPinnedWorkflowView}
+              onDeleteView={onDeleteWorkflowView}
+              onRenameView={onRenameWorkflowView}
             />
-          </I18nProps>
-          <Button asChild variant="outline" className="px-4 font-medium">
-            <Link to={buildGrepSearchUrl(searchText)}>
-              <Search className="mr-1.5 h-4 w-4" />
-              <I18nText text={'Grep'} />
-            </Link>
-          </Button>
+          }
+          searchText={searchText}
+          onSearch={handleSearchTextChange}
+          labels={searchLabels}
+          availableLabels={availableLabels}
+          onLabelsChange={handleSearchLabelsChange}
+          activeOnly={activeOnly}
+          onActiveOnlyChange={handleActiveOnlyChange}
+          grouped={groupByGroup}
+          onGroupChange={handleGroupByGroupChange}
+          onClear={onClearFilters ?? onShowAllWorkflows}
+          displayOptions={displayOptions}
+        />
+        {(pagination ||
+          (canDeleteDAGs && selectedDAGsForDelete.length > 0)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canDeleteDAGs && selectedDAGsForDelete.length > 0 && (
+              <Button
+                type="button"
+                variant="destructive"
+                // Last in the row, floated to the right, apart from the views buttons.
+                className="order-last ml-auto"
+                disabled={isDeleting}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteFailures({});
+                  setDeleteTargets(selectedDAGsForDelete);
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+                <I18nText text={'Delete ('} />
+                {selectedDAGsForDelete.length})
+              </Button>
+            )}
 
-          {/* Label filter */}
-          <I18nProps>
-            <LabelCombobox
-              selectedLabels={searchLabels}
-              onLabelsChange={handleSearchLabelsChange}
-              availableLabels={availableLabels}
-              placeholder="Filter by labels..."
-              className="h-9 min-w-[150px] max-w-[180px]"
-            />
-          </I18nProps>
-
-          <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:border-border-strong hover:bg-muted">
-            <span>
-              <I18nText text={'Active only'} />
-            </span>
-            <I18nProps>
-              <Switch
-                checked={activeOnly}
-                onCheckedChange={handleActiveOnlyChange}
-                aria-label="Active only"
-                className="focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              />
-            </I18nProps>
-          </label>
-
-          <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:border-border-strong hover:bg-muted">
-            <span>
-              <I18nText text={'Group'} />
-            </span>
-            <I18nProps>
-              <Switch
-                checked={groupByGroup}
-                onCheckedChange={handleGroupByGroupChange}
-                aria-label="Gather the workflows by group"
-                className="focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              />
-            </I18nProps>
-          </label>
-
-          {canDeleteDAGs && selectedDAGsForDelete.length > 0 && (
-            <Button
-              type="button"
-              variant="destructive"
-              // Last in the row, floated to the right, apart from the views buttons.
-              className="order-last ml-auto"
-              disabled={isDeleting}
-              onClick={() => {
-                setDeleteError(null);
-                setDeleteFailures({});
-                setDeleteTargets(selectedDAGsForDelete);
-              }}
-            >
-              <Trash2 className="h-4 w-4" />
-              <I18nText text={'Delete ('} />
-              {selectedDAGsForDelete.length})
-            </Button>
-          )}
-
-          {/* Pagination */}
-          {pagination && (
-            <div className="flex-shrink-0">
-              <DAGPagination
-                totalPages={pagination.totalPages}
-                page={pagination.page}
-                pageChange={pagination.pageChange}
-                onPageLimitChange={pagination.onPageLimitChange}
-                pageLimit={pagination.pageLimit}
-              />
-            </div>
-          )}
-        </div>
+            {/* Pagination */}
+            {pagination && (
+              <div className="flex-shrink-0">
+                <DAGPagination
+                  totalPages={pagination.totalPages}
+                  page={pagination.page}
+                  pageChange={pagination.pageChange}
+                  onPageLimitChange={pagination.onPageLimitChange}
+                  pageLimit={pagination.pageLimit}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {workflowViewError && (
           <p role="alert" className="text-xs text-destructive">
             {workflowViewError}
           </p>
-        )}
-
-        {resultCount !== undefined && (
-          <div className="text-xs text-muted-foreground">
-            {ts(resultCount === 1 ? '{count} workflow' : '{count} workflows', {
-              count: resultCount.toLocaleString(),
-            })}
-          </div>
         )}
 
         {useCardView && onSortChange && (
@@ -2113,15 +2092,23 @@ function DAGTable({
           className={`w-full text-xs ${isLoading ? 'opacity-70' : ''}`}
           style={{ tableLayout: 'fixed' }}
         >
-          {/* Column widths: Select 24px, Pin 24px, Name 28%, LastRun 88px, Activity the rest when shown, Schedule 220px, Webhook 88px when shown, Actions ACTIONS_WIDTH */}
+          {/* Give spare width to the name when the activity strip is hidden. */}
           <colgroup>
             {canDeleteDAGs && <col style={{ width: '24px' }} />}
             <col style={{ width: '24px' }} />
-            <col style={{ width: '28%' }} />
-            <col style={{ width: '88px' }} />
-            <col className={activityColumn.col} />
-            <col style={{ width: '220px' }} />
-            {showWebhooks && <col style={{ width: '88px' }} />}
+            <col style={{ width: rowActivity ? '28%' : undefined }} />
+            {instance.getColumn('LastRun')?.getIsVisible() && (
+              <col style={{ width: '142px' }} />
+            )}
+            {instance.getColumn('Activity')?.getIsVisible() && (
+              <col className={activityColumn.col} />
+            )}
+            {instance.getColumn('Schedule')?.getIsVisible() && (
+              <col style={{ width: '220px' }} />
+            )}
+            {showWebhooks && instance.getColumn('Webhook')?.getIsVisible() && (
+              <col style={{ width: '88px' }} />
+            )}
             <col style={{ width: `${ACTIONS_WIDTH}px` }} />
           </colgroup>
           <TableHeader>
@@ -2243,7 +2230,7 @@ function DAGTable({
                       {row.getVisibleCells().map((cell) => (
                         <TableCell
                           key={cell.id}
-                          className={`py-1 align-middle overflow-hidden truncate ${cell.column.id === 'Select' || cell.column.id === 'Pin' ? 'px-0' : 'px-2'} ${cell.column.id === 'Activity' ? activityColumn.cell : ''}`}
+                          className={`py-2 pointer-fine:md:[[data-density=compact]_&]:py-0.5 align-middle overflow-hidden truncate ${cell.column.id === 'Select' || cell.column.id === 'Pin' ? 'px-0' : 'px-2'} ${cell.column.id === 'Activity' ? activityColumn.cell : ''}`}
                         >
                           {flexRender(
                             cell.column.columnDef.cell,
@@ -2274,7 +2261,7 @@ function DAGTable({
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={columns.length}
+                  colSpan={instance.getVisibleLeafColumns().length}
                   className="h-64 text-center"
                 >
                   <div className="flex flex-col items-center justify-center py-8">

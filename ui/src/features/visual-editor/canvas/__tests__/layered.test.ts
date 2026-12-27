@@ -230,6 +230,24 @@ describe('layeredLayout order', () => {
     expect(positions.d?.y).toBeLessThan(positions.c?.y ?? 0);
   });
 
+  it.each(['LR', 'TB'] as const)(
+    'untangles a fan-out with two joins in %s',
+    (direction) => {
+      const input = inputOf(
+        ['a', 'b', 'c', 'd', 'e', 'f'],
+        ['a>d', 'a>e', 'a>f', 'b>e', 'c>d'],
+        direction
+      );
+      const positions = layeredLayout(input);
+      const axis = (key: string) => cross(input, positions, key);
+      // The fork sits between the other two sources, each opposite its join.
+      expect(axis('a')).toBe((axis('b') + axis('c')) / 2);
+      expect(axis('a')).toBe(axis('f'));
+      expect(axis('b')).toBe(axis('e'));
+      expect(axis('c')).toBe(axis('d'));
+    }
+  );
+
   // The edge runs through the free column of each rank that it crosses: the
   // way that the layout gives is clear of every card.
   it('keeps a long edge clear of the nodes it passes', () => {

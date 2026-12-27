@@ -246,7 +246,7 @@ func executeToolInputSchema() json.RawMessage {
 			},
 			"reusable": {
 				"type": "boolean",
-				"description": "For add_worker: true for an invite any number of workers join with, as the kubernetes command needs. Defaults to false: one worker."
+				"description": "For add_worker: true for an invite any number of workers can use. By default only one worker can join."
 			},
 			"expiresIn": {
 				"type": "string",

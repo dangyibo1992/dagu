@@ -178,6 +178,17 @@ afterEach(() => {
   HTMLElement.prototype.getBoundingClientRect = realRect;
 });
 
+it('gives the wide run chip a details entry without loading history', () => {
+  renderChip();
+  expect(screen.getByTestId('ww-run-details')).toHaveAccessibleName(
+    'Run details'
+  );
+  expect(screen.getByTestId('ww-run-details')).toHaveAttribute(
+    'aria-expanded',
+    'false'
+  );
+});
+
 // parity:header-status-icon parity:run-header-status parity:dup-8
 describe('RunChip status', () => {
   it('shows the status icon with its tooltip and accessible name', () => {

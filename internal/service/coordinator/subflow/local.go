@@ -785,6 +785,7 @@ func loadInProcessDAG(
 	var workspace localWorkspace
 	workDir := req.WorkDir
 	target := req.DAG.Location
+	inline := req.ParentDAG != nil && req.ParentDAG.LocalDAGs[req.DAG.Name] != nil
 	if req.Workspace != nil {
 		var err error
 		workspace, err = materializeLocalWorkspace(req)
@@ -792,7 +793,11 @@ func loadInProcessDAG(
 			return nil, localWorkspace{}, err
 		}
 		workDir = workspace.dir
-		target = workspace.dagPath
+		// The inline executor has already staged the selected child first,
+		// followed by its siblings. The workspace file starts with the parent.
+		if !inline {
+			target = workspace.dagPath
+		}
 	}
 
 	loadOpts := inProcessLoadOptions(ctx, req, workDir)
@@ -801,6 +806,10 @@ func loadInProcessDAG(
 		err error
 	)
 	switch {
+	case target != "" && req.NodeStep != "" && len(req.DAG.YamlData) > 0:
+		// The file may have changed or belong to the enclosing workflow.
+		// Keep its path, but narrow the definition this run started with.
+		dag, err = spec.LoadYAMLAt(ctx, req.DAG.YamlData, target, loadOpts...)
 	case target != "":
 		dag, err = spec.Load(ctx, target, loadOpts...)
 	case len(req.DAG.YamlData) > 0 && req.DAG.SourceFile != "":

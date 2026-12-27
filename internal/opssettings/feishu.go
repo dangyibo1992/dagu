@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dagucloud/dagu/v2/internal/project"
 )
 
 // FeishuKind is the settings item that configures the Feishu approval
@@ -33,8 +35,11 @@ var feishuID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 // FeishuRoute is one workflow and step an administrator allows cards for.
 // Only an exact pair matches; nothing is implied by a name alone.
 type FeishuRoute struct {
-	DAG  string `json:"dag"`
-	Step string `json:"step"`
+	Project   string `json:"project,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	ChatID    string `json:"chatId,omitempty"`
+	DAG       string `json:"dag"`
+	Step      string `json:"step"`
 }
 
 // FeishuSettings is the validated form of the feishu item. It carries the
@@ -105,7 +110,23 @@ func Feishu(v Item) (FeishuSettings, error) {
 // Allows reports whether the allowlist names this step of this workflow.
 // Anything unlisted is denied, including every step while the list is empty.
 func (s FeishuSettings) Allows(dag, step string) bool {
-	return dag != "" && step != "" && slices.Contains(s.Routes, FeishuRoute{DAG: dag, Step: step})
+	_, ok := s.ApprovalChat("", "", dag, step)
+	return ok
+}
+
+// ApprovalChat returns the exact route's fallback group. Only the default
+// project can inherit the deployment's original group. An empty chat means
+// that the project must provide an explicit notification subscription.
+func (s FeishuSettings) ApprovalChat(name, id, dag, step string) (string, bool) {
+	for _, r := range s.Routes {
+		if r.Project == name && r.ProjectID == id && r.DAG == dag && r.Step == step && dag != "" && step != "" {
+			if r.ChatID == "" && id == "" {
+				return s.ChatID, true
+			}
+			return r.ChatID, true
+		}
+	}
+	return "", false
 }
 
 // User returns the Dagu user ID bound to the Feishu open_id. An identity
@@ -129,7 +150,7 @@ func LoadFeishu() (FeishuSettings, error) {
 	return Feishu(item)
 }
 
-// feishuRoutes parses the allowlist: a JSON array of {"dag","step"} objects.
+// feishuRoutes parses the project, DAG and step allowlist.
 // An empty field allows nothing. Duplicate pairs collapse and the result is
 // sorted, so equal inputs compare equal.
 func feishuRoutes(raw string) ([]FeishuRoute, error) {
@@ -141,17 +162,35 @@ func feishuRoutes(raw string) ([]FeishuRoute, error) {
 		return nil, errors.New(`invalid allowlist: use [{"dag":"workflow","step":"step"}]`)
 	}
 	out := []FeishuRoute{}
+	seen := make(map[[3]string]FeishuRoute)
 	for _, r := range routes {
+		if r.Project != "" || r.ProjectID != "" {
+			if project.ValidateName(r.Project) != nil || !feishuID.MatchString(r.ProjectID) {
+				return nil, errors.New("choose a registered project and its immutable ID")
+			}
+		}
+		if r.ChatID != "" && (!strings.HasPrefix(r.ChatID, "oc_") || len(r.ChatID) <= 3 || !feishuID.MatchString(r.ChatID)) {
+			return nil, errors.New("use a group chat ID beginning with oc_")
+		}
 		r.DAG, r.Step = strings.TrimSpace(r.DAG), strings.TrimSpace(r.Step)
 		if r.DAG == "" || r.Step == "" || len(r.DAG) > 256 || len(r.Step) > 256 ||
 			strings.ContainsAny(r.DAG+r.Step, "\x00\r\n\t") {
 			return nil, errors.New("the allowlist needs a workflow and a step for every entry")
 		}
-		if !slices.Contains(out, r) {
-			out = append(out, r)
+		key := [3]string{r.ProjectID, r.DAG, r.Step}
+		if other, exists := seen[key]; exists {
+			if other != r {
+				return nil, errors.New("choose one approval destination per project, workflow and step")
+			}
+			continue
 		}
+		seen[key] = r
+		out = append(out, r)
 	}
 	slices.SortFunc(out, func(a, b FeishuRoute) int {
+		if a.ProjectID != b.ProjectID {
+			return strings.Compare(a.ProjectID, b.ProjectID)
+		}
 		if a.DAG != b.DAG {
 			return strings.Compare(a.DAG, b.DAG)
 		}

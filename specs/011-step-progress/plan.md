@@ -22,7 +22,10 @@
 ## Cost
 
 A line carries at most 8 KiB. Each opt-in execution keeps two bounded partial
-lines and a 200-phase ring. Numeric snapshots are spaced by at least 500 ms.
+lines and up to 200 phases in start order. The ID index holds one entry per
+retained V2 phase and one for the active V1 phase. When full, the tracker
+evicts the oldest finished phase or declines the new start if all are live.
+Numeric snapshots are spaced by at least 500 ms.
 Transitions may wake the writer after 50 ms and finish flushes pending state.
 A read caps each snapshot at 1 MiB and examines at most the latest and one
 requested record. Continuous steps retain ten executions. Other steps keep

@@ -536,6 +536,10 @@ message ReportStatusRequest {
   string source_file = 4;
   string labels = 5;
   ProjectScope project = 6;
+  // A worker may send just one snapshot without a status. Such a request
+  // cannot advance a run, refresh its lease, or create a new attempt.
+  repeated StepProgressSnapshot step_progress_snapshots = 7;
+  bool step_progress_supported = 8;
 }
 
 // Response message for reporting DAG run status.
@@ -545,6 +549,9 @@ message ReportStatusResponse {
   // The attempt ID of the status the coordinator saved, when accepted.
   // Coordinators that predate it leave it empty.
   string saved_attempt_id = 3;
+  // All attached snapshots were stored or had already been acknowledged.
+  // Independent of whether the run status was accepted.
+  bool step_progress_accepted = 4;
 }
 
 // Full DAG run status (JSON-serialized execution.DAGRunStatus).
@@ -1288,4 +1295,17 @@ message CallMCPToolResponse {
   string text = 2;              // Text content, and a line for each other item
   bytes structured_content = 3; // JSON; empty for none
   bool is_error = 4;            // The server answered with a tool error
+}
+
+// A bounded, already masked full snapshot, with no filesystem paths.
+// The JSON record carries the step execution ordinal and revision.
+message StepProgressSnapshot {
+  string dag_name = 1;
+  string dag_run_id = 2;
+  string root_dag_run_name = 3;
+  string root_dag_run_id = 4;
+  string attempt_id = 5;
+  string claim_key = 6;
+  string step_name = 7;
+  bytes history_json = 8;
 }

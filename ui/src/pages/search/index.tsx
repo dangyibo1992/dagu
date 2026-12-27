@@ -5,7 +5,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import SearchResult from '@/features/search/components/SearchResult';
 import { useInfinite } from '@/hooks/api';
-import { Search as SearchIcon } from 'lucide-react';
+import {
+  ArrowDown,
+  BookOpen,
+  FileSearch,
+  Folder,
+  Search as SearchIcon,
+  Server,
+  TriangleAlert,
+  Workflow,
+  X,
+} from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
+import { getQueryErrorMessage, getQueryErrorStatus } from '@/lib/queryErrors';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
@@ -46,7 +58,7 @@ type SearchFeedPanelProps = {
   onLoadMore: () => void;
   onRetryLoadMore: () => void;
   sentinelRef: React.RefObject<HTMLDivElement | null>;
-  children: React.ReactNode;
+  children: (compact: boolean) => React.ReactNode;
 };
 
 type SearchFeedProps = {
@@ -66,15 +78,20 @@ type CursorSearchFeedProps<T extends SearchPageResult> = SearchFeedProps & {
   title: string;
   emptyMessage: string;
   unavailableMessage?: string;
-  renderResults: (results: T[]) => React.ReactNode;
+  renderResults: (results: T[], compact: boolean) => React.ReactNode;
 };
 
 function parseScope(value: string | null): SearchScope {
   return value === 'wiki' || value === 'docs' ? 'wiki' : 'dags';
 }
 
-function buildSearchParams(filters: SearchFilters): URLSearchParams {
-  const params = new URLSearchParams();
+function buildSearchParams(
+  filters: SearchFilters,
+  current: URLSearchParams
+): URLSearchParams {
+  const params = new URLSearchParams(current);
+  params.delete('q');
+  params.delete('scope');
   const query = filters.searchVal.trim();
 
   if (query) {
@@ -88,21 +105,6 @@ function buildSearchParams(filters: SearchFilters): URLSearchParams {
   }
 
   return params;
-}
-
-function getErrorStatus(error: unknown): number | undefined {
-  const err = error as { status?: number; response?: { status?: number } };
-  return err?.status ?? err?.response?.status;
-}
-
-function getErrorMessage(error: unknown, unavailableMessage?: string): string {
-  if (getErrorStatus(error) === 403 && unavailableMessage) {
-    return unavailableMessage;
-  }
-
-  return (
-    (error as { message?: string })?.message || 'Search failed. Try again.'
-  );
 }
 
 function useAutoLoadMore(
@@ -146,55 +148,88 @@ function SearchFeedPanel({
   children,
 }: SearchFeedPanelProps) {
   const { ts } = useI18n();
-  if (!query) {
+  const [compact, setCompact] = React.useState(false);
+  if (!hasResults) {
+    const pending = isLoading && !initialErrorMessage && !!query;
     return (
-      <div className="text-sm text-muted-foreground italic">
-        <I18nText
-          text={'Enter a search term and press Enter or click Search'}
-        />
+      <div
+        className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-muted/15 px-4 py-10 text-center text-sm"
+        role={initialErrorMessage ? 'alert' : 'status'}
+      >
+        {initialErrorMessage ? (
+          <TriangleAlert className="size-5" aria-hidden />
+        ) : pending ? (
+          <Spinner />
+        ) : (
+          <FileSearch className="size-5 text-muted-foreground" aria-hidden />
+        )}
+        <p className="max-w-full font-medium [overflow-wrap:anywhere]">
+          {!query
+            ? ts('Enter a search term and press Enter or click Search')
+            : (initialErrorMessage ??
+              (pending
+                ? ts('Searching {type}...', { type: title })
+                : emptyMessage))}
+        </p>
+        {initialErrorMessage ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onRetryLoadMore}
+            disabled={isLoading}
+          >
+            {ts('Retry')}
+          </Button>
+        ) : query && !pending ? (
+          <p className="max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {ts('Try a shorter term or switch the search scope.')}
+          </p>
+        ) : null}
       </div>
-    );
-  }
-
-  if (isLoading && !hasResults && !initialErrorMessage) {
-    return (
-      <div className="text-sm text-muted-foreground italic">
-        {ts('Searching {type}...', { type: ts(title) })}
-      </div>
-    );
-  }
-
-  if (initialErrorMessage && !hasResults) {
-    return (
-      <div className="text-sm text-destructive">{initialErrorMessage}</div>
-    );
-  }
-
-  if (!isLoading && !hasResults && !initialErrorMessage) {
-    return (
-      <div className="text-sm text-muted-foreground italic">{emptyMessage}</div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <span className="text-xs text-muted-foreground">
-          {ts(
-            resultCount === 1 && !hasMore
-              ? '{count} result'
-              : '{count} results',
-            { count: `${resultCount}${hasMore ? '+' : ''}` }
-          )}
-        </span>
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          <span role="status" className="text-xs text-muted-foreground">
+            {ts(
+              resultCount === 1 && !hasMore
+                ? '{count} result'
+                : '{count} results',
+              { count: `${resultCount}${hasMore ? '+' : ''}` }
+            )}
+          </span>
+          <bdi
+            className="max-w-56 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs"
+            title={query}
+          >
+            {query}
+          </bdi>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-pressed={compact}
+          data-testid="search-compact"
+          onClick={() => setCompact(!compact)}
+          className="h-7 text-xs aria-pressed:bg-foreground aria-pressed:text-background"
+        >
+          {ts('Matching lines only')}
+        </Button>
       </div>
-
-      {children}
+      {children(compact)}
 
       {loadMoreErrorMessage && (
         <div className="flex flex-col items-center gap-3">
-          <div className="text-sm text-destructive">{loadMoreErrorMessage}</div>
+          <div
+            role="alert"
+            className="max-w-full text-sm text-destructive [overflow-wrap:anywhere]"
+          >
+            {loadMoreErrorMessage}
+          </div>
           <Button
             variant="outline"
             onClick={() => {
@@ -250,13 +285,15 @@ function CursorSearchFeed<T extends SearchPageResult>({
   renderResults,
 }: CursorSearchFeedProps<T>) {
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const { ts } = useI18n();
   // A node of an earlier version with projects on refuses the project
   // parameter on search; it searches its default project without it.
-  const [refusingNode, setRefusingNode] = React.useState<string | null>(
-    null
-  );
-  const projectRefused = refusingNode === remoteNode;
+  const [refusingNode, setRefusingNode] = React.useState<string | null>(null);
   const project = useRequestProject();
+  // A legacy server only searches the default project. Never silently send
+  // another project's query to it.
+  const canFallback = !project || project.toLowerCase() === 'default';
+  const projectRefused = canFallback && refusingNode === remoteNode;
   const { data, error, isLoading, isValidating, setSize, mutate } = useInfinite(
     endpoint,
     (pageIndex, previousPage: SearchFeedPage | null) => {
@@ -293,32 +330,36 @@ function CursorSearchFeed<T extends SearchPageResult>({
     }
   );
 
+  const refusesProject = getQueryErrorMessage(error, '').includes(
+    'does not take the project parameter'
+  );
   useEffect(() => {
-    if (
-      !projectRefused &&
-      error &&
-      getErrorMessage(error, '').includes(
-        'does not take the project parameter'
-      )
-    ) {
+    if (canFallback && !projectRefused && refusesProject) {
       setRefusingNode(remoteNode);
     }
-  }, [error, projectRefused, remoteNode]);
+  }, [canFallback, refusesProject, projectRefused, remoteNode]);
 
   const pages = (data ?? []) as SearchFeedPage[];
-  const results = pages.flatMap((page) => page.results ?? []) as T[];
+  const results = pages
+    .flatMap((page) => page.results ?? [])
+    .filter(
+      (result) =>
+        (result.project || 'default').toLowerCase() ===
+        (project || 'default').toLowerCase()
+    ) as T[];
   const hasResults = results.length > 0;
   const lastPage = pages[pages.length - 1];
   const hasMore = lastPage?.hasMore ?? false;
   const isLoadingMore = isValidating && pages.length > 0;
-  const initialErrorMessage =
-    pages.length === 0 && error
-      ? getErrorMessage(error, unavailableMessage)
-      : null;
-  const loadMoreErrorMessage =
-    pages.length > 0 && error
-      ? getErrorMessage(error, unavailableMessage)
-      : null;
+  const errorMessage = !error
+    ? null
+    : getQueryErrorStatus(error) === 403 && unavailableMessage
+      ? unavailableMessage
+      : refusesProject
+        ? ts('This server cannot search the selected project.')
+        : getQueryErrorMessage(error, ts('Search failed. Try again.'));
+  const initialErrorMessage = hasResults ? null : errorMessage;
+  const loadMoreErrorMessage = hasResults ? errorMessage : null;
 
   const loadMoreResults = React.useCallback(() => {
     if (!query || !hasMore || isLoadingMore || loadMoreErrorMessage) {
@@ -353,7 +394,7 @@ function CursorSearchFeed<T extends SearchPageResult>({
       onRetryLoadMore={retryLoadMore}
       sentinelRef={sentinelRef}
     >
-      {renderResults(results)}
+      {(compact) => renderResults(results, compact)}
     </SearchFeedPanel>
   );
 }
@@ -368,9 +409,10 @@ function DAGSearchFeed({ query, remoteNode, workspaceQuery }: SearchFeedProps) {
         query={query}
         remoteNode={remoteNode}
         workspaceQuery={workspaceQuery}
-        renderResults={(results) => (
+        renderResults={(results, compact) => (
           <SearchResult
             type="dag"
+            compact={compact}
             query={query}
             results={results}
             workspaceQuery={workspaceQuery}
@@ -396,8 +438,13 @@ function WikiSearchFeed({
         query={query}
         remoteNode={remoteNode}
         workspaceQuery={workspaceQuery}
-        renderResults={(results) => (
-          <SearchResult type="wiki" query={query} results={results} />
+        renderResults={(results, compact) => (
+          <SearchResult
+            compact={compact}
+            type="wiki"
+            query={query}
+            results={results}
+          />
         )}
       />
     </I18nProps>
@@ -409,10 +456,12 @@ function Search() {
   const location = useLocation();
   const appBarContext = React.useContext(AppBarContext);
   const { setTitle } = appBarContext;
+  const { ts, t } = useI18n();
+  const project = useRequestProject();
 
   React.useEffect(() => {
-    setTitle('Search');
-  }, [setTitle]);
+    setTitle(ts('Search'));
+  }, [setTitle, ts]);
   const searchState = useSearchState();
   const remoteKey = appBarContext.selectedRemoteNode || 'local';
   const workspaceSelection = appBarContext.workspaceSelection;
@@ -423,6 +472,7 @@ function Search() {
   const workspaceKey = workspaceSelectionKey(workspaceSelection);
   const searchStateScope = JSON.stringify({
     remoteNode: remoteKey,
+    project,
     workspace: workspaceKey,
   });
   const inputRef = useRef<HTMLInputElement>(null);
@@ -445,7 +495,7 @@ function Search() {
 
   useEffect(() => {
     setSearchVal(currentFilters.searchVal);
-  }, [currentFilters.searchVal]);
+  }, [currentFilters.searchVal, searchStateScope]);
 
   useEffect(() => {
     const hasUrlState = queryParams.has('q') || queryParams.has('scope');
@@ -457,7 +507,9 @@ function Search() {
       );
 
       if (!hasUrlState && stored) {
-        setSearchParams(buildSearchParams(stored), { replace: true });
+        setSearchParams(buildSearchParams(stored, queryParams), {
+          replace: true,
+        });
         return;
       }
     }
@@ -477,9 +529,9 @@ function Search() {
 
   const syncFilters = React.useCallback(
     (next: SearchFilters, replace = false) => {
-      setSearchParams(buildSearchParams(next), { replace });
+      setSearchParams(buildSearchParams(next, queryParams), { replace });
     },
-    [setSearchParams]
+    [queryParams, setSearchParams]
   );
 
   const onSubmit = React.useCallback(
@@ -496,89 +548,161 @@ function Search() {
   );
 
   const submittedQuery = currentFilters.searchVal.trim();
-  const remoteNode = appBarContext.selectedRemoteNode || 'local';
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const clear = () => {
+    setSearchVal('');
+    if (submittedQuery) onSubmit('');
+    inputRef.current?.focus();
+  };
+  const focusResult = (direction: number) => {
+    const links = resultsRef.current?.querySelectorAll<HTMLAnchorElement>(
+      '[data-search-result]'
+    );
+    if (!links?.length) return;
+    const index = Array.from(links).findIndex(
+      (link) => link === document.activeElement
+    );
+    if (index + direction < 0) inputRef.current?.focus();
+    else links[index + direction]?.focus();
+  };
+  const Feed = currentFilters.scope === 'wiki' ? WikiSearchFeed : DAGSearchFeed;
 
   return (
-    <div>
-      <div className="w-full">
-        <Title>
-          <I18nText text={'Search'} />
-        </Title>
-
-        <div className="flex flex-col gap-3 pt-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <I18nProps>
-              <Input
-                placeholder="Search text..."
-                className="max-w-md"
-                ref={inputRef}
-                value={searchVal}
-                onChange={(e) => {
-                  setSearchVal(e.target.value);
-                }}
-                type="search"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    onSubmit(searchVal);
-                  }
-                }}
-              />
-            </I18nProps>
-            <Button
-              disabled={!searchVal.trim() && !submittedQuery}
-              onClick={() => {
-                onSubmit(searchVal);
-              }}
-            >
-              <SearchIcon className="h-4 w-4" />
-              <I18nText text={'Search'} />
-            </Button>
-            <I18nProps>
-              <ToggleGroup aria-label="Search scope">
-                <ToggleButton
-                  value="dags"
-                  groupValue={currentFilters.scope}
-                  onClick={() => {
-                    syncFilters({
-                      searchVal: currentFilters.searchVal,
-                      scope: 'dags',
-                    });
-                  }}
-                >
-                  <I18nText text={'Workflows'} />
-                </ToggleButton>
-                <ToggleButton
-                  value="wiki"
-                  groupValue={currentFilters.scope}
-                  onClick={() => {
-                    syncFilters({
-                      searchVal: currentFilters.searchVal,
-                      scope: 'wiki',
-                    });
-                  }}
-                >
-                  <I18nText text={'Wiki'} />
-                </ToggleButton>
-              </ToggleGroup>
-            </I18nProps>
-          </div>
-        </div>
-
-        <div className="mt-4 space-y-4">
-          {currentFilters.scope === 'wiki' ? (
-            <WikiSearchFeed
-              query={submittedQuery}
-              remoteNode={remoteNode}
-              workspaceQuery={workspaceQuery}
-            />
-          ) : (
-            <DAGSearchFeed
-              query={submittedQuery}
-              remoteNode={remoteNode}
-              workspaceQuery={workspaceQuery}
-            />
+    <div className="min-w-0 space-y-3">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <Title className="text-[20px] leading-7">{ts('Search')}</Title>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {project && (
+            <span className="max-w-full [overflow-wrap:anywhere]">
+              {ts('Project')}{' '}
+              <bdi className="font-mono text-foreground">{project}</bdi>
+            </span>
           )}
+          {remoteKey !== 'local' && (
+            <span className="inline-flex max-w-full items-center gap-1">
+              <Server className="size-3 shrink-0" aria-hidden />
+              <bdi className="[overflow-wrap:anywhere]">{remoteKey}</bdi>
+            </span>
+          )}
+          <span className="inline-flex max-w-full items-center gap-1">
+            <Folder className="size-3 shrink-0" aria-hidden />
+            <bdi className="[overflow-wrap:anywhere]">
+              {workspaceQuery.workspace === 'all'
+                ? ts('All workspaces')
+                : workspaceQuery.workspace === 'default'
+                  ? t('common.defaultWorkspace')
+                  : workspaceQuery.workspace}
+            </bdi>
+          </span>
         </div>
+      </header>
+      <div className="flex flex-col gap-2 rounded-lg border bg-card p-2 md:flex-row md:items-center">
+        <ToggleGroup aria-label={ts('Search scope')} className="shrink-0">
+          {(['dags', 'wiki'] as const).map((scope) => {
+            const Icon = scope === 'dags' ? Workflow : BookOpen;
+            return (
+              <ToggleButton
+                key={scope}
+                value={scope}
+                groupValue={currentFilters.scope}
+                className="flex-1 gap-1.5 whitespace-nowrap md:flex-none aria-pressed:bg-foreground aria-pressed:text-background"
+                onClick={() => {
+                  if (scope !== currentFilters.scope)
+                    syncFilters({ ...currentFilters, scope });
+                }}
+              >
+                <Icon aria-hidden className="size-3.5 shrink-0" />
+                {scope === 'dags' ? ts('Workflows') : ts('Wiki')}
+              </ToggleButton>
+            );
+          })}
+        </ToggleGroup>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <SearchIcon
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              ref={inputRef}
+              aria-label={ts('Search text...')}
+              placeholder={ts('Search text...')}
+              aria-describedby="search-keys"
+              className="pl-8 pr-9 [&::-webkit-search-cancel-button]:appearance-none"
+              value={searchVal}
+              onChange={(event) => setSearchVal(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  clear();
+                }
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  onSubmit(searchVal);
+                }
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  focusResult(1);
+                }
+              }}
+            />
+            {(searchVal || submittedQuery) && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className="absolute right-1 top-1/2 -translate-y-1/2"
+                aria-label={ts('Clear search (Esc)')}
+                title={ts('Clear search (Esc)')}
+                onClick={clear}
+              >
+                <X className="size-4" aria-hidden />
+              </Button>
+            )}
+          </div>
+          <Button
+            disabled={!searchVal.trim() && !submittedQuery}
+            onClick={() => onSubmit(searchVal)}
+          >
+            {ts('Search')}
+          </Button>
+        </div>
+      </div>
+      <p
+        id="search-keys"
+        className="flex items-center gap-1 text-xs text-muted-foreground max-sm:sr-only"
+      >
+        <ArrowDown className="size-3" aria-hidden />
+        {ts(
+          'Use the arrow keys to move between results. Esc returns to search.'
+        )}
+      </p>
+      <div
+        className="min-w-0"
+        ref={resultsRef}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            inputRef.current?.focus();
+            return;
+          }
+          if (
+            !(event.target instanceof HTMLAnchorElement) ||
+            !event.target.hasAttribute('data-search-result')
+          )
+            return;
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            focusResult(event.key === 'ArrowDown' ? 1 : -1);
+          }
+        }}
+      >
+        <Feed
+          key={searchStateScope}
+          query={submittedQuery}
+          remoteNode={remoteKey}
+          workspaceQuery={workspaceQuery}
+        />
       </div>
     </div>
   );

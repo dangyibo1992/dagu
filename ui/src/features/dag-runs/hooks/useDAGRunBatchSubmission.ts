@@ -1,6 +1,12 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import {
+  submitRetry,
+  uncertain,
+  unknownOutcome,
+} from '@/features/dags/lib/runSafety';
+import { useI18n } from '@/i18n/I18nProvider';
 import React from 'react';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useClient } from '@/hooks/api';
@@ -76,6 +82,8 @@ export function useDAGRunBatchSubmission({
   onReplaceSelection,
   selectedRuns,
 }: UseDAGRunBatchSubmissionProps) {
+  const { ts } = useI18n();
+  const submitting = React.useRef(false);
   const appBarContext = React.useContext(AppBarContext);
   const client = useClient();
   const [activeBatch, setActiveBatch] = React.useState<ActiveBatch | null>(
@@ -119,42 +127,17 @@ export function useDAGRunBatchSubmission({
       options?: BatchActionOptions
     ): Promise<BatchActionResult> => {
       const fallback = `Failed to ${action} DAG run`;
+      if (action !== 'delete' && dagRun.blockedReason)
+        return { ...dagRun, ok: false, error: ts(dagRun.blockedReason) };
 
       try {
         switch (action) {
           case 'retry': {
-            const { error } = await client.POST(
-              '/dag-runs/{name}/{dagRunId}/retry',
-              {
-                params: {
-                  path: {
-                    name: dagRun.name,
-                    dagRunId: dagRun.dagRunId,
-                  },
-                  query: {
-                    remoteNode,
-                  },
-                },
-                body: {
-                  dagRunId: dagRun.dagRunId,
-                },
-              }
-            );
-
-            if (error) {
-              return {
-                ...dagRun,
-                ok: false,
-                error: error.message || fallback,
-              };
-            }
-
-            return {
-              ...dagRun,
-              ok: true,
-            };
+            const result = await submitRetry(client, remoteNode, dagRun);
+            return result.ok
+              ? { ...dagRun, ok: true }
+              : { ...dagRun, ok: false, error: ts(result.error) };
           }
-
           case 'delete': {
             const { error } = await client.DELETE(
               '/dag-runs/{name}/{dagRunId}',
@@ -186,7 +169,7 @@ export function useDAGRunBatchSubmission({
           }
 
           case 'reschedule': {
-            const { data, error } = await client.POST(
+            const { data, error, response } = await client.POST(
               '/dag-runs/{name}/{dagRunId}/reschedule',
               {
                 params: {
@@ -204,6 +187,7 @@ export function useDAGRunBatchSubmission({
                 },
               }
             );
+            if (error && uncertain(response)) throw error;
 
             if (error) {
               return {
@@ -236,19 +220,23 @@ export function useDAGRunBatchSubmission({
         return {
           ...dagRun,
           ok: false,
-          error: getErrorMessage(error, fallback),
+          error:
+            action === 'delete'
+              ? getErrorMessage(error, fallback)
+              : ts(unknownOutcome),
         };
       }
     },
-    [client, remoteNode]
+    [client, remoteNode, ts]
   );
 
   const submitBatchAction = React.useCallback(
     async (options?: BatchActionOptions) => {
-      if (!activeBatch) {
+      if (!activeBatch || phase !== 'confirm' || submitting.current) {
         return;
       }
 
+      submitting.current = true;
       const { action, snapshot } = activeBatch;
       const results: BatchActionResult[] = [];
       let successCount = 0;
@@ -296,6 +284,7 @@ export function useDAGRunBatchSubmission({
         });
       }
 
+      submitting.current = false;
       setPhase('complete');
       setProgress({
         currentItem: null,
@@ -332,7 +321,7 @@ export function useDAGRunBatchSubmission({
         refreshError,
       }));
     },
-    [activeBatch, onActionComplete, onReplaceSelection, submitBatchItem]
+    [activeBatch, phase, onActionComplete, onReplaceSelection, submitBatchItem]
   );
 
   return {

@@ -62,9 +62,12 @@ export function OlderRunsTrigger({
 export function OlderRunsStatus({
   older,
   compact = false,
+  manual = false,
 }: {
   older: OlderRuns;
   compact?: boolean;
+  /** A filtered list must not fetch the entire history to fill its viewport. */
+  manual?: boolean;
 }) {
   const { ts } = useI18n();
   if (older.loading) {
@@ -99,7 +102,7 @@ export function OlderRunsStatus({
       </span>
     );
   }
-  if (!older.hasMore || canObserve()) return null;
+  if (!older.hasMore || (!manual && canObserve())) return null;
   return compact ? (
     <IconButton
       size="sm"

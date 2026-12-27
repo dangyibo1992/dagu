@@ -1,6 +1,10 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { RunOutputLookup } from './RunOutputLookup';
+import { useRequestProject } from '@/contexts/ProjectContext';
+import { projectLink } from '@/lib/project';
+import DAGRunOutputs from '@/features/dag-runs/components/dag-run-details/DAGRunOutputs';
 import dayjs from '@/lib/dayjs';
 import {
   AlertCircle,
@@ -12,6 +16,7 @@ import {
   FolderOpen,
   Link as LinkIcon,
   RefreshCw,
+  Package,
 } from 'lucide-react';
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -219,6 +224,10 @@ function filesToTreeNodes(
   return root;
 }
 
+// A convenience filter for common report formats. The file contents do
+// not determine the classification and are never searched.
+const reportFile = /\.(?:html?|pdf|md|markdown|csv|tsv|xlsx?|ods)$/i;
+
 function Artifacts() {
   const { ts } = useI18n();
   const appBarContext = React.useContext(AppBarContext);
@@ -232,7 +241,9 @@ function Artifacts() {
   const navigate = useNavigate();
   const searchState = useSearchState();
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
+  const project = useRequestProject();
   const searchStateScope = JSON.stringify({
+    project: project || undefined,
     remoteNode,
     workspace: workspaceSelectionKey(workspaceSelection),
   });
@@ -255,9 +266,7 @@ function Artifacts() {
     () => viewScopeForSelection(workspaceSelection),
     [workspaceSelection]
   );
-  const canManageArtifactViews = useCanManageViews(
-    artifactViewScope.workspace
-  );
+  const canManageArtifactViews = useCanManageViews(artifactViewScope.workspace);
   const {
     views: sharedArtifactViews,
     isLoading: artifactViewsLoading,
@@ -290,9 +299,15 @@ function Artifacts() {
     dagRunId: string;
     path: string;
   } | null>(null);
+  const [runFilter, setRunFilter] = React.useState('');
+  const [reportsOnly, setReportsOnly] = React.useState(false);
+  const [outputRun, setOutputRun] = React.useState<string | null>(null);
   const [selectionScope, setSelectionScope] = React.useState(searchStateScope);
   if (selectionScope !== searchStateScope) {
     setSelectionScope(searchStateScope);
+    setRunFilter('');
+    setReportsOnly(false);
+    setOutputRun(null);
     setSelected(null);
   }
   const loadMoreSentinelRef = React.useRef<HTMLDivElement>(null);
@@ -844,7 +859,7 @@ function Artifacts() {
   );
 
   const {
-    items,
+    items: loaded,
     error,
     isInitialLoading,
     isLoadingMore,
@@ -856,19 +871,50 @@ function Artifacts() {
     query: artifactQuery,
   });
 
+  const filter = runFilter.trim().toLowerCase();
+  const items = React.useMemo(() => {
+    if (error) return [];
+    const runs = filter
+      ? loaded.filter((run) => run.dagRunId.toLowerCase().includes(filter))
+      : loaded;
+    if (!reportsOnly) return runs;
+    return runs
+      .map((run) => ({
+        ...run,
+        files: run.files.filter((file) => reportFile.test(file.path)),
+      }))
+      .filter((run) => run.files.length > 0);
+  }, [error, loaded, filter, reportsOnly]);
+  const selectedRun =
+    selected &&
+    items.find(
+      (run) =>
+        run.name === selected.name &&
+        run.dagRunId === selected.dagRunId &&
+        run.files.some((file) => file.path === selected.path)
+    );
+  const showOutputs = !!selectedRun && outputRun === runKey(selectedRun);
+  const runHref = (run: ArtifactListItem, dock?: string) =>
+    projectLink(
+      buildDAGPageURL({
+        fileName: run.name,
+        remoteNode,
+        run: run.dagRunId,
+        dock,
+        workspace:
+          workspaceQuery.workspace === 'all'
+            ? undefined
+            : workspaceQuery.workspace,
+      }),
+      project
+    );
+
   React.useEffect(() => {
     if (isInitialLoading) {
       return;
     }
-    const selectedIsLoaded =
-      selected !== null &&
-      items.some(
-        (item) =>
-          item.name === selected.name &&
-          item.dagRunId === selected.dagRunId &&
-          item.files.some((file) => file.path === selected.path)
-      );
-    if (!selectedIsLoaded) {
+    if (!selectedRun) {
+      setOutputRun(null);
       const firstRun = items.find((item) => item.files.length > 0);
       setSelected(
         firstRun
@@ -880,12 +926,17 @@ function Artifacts() {
           : null
       );
     }
-  }, [items, selected, isInitialLoading]);
+  }, [items, selectedRun, isInitialLoading]);
 
   const canAutoLoadMore = typeof IntersectionObserver !== 'undefined';
   useAutoLoadMore(
     loadMoreSentinelRef,
-    canAutoLoadMore && hasMore && !isLoadingMore && !loadMoreError,
+    canAutoLoadMore &&
+      !filter &&
+      !reportsOnly &&
+      hasMore &&
+      !isLoadingMore &&
+      !loadMoreError,
     () => {
       if (autoLoadPendingRef.current) {
         return;
@@ -957,6 +1008,7 @@ function Artifacts() {
         path.startsWith(`${runTreeRoot(item)}/`)
       );
       if (item) {
+        setOutputRun(null);
         setSelected({
           name: item.name,
           dagRunId: item.dagRunId,
@@ -972,8 +1024,8 @@ function Artifacts() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-2 flex min-w-0 items-center gap-3">
+    <div className="flex h-full min-h-0 min-w-0 flex-col max-xl:overflow-y-auto">
+      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-3">
         <Title>
           <I18nText text={'Artifacts'} />
         </Title>
@@ -995,12 +1047,18 @@ function Artifacts() {
           onSetPinned={handleSetPinnedArtifactView}
           onDeleteView={handleDeleteArtifactView}
         />
+        <RunOutputLookup
+          key={searchStateScope}
+          remoteNode={remoteNode}
+          workspace={workspaceQuery.workspace}
+        />
         <I18nProps>
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={() => void refreshArtifacts()}
             title="Reload artifacts"
+            aria-label="Reload artifacts"
           >
             <RefreshCw className="h-4 w-4" />
           </Button>
@@ -1019,7 +1077,7 @@ function Artifacts() {
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               onKeyDown={handleInputKeyPress}
-              className="w-[200px]"
+              className="w-full sm:w-[200px]"
             />
           </I18nProps>
           <I18nProps>
@@ -1036,7 +1094,7 @@ function Artifacts() {
                   handleInputKeyPress(event);
                 }
               }}
-              className="w-[200px]"
+              className="w-full sm:w-[200px]"
             />
           </I18nProps>
           <I18nProps>
@@ -1112,14 +1170,64 @@ function Artifacts() {
               onFromDateChange={(value) => setFromDate(value || undefined)}
               onToDateChange={(value) => setToDate(value || undefined)}
               onEnterPress={() => handleSearch()}
-              fromLabel={`From ${tzLabel}`}
-              toLabel={`To ${tzLabel}`}
+              fromLabel={`${ts('From')} ${tzLabel}`}
+              toLabel={`${ts('To')} ${tzLabel}`}
               className="w-full md:w-auto"
             />
           )}
         </div>
       </div>
 
+      {!!loaded.length && !error && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            value={runFilter}
+            onChange={(e) => setRunFilter(e.target.value)}
+            data-testid="result-run-filter"
+            className="h-8 w-full text-xs sm:w-64"
+            placeholder={ts('Filter loaded runs by ID')}
+            aria-label={ts('Filter loaded runs by ID')}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="result-reports"
+            aria-pressed={reportsOnly}
+            onClick={() => setReportsOnly(!reportsOnly)}
+            className="h-8 aria-pressed:bg-foreground aria-pressed:text-background"
+          >
+            <FileText aria-hidden className="size-3.5" />
+            {ts('Reports')}
+          </Button>
+          <span
+            role="status"
+            className="text-xs tabular-nums text-muted-foreground"
+          >
+            {ts('Runs shown: {shown} of {loaded} loaded', {
+              shown: items.length,
+              loaded: loaded.length,
+            })}
+          </span>
+          {reportsOnly && (
+            <span className="text-xs text-muted-foreground">
+              HTML · PDF · Markdown · CSV · TSV · XLS · XLSX · ODS
+            </span>
+          )}
+          {(reportsOnly || filter) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setRunFilter('');
+                setReportsOnly(false);
+              }}
+            >
+              {ts('Clear result filters')}
+            </Button>
+          )}
+        </div>
+      )}
       {items.length === 0 ? (
         isInitialLoading ? (
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
@@ -1129,10 +1237,26 @@ function Artifacts() {
           <div className="flex items-start gap-2 rounded-md bg-destructive/5 px-3 py-3 text-sm text-destructive">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {error instanceof Error
-                ? error.message
-                : 'Failed to load artifacts'}
+              {ts(
+                error.message === 'Invalid file name pattern'
+                  ? 'Invalid file name pattern'
+                  : 'Could not load results. Check access or refresh.'
+              )}
             </span>
+          </div>
+        ) : loaded.length ? (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-10 text-sm text-muted-foreground">
+            {ts('No matching files in the loaded runs.')}
+            {hasMore && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isLoadingMore}
+                onClick={() => void handleLoadMore()}
+              >
+                {ts(loadMoreError ? 'Retry loading more' : 'Load more')}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-muted/20 px-4 py-10 text-sm text-muted-foreground">
@@ -1149,7 +1273,7 @@ function Artifacts() {
           </div>
         )
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:grid-rows-1">
+        <div className="grid min-h-0 grid-cols-1 gap-3 max-xl:flex-none max-xl:grid-rows-[22rem_32rem] xl:flex-1 xl:grid-cols-[340px_minmax(0,1fr)] xl:grid-rows-1">
           <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
               <div>
@@ -1208,15 +1332,13 @@ function Artifacts() {
                           </span>
                         </div>
                         <Link
-                          to={buildDAGPageURL({
-                            fileName: item.name,
-                            remoteNode,
-                            run: item.dagRunId,
-                          })}
+                          to={runHref(item)}
                           tabIndex={-1}
                           className="mr-1 shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                          title="Open DAG run"
-                          aria-label={`Open DAG run ${item.name}`}
+                          title={ts('Open DAG run')}
+                          aria-label={ts('Open DAG run {name}', {
+                            name: item.name,
+                          })}
                           onClick={(event) => event.stopPropagation()}
                         >
                           <LinkIcon className="h-4 w-4" />
@@ -1252,18 +1374,16 @@ function Artifacts() {
               {focusedRun && (
                 <Link
                   className="inline-flex items-center gap-1 rounded text-xs text-primary focus-visible:ring-2 focus-visible:ring-ring"
-                  to={buildDAGPageURL({
-                    fileName: focusedRun.name,
-                    remoteNode,
-                    run: focusedRun.dagRunId,
-                  })}
+                  to={runHref(focusedRun)}
                 >
                   <LinkIcon className="h-3 w-3" />
                   <I18nText text="Open DAG run" />
                 </Link>
               )}
               {loadMoreError && (
-                <div className="text-sm text-error">{loadMoreError}</div>
+                <div className="text-sm text-error">
+                  {ts('Could not load results. Check access or refresh.')}
+                </div>
               )}
               {isLoadingMore ? (
                 <div className="text-sm text-muted-foreground">
@@ -1285,21 +1405,94 @@ function Artifacts() {
                 </Button>
               ) : (
                 <div className="text-sm text-muted-foreground">
-                  <I18nText text={'All artifact files are displayed.'} />
+                  {ts(
+                    reportsOnly ||
+                      filter ||
+                      items.some((item) => item.filesTruncated)
+                      ? 'End of loaded results'
+                      : 'All artifact files are displayed.'
+                  )}
                 </div>
               )}
             </div>
           </div>
 
-          <ArtifactFilePreview
-            contentRef={navigation.previewRef}
-            onReturnToFiles={navigation.returnToTree}
-            dagRunName={selected?.name ?? ''}
-            dagRunId={selected?.dagRunId ?? ''}
-            path={selected?.path ?? null}
-            remoteNode={appBarContext.selectedRemoteNode || 'local'}
-            fillHeight
-          />
+          {selectedRun && selected && (
+            <section
+              data-testid="run-results"
+              className="flex min-h-0 min-w-0 flex-col gap-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
+                <div className="min-w-0 text-xs [overflow-wrap:anywhere]">
+                  <div className="font-semibold">{selectedRun.name}</div>
+                  <div className="mt-1 flex flex-wrap gap-1.5 text-muted-foreground">
+                    <code>{selectedRun.dagRunId}</code>
+                    <bdi>{remoteNode}</bdi>
+                    {project && <bdi>{project}</bdi>}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs aria-pressed:bg-muted"
+                    aria-pressed={!showOutputs}
+                    onClick={() => setOutputRun(null)}
+                  >
+                    <File aria-hidden className="size-3.5" />
+                    {ts('Preview')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid="result-outputs"
+                    className="h-7 text-xs aria-pressed:bg-muted"
+                    aria-pressed={showOutputs}
+                    onClick={() => setOutputRun(runKey(selectedRun))}
+                  >
+                    <Package aria-hidden className="size-3.5" />
+                    {ts('Outputs')}
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                  >
+                    <Link to={runHref(selectedRun, 'artifacts')}>
+                      {ts('Run files')}{' '}
+                      <LinkIcon aria-hidden className="size-3" />
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+              {showOutputs ? (
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <DAGRunOutputs
+                    verifyRun
+                    dagName={selectedRun.name}
+                    dagRunId={selectedRun.dagRunId}
+                  />
+                </div>
+              ) : (
+                <ArtifactFilePreview
+                  key={JSON.stringify([
+                    searchStateScope,
+                    runKey(selectedRun),
+                    selected.path,
+                  ])}
+                  contentRef={navigation.previewRef}
+                  onReturnToFiles={navigation.returnToTree}
+                  dagRunName={selectedRun.name}
+                  dagRunId={selectedRun.dagRunId}
+                  path={selected.path}
+                  remoteNode={remoteNode}
+                  fillHeight
+                  className="flex-1"
+                />
+              )}
+            </section>
+          )}
         </div>
       )}
     </div>

@@ -65,9 +65,28 @@ batch and does not count as another upstream commit. All 35 priority items
 are covered. Another 130 changes depend on usage, 96 need separate design
 and 235 fall outside this review's implementation scope.
 
+## Selection from the 130 usage-dependent changes
+
+These are the review row numbers in the original assessment. Eight changes
+and one companion regression are adapted to this fork. The remaining 121
+stay optional. No upstream branch or hosted dependency is required.
+
+| Row | Origin | Behavior | Contributors |
+| --- | --- | --- | --- |
+| 83 | [0d10d6639](https://github.com/dagucloud/dagu/commit/0d10d6639b7267247a64b90865f83e4763eb0f93) | Restore missing queue entries on first read and periodically. | Afnan B.R., Yota Hamada |
+| 89 | [d2a2c032c](https://github.com/dagucloud/dagu/commit/d2a2c032cd70af632a0b4aea9554d0916a0c20cc) | Exercise stale-index repair through list and paging operations. | Yota Hamada |
+| 221 | [875397c16](https://github.com/dagucloud/dagu/commit/875397c160886c179cc9c72dc475db547fefa717) | Treat project directories literally in file queries and migrations. | Alex Castillo González, Claude Sonnet 5.6, Yota Hamada |
+| 23 | [9852e1e50](https://github.com/dagucloud/dagu/commit/9852e1e50e19db7dfa6ca1ffde6e384e199d0c3a) | Validate workspace archive paths, file types and size limits. | Steven, Yota Hamada |
+| 295 | [1c3d5f0fe](https://github.com/dagucloud/dagu/commit/1c3d5f0fe374ed19f9a4bf86093ed13365f5265d) | Include dependencies on child retry. Preserve the reviewed snapshot on approval resume. | Yota Hamada |
+| 284 | [ac6bbb168](https://github.com/dagucloud/dagu/commit/ac6bbb16845082e4b2c7d2a96a9636a1f3a0c8ab) | Load inline children from the definition selected for execution. | Yota Hamada |
+| 296 | [44a7df118](https://github.com/dagucloud/dagu/commit/44a7df11848e681f702b6e786ab7dcda6e636cfe) | Keep node steps on the same definition as their parent run. | Yota Hamada |
+| 108 | [daecbf50c](https://github.com/dagucloud/dagu/commit/daecbf50c55790bdc92b8f723e867d423a66e4bb) | Check permissions and the identity of the decision target before applying run actions. | Yota Hamada |
+| 400 | [66b016f87](https://github.com/dagucloud/dagu/commit/66b016f87823fde4fa54bf37842f8e0ca215203b) | Reconcile a manual update after a lost response without replaying it. | Yota Hamada |
+
 ## Attribution for the combined change
 
 ```text
+Co-authored-by: Afnan B.R. <2102508519@svyasa-sas.edu.in>
 Co-authored-by: Steven <15062343+751836594@users.noreply.github.com>
 Co-authored-by: Yota Hamada <yohamta@gmail.com>
 Co-authored-by: Md. Amdadul Bari Imad <amdadulbari@gmail.com>

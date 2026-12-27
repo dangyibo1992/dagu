@@ -32,7 +32,9 @@ import { preloadStaticCatalogs } from '@/test/catalogs';
 
 preloadStaticCatalogs();
 
-vi.mock('@/components/LicenseBadge', () => ({ LicenseBadge: () => null }));
+vi.mock('@/components/LicenseBadge', () => ({
+  LicenseBadge: () => <div data-testid="license-badge" />,
+}));
 
 vi.mock('@/components/LicenseBanner', () => ({
   LicenseBanner: () => <div data-testid="license-banner" />,
@@ -51,8 +53,18 @@ vi.mock('@/components/SchedulerPauseBanner', () => ({
 }));
 
 vi.mock('@/components/project/MissingProjectBanner', () => ({
-  MissingProjectBanner: () => null,
+  MissingProjectBanner: () => <div data-testid="missing-project-banner" />,
 }));
+
+// This fork keeps operational notices in the shell and omits cloud prompts.
+function expectShellNotices() {
+  expect(screen.getByTestId('update-banner')).toBeVisible();
+  expect(screen.getByTestId('scheduler-pause-banner')).toBeVisible();
+  expect(screen.getByTestId('missing-project-banner')).toBeVisible();
+  expect(screen.queryByTestId('license-badge')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('license-banner')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('monitoring-notice')).not.toBeInTheDocument();
+}
 
 const isAdmin = vi.hoisted(() => vi.fn());
 
@@ -353,9 +365,7 @@ describe('Layout', () => {
     expect(
       screen.getByRole('navigation', { name: 'breadcrumb' })
     ).toBeInTheDocument();
-    expect(screen.getByTestId('update-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('license-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('scheduler-pause-banner')).toBeInTheDocument();
+    expectShellNotices();
   });
 
   // The workflow workspace draws its own first row: the page asks the layout
@@ -379,9 +389,7 @@ describe('Layout', () => {
     expect(
       screen.queryByRole('link', { name: 'Content home' })
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId('update-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('license-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('scheduler-pause-banner')).toBeInTheDocument();
+    expectShellNotices();
   });
 
   // The workflow page owns its first row and its area: the frame takes that
@@ -410,14 +418,11 @@ describe('Layout', () => {
     ).toBeInTheDocument();
   });
 
-  it('leaves license and monitoring notices to the Settings page', () => {
-    const { unmount } = renderLayout('/home');
-    expect(screen.getByTestId('license-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('monitoring-notice')).toBeInTheDocument();
-    unmount();
-
-    renderLayout('/settings');
-    expect(screen.queryByTestId('license-banner')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('monitoring-notice')).not.toBeInTheDocument();
-  });
+  it.each(['/home', '/settings'])(
+    'keeps operational notices without cloud prompts on %s',
+    (path) => {
+      renderLayout(path);
+      expectShellNotices();
+    }
+  );
 });

@@ -16,6 +16,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestParallelSnapshotSize(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "step.out")
+	// JSON escapes each '<' as six bytes. Fill all fields in every row.
+	rec := NewRecorder(path, 1, nil, nil, nil)
+	for i := range MaxPhases {
+		id := fmt.Sprintf("%s%03d", strings.Repeat("<", maxName-3), i)
+		writeOutput(t, rec.Stdout, fmt.Sprintf(`::dagu::{"version":2,"id":"%s","event":"phase_start","name":"%s","message":"%s"}
+::dagu::{"version":2,"id":"%s","event":"progress","current":9223372036854775807,"total":9223372036854775807}
+`, id, strings.Repeat("<", maxName), strings.Repeat("<", maxMessage), id))
+	}
+	rec.Finish(false)
+	history, err := Read(path, 0)
+	require.NoError(t, err)
+	require.Len(t, history.Phases, MaxPhases)
+	require.Equal(t, "interrupted", history.Phases[MaxPhases-1].Status)
+}
+
 func TestSavedAttempts(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "step.out")

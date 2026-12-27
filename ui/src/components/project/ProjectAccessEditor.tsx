@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { components, UserRole } from '@/api/v1/schema';
+import { Search, X } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -123,7 +127,10 @@ export function ProjectAccessEditor({
   roleDisabled?: boolean;
   grantsDisabled?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, ts, locale } = useI18n();
+  const roleId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
   const granted = new Map(value.grants.map((grant) => [grant.project, grant]));
   const listed = new Set(projects.map((project) => project.name));
   const rows = [
@@ -135,6 +142,22 @@ export function ProjectAccessEditor({
       .filter((grant) => !listed.has(grant.project))
       .map((grant) => ({ name: grant.project, label: grant.project })),
   ];
+  // A display name is not unique. Keep the project name visible and
+  // distinguish duplicate labels for screen readers as well.
+  const labels = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    if (labels.has(row.label)) duplicates.add(row.label);
+    labels.add(row.label);
+  }
+  const term = query.trim().toLowerCase();
+  const visible = term
+    ? rows.filter(
+        ({ name, label }) =>
+          name.toLowerCase().includes(term) ||
+          label.toLowerCase().includes(term)
+      )
+    : rows;
 
   const setGrant = (project: string, role: UserRole | null) => {
     const others = value.grants.filter((grant) => grant.project !== project);
@@ -146,8 +169,8 @@ export function ProjectAccessEditor({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label htmlFor="server-wide-role" className="text-sm">
+      <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3">
+        <Label htmlFor={roleId} className="text-sm">
           {t('common.serverWideRole')}
         </Label>
         <Select
@@ -160,7 +183,7 @@ export function ProjectAccessEditor({
           }
           disabled={roleDisabled}
         >
-          <SelectTrigger id="server-wide-role" className="h-7">
+          <SelectTrigger id={roleId} className="h-9 w-full bg-background">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -182,22 +205,80 @@ export function ProjectAccessEditor({
       </div>
 
       <div className="space-y-1.5">
-        <Label className="text-sm">{t('common.projectRoles')}</Label>
-        <div className="max-h-56 overflow-auto rounded-md border border-border">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="text-sm font-medium">
+            {t('common.projectRoles')}
+          </span>
+          <span
+            className="text-xs tabular-nums text-muted-foreground"
+            role="status"
+          >
+            {ts('Assigned roles: {count}', {
+              count: granted.size.toLocaleString(locale),
+            })}
+          </span>
+        </div>
+        {(rows.length > 5 || query) && (
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              ref={searchInput}
+              className="h-9 px-8 text-xs"
+              aria-label={ts('Search by project name or display name')}
+              placeholder={ts('Search by project name or display name')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                // A search inside a user or key form must not submit it.
+                if (event.key === 'Enter') event.preventDefault();
+              }}
+            />
+            {query && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="absolute right-1 top-1/2 -translate-y-1/2"
+                aria-label={ts('Clear')}
+                onClick={() => {
+                  setQuery('');
+                  searchInput.current?.focus();
+                }}
+              >
+                <X aria-hidden />
+              </Button>
+            )}
+          </div>
+        )}
+        <div className="@container max-h-60 overflow-auto rounded-lg border border-border">
           {rows.length === 0 ? (
             <div className="px-3 py-2 text-sm text-muted-foreground">
               {t('common.noProjectRoles')}
             </div>
+          ) : !visible.length ? (
+            <p className="p-3 text-center text-xs text-muted-foreground">
+              {ts('No projects match this search.')}
+            </p>
           ) : (
-            rows.map((row) => {
+            visible.map((row) => {
               const grant = granted.get(row.name);
+              const label =
+                duplicates.has(row.label) && row.name !== row.label
+                  ? `${row.label} (${row.name})`
+                  : row.label;
               return (
                 <div
                   key={row.name}
-                  className="grid grid-cols-[1fr_132px] items-center gap-3 border-b border-border px-3 py-2 last:border-b-0"
+                  data-granted={!!grant}
+                  className="grid min-w-0 grid-cols-1 items-center gap-2 border-b border-border px-3 py-2 last:border-b-0 data-[granted=true]:bg-muted/40 @[22rem]:grid-cols-[minmax(0,1fr)_10rem]"
                 >
                   <label className="flex min-w-0 items-center gap-2 text-sm">
                     <Checkbox
+                      aria-label={label}
                       checked={!!grant}
                       disabled={grantsDisabled}
                       onCheckedChange={(checked) =>
@@ -207,22 +288,27 @@ export function ProjectAccessEditor({
                         )
                       }
                     />
-                    <span className="min-w-0 whitespace-normal break-words">
+                    <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
                       {row.label}
+                      {row.name !== row.label && (
+                        <span className="block font-mono text-xs text-muted-foreground">
+                          {row.name}
+                        </span>
+                      )}
                     </span>
                   </label>
                   <Select
-                    value={grant?.role ?? UserRole.viewer}
+                    value={grant?.role ?? ''}
                     onValueChange={(role) =>
                       setGrant(row.name, role as UserRole)
                     }
                     disabled={grantsDisabled || !grant}
                   >
                     <SelectTrigger
-                      className="h-7 text-xs"
-                      aria-label={`${row.label} ${t('common.projectRoles')}`}
+                      className="h-8 w-full min-w-0 bg-background text-xs"
+                      aria-label={`${label} ${t('common.projectRoles')}`}
                     >
-                      <SelectValue />
+                      <SelectValue placeholder={ts('No project role')} />
                     </SelectTrigger>
                     <SelectContent>
                       {GRANT_ROLES.map((role) => (

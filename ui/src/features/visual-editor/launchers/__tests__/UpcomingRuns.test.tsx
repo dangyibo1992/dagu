@@ -268,4 +268,78 @@ describe('UpcomingRuns', () => {
     );
     expect(screen.getByText('· mode: b')).toBeInTheDocument();
   });
+  it('filters by original index even for identical expressions and shows empty preview coverage', () => {
+    const schedules = [0, 1, 2].map((index) => ({
+      expression: '0 9 * * *',
+      paramOverrides: { mode: String(index) },
+    }));
+    render(
+      <UpcomingRuns
+        schedules={schedules}
+        runs={[
+          { time: '2027-01-01T09:00:00Z', timezone: 'UTC', scheduleIndex: 1 },
+          { time: '2027-01-02T09:00:00Z', timezone: 'UTC', scheduleIndex: 0 },
+        ]}
+      />
+    );
+    const filter = screen.getByRole('combobox', {
+      name: 'Filter upcoming runs by schedule',
+    });
+    fireEvent.change(filter, { target: { value: '0' } });
+    expect(screen.getByRole('listitem')).toHaveTextContent('mode: 0');
+    expect(screen.getByRole('listitem')).toHaveTextContent('Next run');
+    fireEvent.change(filter, { target: { value: '2' } });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No times for this schedule in the current preview.'
+    );
+    expect(screen.queryByRole('listitem')).toBeNull();
+    fireEvent.change(filter, { target: { value: '' } });
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+  it('compares the two offsets of a repeated hour in UTC without replacing the scheduled times', () => {
+    render(
+      <UpcomingRuns
+        schedules={[{ expression: '30 1 * * *' }]}
+        runs={[
+          {
+            time: '2027-11-07T01:30:00-04:00',
+            timezone: 'America/New_York',
+            scheduleIndex: 0,
+          },
+          {
+            time: '2027-11-07T01:30:00-05:00',
+            timezone: 'America/New_York',
+            scheduleIndex: 0,
+          },
+        ]}
+      />
+    );
+    const utc = screen.getByRole('button', { name: 'Also show times in UTC' });
+    fireEvent.click(utc);
+    expect(utc).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByText('Sun 2027-11-07 01:30')).toHaveLength(2);
+    expect(screen.getByText('Sun 2027-11-07 05:30 UTC')).toBeVisible();
+    expect(screen.getByText('Sun 2027-11-07 06:30 UTC')).toBeVisible();
+    fireEvent.click(utc);
+    expect(screen.queryByText('Sun 2027-11-07 06:30 UTC')).toBeNull();
+  });
+  it('labels held times as previews and leaves an empty schedule empty', () => {
+    const schedules = [{ expression: '0 9 * * *' }];
+    const view = render(
+      <UpcomingRuns
+        hold={UpcomingRunsHold.schedulerPaused}
+        schedules={schedules}
+        runs={[
+          { time: '2027-01-01T09:00:00Z', timezone: 'UTC', scheduleIndex: 0 },
+        ]}
+      />
+    );
+    expect(screen.queryByText('Next run')).toBeNull();
+    expect(screen.getByText('Preview only')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Also show times in UTC' })
+    ).toBeNull();
+    view.rerender(<UpcomingRuns schedules={schedules} runs={[]} />);
+    expect(screen.getByText('No upcoming run')).toBeVisible();
+  });
 });

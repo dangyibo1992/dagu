@@ -13,7 +13,7 @@ export default defineMessages({
     'Latest attempt': 'Latest attempt',
     Interrupted: 'Interrupted',
     Canceled: 'Canceled',
-    'Earlier phases were trimmed.': 'Earlier phases were trimmed.',
+    'Some phases were omitted.': 'Some phases were omitted.',
     'Earlier attempts were trimmed.': 'Earlier attempts were trimmed.',
     'No phases reported for this attempt.':
       'No phases reported for this attempt.',
@@ -28,7 +28,7 @@ export default defineMessages({
     'Latest attempt': '最新尝试',
     Interrupted: '已中断',
     Canceled: '已取消',
-    'Earlier phases were trimmed.': '更早的阶段记录已截断。',
+    'Some phases were omitted.': '部分阶段未记录或已截断。',
     'Earlier attempts were trimmed.': '更早的尝试记录已截断。',
     'No phases reported for this attempt.': '本次尝试尚未上报阶段。',
     'Could not load progress.': '无法加载进度。',
@@ -42,7 +42,7 @@ export default defineMessages({
     'Latest attempt': '最新の試行',
     Interrupted: '中断',
     Canceled: 'キャンセル済み',
-    'Earlier phases were trimmed.': '以前のフェーズは省略されています。',
+    'Some phases were omitted.': '一部のフェーズは省略されています。',
     'Earlier attempts were trimmed.': '以前の試行は省略されています。',
     'No phases reported for this attempt.':
       'この試行のフェーズは報告されていません。',
@@ -57,7 +57,7 @@ export default defineMessages({
     'Latest attempt': 'Neuester Versuch',
     Interrupted: 'Unterbrochen',
     Canceled: 'Abgebrochen',
-    'Earlier phases were trimmed.': 'Frühere Phasen wurden entfernt.',
+    'Some phases were omitted.': 'Einige Phasen wurden ausgelassen.',
     'Earlier attempts were trimmed.': 'Frühere Versuche wurden entfernt.',
     'No phases reported for this attempt.':
       'Für diesen Versuch wurden keine Phasen gemeldet.',
@@ -72,8 +72,7 @@ export default defineMessages({
     'Latest attempt': 'Dernière tentative',
     Interrupted: 'Interrompue',
     Canceled: 'Annulée',
-    'Earlier phases were trimmed.':
-      'Les phases antérieures ont été supprimées.',
+    'Some phases were omitted.': 'Certaines phases ont été omises.',
     'Earlier attempts were trimmed.':
       'Les tentatives antérieures ont été supprimées.',
     'No phases reported for this attempt.':

@@ -6,6 +6,7 @@ import { AppBarContext } from '@/contexts/AppBarContext';
 import { useCanManageWebhooks, useIsAdmin } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { ConnectAgentDialog } from '@/features/mcp-clients/ConnectAgentDialog';
+import AgentAssistDialog from '@/features/mcp-clients/AgentAssistDialog';
 import { useI18n } from '@/i18n/I18nProvider';
 import React from 'react';
 import { Link } from 'react-router-dom';
@@ -24,7 +25,8 @@ export default function IntegrationsPage(): React.ReactElement {
   const { connectionsEnabled, authMode } = useConfig();
   const canManageWebhooks = useCanManageWebhooks();
   const isAdmin = useIsAdmin();
-  const { t } = useI18n();
+  const { t, ts } = useI18n();
+  const [assisting, setAssisting] = React.useState(false);
   const [connectingAgent, setConnectingAgent] = React.useState(false);
   // The dialog creates API keys for every workspace on this server, which
   // only an admin under built-in authentication may do.
@@ -82,6 +84,21 @@ export default function IntegrationsPage(): React.ReactElement {
             </span>
           </button>
         )}
+        <button
+          type="button"
+          data-testid="agent-assist-open"
+          onClick={() => setAssisting(true)}
+          className={CARD_CLASS}
+        >
+          <span className="block text-sm font-medium text-foreground">
+            {ts('AI agent assistant')}
+          </span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {ts(
+              'Prepare a workflow draft or a read-only MCP request for your agent.'
+            )}
+          </span>
+        </button>
         {integrationLinks.map((link) => (
           <Link key={link.to} to={link.to} className={CARD_CLASS}>
             <span className="block text-sm font-medium text-foreground">
@@ -93,6 +110,7 @@ export default function IntegrationsPage(): React.ReactElement {
           </Link>
         ))}
       </div>
+      {assisting && <AgentAssistDialog onClose={() => setAssisting(false)} />}
       {connectingAgent && (
         <ConnectAgentDialog onClose={() => setConnectingAgent(false)} />
       )}

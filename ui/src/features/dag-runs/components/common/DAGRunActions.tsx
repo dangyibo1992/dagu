@@ -6,6 +6,13 @@
  *
  * @module features/dagRuns/components/common
  */
+import {
+  blockedRetry,
+  runIdentity,
+  newRunImpact,
+  retryImpact,
+  submitRetry,
+} from '@/features/dags/lib/runSafety';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useErrorModal } from '@/components/ui/error-modal';
 import { useSimpleToast } from '@/components/ui/simple-toast';
@@ -27,7 +34,7 @@ import {
 import dayjs from '@/lib/dayjs';
 import ActionButton from '@/components/ui/action-button';
 import { Ban, CircleStop, RotateCcw, X } from 'lucide-react';
-import { RETRY_DISABLED_REASON } from '@/features/dags/lib/stepStatusGate';
+
 import React from 'react';
 import { components, NodeStatus, Status } from '../../../../api/v1/schema';
 import { useCanExecuteForWorkspace } from '../../../../contexts/AuthContext';
@@ -38,6 +45,11 @@ import ConfirmModal from '@/components/ui/confirm-dialog';
 import LabeledItem from '@/components/ui/labeled-item';
 import StatusChip from '@/components/ui/status-chip';
 import { getManualActionState } from '../../lib/manualActionState';
+import {
+  canSubmitReview,
+  reviewKey,
+  matchingProject,
+} from '@/features/dags/components/approval/reviewDecision';
 import { RejectDAGRunDialog } from './RejectDAGRunDialog';
 import { getDAGRunTerminateActionDetails } from './terminateAction';
 import { I18nText } from '@/i18n/I18nText';
@@ -187,31 +199,36 @@ function DAGRunActions({
 
     void (async () => {
       try {
-        const { data } = await client.GET('/dag-runs/{name}/{dagRunId}', {
-          params: {
-            path: {
-              name,
-              dagRunId: dagRun.dagRunId,
+        const { data, error } = await client.GET(
+          '/dag-runs/{name}/{dagRunId}',
+          {
+            params: {
+              path: {
+                name,
+                dagRunId: dagRun.dagRunId,
+              },
+              query: {
+                remoteNode,
+              },
             },
-            query: {
-              remoteNode,
-            },
-          },
-        });
+          }
+        );
         if (cancelled) {
           return;
         }
+        setSourceBlock(
+          error ||
+            (data?.dagRunDetails?.dagRunId &&
+              data.dagRunDetails.dagRunId !== dagRun.dagRunId)
+            ? 'Check the selected run and refresh before retrying.'
+            : blockedRetry(data?.dagRunDetails)
+        );
         const available = Boolean(data?.dagRunDetails?.specFromFile);
         setSpecFromFile(available);
         setUseCurrentDagFile(available);
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-        console.error(
-          'Failed to fetch DAG run details for reschedule source',
-          error
-        );
+      } catch {
+        if (cancelled) return;
+        setSourceBlock('Check the selected run and refresh before retrying.');
         setSpecFromFile(false);
         setUseCurrentDagFile(false);
       } finally {
@@ -228,11 +245,27 @@ function DAGRunActions({
 
   const { isWaiting, waitingApprovalNodes } = getManualActionState(dagRun);
   const waitingApproval = waitingApprovalNodes[0];
-  const hasWaitingApprovals = Boolean(waitingApproval);
+  const reviewRun = dagRun && 'nodes' in dagRun ? dagRun : undefined;
+  const reviewId = reviewKey(reviewRun);
+  const hasWaitingApprovals = Boolean(
+    waitingApproval &&
+      reviewRun &&
+      canSubmitReview(canExecute) &&
+      matchingProject(reviewRun, project)
+  );
   // A dialog for a previous run must not reopen for a different target.
   React.useEffect(() => {
     setIsRejectModal(false);
-  }, [project, remoteNode, name, dagRun?.dagRunId, hasWaitingApprovals]);
+  }, [
+    project,
+    remoteNode,
+    name,
+    dagRun?.dagRunId,
+    hasWaitingApprovals,
+    reviewId,
+    canExecute,
+    isWaiting,
+  ]);
   const terminateDetails = getDAGRunTerminateActionDetails(dagRun, {
     isRootLevel,
     copy: {
@@ -288,8 +321,9 @@ function DAGRunActions({
   const dagDisabled = service?.dag.disabled === true;
   // A finished run that refuses retries keeps a disabled Retry, even where
   // unavailable actions are hidden, so the reason stays readable.
+  const retryReason = blockedRetry(dagRun);
   const showRetryDisabledReason =
-    retryEligible && (!!dagRun?.retryDisabled || dagDisabled);
+    retryEligible && (!!retryReason || dagDisabled);
   // An eligible Retry shows, enabled or with the reason it is disabled. A
   // service that has an active run or starts the next one by itself has none.
   const showsRetry =
@@ -298,10 +332,36 @@ function DAGRunActions({
     (!hideUnavailable || retryEligible || !isRootLevel);
 
   // Determine which buttons should be enabled based on current status and root level
+  const [retryBusy, setRetryBusy] = React.useState(false);
+  const retryPending = React.useRef(false);
+  const [sourceBlock, setSourceBlock] = React.useState<string>();
+  const [reviewed, setReviewed] = React.useState('');
+  const scopeKey = JSON.stringify([
+    project,
+    remoteNode,
+    name,
+    runIdentity(dagRun),
+    dagRun?.status,
+  ]);
+
+  const validRetry =
+    reviewed === scopeKey &&
+    canExecute &&
+    retryEligible &&
+    !retryReason &&
+    !serviceActive &&
+    !serviceRestarts &&
+    !dagDisabled;
+  React.useEffect(() => {
+    if (isRetryModal && !validRetry) {
+      setIsRetryModal(false);
+      resetRetryModalState();
+    }
+  }, [isRetryModal, validRetry, resetRetryModalState]);
   const buttonState = {
     terminate: terminateAction !== 'none',
     reject: isRootLevel && isWaiting && hasWaitingApprovals,
-    retry: retryEligible && !dagRun?.retryDisabled && !dagDisabled,
+    retry: retryEligible && !retryReason && !retryBusy && !dagDisabled,
     dequeue: isRootLevel && dagRun?.status === Status.Queued,
   };
 
@@ -405,7 +465,11 @@ function DAGRunActions({
                   icon={<RotateCcw className="h-4 w-4" />}
                   disabled={!buttonState['retry']}
                   data-ww-action={markActions ? 'retry' : undefined}
-                  onClick={() => setIsRetryModal(true)}
+                  onClick={() => {
+                    setSourceBlock(undefined);
+                    setReviewed(scopeKey);
+                    setIsRetryModal(true);
+                  }}
                   className="cursor-pointer"
                 >
                   <I18nText text={'Retry'} />
@@ -418,8 +482,8 @@ function DAGRunActions({
                   <I18nText
                     text={'This DAG is disabled, so it gets no new run.'}
                   />
-                ) : dagRun?.retryDisabled ? (
-                  <I18nText text={RETRY_DISABLED_REASON} />
+                ) : isRootLevel && retryReason ? (
+                  ts(retryReason)
                 ) : isRootLevel ? (
                   <I18nText text={'Retry this run'} />
                 ) : (
@@ -583,85 +647,68 @@ function DAGRunActions({
           <ConfirmModal
             title={retryAsNew ? 'Reschedule as a new run?' : 'Retry this run?'}
             buttonText={retryAsNew ? 'Reschedule' : 'Retry'}
-            visible={isRetryModal}
+            visible={isRetryModal && validRetry}
+            initialFocus="cancel"
+            submitOnEnter={false}
+            submitDisabled={
+              retryBusy || !!sourceBlock || rescheduleSourceLoading
+            }
             dismissModal={() => {
               setIsRetryModal(false);
               resetRetryModalState();
             }}
             onSubmit={async () => {
+              if (
+                !validRetry ||
+                retryPending.current ||
+                rescheduleSourceLoading ||
+                sourceBlock ||
+                !dagRun?.dagRunId
+              )
+                return;
+              retryPending.current = true;
+              setRetryBusy(true);
               setIsRetryModal(false);
-
-              if (retryAsNew) {
-                // Use reschedule endpoint for retry-as-new
-                const { error, data } = await client.POST(
-                  '/dag-runs/{name}/{dagRunId}/reschedule',
-                  {
-                    params: {
-                      path: {
-                        name: name,
-                        dagRunId: dagRun.dagRunId,
-                      },
-                      query: {
-                        remoteNode,
-                      },
-                    },
-                    body: {
-                      dagRunId: newRunId || undefined, // Auto-generate if empty
-                      ...(dagNameOverride ? { dagName: dagNameOverride } : {}), // Use original if empty
-                      useCurrentDagFile,
-                    },
-                  }
+              resetRetryModalState();
+              try {
+                const result = await submitRetry(
+                  client,
+                  remoteNode,
+                  { name: name, dagRunId: dagRun.dagRunId },
+                  retryAsNew
+                    ? {
+                        dagRunId: newRunId || undefined,
+                        ...(dagNameOverride
+                          ? { dagName: dagNameOverride }
+                          : {}),
+                        useCurrentDagFile,
+                      }
+                    : undefined
                 );
-                if (error) {
-                  showError(
-                    error.message || 'Failed to reschedule DAG run',
-                    'Check if the worker is running and the DAG definition is valid.'
-                  );
-                  resetRetryModalState();
+                if (!result.ok) {
+                  showError(ts(result.error));
+                  if (result.uncertain) reloadData();
                   return;
                 }
-                // Show success message with new run ID
-                if (data?.dagRunId) {
-                  showToast(`New DAG run created: ${data.dagRunId}`);
-                  onRescheduled?.(
-                    data.dagRunId,
-                    dagNameOverride.trim() || name
-                  );
-                }
-                resetRetryModalState();
-              } else {
-                // Use retry endpoint for regular retry
-                const { error } = await client.POST(
-                  '/dag-runs/{name}/{dagRunId}/retry',
-                  {
-                    params: {
-                      path: {
-                        name: name,
-                        dagRunId: dagRun.dagRunId,
-                      },
-                      query: {
-                        remoteNode,
-                      },
-                    },
-                    body: {
-                      dagRunId: dagRun.dagRunId,
-                    },
-                  }
-                );
-                if (error) {
-                  showError(
-                    error.message || 'Failed to retry DAG run',
-                    'Check if the worker is running and accessible.'
-                  );
-                  return;
-                }
-                showToast('Retry started');
+                if (result.id) {
+                  showToast(ts('New DAG run created: {id}', { id: result.id }));
+                  onRescheduled?.(result.id, dagNameOverride.trim() || name);
+                } else showToast(ts('Retry started'));
+                reloadData();
+              } finally {
+                retryPending.current = false;
+                setRetryBusy(false);
               }
-              reloadData();
             }}
           >
             {/* Modal content structure */}
             <div className="space-y-3">
+              <p
+                data-testid="run-retry-impact"
+                className="rounded-md border bg-muted/40 p-2 text-xs [overflow-wrap:anywhere]"
+              >
+                {ts(sourceBlock ?? (retryAsNew ? newRunImpact : retryImpact))}
+              </p>
               {!retryAsNew && hasManagedAgentSession && (
                 <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
                   <I18nText
@@ -731,11 +778,12 @@ function DAGRunActions({
                 </Label>
               </div>
 
-              {onEditRetry && (
+              {onEditRetry && !sourceBlock && (
                 <Button
                   type="button"
                   variant="link"
                   className="h-auto p-0 text-sm"
+                  disabled={rescheduleSourceLoading}
                   onClick={() => {
                     setIsRetryModal(false);
                     resetRetryModalState();
@@ -844,7 +892,8 @@ function DAGRunActions({
 
         {waitingApproval && (
           <RejectDAGRunDialog
-            open={isRejectModal}
+            run={reviewRun}
+            open={isRejectModal && hasWaitingApprovals && isWaiting}
             onOpenChange={setIsRejectModal}
             dagName={name}
             dagRunId={dagRun.dagRunId}

@@ -377,6 +377,32 @@ describe('sidebar menu', () => {
     );
   });
 
+  it('keeps navigation groups accessible on the icon rail and truncates long labels only visually', () => {
+    const version = '0.0.0-local-development-build-with-long-reference';
+    const workspace = 'workspace-with-a-very-long-name';
+    const options = {
+      workspaceSelection: { kind: WorkspaceKind.workspace, workspace } as const,
+    };
+    renderMenu('/dags', { version }, options);
+    expect(screen.getByTitle(`v${version}`)).toHaveTextContent(version);
+    expect(screen.getByRole('combobox', { name: 'Workspace' })).toHaveAttribute(
+      'title',
+      workspace
+    );
+    expect(screen.queryByRole('group', { name: 'Pinned' })).toBeNull();
+    cleanup();
+    renderMenu('/dags', { version }, options, false);
+    expect(screen.queryByTitle(`v${version}`)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Expand sidebar' })
+    ).toHaveAttribute('aria-expanded', 'false');
+    const workbench = screen.getByRole('group', { name: 'Workbench' });
+    expect(
+      within(workbench).getByRole('link', { name: 'Workflows' })
+    ).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByText('Workbench')).toBeNull();
+  });
+
   function toggleGroup(name: string) {
     fireEvent.click(screen.getByRole('button', { name }));
   }
@@ -517,6 +543,7 @@ describe('sidebar menu', () => {
     ).getByRole('link', { name: 'Integrations, needing reconnect: 2' });
     // The link opens a workspace that holds one of the connections.
     expect(link).toHaveAttribute('href', '/connections?workspace=dev');
+    expect(within(link).getByText('2')).toBeVisible();
     expect(link).toHaveAttribute('title', 'Connections needing reconnect: 2');
   });
 
@@ -535,6 +562,7 @@ describe('sidebar menu', () => {
       name: 'Integrations, needing reconnect: 1, sign-in ending within two days or ended: 3',
     });
     expect(link).toHaveAttribute('href', '/connections?workspace=ops');
+    expect(within(link).getByText('4')).toBeVisible();
     expect(link).toHaveAttribute(
       'title',
       'Connections needing reconnect: 1\nConnections whose sign-in ends within two days or has ended: 3'

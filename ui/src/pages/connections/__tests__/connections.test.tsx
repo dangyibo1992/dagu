@@ -266,6 +266,82 @@ describe('ConnectionsPage', () => {
     expect(within(other).getByText('Needs reconnect')).toBeVisible();
   });
 
+  it('combines local account and provider searches with status, and clears both filters', async () => {
+    const user = userEvent.setup();
+    mocks.routes['GET /connections'] = () => ({
+      connections: [
+        connection(),
+        connection({
+          name: 'mail',
+          account: 'MAIL@example.com',
+          status: ConnectionStatus.pending,
+        }),
+        connection({
+          name: 'source',
+          provider: ConnectionProviderName.github,
+          status: ConnectionStatus.broken,
+        }),
+      ],
+    });
+
+    renderAt('/connections?workspace=ops');
+    const field = await screen.findByRole('textbox', {
+      name: 'Search connections',
+    });
+    await user.type(field, ' google ');
+    expect(screen.getByRole('button', { name: 'All 2' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Needs attention 1' }));
+    expect(screen.getByRole('link', { name: 'mail' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'work' })).toBeNull();
+    await user.click(field);
+    await user.keyboard('{Escape}');
+    expect(field).toHaveValue('');
+    expect(screen.getByRole('link', { name: 'source' })).toBeVisible();
+    await user.type(field, 'mail@');
+    expect(screen.queryByRole('link', { name: 'source' })).toBeNull();
+    await user.type(field, 'invalid');
+    expect(screen.getByText('No matching connections')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    expect(screen.getByRole('link', { name: 'work' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'All 3' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(
+      mocks.events.filter((event) => event === 'GET /connections')
+    ).toHaveLength(1);
+  });
+
+  it('includes failed tool listings and the two-day sign-in warning in attention', async () => {
+    const user = userEvent.setup();
+    const twoDays = Date.now() + 48 * 60 * 60_000;
+    mocks.routes['GET /connections'] = () => ({
+      connections: [
+        connection({
+          name: 'soon',
+          refreshTokenExpiresAt: new Date(twoDays).toISOString(),
+        }),
+        connection({
+          name: 'later',
+          refreshTokenExpiresAt: new Date(twoDays + 60_000).toISOString(),
+        }),
+        connection({
+          name: 'tools',
+          grant: ConnectionGrant.static,
+          provider: ConnectionProviderName.mcp,
+          catalog: { toolCount: 2, error: 'The server is unavailable.' },
+        }),
+      ],
+    });
+    renderAt('/connections?workspace=ops');
+    await user.click(
+      await screen.findByRole('button', { name: 'Needs attention 2' })
+    );
+    expect(screen.getByRole('link', { name: 'soon' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'tools' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'later' })).toBeNull();
+  });
+
   // The time left is computed at render from the expiry the list carries,
   // with the boundary of the badge: a warning from two days before. Only a
   // connected connection counts down.

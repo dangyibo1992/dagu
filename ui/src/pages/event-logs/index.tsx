@@ -4,6 +4,7 @@
 import {
   components,
   ComponentsParametersEventLogPaginationMode,
+  UserRole,
 } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,7 +36,9 @@ import {
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
-import { useCanViewEventLogs } from '@/contexts/AuthContext';
+import { useProjectRole, useRequestProject } from '@/contexts/ProjectContext';
+import { ActionHistory } from './ActionHistory';
+import { hasRole, useCanViewEventLogs } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useSearchState } from '@/contexts/SearchStateContext';
 import { useClient, useQuery } from '@/hooks/api';
@@ -382,10 +385,37 @@ function useEventLogFeed(
 }
 
 export default function EventLogsPage() {
+  const [params] = useSearchParams();
+  const project = useRequestProject();
+  const role = useProjectRole();
+  const serverAccess = useCanViewEventLogs();
+  const canViewEventLogs =
+    serverAccess &&
+    (role === undefined || (role !== null && hasRole(role, UserRole.manager)));
+  const remoteNode =
+    React.useContext(AppBarContext).selectedRemoteNode || 'local';
+  const scope = project ? JSON.stringify([remoteNode, project]) : remoteNode;
+  if (!canViewEventLogs) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <p className="text-muted-foreground">
+          <I18nText text={'You do not have permission to access this page.'} />
+        </p>
+      </div>
+    );
+  }
+  return params.get('view') === 'actions' ? (
+    <ActionHistory key={scope} remoteNode={remoteNode} />
+  ) : (
+    <RunEvents key={scope} scope={scope} />
+  );
+}
+
+function RunEvents({ scope }: { scope: string }) {
   const { ts } = useI18n();
   const client = useClient();
   const config = useConfig();
-  const canViewEventLogs = useCanViewEventLogs();
+
   const appBarContext = React.useContext(AppBarContext);
   const searchState = useSearchState();
   const remoteKey = appBarContext.selectedRemoteNode || 'local';
@@ -586,7 +616,7 @@ export default function EventLogsPage() {
     (params: URLSearchParams): StoredEventLogState => {
       const persisted = searchState.readState<StoredEventLogState>(
         SEARCH_STATE_KEY,
-        remoteKey
+        scope
       );
       const base: StoredEventLogState = {
         ...defaultFilters,
@@ -651,7 +681,7 @@ export default function EventLogsPage() {
 
       return next;
     },
-    [defaultFilters, parseDateFromUrl, remoteKey, searchState]
+    [defaultFilters, parseDateFromUrl, scope, searchState]
   );
 
   React.useEffect(() => {
@@ -663,12 +693,13 @@ export default function EventLogsPage() {
     setDraftFilters(next);
     setAppliedFilters(next);
     lastPersistedAppliedFiltersRef.current = next;
-    searchState.writeState(SEARCH_STATE_KEY, remoteKey, next);
+    searchState.writeState(SEARCH_STATE_KEY, scope, next);
     setHydratedKey(`${remoteKey}:${searchKey}`);
   }, [
     locationSearchParams,
     parseLocationState,
     remoteKey,
+    scope,
     searchKey,
     searchState,
   ]);
@@ -682,8 +713,8 @@ export default function EventLogsPage() {
       return;
     }
     lastPersistedAppliedFiltersRef.current = appliedFilters;
-    searchState.writeState(SEARCH_STATE_KEY, remoteKey, appliedFilters);
-  }, [appliedFilters, hydratedKey, remoteKey, searchKey, searchState]);
+    searchState.writeState(SEARCH_STATE_KEY, scope, appliedFilters);
+  }, [appliedFilters, hydratedKey, remoteKey, scope, searchKey, searchState]);
 
   const query = React.useMemo<EventLogQueryParams>(() => {
     return {
@@ -854,16 +885,6 @@ export default function EventLogsPage() {
     errorMessage = error.message;
   } else if (error) {
     errorMessage = getQueryErrorMessage(error, 'Failed to load event logs');
-  }
-
-  if (!canViewEventLogs) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <p className="text-muted-foreground">
-          <I18nText text={'You do not have permission to access this page.'} />
-        </p>
-      </div>
-    );
   }
 
   return (

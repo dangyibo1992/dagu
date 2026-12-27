@@ -250,13 +250,21 @@ func (s *DecisionService) HandleAction(ctx context.Context, cb Callback) (Result
 	case err != nil:
 		return Result{}, fmt.Errorf("check the waiting state: %w", err)
 	}
-	if current.ID != binding.Waiting.ID {
+	if current.Target != binding.Waiting.Target || current.ID != binding.Waiting.ID {
 		return s.supersede(ctx, res, now, "this card is for an earlier wait of this step; the run moved on")
 	}
-	phase, err := s.cfg.Decider.Decide(ctx, current, cb.Action, Actor{UserID: userID, OpenID: cb.Identity.OpenID})
+	// Recheck the original binding when the guarded handler writes.
+	check := func() bool {
+		if !s.now().UTC().Before(binding.ExpiresAt) || (s.cfg.Active != nil && !s.cfg.Active(ctx, binding)) {
+			return false
+		}
+		mapped, err := s.cfg.Directory.User(ctx, cb.Identity)
+		return err == nil && mapped == userID
+	}
+	phase, err := s.cfg.Decider.Decide(context.WithValue(ctx, actionCheckKey{}, check), current, cb.Action, Actor{UserID: userID, OpenID: cb.Identity.OpenID})
 	switch {
 	case errors.Is(err, ErrAlreadyDecided), errors.Is(err, ErrNotWaiting):
-		return s.supersede(ctx, res, now, "Dagu recorded a decision for this step elsewhere; this card had no effect")
+		return s.supersede(ctx, res, now, "This review changed or is no longer available. The card had no effect. Check the run in Dagu.")
 	case errors.Is(err, ErrRefused):
 		// Nothing reached Dagu: the right to decide went between the
 		// checks and the write, or the server forbids it. The card is
@@ -280,6 +288,14 @@ func (s *DecisionService) HandleAction(ctx context.Context, cb Callback) (Result
 	return res, nil
 }
 
+type actionCheckKey struct{}
+
+// ActionStillAllowed rechecks a transport callback at the write boundary.
+func ActionStillAllowed(ctx context.Context) bool {
+	check, ok := ctx.Value(actionCheckKey{}).(func() bool)
+	return !ok || check()
+}
+
 // reverify answers another click on a card whose first action never
 // reported a result. It only reads what Dagu waits on now and replays
 // nothing: the first decision may or may not have been applied, and only a
@@ -295,7 +311,7 @@ func (s *DecisionService) reverify(ctx context.Context, res Result, b Binding) (
 	case err != nil:
 		return Result{}, fmt.Errorf("check the waiting state: %w", err)
 	}
-	if current.ID == b.Waiting.ID {
+	if current.Target == b.Waiting.Target && current.ID == b.Waiting.ID {
 		res.Reason += "; the step still waits for approval; check the run in Dagu"
 		return res, nil
 	}
@@ -320,7 +336,7 @@ func (s *DecisionService) supersede(ctx context.Context, res Result, now time.Ti
 func appliedPhaseValid(a Action, phase Phase) bool {
 	switch a {
 	case ActionApprove:
-		return phase == PhaseDecided || phase == PhaseResuming
+		return phase == PhaseDecided || phase == PhaseResuming || phase == PhaseBlocked
 	case ActionReject:
 		return phase == PhaseDecided
 	}
@@ -333,6 +349,9 @@ func appliedPhaseValid(a Action, phase Phase) bool {
 func decidedReason(a Action, phase Phase) string {
 	switch a {
 	case ActionApprove:
+		if phase == PhaseBlocked {
+			return "Approval was recorded. Resume was blocked. Check the run in Dagu."
+		}
 		if phase == PhaseResuming {
 			return "the step was approved and the run is queued to resume"
 		}

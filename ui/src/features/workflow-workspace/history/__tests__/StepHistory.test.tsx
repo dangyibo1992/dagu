@@ -157,6 +157,46 @@ describe('StepHistory', () => {
     expect(rows()).toHaveLength(4);
   });
 
+  it('finds a run ID or first-line error without hiding the full chart or changing the summary', () => {
+    const props = renderHistory();
+    const input = screen.getByRole('searchbox', { name: 'Run ID or error' });
+    fireEvent.change(input, { target: { value: ' R1 ' } });
+    expect(rows()).toEqual(['r1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Failures only' }));
+    expect(screen.getByText('No matching runs loaded')).toBeVisible();
+    fireEvent.change(input, { target: { value: 'trace' } });
+    expect(screen.getByText('No matching runs loaded')).toBeVisible();
+    fireEvent.change(input, { target: { value: 'EXIT STATUS' } });
+    expect(rows()).toEqual(['r3']);
+    expect(bars()).toHaveLength(4);
+    expect(screen.getByTestId('ww-step-history-summary')).toHaveTextContent(
+      '50% succeeded'
+    );
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onPick).toHaveBeenCalledWith('r3');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(rows()).toEqual(['r4', 'r3']);
+  });
+
+  it('keeps older runs accessible when no loaded row matches', () => {
+    const loadMore = vi.fn();
+    renderHistory({
+      older: {
+        runs: [],
+        hasMore: true,
+        loading: false,
+        failed: false,
+        loadMore,
+      },
+    });
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'unknown' },
+    });
+    expect(loadMore).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
   it('says that there are no failures to list', () => {
     renderHistory({ entries: stepHistory([RUNS[0]!], 'a', NOW) });
     fireEvent.click(screen.getByRole('button', { name: 'Failures only' }));

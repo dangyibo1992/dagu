@@ -4,16 +4,18 @@
 package stepprogress
 
 import (
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
-// MaxPhases bounds the history kept for one attempt, including its active phase.
+// MaxPhases bounds the history kept for one attempt, including all active phases.
 const MaxPhases = 200
 
 // Phase records server receipt times and a sequence unique within the attempt.
 type Phase struct {
+	ID         string     `json:"id,omitempty"`
 	Sequence   int        `json:"sequence"`
 	Name       string     `json:"name"`
 	Status     string     `json:"status"`
@@ -24,23 +26,31 @@ type Phase struct {
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
+// Only the embedded Phase may leave the tracker. Routing by the unmasked
+// values keeps two phases distinct even when masking yields identical labels.
+type trackedPhase struct {
+	Phase
+	rawID, rawName string
+}
+
 // Tracker combines independent streams into a single attempt's phase history.
 type Tracker struct {
 	mask   func(string) string
 	notify func(transition bool)
 
-	mu     sync.Mutex
-	phases []Phase // ring indexed by (sequence - 1) % MaxPhases
-	count  int
-	active string // exact name for matching, before masking, never exported
-	closed bool
+	mu        sync.Mutex
+	phases    []*trackedPhase          // start order
+	byID      map[string]*trackedPhase // "" is reserved for the current V1 phase
+	count     int
+	truncated bool
+	closed    bool
 }
 
 // NewTracker applies mask to decoded values. notify should only signal a
 // pending save. It can be called concurrently and must not wait for I/O.
 // Transitions and attempt closure with an active phase signal true.
 func NewTracker(mask func(string) string, notify func(transition bool)) *Tracker {
-	return &Tracker{mask: mask, notify: notify}
+	return &Tracker{mask: mask, notify: notify, byID: make(map[string]*trackedPhase)}
 }
 
 // Stream creates a writer for one independent byte stream.
@@ -58,16 +68,23 @@ func (t *Tracker) observe(e event) {
 }
 
 func (t *Tracker) apply(e event) bool {
+	p := t.byID[e.id]
 	if e.kind == "phase_start" {
-		if t.active == e.name {
+		if p != nil && (e.id != "" || p.rawName == e.name) {
 			return false
 		}
-	} else if t.active == "" || (e.name != "" && e.name != t.active) {
+	} else if p == nil || p.Status != "running" || (e.name != "" && e.name != p.rawName) {
 		return false
 	}
-	name := e.name
+	id, name := e.id, e.name
 	if t.mask != nil {
 		if e.kind == "phase_start" {
+			if id != "" {
+				id = t.mask(id)
+				if id == "" || !validText(id, maxName) {
+					return false
+				}
+			}
 			name = t.mask(name)
 			if name == "" || !validText(name, maxName) {
 				return false
@@ -87,29 +104,36 @@ func (t *Tracker) apply(e event) bool {
 	switch e.kind {
 	case "phase_start":
 		now := time.Now().UTC()
-		if t.active != "" {
-			t.closePhase("interrupted", now)
+		if p != nil {
+			// A new V1 phase replaces only the previous V1 phase.
+			t.closePhase(p, "interrupted", now)
 		}
-		p := Phase{Sequence: t.count + 1, Name: name, Status: "running", StartedAt: now}
-		if len(t.phases) < MaxPhases {
-			t.phases = append(t.phases, p)
-		} else {
-			t.phases[t.count%MaxPhases] = p
+		if len(t.phases) == MaxPhases {
+			changed := !t.truncated
+			t.truncated = true
+			if !t.evictFinished() {
+				// Never lose a running phase to make space for a new ID.
+				return changed
+			}
 		}
 		t.count++
-		t.active = e.name
+		p = &trackedPhase{
+			Phase: Phase{Sequence: t.count, ID: id, Name: name, Status: "running", StartedAt: now},
+			rawID: e.id, rawName: e.name,
+		}
+		t.phases = append(t.phases, p)
+		t.byID[e.id] = p
 	case "progress":
-		p := t.latest()
 		// Repeated heartbeats should not wake the snapshot writer.
-		if e.sameCounts(p) && (e.message == nil || p.Message == *e.message) {
+		if e.sameCounts(&p.Phase) && (e.message == nil || p.Message == *e.message) {
 			return false
 		}
 		p.Current, p.Total = e.current, e.total
 	case "phase_end":
-		t.closePhase(e.status, time.Now().UTC())
+		t.closePhase(p, e.status, time.Now().UTC())
 	}
 	if e.message != nil {
-		t.latest().Message = *e.message
+		p.Message = *e.message
 	}
 	return true
 }
@@ -126,43 +150,61 @@ func (t *Tracker) maskedCount(n int64) bool {
 	return t.mask(text) != text
 }
 
-func (t *Tracker) latest() *Phase {
-	return &t.phases[(t.count-1)%MaxPhases]
+func (t *Tracker) evictFinished() bool {
+	for i, p := range t.phases {
+		if p.Status == "running" {
+			continue
+		}
+		if p.rawID != "" {
+			delete(t.byID, p.rawID)
+		}
+		t.phases = slices.Delete(t.phases, i, i+1)
+		return true
+	}
+	return false
 }
 
-func (t *Tracker) closePhase(status string, at time.Time) {
-	p := t.latest()
+func (t *Tracker) closePhase(p *trackedPhase, status string, at time.Time) {
 	p.Status, p.FinishedAt = status, &at
-	t.active = ""
+	p.rawName = ""
+	// Retain V2 keys until eviction so delayed starts cannot reopen a phase.
+	if p.rawID == "" {
+		delete(t.byID, "")
+	}
 }
 
-// Finish stops accepting events and closes a remaining phase. The step's
+// Finish stops accepting events and closes every remaining phase. The step's
 // exit status does not imply that a phase was successful.
 func (t *Tracker) Finish(canceled bool) {
 	t.mu.Lock()
 	t.closed = true
-	changed := t.active != ""
-	if changed {
-		status := "interrupted"
-		if canceled {
-			status = "canceled"
-		}
-		t.closePhase(status, time.Now().UTC())
+	changed := false
+	status := "interrupted"
+	if canceled {
+		status = "canceled"
 	}
+	now := time.Now().UTC()
+	for _, p := range t.phases {
+		if p.Status == "running" {
+			t.closePhase(p, status, now)
+			changed = true
+		}
+	}
+	t.byID = nil
 	t.mu.Unlock()
 	if changed && t.notify != nil {
 		t.notify(true)
 	}
 }
 
-// Snapshot returns the latest phases in start order and whether earlier
-// phases were evicted. Pointer fields are immutable across later updates.
+// Snapshot returns the latest phases in start order and whether any
+// phases were omitted. Pointer fields are immutable across later updates.
 func (t *Tracker) Snapshot() (phases []Phase, truncated bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	start := (t.count - len(t.phases)) % MaxPhases
-	phases = make([]Phase, 0, len(t.phases))
-	phases = append(phases, t.phases[start:]...)
-	phases = append(phases, t.phases[:start]...)
-	return phases, t.count > MaxPhases
+	phases = make([]Phase, len(t.phases))
+	for i, p := range t.phases {
+		phases[i] = p.Phase
+	}
+	return phases, t.truncated
 }

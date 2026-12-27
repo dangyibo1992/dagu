@@ -9,12 +9,13 @@
  *
  * @module features/dags/components/dag-editor
  */
-import { AlertTriangle, Wand2 } from 'lucide-react';
-import { issueRows, type IssueRow } from './issueRows';
+import { AlertTriangle, ArrowUpRight, CircleAlert, Wand2 } from 'lucide-react';
+import { issueRows, issueText, type IssueRow } from './issueRows';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import type { components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import type { QuickFix } from '@/features/visual-editor/doc/quickFixes';
 import {
   plainIssueMessage,
@@ -141,6 +142,7 @@ export function IssuesPopover({
 }: IssuesPopoverProps) {
   const { ts } = useI18n();
   const [open, setOpen] = React.useState(false);
+  const [filter, setFilter] = React.useState('all');
   // In the tools sheet of a phone the button says its name.
   const labeled = useIconButtonLabels();
   const anchorRef = React.useRef<HTMLButtonElement>(null);
@@ -178,26 +180,35 @@ export function IssuesPopover({
   React.useEffect(() => {
     if (openRequest === handledRequest.current) return;
     handledRequest.current = openRequest;
-    if (shownCount > 0) setOpen(true);
+    if (shownCount > 0) {
+      setFilter('all');
+      setOpen(true);
+    }
   }, [openRequest, shownCount]);
 
   const shown = React.useCallback(
     (list: IssueRow[]): ShownRow[] => {
       const result = list.map((row, index) => {
+        const issue = row.issue && refineIssue(row.issue, ts);
         // The issue of the row names its step: two steps can share a message.
-        const target = row.issue?.stepName
+        const target = issue?.stepName
           ? {
-              step: row.issue.stepName,
-              field: fieldInStep(row.issue.stepPath, row.issue.fieldPath),
+              step: issue.stepName,
+              field: fieldInStep(issue.stepPath, issue.fieldPath),
             }
           : stepOf(row.message);
-        const line = row.issue ? lineOf?.(row.issue) : undefined;
+        const line = row.issue
+          ? lineOf
+            ? lineOf(row.issue)
+            : row.issue.line
+          : undefined;
         return {
           index,
           row: {
-            message: row.issue
-              ? refineIssue(row.issue, ts).message
-              : row.message,
+            message: issueText(
+              plainIssueMessage(issue?.message ?? row.message),
+              ts
+            ),
             target,
             issue: row.issue,
             line: line ?? undefined,
@@ -216,6 +227,16 @@ export function IssuesPopover({
   );
   const errorRows = React.useMemo(() => shown(rows.errors), [shown, rows]);
   const warningRows = React.useMemo(() => shown(rows.warnings), [shown, rows]);
+  const categories = [
+    { id: 'errors', label: ts('Errors'), count: errorRows.length },
+    { id: 'warnings', label: ts('Warnings'), count: warningRows.length },
+    { id: 'references', label: ts('References'), count: defects.length },
+  ].filter((group) => group.count > 0);
+  // A fix may remove the last issue of the selected type.
+  const active =
+    categories.length > 1 && categories.some((group) => group.id === filter)
+      ? filter
+      : 'all';
   const close = React.useCallback(() => setOpen(false), []);
   // Each fix once: one fix can answer several issues of a step.
   const fixes = React.useMemo(
@@ -298,7 +319,10 @@ export function IssuesPopover({
                 : 'border-warning/40 text-warning hover:bg-warning/10 hover:text-warning',
               labeled ? 'h-9 w-full gap-2 px-2.5 text-sm' : 'h-7'
             )}
-            onClick={() => setOpen((open) => !open)}
+            onClick={() => {
+              setFilter('all');
+              setOpen((open) => !open);
+            }}
           >
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
             {labeled && (
@@ -323,66 +347,103 @@ export function IssuesPopover({
             onClose={close}
             anchorRef={anchorRef}
             label={ts('Issues')}
+            className="w-[26rem] p-0"
             // The value-reference dialog lives in the panel: it must stay
             // mounted while the dialog shows.
             keepMounted
           >
-            {applyFixes && fixes.length > 1 && (
-              <div className="flex justify-end px-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  data-testid="issues-fix-all"
-                  title={ts('Apply every quick fix as one edit')}
-                  onClick={() => applyFixes(fixes)}
-                >
-                  <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {ts('Fix all ({count})', { count: fixes.length })}
-                </Button>
-              </div>
-            )}
-            <IssueGroup
-              title={ts('Warnings')}
-              rows={warningRows}
-              onReveal={reveal}
-              canReveal={canReveal}
-              onFix={applyFixes}
-            />
-            <IssueGroup
-              title={ts('Errors')}
-              tone="error"
-              rows={errorRows}
-              onReveal={reveal}
-              canReveal={canReveal}
-              onFix={applyFixes}
-            />
-            <IssueGroup
-              title={ts('Value references')}
-              rows={defects.map((notice) => ({
-                message: notice.message,
-                // A notice is about a reference in a value: its row shows
-                // the step only.
-                target: stepOnly(stepOf(notice.message, notice.fieldPath)),
-              }))}
-              onReveal={reveal}
-              canReveal={canReveal}
-            >
-              {/* The dialog opens over the page: the popover closes first.
-                  It lists the runtime-only notices too, apart. */}
-              {valueReferences.length > 0 && (
-                <div className="px-2 pt-1" onClickCapture={close}>
-                  <ValueReferenceNoticesButton
-                    notices={valueReferences}
-                    label="Details"
-                    description={ts(
-                      'Value-reference notices produced while loading this spec.'
-                    )}
+            <header className="space-y-2 border-b bg-popover px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">
+                  {ts('Issues ({count})', { count })}
+                </h2>
+                {active === 'all' && applyFixes && fixes.length > 1 && (
+                  <Button
+                    type="button"
                     variant="outline"
-                  />
-                </div>
+                    size="xs"
+                    data-testid="issues-fix-all"
+                    title={ts('Apply every quick fix as one edit')}
+                    onClick={() => applyFixes(fixes)}
+                  >
+                    <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {ts('Fix all ({count})', { count: fixes.length })}
+                  </Button>
+                )}
+              </div>
+              {blocking && (
+                <p className="text-xs text-muted-foreground">
+                  {ts('Fix errors before saving.')}
+                </p>
               )}
-            </IssueGroup>
+              {categories.length > 1 && (
+                <ToggleGroup
+                  aria-label={ts('Filter by issue type')}
+                  className="flex w-full flex-wrap"
+                >
+                  {[{ id: 'all', label: ts('All'), count }, ...categories].map(
+                    (group) => (
+                      <ToggleButton
+                        key={group.id}
+                        value={group.id}
+                        groupValue={active}
+                        className="h-auto min-h-7 flex-1 gap-1 px-2 py-1 tabular-nums aria-pressed:bg-foreground aria-pressed:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        onClick={() => setFilter(group.id)}
+                      >
+                        {group.label} {group.count}
+                      </ToggleButton>
+                    )
+                  )}
+                </ToggleGroup>
+              )}
+            </header>
+            {(active === 'all' || active === 'errors') && (
+              <IssueGroup
+                title={ts('Errors')}
+                tone="error"
+                rows={errorRows}
+                onReveal={reveal}
+                canReveal={canReveal}
+                onFix={applyFixes}
+              />
+            )}
+            {(active === 'all' || active === 'warnings') && (
+              <IssueGroup
+                title={ts('Warnings')}
+                rows={warningRows}
+                onReveal={reveal}
+                canReveal={canReveal}
+                onFix={applyFixes}
+              />
+            )}
+            {(active === 'all' || active === 'references') && (
+              <IssueGroup
+                title={ts('Value references')}
+                rows={defects.map((notice) => ({
+                  message: plainIssueMessage(notice.message),
+                  // A notice is about a reference in a value: its row shows
+                  // the step only.
+                  target: stepOnly(stepOf(notice.message, notice.fieldPath)),
+                }))}
+                onReveal={reveal}
+                canReveal={canReveal}
+              >
+                {/* The dialog opens over the page: the popover closes first.
+                  It lists the runtime-only notices too, apart. */}
+                {valueReferences.length > 0 && (
+                  <div className="px-2 pt-1" onClickCapture={close}>
+                    <ValueReferenceNoticesButton
+                      notices={valueReferences}
+                      label="Details"
+                      description={ts(
+                        'Value-reference notices produced while loading this spec.'
+                      )}
+                      variant="outline"
+                    />
+                  </div>
+                )}
+              </IssueGroup>
+            )}
           </AnchoredPopover>
         </>
       )}
@@ -416,24 +477,24 @@ function IssueGroup({
     return null;
   }
   return (
-    <section aria-labelledby={headingId} className="py-1">
+    <section aria-labelledby={headingId}>
       <h3
         id={headingId}
-        className={cn(
-          'px-2 py-1 text-xs font-semibold',
-          rows.length === 0
-            ? 'text-muted-foreground'
-            : tone === 'error'
-              ? 'text-destructive'
-              : 'text-warning'
-        )}
+        className="flex items-center gap-1.5 bg-muted/50 px-3 py-1.5 text-xs font-semibold tabular-nums"
       >
+        {rows.length > 0 &&
+          (tone === 'error' ? (
+            <CircleAlert className="size-3.5 text-destructive" aria-hidden />
+          ) : (
+            <AlertTriangle className="size-3.5 text-warning" aria-hidden />
+          ))}
         {title} ({rows.length})
       </h3>
-      <ul className="space-y-0.5">
+      <ul className="divide-y divide-border">
         {rows.map((row, index) => {
           const meta = [
             row.target?.step,
+            row.target?.field,
             row.line !== undefined
               ? ts('line {line}', { line: row.line })
               : undefined,
@@ -441,55 +502,56 @@ function IssueGroup({
             .filter(Boolean)
             .join(' \u00b7 ');
           const actionable = onReveal && canReveal?.(row);
+          const fix = row.fix;
+          const fixLabel = fix && ts(fix.message, fix.params);
+          const content = (
+            <>
+              <span className="block text-xs leading-5">{row.message}</span>
+              {(meta || tone === 'error') && (
+                <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+                  {meta || ts('Workflow-level')}
+                </span>
+              )}
+            </>
+          );
           return (
             <li
               key={`${index}:${row.message}`}
-              className="flex items-start gap-1"
+              className="min-w-0 whitespace-normal [overflow-wrap:anywhere]"
             >
-              <div className="min-w-0 flex-1">
-                {actionable ? (
-                  <button
-                    type="button"
-                    title={
-                      row.target
-                        ? ts('Show step {name}', { name: row.target.step })
-                        : undefined
-                    }
-                    className="w-full rounded-md px-2 py-1 text-left text-xs hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                    onClick={() => onReveal(row)}
-                  >
-                    <span className="block whitespace-normal break-words">
-                      {plainIssueMessage(row.message)}
-                    </span>
-                    <span className="block font-mono text-[11px] text-muted-foreground">
-                      {meta}
-                    </span>
-                  </button>
-                ) : (
-                  <p className="whitespace-normal break-words px-2 py-1 text-xs">
-                    <span className="block">
-                      {plainIssueMessage(row.message)}
-                    </span>
-                    {(meta || tone === 'error') && (
-                      <span className="block text-[11px] text-muted-foreground">
-                        {meta || ts('Workflow-level')}
-                      </span>
-                    )}
-                  </p>
-                )}
-              </div>
-              {row.fix && onFix && (
+              {actionable ? (
+                <button
+                  type="button"
+                  title={
+                    row.target
+                      ? ts('Show step {name}', { name: row.target.step })
+                      : undefined
+                  }
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => onReveal(row)}
+                >
+                  <span className="min-w-0">{content}</span>
+                  <ArrowUpRight
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                </button>
+              ) : (
+                <p className="px-3 py-2">{content}</p>
+              )}
+              {fix && fixLabel && onFix && (
                 <button
                   type="button"
                   data-testid="issue-quick-fix"
                   aria-label={ts('Quick fix: {label}', {
-                    label: ts(row.fix.message, row.fix.params),
+                    label: fixLabel,
                   })}
-                  title={ts(row.fix.message, row.fix.params)}
-                  className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onFix([row.fix!])}
+                  title={fixLabel}
+                  className="mx-3 mb-2 flex min-h-7 max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onFix([fix])}
                 >
-                  <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Wand2 className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{fixLabel}</span>
                 </button>
               )}
             </li>
@@ -503,6 +565,7 @@ function IssueGroup({
 
 export interface AnchoredPopoverProps {
   id?: string;
+  className?: string;
   open: boolean;
   onClose(): void;
   anchorRef: React.RefObject<HTMLElement | null>;
@@ -518,6 +581,7 @@ export interface AnchoredPopoverProps {
  */
 export function AnchoredPopover({
   id,
+  className,
   open,
   onClose,
   anchorRef,
@@ -529,10 +593,7 @@ export function AnchoredPopover({
   // Set by a pointer down in the React tree of the panel, which includes
   // the dialogs that its content opens in portals.
   const pointerInsideRef = React.useRef(false);
-  const [position, setPosition] = React.useState<{
-    top: number;
-    right: number;
-  } | null>(null);
+  const [position, setPosition] = React.useState<React.CSSProperties>();
 
   React.useLayoutEffect(() => {
     if (!open) {
@@ -541,9 +602,25 @@ export function AnchoredPopover({
     const place = () => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (rect) {
+        const width = panelRef.current?.offsetWidth ?? 0;
+        const above = rect.top - 12;
+        const below = window.innerHeight - rect.bottom - 12;
+        const flip =
+          below < Math.min(320, window.innerHeight * 0.6) && above > below;
         setPosition({
-          top: rect.bottom + 4,
-          right: Math.max(8, window.innerWidth - rect.right),
+          top: flip ? undefined : rect.bottom + 4,
+          bottom: flip ? window.innerHeight - rect.top + 4 : undefined,
+          maxHeight: Math.min(
+            window.innerHeight * 0.6,
+            Math.max(0, flip ? above : below)
+          ),
+          right: Math.max(
+            8,
+            Math.min(
+              window.innerWidth - width - 8,
+              window.innerWidth - rect.right
+            )
+          ),
         });
       }
     };
@@ -556,6 +633,7 @@ export function AnchoredPopover({
     if (!open) {
       return;
     }
+    if (panelRef.current) panelRef.current.scrollTop = 0;
     panelRef.current?.focus();
     const onPointerDown = (event: Event) => {
       const inside = pointerInsideRef.current;
@@ -612,7 +690,10 @@ export function AnchoredPopover({
       onPointerDownCapture={() => {
         pointerInsideRef.current = true;
       }}
-      className="fixed z-[70] max-h-[60vh] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+      className={cn(
+        'fixed z-[70] max-h-[60vh] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none',
+        className
+      )}
       style={position ?? undefined}
     >
       {children}

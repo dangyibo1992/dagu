@@ -41,6 +41,8 @@ type Card struct {
 // Target pins one approval gate inside one Dagu run: the workflow, the run,
 // the attempt, and the step.
 type Target struct {
+	Project   string `json:"project,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
 	DAGName   string `json:"dagName"`
 	RunID     string `json:"runId"`
 	AttemptID string `json:"attemptId"`
@@ -49,7 +51,7 @@ type Target struct {
 
 // complete reports whether the target names every coordinate.
 func (t Target) complete() bool {
-	return t.DAGName != "" && t.RunID != "" && t.AttemptID != "" && t.StepName != ""
+	return (t.Project == "") == (t.ProjectID == "") && t.DAGName != "" && t.RunID != "" && t.AttemptID != "" && t.StepName != ""
 }
 
 // WaitingInstance is one occurrence of a step waiting for approval. A later
@@ -57,6 +59,13 @@ func (t Target) complete() bool {
 // waiting instance with its own ID, so a card for one wait can never decide
 // another.
 type WaitingInstance struct {
+	// These fields are recovered from the stored binding, never a callback.
+	Iteration      int    `json:"iteration,omitempty"`
+	BundleDigest   string `json:"bundleDigest,omitempty"`
+	BundlePath     string `json:"bundlePath,omitempty"`
+	DefinitionHash string `json:"definitionHash,omitempty"`
+	GitCommit      string `json:"gitCommit,omitempty"`
+	Profile        string `json:"profile,omitempty"`
 	// Target is the approval gate that waits.
 	Target Target `json:"target"`
 	// ID identifies this occurrence of the wait. The source that reports

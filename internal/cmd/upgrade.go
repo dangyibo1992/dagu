@@ -26,8 +26,8 @@ var upgradeFlags = []commandLineFlag{
 	{name: "pre-release", isBool: true, hidden: true},
 }
 
-// Upgrade accepts legacy flags but never opens a profile or contacts a
-// release service. A failure exit prevents scripts from assuming it ran.
+// Upgrade keeps legacy update attempts disabled. The preflight subcommand
+// only inspects local state, without contacting a release service.
 func Upgrade() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "upgrade [flags]",
@@ -40,6 +40,7 @@ func Upgrade() *cobra.Command {
 		},
 	}
 	initFlags(cmd, upgradeFlags...)
+	cmd.AddCommand(upgradePreflight())
 	return cmd
 }
 

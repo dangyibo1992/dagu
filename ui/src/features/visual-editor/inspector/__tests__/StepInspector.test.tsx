@@ -10,6 +10,10 @@ import {
 import type { StepInspectorProps, ValidationIssue } from '../../contracts';
 import { catalogSample, modelArraySteps } from '../../testing/fixtures';
 import { StepInspector } from '../StepInspector';
+import {
+  InspectorViewProvider,
+  useInspectorViewState,
+} from '../InspectorViewContext';
 import { modelHttpJq, schemaSample } from './fixtures';
 
 // The sections have their own tests: here they only show the props they get.
@@ -22,7 +26,18 @@ function stub(name: string) {
       data-testid={`section-${name}`}
       data-readonly={String(props.readOnly)}
       data-fields={Object.keys(props.fieldIssues ?? {}).join(',')}
-    />
+    >
+      {name === 'Flow' && (
+        <div data-field-path="timeout_sec">
+          <input aria-label="timeout" />
+        </div>
+      )}
+      {name === 'General' && (
+        <div data-field-path="id">
+          <input aria-label="identifier" />
+        </div>
+      )}
+    </div>
   );
 }
 vi.mock('../sections/General', () => ({ GeneralSection: stub('General') }));
@@ -65,6 +80,50 @@ function setup(props: Partial<StepInspectorProps> = {}) {
 }
 
 describe('StepInspector', () => {
+  it('cycles between affected fields and opens their segments and sections', () => {
+    const onEdit = vi.fn();
+    function Hosted() {
+      return (
+        <InspectorViewProvider value={useInspectorViewState()}>
+          <StepInspector
+            embedded
+            model={modelHttpJq}
+            step="steps[0]"
+            schema={schemaSample}
+            catalog={catalogSample}
+            customActions={[]}
+            candidates={[]}
+            issues={['timeout_sec', 'id', 'id'].map((field) =>
+              issue({ stepPath: 'steps[0]', fieldPath: `steps[0].${field}` })
+            )}
+            readOnly={false}
+            onEdit={onEdit}
+            onClose={vi.fn()}
+          />
+        </InspectorViewProvider>
+      );
+    }
+    render(<Hosted />);
+    fireEvent.click(screen.getByRole('button', { name: /General/ }));
+    const jump = (path: string) =>
+      fireEvent.click(
+        screen.getByRole('button', { name: `Go to the issue in ${path}` })
+      );
+    jump('timeout_sec');
+    expect(screen.getByLabelText('timeout')).toHaveFocus();
+    jump('id');
+    expect(screen.getByLabelText('identifier')).toHaveFocus();
+    jump('timeout_sec');
+    expect(screen.getByLabelText('timeout')).toHaveFocus();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('does not offer navigation without a known field section', () => {
+    setup({ issues: [issue({ fieldPath: 'steps[0].other' }), issue({})] });
+    expect(
+      screen.queryByRole('button', { name: /Go to the issue/ })
+    ).toBeNull();
+  });
   it('shows the step label, kind and sections', () => {
     setup();
     expect(screen.getByRole('heading', { name: 'fetch' })).toBeInTheDocument();

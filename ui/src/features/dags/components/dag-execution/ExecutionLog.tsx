@@ -13,7 +13,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Download, FileArchive } from 'lucide-react';
+import {
+  CircleAlert,
+  Download,
+  FileArchive,
+  TriangleAlert,
+} from 'lucide-react';
 import { components, Status } from '../../../../api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,10 +34,11 @@ import { useUserPreferences } from '../../../../contexts/UserPreference';
 import { useQuery } from '../../../../hooks/api';
 import { whenEnabled } from '../../../../hooks/queryUtils';
 import { useDAGRunLogsSSE } from '../../../../hooks/useDAGRunLogsSSE';
-import { AnsiLine } from '@/lib/ansi';
+import { AnsiLine, stripAnsi } from '@/lib/ansi';
 import { parseSchedulerLogLine } from '@/lib/scheduler-log';
 import LoadingIndicator from '@/components/ui/loading-indicator';
-import { ActivityLine } from './ActivityLine';
+import { LogSearch } from './LogSearch';
+import { ActivityLine, shortTimestamp } from './ActivityLine';
 import LogPageSizeSelect from './LogPageSizeSelect';
 import { I18nText } from '@/i18n/I18nText';
 import { I18nProps } from '@/i18n/I18nProps';
@@ -119,6 +125,15 @@ function ExecutionLog({
     'activity'
   );
 
+  const [search, setSearch] = useState('');
+  const [severity, setSeverity] = useState<'ERROR' | 'WARN'>();
+  const [activeMatch, setActiveMatch] = useState(0);
+  const clearSearch = useCallback(() => {
+    setSearch('');
+    setSeverity(undefined);
+    setActiveMatch(0);
+  }, []);
+
   const isRunning = dagRun?.status === Status.Running;
   const [isLiveMode, setIsLiveMode] = useState(isRunning);
 
@@ -143,10 +158,17 @@ function ExecutionLog({
 
   // The log stays mounted when the page moves to another run, which starts
   // again from its newest lines.
-  const runKey = JSON.stringify([name, dagRunId, dagRun?.dagRunId]);
+  const runKey = JSON.stringify([
+    project,
+    remoteNode,
+    name,
+    dagRunId,
+    dagRun?.dagRunId,
+  ]);
   const [shownRunKey, setShownRunKey] = useState(runKey);
   if (shownRunKey !== runKey) {
     setShownRunKey(runKey);
+    clearSearch();
     setFollowing(true);
     setPausedData(null);
     setReaderAwayRange(null);
@@ -282,11 +304,12 @@ function ExecutionLog({
   }, [canFollow, following, latestData, range]);
 
   const resumeFollowing = useCallback(() => {
+    clearSearch();
     setPausedData(null);
     setViewMode('tail');
     setCurrentPage(1);
     setFollowing(true);
-  }, []);
+  }, [clearSearch]);
 
   // Switching how lines render keeps a live reader on the newest line but
   // leaves a finished log where its reader is. A finished log opens on its
@@ -356,11 +379,13 @@ function ExecutionLog({
 
   function handleViewModeChange(mode: LogViewMode): void {
     if (mode === viewMode) return;
+    setActiveMatch(0);
     setViewMode(mode);
     setCurrentPage(1);
   }
 
   function handlePageChange(newPage: number): void {
+    setActiveMatch(0);
     setCurrentPage(newPage);
   }
 
@@ -373,6 +398,7 @@ function ExecutionLog({
       return;
     }
 
+    clearSearch();
     const lineNum = jumpToLine;
     const targetPage = Math.ceil(lineNum / pageSize);
 
@@ -413,9 +439,22 @@ function ExecutionLog({
     try {
       await downloadFile(url.toString(), `${name}-${dagRunId}-scheduler.log`);
     } catch (err) {
-      console.error('Download failed:', err);
+      showToast(
+        err instanceof Error ? err.message : ts('Could not request download'),
+        { variant: 'error' }
+      );
     }
-  }, [config.apiURL, name, dagRunId, dagRun, isSubDAGRun, project, remoteNode]);
+  }, [
+    config.apiURL,
+    name,
+    dagRunId,
+    dagRun,
+    isSubDAGRun,
+    project,
+    remoteNode,
+    showToast,
+    ts,
+  ]);
 
   const handleDownloadStepLogs = useCallback(
     async (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -435,13 +474,13 @@ function ExecutionLog({
         );
         // A browser saves out of sight; Dagu Desktop asked for the file.
         if (outcome === 'started') {
-          showToast('Download requested. Check your browser downloads.', {
+          showToast(ts('Download requested. Check your browser downloads.'), {
             variant: 'info',
           });
         }
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : 'Could not request download',
+          err instanceof Error ? err.message : ts('Could not request download'),
           { variant: 'error' }
         );
       } finally {
@@ -457,13 +496,9 @@ function ExecutionLog({
       project,
       remoteNode,
       showToast,
+      ts,
     ]
   );
-
-  // Show loading indicator only on initial load
-  if (isLoading && !cachedData && isInitialLoad.current) {
-    return <LoadingIndicator />;
-  }
 
   // Prioritize lines held for the shown range, then SSE, REST, and cached data
   const heldData = pausedData?.range === range ? pausedData.data : null;
@@ -475,31 +510,115 @@ function ExecutionLog({
     (latestData?.content !== heldData.content ||
       latestData?.totalLines !== heldData.totalLines);
 
+  const content = logData?.content || '';
+  const lines = React.useMemo(() => {
+    const list = content ? content.split('\n') : [];
+    if (list[list.length - 1] === '') list.pop();
+    return list;
+  }, [content]);
+  const activityLines = React.useMemo(
+    () => lines.map(parseSchedulerLogLine),
+    [lines]
+  );
+  const totals = React.useMemo(() => {
+    const counts = { ERROR: 0, WARN: 0 };
+    for (const { level } of activityLines) {
+      if (level === 'ERROR' || level === 'WARN') counts[level]++;
+    }
+    return counts;
+  }, [activityLines]);
+
+  const term = search.trim();
+  const matchIndexes = React.useMemo(() => {
+    const matches: number[] = [];
+    if (!term && !severity) return matches;
+    const lower = term.toLowerCase();
+    const includes = (text?: string) =>
+      text && stripAnsi(text).toLowerCase().includes(lower);
+    activityLines.forEach((line, index) => {
+      if (severity && line.level !== severity) return;
+      // Only search fields available in the selected view. Raw mode can
+      // additionally find metadata omitted from the activity display.
+      if (
+        !term ||
+        (displayMode === 'raw'
+          ? includes(lines[index])
+          : includes(line.message) ||
+            includes(line.step) ||
+            includes(line.details) ||
+            includes(line.level) ||
+            includes(shortTimestamp(line.timestamp)))
+      ) {
+        matches.push(index);
+      }
+    });
+    return newestFirst ? matches.reverse() : matches;
+  }, [term, severity, displayMode, activityLines, lines, newestFirst]);
+  const highlightFor = (index: number) =>
+    !severity || activityLines[index]?.level === severity
+      ? term || undefined
+      : undefined;
+  const position = Math.min(activeMatch, matchIndexes.length - 1);
+  const selectedIndex = matchIndexes[position];
+  const centerMatch = useCallback(() => {
+    if (selectedIndex === undefined) return;
+    logContainerRef.current
+      ?.querySelector('[data-log-chunk] > [aria-current="true"]')
+      ?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [selectedIndex]);
+  useEffect(centerMatch, [
+    centerMatch,
+    displayMode,
+    term,
+    severity,
+    range,
+    newestFirst,
+  ]);
+
+  function goToMatch(direction: 1 | -1) {
+    const count = matchIndexes.length;
+    if (!count) return;
+    pauseFollowing();
+    if (count === 1) centerMatch();
+    else setActiveMatch((position + direction + count) % count);
+  }
+
+  // Show loading indicator only on initial load
+  if (isLoading && !cachedData && isInitialLoad.current) {
+    return <LoadingIndicator />;
+  }
+
   // Handle error state (but not 404 - that just means no log file exists yet)
   if (error && !logData) {
     const isNotFound = error.message?.includes('not found');
     if (!isNotFound) {
       return (
-        <div className="w-full h-full flex items-center justify-center">
-          <div className="text-error">
+        <div
+          role="alert"
+          className="flex max-h-full items-start gap-2 overflow-auto rounded-md border bg-card p-3 text-xs"
+        >
+          <CircleAlert aria-hidden className="size-4 shrink-0 text-error" />
+          <div className="min-w-0 break-words">
             <I18nText text={'Error loading log data:'} />{' '}
             {error.message || <I18nText text={'Unknown error'} />}
           </div>
+          <RefreshButton
+            description={ts('Reload logs')}
+            className="ml-auto size-7"
+            onRefresh={async () => {
+              await mutate();
+            }}
+            isLoading={isLoading}
+          />
         </div>
       );
     }
   }
 
   // Process log data
-  const content = logData?.content || '';
   const totalLines = logData?.totalLines || 0;
   const hasMore = logData?.hasMore || false;
   const isEstimate = logData?.isEstimate || false;
-
-  // Split content into lines, removing trailing empty line from trailing newline
-  const rawLines = content ? content.split('\n') : ['<No log output>'];
-  const lines =
-    rawLines[rawLines.length - 1] === '' ? rawLines.slice(0, -1) : rawLines;
 
   // API may count trailing newline as extra line; use lines.length if within 1
   const effectiveTotalLines =
@@ -507,7 +626,6 @@ function ExecutionLog({
 
   const totalPages = calculateTotalPages(effectiveTotalLines, pageSize);
   const showNavigation = effectiveTotalLines > lines.length || hasMore;
-  const activityLines = lines.map(parseSchedulerLogLine);
   const shownCachedLines =
     typeof cachedLines === 'function' ? cachedLines(displayMode) : cachedLines;
 
@@ -530,19 +648,22 @@ function ExecutionLog({
   }
 
   return (
-    <div className="w-full h-full flex flex-col">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
       {/* Controls for log navigation */}
       <div
         data-testid="execution-log-toolbar"
-        className="@container/logbar mb-1 flex shrink-0 flex-col gap-1 rounded bg-muted px-2 py-1"
+        className="@container/logbar flex shrink-0 flex-col gap-1 border-b bg-muted/40 px-1.5 py-1"
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <ToggleGroup aria-label={ts('Log display')} className="p-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <ToggleGroup
+            aria-label={ts('Log display')}
+            className="max-w-full shrink-0 overflow-x-auto rounded-md border bg-card p-0.5"
+          >
             <ToggleButton
               value="activity"
               groupValue={displayMode}
               onClick={() => setDisplayMode('activity')}
-              className="h-6 px-2"
+              className="h-6 rounded px-2 focus-visible:outline-offset-[-2px] aria-pressed:bg-foreground aria-pressed:text-background dark:aria-pressed:bg-foreground"
             >
               {ts('Activity')}
             </ToggleButton>
@@ -550,7 +671,7 @@ function ExecutionLog({
               value="raw"
               groupValue={displayMode}
               onClick={() => setDisplayMode('raw')}
-              className="h-6 px-2"
+              className="h-6 rounded px-2 focus-visible:outline-offset-[-2px] aria-pressed:bg-foreground aria-pressed:text-background dark:aria-pressed:bg-foreground"
             >
               {ts('Raw')}
             </ToggleButton>
@@ -572,12 +693,13 @@ function ExecutionLog({
                 pageSize={pageSize}
                 disabled={isNavigating}
                 onPageSizeChange={(size) => {
+                  setActiveMatch(0);
                   setPageSize(size);
                   setCurrentPage(1);
                 }}
               />
 
-              <span className="whitespace-nowrap text-xs text-muted-foreground">
+              <span className="text-xs tabular-nums text-muted-foreground @max-[68rem]/logbar:sr-only">
                 <I18nText
                   text="Showing {visible} of {total} lines"
                   values={{ visible: lines.length, total: effectiveTotalLines }}
@@ -588,13 +710,60 @@ function ExecutionLog({
             </>
           )}
 
-          <div className="ml-auto flex items-center gap-2">
+          {(['ERROR', 'WARN'] as const).map((level) => {
+            const count = totals[level];
+            if (!count && severity !== level) return null;
+            const label =
+              level === 'ERROR'
+                ? ts('Find errors in loaded lines')
+                : ts('Find warnings in loaded lines');
+            const Icon = level === 'ERROR' ? CircleAlert : TriangleAlert;
+            return (
+              <Button
+                key={level}
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-label={label}
+                title={label}
+                aria-pressed={severity === level}
+                className="gap-1 px-1.5 tabular-nums aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background [&_svg]:size-3.5"
+                onClick={() => {
+                  pauseFollowing();
+                  setSeverity(severity === level ? undefined : level);
+                  setActiveMatch(0);
+                }}
+              >
+                <Icon aria-hidden />
+                <span className="@max-[64rem]/logbar:hidden">
+                  {level === 'ERROR' ? ts('Errors') : ts('Warnings')}
+                </span>
+                {count}
+              </Button>
+            );
+          })}
+          <LogSearch
+            value={search}
+            active={!!term || !!severity}
+            count={matchIndexes.length}
+            position={position}
+            onFocus={pauseFollowing}
+            onChange={(value) => {
+              pauseFollowing();
+              setSearch(value);
+              setActiveMatch(0);
+            }}
+            onClear={clearSearch}
+            onNavigate={goToMatch}
+          />
+          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
             {displayMode === 'raw' && (
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-muted-foreground">
                   <I18nText text={'Wrap'} />
                 </span>
                 <Switch
+                  aria-label={ts('Wrap')}
                   checked={preferences.logWrap}
                   onCheckedChange={(checked) =>
                     updatePreference('logWrap', checked)
@@ -647,11 +816,13 @@ function ExecutionLog({
             {isRunning && (
               <Button
                 size="xs"
-                variant={isLiveMode ? 'primary' : 'default'}
+                variant="outline"
+                aria-pressed={isLiveMode}
+                className="aria-pressed:bg-foreground aria-pressed:text-background"
                 onClick={() => setIsLiveMode(!isLiveMode)}
               >
                 <span
-                  className={`inline-block w-2 h-2 rounded-full ${isLiveMode ? 'bg-white animate-pulse' : 'bg-muted-foreground'}`}
+                  className={`inline-block w-2 h-2 rounded-full ${isLiveMode ? 'bg-current motion-safe:animate-pulse' : 'bg-muted-foreground'}`}
                 />
                 <I18nText text={'LIVE'} />
               </Button>
@@ -664,7 +835,7 @@ function ExecutionLog({
                   </span>
                 )}
                 <Button size="xs" onClick={resumeFollowing}>
-                  <I18nText text="Back to live" />
+                  {isRunning ? ts('Back to live') : ts('Show latest lines')}
                 </Button>
               </>
             )}
@@ -682,7 +853,7 @@ function ExecutionLog({
 
         {/* Page navigation controls */}
         {showNavigation && viewMode === 'page' && totalLines > 0 && (
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
@@ -741,13 +912,14 @@ function ExecutionLog({
 
         {/* A jump opens a page: a tail-only log has none. */}
         {showNavigation && pageView && (
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">
               <I18nText text={'Jump to line:'} />
             </span>
             <Input
               type="number"
               min={1}
+              aria-label={ts('Jump to line:')}
               max={effectiveTotalLines}
               value={jumpToLine}
               onChange={(e) =>
@@ -812,7 +984,8 @@ function ExecutionLog({
             pauseFollowing();
           }
         }}
-        className={`relative min-h-0 flex-1 overflow-auto rounded-lg ${displayMode === 'raw' ? `bg-muted pb-4 pr-4 pt-4 ${preferences.logWrap ? '' : 'overflow-x-auto'}` : 'border border-border bg-card'}`}
+        aria-busy={isNavigating || isLoading}
+        className="@container/runlog relative min-h-0 flex-1 overflow-auto overscroll-contain bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_mark]:bg-foreground/15 [&_mark]:text-foreground"
       >
         {isNavigating && (
           <div className="absolute inset-0 bg-black/20 flex items-center justify-center z-10 pointer-events-none">
@@ -822,6 +995,13 @@ function ExecutionLog({
           </div>
         )}
         {!newestFirst && shownCachedLines}
+        {!content && (
+          <p role="status" className="px-4 py-8 text-sm text-muted-foreground">
+            {isRunning
+              ? ts('Waiting for output...')
+              : ts('No output recorded.')}
+          </p>
+        )}
         {displayMode === 'activity' ? (
           <div>
             <LogChunks
@@ -833,6 +1013,8 @@ function ExecutionLog({
                     key={getLineNumber(index)}
                     line={activityLines[index]!}
                     lineNumber={getLineNumber(index)}
+                    current={index === selectedIndex}
+                    highlight={highlightFor(index)}
                   />
                 );
               }}
@@ -840,7 +1022,7 @@ function ExecutionLog({
           </div>
         ) : (
           <pre
-            className={`h-full font-mono text-sm text-foreground log-content ${preferences.logWrap ? '' : 'min-w-max'}`}
+            className={`py-1 font-mono text-[13px] leading-5 text-foreground log-content ${preferences.logWrap ? '' : 'min-w-max'}`}
           >
             <LogChunks
               count={lines.length}
@@ -848,17 +1030,25 @@ function ExecutionLog({
                 const index = lineAt(row, lines.length, newestFirst);
                 const line = lines[index];
                 return (
-                  <div key={row} className="flex pr-2 py-0.5">
+                  <div
+                    key={row}
+                    aria-current={index === selectedIndex || undefined}
+                    className="group/line flex pr-2 hover:bg-muted/60 aria-current:bg-muted"
+                  >
                     <span
-                      className="text-muted-foreground mr-4 select-none w-14 text-right flex-shrink-0 self-start sticky left-0 bg-muted pl-4 pr-2 z-10"
+                      className="sticky left-0 z-10 mr-3 min-w-12 shrink-0 select-none border-r bg-muted px-2 py-0.5 text-right text-xs leading-5 tabular-nums text-muted-foreground group-aria-current/line:bg-foreground group-aria-current/line:text-background"
                       data-line-number={getLineNumber(index)}
                     >
                       {getLineNumber(index)}
                     </span>
                     <span
-                      className={`flex-grow select-text cursor-text ${preferences.logWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}
+                      className={`grow select-text cursor-text py-0.5 ${preferences.logWrap ? 'min-w-0 whitespace-pre-wrap break-all' : 'whitespace-pre'}`}
                     >
-                      {line ? <AnsiLine text={line} /> : ' '}
+                      {line ? (
+                        <AnsiLine text={line} highlight={highlightFor(index)} />
+                      ) : (
+                        ' '
+                      )}
                     </span>
                   </div>
                 );

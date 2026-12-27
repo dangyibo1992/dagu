@@ -31,7 +31,9 @@ export function AvailableReferences({
   const { ts } = useI18n();
   const [query, setQuery] = useState('');
   if (candidates.length === 0) return null;
-  const shown = filterReferenceCandidates(candidates, query);
+  const shown = filterReferenceCandidates(candidates, query, (group) =>
+    ts(REFERENCE_GROUP_LABELS[group])
+  );
   const groups = REFERENCE_GROUP_ORDER.flatMap((group) => {
     const items = shown.filter((candidate) => candidate.group === group);
     return items.length > 0 ? [{ group, items }] : [];

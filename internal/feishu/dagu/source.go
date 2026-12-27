@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"regexp"
 	"strconv"
 
 	"github.com/dagucloud/dagu/v2/internal/audit"
@@ -27,6 +28,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/feishu"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	"github.com/dagucloud/dagu/v2/internal/runtime/workspacebundle"
 )
 
 // Users reads the stored Dagu users by their immutable ID. The auth
@@ -56,6 +58,8 @@ func LoadSettings() (opssettings.FeishuSettings, error) { return opssettings.Loa
 // a binding that was removed, or a right that was revoked applies to the
 // next click.
 type Source struct {
+	Project ProjectResolver
+	scope   projectKey
 	// Routed identities have already passed the binding and live scope checks.
 	Routed   bool
 	Runs     Runs
@@ -77,19 +81,34 @@ type ExecuteChecker interface {
 // does not wait, the step is not an approval a card can carry, or the
 // target names an earlier attempt.
 func (s *Source) Current(ctx context.Context, target feishu.Target) (feishu.WaitingInstance, error) {
-	status, err := s.status(ctx, ir.NewDAGRunRef(target.DAGName, target.RunID))
+	src, err := s.forTarget(ctx, target)
 	if err != nil {
 		return feishu.WaitingInstance{}, err
 	}
-	if status.AttemptID != target.AttemptID {
+	status, err := src.status(ctx, ir.NewDAGRunRef(target.DAGName, target.RunID))
+	if err != nil {
+		return feishu.WaitingInstance{}, err
+	}
+	if status.AttemptID != target.AttemptID || status.Name != target.DAGName || status.DAGRunID != target.RunID {
 		return feishu.WaitingInstance{}, feishu.ErrNotWaiting
 	}
-	for _, w := range waits(status) {
+	for _, w := range waitsIn(status, src.scope) {
 		if w.Instance.Target.StepName == target.StepName && w.WebOnly == "" {
 			return w.Instance, nil
 		}
 	}
 	return feishu.WaitingInstance{}, feishu.ErrNotWaiting
+}
+
+func (s *Source) forTarget(ctx context.Context, t feishu.Target) (*Source, error) {
+	if t.ProjectID == "" && t.Project == "" {
+		return s, nil
+	}
+	p, err := s.Project.lookup(ctx, t.Project, t.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	return &Source{API: p.API, Runs: p.Runs, scope: projectKey{t.Project, t.ProjectID}}, nil
 }
 
 // User returns the Dagu user ID bound to the Feishu identity. An identity
@@ -113,18 +132,23 @@ func (s *Source) User(_ context.Context, id feishu.Identity) (string, error) {
 // denies the click.
 func (s *Source) CanDecide(ctx context.Context, userID string, target feishu.Target) (bool, error) {
 	settings, err := s.Settings()
-	if err != nil || !settings.Allows(target.DAGName, target.StepName) {
+	_, allowed := settings.ApprovalChat(target.Project, target.ProjectID, target.DAGName, target.StepName)
+	if err != nil || !allowed {
 		return false, nil
 	}
-	status, err := s.status(ctx, ir.NewDAGRunRef(target.DAGName, target.RunID))
+	src, err := s.forTarget(ctx, target)
 	if err != nil {
 		return false, nil
 	}
-	userCtx, err := s.API.TrustedUserContext(ctx, userID, feishuSource)
+	status, err := src.status(ctx, ir.NewDAGRunRef(target.DAGName, target.RunID))
 	if err != nil {
 		return false, nil
 	}
-	return s.API.CanExecuteDAGRun(userCtx, status), nil
+	userCtx, err := src.API.TrustedUserContext(ctx, userID, feishuSource)
+	if err != nil {
+		return false, nil
+	}
+	return src.API.CanExecuteDAGRun(userCtx, status), nil
 }
 
 // status reads the latest attempt status of a run. A run that cannot be
@@ -145,7 +169,7 @@ func (s *Source) status(ctx context.Context, ref ir.DAGRunRef) (*ir.DAGRunStatus
 		}
 		return nil, err
 	}
-	if status == nil {
+	if status == nil || status.Name != ref.Name || status.DAGRunID != ref.ID || status.AttemptID != attempt.ID() {
 		return nil, feishu.ErrNotWaiting
 	}
 	return status, nil
@@ -186,14 +210,30 @@ func (s *Source) Waits(ctx context.Context, ref ir.DAGRunRef) (*ir.DAGRunStatus,
 		}
 		return nil, nil, err
 	}
-	return status, waits(status), nil
+	out := waitsIn(status, s.scope)
+	if len(out) > 0 && (status.WaitingBundle != nil || status.WorkerID != "") {
+		attempt, err := s.Runs.FindAttempt(ctx, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch workspacebundle.ReviewState(ctx, attempt, status) {
+		case workspacebundle.ReviewNone, workspacebundle.ReviewVerified:
+		default:
+			for i := range out {
+				out[i].WebOnly = "The reviewed files cannot be verified. Restore the snapshot or start a new run for review in Dagu."
+			}
+		}
+	}
+	return status, out, nil
 }
 
-// waits lists the steps of status that wait for a person. Only a root run
+func waits(status *ir.DAGRunStatus) []Wait { return waitsIn(status, projectKey{}) }
+
+// waitsIn lists the steps of status that wait for a person. Only a root run
 // that waits has them: an approval inside a nested workflow is not a card's
 // to decide, and is not listed.
-func waits(status *ir.DAGRunStatus) []Wait {
-	if status == nil || status.Status != ir.Waiting || !status.Root.Zero() || !status.Parent.Zero() {
+func waitsIn(status *ir.DAGRunStatus, scope projectKey) []Wait {
+	if status == nil || status.Status != ir.Waiting || (!status.Root.Zero() && status.Root != status.DAGRun()) || !status.Parent.Zero() {
 		return nil
 	}
 	var out []Wait
@@ -201,34 +241,58 @@ func waits(status *ir.DAGRunStatus) []Wait {
 		if node == nil || node.Status != ir.NodeWaiting {
 			continue
 		}
+		prompt, reason := approvalPrompt(node), ""
 		switch {
 		case node.Step.HumanTask != nil:
-			out = append(out, newWait(status, node, node.Step.HumanTask.Prompt, webOnlyHumanTask))
+			prompt, reason = node.Step.HumanTask.Prompt, webOnlyHumanTask
 		case node.Step.Approval == nil:
 			continue
-		case !feishu.PromptFits(node.Step.Approval.Prompt):
-			out = append(out, newWait(status, node, "", "The full approval terms do not fit this card. Review them in Dagu."))
+		case !feishu.PromptFits(prompt):
+			prompt, reason = "", "The full approval terms do not fit this card. Review them in Dagu."
 		case dagrun.ChatWaiting(node):
-			out = append(out, newWait(status, node, node.Step.Approval.Prompt, webOnlyChat))
+			reason = webOnlyChat
 		case len(node.Step.Approval.Required) > 0:
-			out = append(out, newWait(status, node, node.Step.Approval.Prompt, webOnlyInput))
-		default:
-			out = append(out, newWait(status, node, node.Step.Approval.Prompt, ""))
+			reason = webOnlyInput
 		}
+		out = append(out, newWait(status, node, scope, prompt, reason))
 	}
 	return out
 }
 
-func newWait(status *ir.DAGRunStatus, node *ir.Node, prompt, webOnly string) Wait {
+var (
+	credentialURL = regexp.MustCompile(`(?i)(?:https?|ssh|git)://(?:[^\s/]+@|[^\s]*[?#][^\s]*=)`)
+	gitID         = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	profileLabel  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	definitionID  = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+)
+
+func newWait(status *ir.DAGRunStatus, node *ir.Node, scope projectKey, prompt, webOnly string) Wait {
+	if credentialURL.MatchString(prompt) {
+		prompt = ""
+		webOnly = "Review these terms in Dagu. A private link cannot be shown in chat."
+	}
+	target := feishu.Target{
+		Project: scope.name, ProjectID: scope.id, DAGName: status.Name,
+		RunID: status.DAGRunID, AttemptID: status.AttemptID, StepName: node.Step.Name,
+	}
+	digest := workspacebundle.ReviewDigest(status)
+	var bundlePath string
+	if digest != "" {
+		path := status.WaitingBundle.DAGPath
+		if clean, err := workspacebundle.NormalizeRelativePath(path); err == nil && clean == path && !credentialURL.MatchString(path) {
+			bundlePath = path
+		}
+	}
 	return Wait{
 		Instance: feishu.WaitingInstance{
-			Target: feishu.Target{
-				DAGName:   status.Name,
-				RunID:     status.DAGRunID,
-				AttemptID: status.AttemptID,
-				StepName:  node.Step.Name,
-			},
-			ID: waitingID(status, node),
+			Target:         target,
+			ID:             waitingIDFor(status, node, target),
+			Iteration:      node.ApprovalIteration,
+			BundleDigest:   digest,
+			BundlePath:     bundlePath,
+			DefinitionHash: definitionID.FindString(status.DefinitionHash),
+			GitCommit:      gitID.FindString(status.GitCommit),
+			Profile:        profileLabel.FindString(status.ProfileName),
 		},
 		Prompt:  prompt,
 		WebOnly: webOnly,
@@ -252,13 +316,26 @@ func approvalPrompt(node *ir.Node) string {
 // attempt, or a new run makes a new ID, so a card for one wait never
 // decides the next.
 func waitingID(status *ir.DAGRunStatus, node *ir.Node) string {
+	return waitingIDFor(status, node, feishu.Target{})
+}
+
+func waitingIDFor(status *ir.DAGRunStatus, node *ir.Node, target feishu.Target) string {
 	h := sha256.New()
 	var size [4]byte
-	for _, part := range []string{
+	parts := []string{
 		status.Name, status.DAGRunID, status.AttemptID,
 		node.Step.ID, node.Step.Name, node.StartedAt,
 		strconv.Itoa(node.RetryCount), strconv.Itoa(node.DoneCount), strconv.Itoa(node.ApprovalIteration),
-	} {
+	}
+	// Keep the historical ID only for unversioned, unbundled default runs.
+	// Project IDs and reviewed bytes are always part of new identities.
+	if target.ProjectID != "" || status.WaitingBundle != nil || status.DefinitionHash != "" || status.GitCommit != "" {
+		parts = append(parts, target.Project, target.ProjectID, status.DefinitionHash, status.GitCommit, status.ProfileName)
+		if b := status.WaitingBundle; b != nil {
+			parts = append(parts, b.Digest, b.DAGPath)
+		}
+	}
+	for _, part := range parts {
 		binary.BigEndian.PutUint32(size[:], uint32(len(part)))
 		h.Write(size[:])
 		h.Write([]byte(part))

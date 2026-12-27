@@ -8,19 +8,35 @@ Dagu project says nothing about compatibility with this branch.
 | --- | --- |
 | Web UI and development server | Ignore upgrade offers, including cached offers and data from older servers. An administrator can still see a restart notice after the executable on disk changes. |
 | Server | Accept legacy `check_updates` and `allow_web_upgrade` settings and their environment variables. Even a value of `true` cannot enable checks or install a release. Existing cache files are ignored. |
-| CLI | Use `dagu version` for the local version. `dagu upgrade` exits with an error, including when a target version, dry run or a forced update is requested. Remove scheduled calls to this command. |
+| CLI | Use `dagu version` for the local version. [Upgrade preflight](upgrade-preflight.md) inspects a data copy without installing anything. `dagu upgrade` without a subcommand exits with an error, including when a target version, dry run or a forced update is requested. Remove scheduled calls to this command. |
 | API and MCP | The administrator status request reports `available: false` and `state: idle`. A start request is refused. An administrator receives HTTP 409 from `POST /system/upgrade`. Access checks still apply. |
 | Desktop | No automatic or manual feed check. There is no tray link to an upstream package. Replace the desktop bundle separately if used. |
 
+## Version source
+
+[cmd/VERSION](../../cmd/VERSION) defines the default for Go, Make, PowerShell
+and Windows cross-builds. The first independent development line
+advances the minor version after the inherited v2.31.1 tag. The fork suffix distinguishes
+it from upstream. A numbered suffix such as `-fork.1` identifies a stable build in this fork.
+The extra `-next` denotes an unpublished build. Generic SemVer tools can
+classify any hyphenated version as a prerelease. Use the exact tag and digest.
+Check [the change log](../../CHANGELOG.md) for compatibility notes.
+
+For a new version, update that file, both README headers and
+the change log together. Run `go test ./cmd ./scripts/fork-release` and
+verify `dagu version`. An explicit `make build BUILD_VERSION=...` or a
+Go linker stamp overrides the default. The release tool requires an explicit
+stamp in the executable metadata. A version string alone cannot identify
+the exact code or prove that the UI was built from the same checkout.
+
 ## Deploy a reviewed build
 
+Use the [fork release tool](fork-release-tool.md) to verify the offline package, rollback target and rendered images before deployment.
+
 1. Record the source commit and build a clean checkout with the repository's
-   UI and Go build procedure. For an unpublished build, use
-   `make build BUILD_VERSION=0.0.0-fork.$(git rev-parse --short HEAD)-next`
-   in a POSIX shell. The `-next` suffix tells the web and MCP worker setup
-   tools to omit container commands for an unpublished build. A regular
-   release tag currently points these tools at the original image registry.
-   Inspect `dagu version`. Keep a checksum and a copy of the previous binary
+   UI and Go build procedure (`make build` in a POSIX shell).
+   Worker setup cannot infer a trusted image from a version.
+   Supply a reviewed image by digest. Inspect `dagu version`. Keep a checksum and a copy of the previous binary
    or image digest for rollback.
 2. Check the deployment configuration. The inherited download installers in
    `scripts/installer.sh` and `scripts/installer.ps1` fetch upstream packages.

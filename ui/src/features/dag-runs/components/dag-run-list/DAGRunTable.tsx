@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useRef, useState } from 'react';
-import { Checkbox } from '@/components/ui/checkbox';
+import { useElementWidth } from '@/hooks/useElementWidth';
+import { cn } from '@/lib/utils';
+import { isUnsetTime } from '@/lib/dagRunTiming';
 import { PeekLink } from '@/features/peek/PeekLink';
 import { SlidersHorizontal } from 'lucide-react';
-import { components, Status } from '../../../../api/v1/schema';
+import type { components } from '../../../../api/v1/schema';
 import {
   Table,
   TableBody,
@@ -17,8 +19,6 @@ import {
 import { useConfig } from '../../../../contexts/ConfigContext';
 import dayjs from '../../../../lib/dayjs';
 import RelativeTime from '@/components/ui/relative-time';
-import { RunStatusChip } from '../common/RunStatusChip';
-import AutoRetryBadge from '../common/AutoRetryBadge';
 import { TriggerTypeIndicator } from '../../../dags/components/common/TriggerTypeIndicator';
 import {
   DAGRunSelectionItem,
@@ -32,10 +32,12 @@ import {
   usePeekShown,
   useRevealShownRow,
 } from '@/features/peek/usePeekOrOpen';
-import { StepDetailsTooltip } from './StepDetailsTooltip';
 import { DAGRunArtifactsButton } from './DAGRunArtifactsButton';
-import { I18nText } from '@/i18n/I18nText';
 import { RunListDuration } from './RunListDuration';
+import { useI18n } from '@/i18n/I18nProvider';
+import { EmptyRunList, RunCheckbox, RunId, RunState } from './RunListParts';
+
+type Run = components['schemas']['DAGRunSummary'];
 
 interface DAGRunTableProps {
   dagRuns: components['schemas']['DAGRunSummary'][];
@@ -78,7 +80,7 @@ function DAGRunTable({
     dagRun: DAGRunSelectionItem,
     event?: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>
   ) => peekOrOpen({ dag: dagRun.name, run: dagRun.dagRunId }, event);
-  const [isSmallScreen, setIsSmallScreen] = useState(false);
+  const { ts } = useI18n();
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
   const tableRef = useRef<HTMLDivElement>(null);
   // The highlight follows the run that the overlay shows, so the list shows
@@ -97,31 +99,12 @@ function DAGRunTable({
     if (shownIndex !== -1) setSelectedIndex(shownIndex);
   }
   useRevealShownRow();
-  const rowMark = (index: number) =>
-    `${selectedIndex === index ? 'border-l-border' : 'border-l-transparent'} ${
-      index === shownIndex ? PEEK_SHOWN_ROW : ''
-    }`;
-
-  // Check screen size on mount and when window resizes
-  useEffect(() => {
-    const checkScreenSize = () => {
-      setIsSmallScreen(window.innerWidth < 768); // 768px is typically md breakpoint
-    };
-
-    // Initial check
-    checkScreenSize();
-
-    // Add event listener
-    window.addEventListener('resize', checkScreenSize);
-
-    // Cleanup
-    return () => window.removeEventListener('resize', checkScreenSize);
-  }, []);
+  const width = useElementWidth(tableRef);
 
   // Helper function to scroll to the selected row
   const scrollToSelectedRow = (index: number) => {
     if (index >= 0 && tableRef.current) {
-      const rows = tableRef.current.querySelectorAll('tbody tr');
+      const rows = tableRef.current.querySelectorAll('[data-run-row]');
       if (rows[index]) {
         rows[index].scrollIntoView({
           behavior: 'smooth',
@@ -221,393 +204,235 @@ function DAGRunTable({
   const isBulkSelected = (dagRun: DAGRunSelectionItem) =>
     selectedRunKeys?.has(getDAGRunSelectionKey(dagRun)) ?? false;
 
-  // Empty state component
-  const EmptyState = () => (
-    <div className="flex flex-col items-center justify-center py-12 px-4 border rounded-md bg-card">
-      <div className="text-6xl mb-4">🔍</div>
-      <h3 className="text-lg font-normal text-foreground mb-2">
-        <I18nText text={'No runs found'} />
-      </h3>
-      <p className="text-sm text-muted-foreground text-center max-w-md mb-4">
-        <I18nText
-          text={
-            'No runs in the selected time range. Adjust the date range or filters, or start a workflow from the Workflows page.'
-          }
-        />
-      </p>
+  const showQueued = dagRuns.some((run) => !isUnsetTime(run.queuedAt));
+  const showWorker = dagRuns.some((run) => Boolean(run.workerId));
+  // The side rail and optional columns determine the available name width.
+  const minWidth =
+    640 +
+    (showQueued ? 104 : 0) +
+    (showWorker ? 110 : 0) +
+    (showProfileColumn ? 110 : 0) +
+    (showScheduleColumn ? 160 : 0);
+  const cards = width !== null ? width < minWidth : window.innerWidth < 768;
+  // Reserve at least 10rem for the name even with every optional column.
+  const compact = width !== null && width < minWidth + 440;
+
+  if (!dagRuns.length) {
+    return (
+      <div ref={tableRef}>
+        <EmptyRunList loading={isLoading} />
+      </div>
+    );
+  }
+  const selection = (run: Run) =>
+    onToggleBulkSelect && (
+      <RunCheckbox
+        run={run}
+        checked={isBulkSelected(run)}
+        onToggle={onToggleBulkSelect}
+      />
+    );
+  const workflow = (run: Run) => (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="min-w-0 space-y-0.5">
+        <PeekLink
+          peek={{ dag: run.name, run: run.dagRunId }}
+          title={run.name}
+          className="block truncate text-[13px] font-semibold leading-5 text-foreground hover:underline"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {run.name}
+        </PeekLink>
+        <RunId run={run} />
+      </div>
+      <DAGRunArtifactsButton dagRun={run} />
     </div>
   );
-
-  // If there are no DAG runs, show empty state (unless the first page is still loading)
-  if (dagRuns.length === 0) {
-    if (isLoading) {
-      return (
-        <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          <I18nText text={'Loading runs...'} />
-        </div>
-      );
-    }
-    return <EmptyState />;
-  }
-
-  // Card view for small screens - Direct navigation without modal
-  if (isSmallScreen) {
+  const trigger = (run: Run) => (
+    <TriggerTypeIndicator type={run.triggerType} actor={run.triggerActor} />
+  );
+  const profile = (run: Run) =>
+    run.profileName && (
+      <span
+        className="inline-flex min-w-0 max-w-full items-center gap-1 align-middle font-mono text-xs"
+        title={run.profileName}
+      >
+        <SlidersHorizontal
+          className="size-3 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <span className="truncate">{run.profileName}</span>
+      </span>
+    );
+  const schedule = (run: Run) =>
+    run.scheduleTime && (
+      <span title={run.scheduleTime}>
+        {formatScheduleTime(run.scheduleTime)}
+      </span>
+    );
+  const time = (stamp?: string) => (
+    <RelativeTime timestamp={stamp} absolute={stamp} compact ago />
+  );
+  const rowProps = (run: Run, index: number) => ({
+    'data-run-row': true,
+    'data-peek-shown': index === shownIndex || undefined,
+    className: cn(
+      'group/run cursor-pointer transition-colors hover:bg-muted/50',
+      index === selectedIndex && 'bg-muted/40',
+      isBulkSelected(run) && 'bg-muted',
+      index === shownIndex && PEEK_SHOWN_ROW
+    ),
+    onClick: (event: React.MouseEvent) => {
+      setSelectedIndex(index);
+      openRun(run, event);
+    },
+  });
+  if (cards) {
     return (
-      <div className="space-y-2">
-        {dagRuns.map((dagRun, index) => (
-          <div
-            key={dagRun.dagRunId}
-            data-peek-shown={index === shownIndex || undefined}
-            className={`p-3 rounded-lg border border-l-4 min-h-[80px] flex flex-col bg-card border-border ${rowMark(index)} ${isBulkSelected(dagRun) ? 'bg-muted/30' : ''} ${dagRun.status === Status.Running ? 'animate-running-row' : ''} cursor-pointer`}
-            onClick={(e) => openRun(dagRun, e)}
-          >
-            {/* Header with name and status */}
-            <div className="flex justify-between items-start gap-3 mb-2">
-              <div className="flex items-start gap-2 min-w-0">
-                {onToggleBulkSelect && (
-                  <div
-                    className="flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-muted focus-within:ring-2 focus-within:ring-ring"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (event.target !== event.currentTarget) {
-                        return;
-                      }
-                      onToggleBulkSelect({
-                        name: dagRun.name,
-                        dagRunId: dagRun.dagRunId,
-                      });
-                    }}
-                  >
-                    <Checkbox
-                      aria-label={`Select DAG run ${dagRun.name} ${dagRun.dagRunId}`}
-                      checked={isBulkSelected(dagRun)}
-                      onCheckedChange={() =>
-                        onToggleBulkSelect({
-                          name: dagRun.name,
-                          dagRunId: dagRun.dagRunId,
-                        })
-                      }
-                      className="h-5 w-5 pointer-events-none"
-                    />
-                  </div>
+      <div ref={tableRef} className="space-y-2">
+        {dagRuns.map((run, index) => {
+          const row = rowProps(run, index);
+          return (
+            <div
+              key={getDAGRunSelectionKey(run)}
+              {...row}
+              className={cn(
+                'rounded-lg border bg-card px-3 py-2.5 text-xs',
+                row.className
+              )}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                {selection(run)}
+                {workflow(run)}
+                <div className="max-w-[38%]">
+                  <RunState run={run} alignEnd />
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-2 tabular-nums">
+                <span className="whitespace-nowrap">
+                  <span className="text-muted-foreground">
+                    {ts('Started:')}{' '}
+                  </span>
+                  {time(run.startedAt)}
+                </span>
+                <span className="ml-auto whitespace-nowrap font-medium">
+                  <span className="font-normal text-muted-foreground">
+                    {ts('Duration:')}{' '}
+                  </span>
+                  <RunListDuration {...run} />
+                </span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground [overflow-wrap:anywhere]">
+                {trigger(run)}
+                {run.workerId && (
+                  <span>
+                    {ts('Worker:')} {run.workerId}
+                  </span>
                 )}
-                <PeekLink
-                  peek={{ dag: dagRun.name, run: dagRun.dagRunId }}
-                  className="font-normal text-sm hover:underline"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  {dagRun.name}
-                </PeekLink>
-              </div>
-              <div className="flex items-start gap-2">
-                <DAGRunArtifactsButton dagRun={dagRun} />
-                <StepDetailsTooltip dagRun={dagRun}>
-                  <div className="flex flex-col items-end gap-1">
-                    <RunStatusChip
-                      name={dagRun.name}
-                      dagRunId={dagRun.dagRunId}
-                      status={dagRun.status}
-                      size="xs"
-                    >
-                      {dagRun.statusLabel}
-                    </RunStatusChip>
-                    <AutoRetryBadge
-                      status={dagRun.status}
-                      count={dagRun.autoRetryCount}
-                      limit={dagRun.autoRetryLimit}
-                      className="text-[10px]"
-                    />
-                  </div>
-                </StepDetailsTooltip>
+                {profile(run)}
+                {!isUnsetTime(run.queuedAt) && (
+                  <span>
+                    {ts('Queued:')} {time(run.queuedAt)}
+                  </span>
+                )}
+                {run.scheduleTime && (
+                  <span>
+                    {ts('Scheduled:')} {schedule(run)} {timezoneInfo}
+                  </span>
+                )}
               </div>
             </div>
-
-            {/* DAG-run ID and Trigger */}
-            <div className="flex items-center justify-between text-xs mb-2 min-w-0">
-              <span className="font-mono text-muted-foreground truncate">
-                {dagRun.dagRunId}
-              </span>
-              <TriggerTypeIndicator
-                type={dagRun.triggerType}
-                actor={dagRun.triggerActor}
-              />
-            </div>
-
-            {/* Timestamps */}
-            <div className="space-y-1 text-xs mt-2">
-              {dagRun.scheduleTime && (
-                <div className="flex justify-between items-center">
-                  <div className="whitespace-normal break-words">
-                    <span className="text-muted-foreground">
-                      <I18nText text={'Scheduled:'} />{' '}
-                    </span>
-                    <span title={dagRun.scheduleTime}>
-                      {formatScheduleTime(dagRun.scheduleTime)}
-                    </span>
-                  </div>
-                </div>
-              )}
-              <div className="flex justify-between items-center">
-                <div>
-                  <span className="text-muted-foreground">
-                    <I18nText text={'Queued:'} />{' '}
-                  </span>
-                  <RelativeTime
-                    timestamp={dagRun.queuedAt}
-                    absolute={dagRun.queuedAt}
-                  />
-                </div>
-                <div>
-                  <span className="text-muted-foreground">
-                    <I18nText text={'Started:'} />{' '}
-                  </span>
-                  <RelativeTime
-                    timestamp={dagRun.startedAt}
-                    absolute={dagRun.startedAt}
-                  />
-                </div>
-              </div>
-              <div className="text-left flex items-center gap-1.5">
-                <span className="text-muted-foreground">
-                  <I18nText text={'Duration:'} />{' '}
-                </span>
-                <span className="flex items-center gap-1">
-                  <RunListDuration
-                    startedAt={dagRun.startedAt}
-                    finishedAt={dagRun.finishedAt}
-                    status={dagRun.status}
-                  />
-                </span>
-              </div>
-              {dagRun.workerId && (
-                <div className="text-left">
-                  <span className="text-muted-foreground">
-                    <I18nText text={'Worker:'} />{' '}
-                  </span>
-                  {dagRun.workerId}
-                </div>
-              )}
-              {dagRun.profileName && (
-                <div className="text-left flex min-w-0 items-center gap-1.5">
-                  <span className="text-muted-foreground">
-                    <I18nText text={'Profile:'} />{' '}
-                  </span>
-                  <span
-                    className="inline-flex min-w-0 items-center gap-1 font-mono"
-                    title={dagRun.profileName}
-                  >
-                    <SlidersHorizontal className="h-3 w-3 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{dagRun.profileName}</span>
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Timezone info */}
-            <div className="text-xs text-muted-foreground text-right pt-1">
-              {timezoneInfo}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     );
   }
 
-  // Table view for larger screens
   return (
     <div ref={tableRef}>
-      <Table className="w-full text-xs">
+      <Table className="table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-xs">
         <TableHeader>
           <TableRow>
             {onToggleBulkSelect && (
-              <TableHead className="w-10">
-                <I18nText text={'Select'} />
+              <TableHead className="w-12">
+                <span className="sr-only">{ts('Select')}</span>
               </TableHead>
             )}
-            <TableHead>
-              <I18nText text={'Workflow name'} />
-            </TableHead>
-            <TableHead>
-              <I18nText text={'Run ID'} />
-            </TableHead>
-            <TableHead>
-              <I18nText text={'Status'} />
-            </TableHead>
-            <TableHead>
-              <I18nText text={'Trigger'} />
+            <TableHead>{ts('Workflow name')}</TableHead>
+            <TableHead className="w-28">{ts('Status')}</TableHead>
+            <TableHead className={compact ? 'w-28' : 'w-[17%]'}>
+              {ts('Trigger')}
             </TableHead>
             {showProfileColumn && (
-              <TableHead>
-                <I18nText text={'Profile'} />
+              <TableHead className={compact ? 'w-24' : 'w-[11%]'}>
+                {ts('Profile')}
+              </TableHead>
+            )}
+            {showWorker && (
+              <TableHead className={compact ? 'w-24' : 'w-[12%]'}>
+                {ts('Worker')}
               </TableHead>
             )}
             {showScheduleColumn && (
-              <TableHead>
-                <div>
-                  <I18nText text={'Scheduled At'} />
-                </div>
-                <div className="text-xs text-muted-foreground font-normal">
+              <TableHead className="w-40">
+                <span>{ts('Scheduled At')}</span>{' '}
+                <span className="font-normal text-muted-foreground">
                   {timezoneInfo}
-                </div>
+                </span>
               </TableHead>
             )}
-            <TableHead>
-              <div>
-                <I18nText text={'Queued At'} />
-              </div>
-              <div className="text-xs text-muted-foreground font-normal">
-                {timezoneInfo}
-              </div>
+            {showQueued && (
+              <TableHead className="w-28">{ts('Queued At')}</TableHead>
+            )}
+            <TableHead className={compact ? 'w-24' : 'w-[14%]'}>
+              {ts('Started At')}
             </TableHead>
-            <TableHead>
-              <div>
-                <I18nText text={'Started At'} />
-              </div>
-              <div className="text-xs text-muted-foreground font-normal">
-                {timezoneInfo}
-              </div>
-            </TableHead>
-            <TableHead>
-              <I18nText text={'Duration'} />
-            </TableHead>
-            <TableHead>
-              <I18nText text={'Worker'} />
-            </TableHead>
+            <TableHead className="w-28 text-right">{ts('Duration')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {dagRuns.map((dagRun, index) => (
+          {dagRuns.map((run, index) => (
             <TableRow
-              key={dagRun.dagRunId}
-              data-peek-shown={index === shownIndex || undefined}
-              className={`cursor-pointer hover:bg-muted/50 border-l-4 ${rowMark(
-                index
-              )} ${isBulkSelected(dagRun) ? 'bg-muted/30' : ''} ${dagRun.status === Status.Running ? 'animate-running-row' : ''}`}
-              style={{ fontSize: '0.8125rem' }}
-              onClick={(e) => {
-                setSelectedIndex(index);
-                openRun(dagRun, e);
-              }}
+              key={getDAGRunSelectionKey(run)}
+              {...rowProps(run, index)}
             >
-              {onToggleBulkSelect && (
-                <TableCell className="py-1 px-2">
-                  <div
-                    className="flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-muted focus-within:ring-2 focus-within:ring-ring"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (event.target !== event.currentTarget) {
-                        return;
-                      }
-                      onToggleBulkSelect({
-                        name: dagRun.name,
-                        dagRunId: dagRun.dagRunId,
-                      });
-                    }}
-                  >
-                    <Checkbox
-                      aria-label={`Select DAG run ${dagRun.name} ${dagRun.dagRunId}`}
-                      checked={isBulkSelected(dagRun)}
-                      onCheckedChange={() =>
-                        onToggleBulkSelect({
-                          name: dagRun.name,
-                          dagRunId: dagRun.dagRunId,
-                        })
-                      }
-                      className="h-5 w-5 pointer-events-none"
-                    />
-                  </div>
-                </TableCell>
-              )}
-              <TableCell className="py-1 px-2 font-normal">
-                <div className="flex items-center gap-2">
-                  <PeekLink
-                    peek={{ dag: dagRun.name, run: dagRun.dagRunId }}
-                    className="min-w-0 truncate hover:underline"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {dagRun.name}
-                  </PeekLink>
-                  <DAGRunArtifactsButton dagRun={dagRun} />
-                </div>
+              {onToggleBulkSelect && <TableCell>{selection(run)}</TableCell>}
+              <TableCell>{workflow(run)}</TableCell>
+              <TableCell>
+                <RunState run={run} />
               </TableCell>
-              <TableCell className="py-1 px-2 font-mono text-muted-foreground">
-                {dagRun.dagRunId}
-              </TableCell>
-              <TableCell className="py-1 px-2">
-                <StepDetailsTooltip dagRun={dagRun}>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <RunStatusChip
-                      name={dagRun.name}
-                      dagRunId={dagRun.dagRunId}
-                      status={dagRun.status}
-                      size="xs"
-                    >
-                      {dagRun.statusLabel}
-                    </RunStatusChip>
-                    <AutoRetryBadge
-                      status={dagRun.status}
-                      count={dagRun.autoRetryCount}
-                      limit={dagRun.autoRetryLimit}
-                      className="text-[10px]"
-                    />
-                  </div>
-                </StepDetailsTooltip>
-              </TableCell>
-              <TableCell className="py-1 px-2">
-                <TriggerTypeIndicator
-                  type={dagRun.triggerType}
-                  actor={dagRun.triggerActor}
-                />
+              <TableCell
+                className="truncate [&>span]:whitespace-nowrap"
+                title={run.triggerActor}
+              >
+                {trigger(run)}
               </TableCell>
               {showProfileColumn && (
-                <TableCell className="py-1 px-2">
-                  {dagRun.profileName ? (
-                    <span
-                      className="inline-flex max-w-[160px] items-center gap-1 font-mono text-xs"
-                      title={dagRun.profileName}
-                    >
-                      <SlidersHorizontal className="h-3 w-3 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{dagRun.profileName}</span>
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">-</span>
-                  )}
+                <TableCell>{profile(run) || '-'}</TableCell>
+              )}
+              {showWorker && (
+                <TableCell
+                  className="truncate text-muted-foreground"
+                  title={run.workerId}
+                >
+                  {run.workerId || '-'}
                 </TableCell>
               )}
               {showScheduleColumn && (
-                <TableCell className="py-1 px-2 text-left whitespace-nowrap">
-                  {dagRun.scheduleTime ? (
-                    <span title={dagRun.scheduleTime}>
-                      {formatScheduleTime(dagRun.scheduleTime)}
-                    </span>
-                  ) : (
-                    '-'
-                  )}
+                <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                  {schedule(run) || '-'}
                 </TableCell>
               )}
-              <TableCell className="py-1 px-2 text-left whitespace-nowrap">
-                <RelativeTime
-                  timestamp={dagRun.queuedAt}
-                  absolute={dagRun.queuedAt}
-                />
+              {showQueued && (
+                <TableCell className="tabular-nums text-muted-foreground">
+                  {time(run.queuedAt)}
+                </TableCell>
+              )}
+              <TableCell className="tabular-nums">
+                {time(run.startedAt)}
               </TableCell>
-              <TableCell className="py-1 px-2 text-left whitespace-nowrap">
-                <RelativeTime
-                  timestamp={dagRun.startedAt}
-                  absolute={dagRun.startedAt}
-                />
-              </TableCell>
-              <TableCell className="py-1 px-2 text-left">
-                <div className="flex items-center gap-1">
-                  <RunListDuration
-                    startedAt={dagRun.startedAt}
-                    finishedAt={dagRun.finishedAt}
-                    status={dagRun.status}
-                  />
-                </div>
-              </TableCell>
-              <TableCell className="py-1 px-2 text-muted-foreground">
-                {dagRun.workerId || '-'}
+              <TableCell className="text-right font-medium tabular-nums">
+                <RunListDuration {...run} />
               </TableCell>
             </TableRow>
           ))}

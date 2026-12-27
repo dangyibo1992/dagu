@@ -12,6 +12,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/backfill"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
+	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	filebackfill "github.com/dagucloud/dagu/v2/internal/persis/file/backfill"
@@ -80,7 +81,14 @@ func newDAGRunRepository(
 		}
 	}
 
+	// The default project's Git sync keeps its global clone even after
+	// projects are enabled. Other projects own independent sync directories.
+	syncDir := p.StateDir
+	if p.DAGsDir == cfg.Paths.DAGsDir {
+		syncDir = cfg.Paths.DataDir
+	}
 	storeOpts := []filedagrun.StoreOption{
+		filedagrun.WithDefinitionLookup(gitsync.NewDefinitionLookup(p.DAGsDir, syncDir)),
 		filedagrun.WithArtifactDir(p.ArtifactDir),
 		filedagrun.WithRunPaths(paths),
 		filedagrun.WithRetryCandidateCacheLimit(cfg.Cache.Limits().DAGRun.Limit),

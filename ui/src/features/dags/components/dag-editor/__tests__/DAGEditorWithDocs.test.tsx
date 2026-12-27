@@ -1,12 +1,15 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DAGEditorWithDocs from '../DAGEditorWithDocs';
 
 vi.mock('../DAGEditor', () => ({
-  default: () => <div data-testid="editor" />,
+  default: ({ docsControl }: { docsControl?: ReactNode }) => (
+    <div data-testid="editor">{docsControl}</div>
+  ),
 }));
 vi.mock('../SchemaDocSidebar', () => ({
   SchemaDocSidebar: (props: { isOpen: boolean; className?: string }) =>
@@ -20,6 +23,30 @@ vi.mock('../SchemaDocSidebar', () => ({
 describe('DAGEditorWithDocs layout', () => {
   afterEach(() => {
     localStorage.removeItem('schema-sidebar-open');
+  });
+
+  it('opens field help from the compact editor without toggling another editor', async () => {
+    render(
+      <>
+        <DAGEditorWithDocs
+          value="steps: []"
+          showDocsButton={false}
+          defaultDocsOpen={false}
+        />
+        <DAGEditorWithDocs
+          value="params: []"
+          showDocsButton={false}
+          defaultDocsOpen={false}
+        />
+      </>
+    );
+    const [first, second] = await screen.findAllByTestId('yaml-field-docs');
+    fireEvent.click(first!);
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(second).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(first!, { ctrlKey: true, shiftKey: true, key: 'D' });
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+    expect(second).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('stacks the docs under the editor until the container is wide', async () => {

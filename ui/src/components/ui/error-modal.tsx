@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -22,7 +23,7 @@ interface ErrorModalProps {
 }
 
 export const ErrorModal: FC<ErrorModalProps> = ({
-  title = 'Error',
+  title,
   message,
   hint,
   details,
@@ -33,33 +34,38 @@ export const ErrorModal: FC<ErrorModalProps> = ({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className={hasDetails ? 'sm:max-w-[640px]' : 'sm:max-w-[450px]'}
+        className={`w-[calc(100%-1rem)] grid-rows-[auto_minmax(2rem,1fr)_auto] rounded-xl gap-3 ${hasDetails ? 'sm:max-w-[640px]' : 'sm:max-w-[450px]'}`}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-error">
-            <AlertTriangle className="h-5 w-5" />
-            {title}
+          <DialogTitle className="flex items-start gap-2">
+            <AlertTriangle aria-hidden className="size-5 shrink-0 text-error" />
+            {title ?? <I18nText text="Error" />}
           </DialogTitle>
         </DialogHeader>
 
-        <div className="py-4 space-y-3">
-          <p className="text-sm text-foreground">{message}</p>
+        <div
+          tabIndex={0}
+          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-0 min-w-0 space-y-3 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
+        >
+          <DialogDescription className="whitespace-pre-wrap text-foreground">
+            {message}
+          </DialogDescription>
           {hint && (
             <p className="text-xs text-muted-foreground bg-muted px-3 py-2 rounded-md">
               {hint}
             </p>
           )}
           {hasDetails && (
-            <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted px-3 py-2 rounded-md max-h-60 overflow-y-auto">
+            <pre className="text-xs font-mono whitespace-pre-wrap bg-muted px-3 py-2 rounded-md">
               {details.join('\n')}
             </pre>
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="border-t">
           <Button variant="outline" onClick={onClose}>
             <X className="h-4 w-4 mr-1" />
-            <I18nText text={"Close"} />
+            <I18nText text={'Close'} />
           </Button>
         </DialogFooter>
       </DialogContent>

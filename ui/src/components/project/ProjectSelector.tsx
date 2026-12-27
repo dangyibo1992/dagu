@@ -4,6 +4,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Folders, Plus, Settings } from 'lucide-react';
+import type { UserRole } from '@/api/v1/schema';
 import {
   Select,
   SelectContent,
@@ -16,9 +17,16 @@ import { useIsAdmin } from '@/contexts/AuthContext';
 import { usePageLeaveGuard, useProjects } from '@/contexts/ProjectContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import { findProject } from '@/lib/project';
-import { cn } from '@/lib/utils';
-import { CreateProjectDialog } from './ProjectDialogs';
+import { sidebarSelectorClass } from '@/components/sidebarSelector';
 import { useSwitchProject } from './useSwitchProject';
+
+// Every page mounts the selector. Only a request to create a project needs
+// the management dialogs, even when the viewer is an administrator.
+const CreateProjectDialog = React.lazy(() =>
+  import('./ProjectDialogs').then((module) => ({
+    default: module.CreateProjectDialog,
+  }))
+);
 
 type Props = {
   collapsed?: boolean;
@@ -33,6 +41,14 @@ const PROJECTS_PATH = '/projects';
 // digit, so neither names a project.
 const NEW_PROJECT = ':new';
 const MANAGE_PROJECTS = ':manage';
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'Admin',
+  manager: 'Manager',
+  developer: 'Developer',
+  operator: 'Operator',
+  viewer: 'Viewer',
+};
 
 // A word starts with a letter or digit, and keeps the marks of its letters.
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
@@ -65,7 +81,8 @@ export function ProjectSelector({
   variant = 'sidebar',
   onNavigate,
 }: Props): React.ReactElement | null {
-  const { t } = useI18n();
+  const { t, ts } = useI18n();
+  const descriptionId = React.useId();
   const isAdmin = useIsAdmin();
   const navigate = useNavigate();
   const { projects, project, loaded, error, refresh } = useProjects();
@@ -141,13 +158,71 @@ export function ProjectSelector({
 
   const selected = projects.find((item) => item.name === project);
   const label = selected?.displayName ?? project;
+  // A display name can identify multiple projects. Use the unique project
+  // name in compact controls and keyboard typeahead for those entries.
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { displayName } of projects) {
+    if (seen.has(displayName)) duplicates.add(displayName);
+    seen.add(displayName);
+  }
+  const ambiguous = duplicates.has(label);
+  const title = ambiguous ? `${label} (${project})` : label;
+  const currentLabel = ambiguous ? project : label;
+  const description = selected
+    ? `${title} · ${ts(ROLE_LABELS[selected.role])}`
+    : title;
   const options = (
-    <SelectContent onCloseAutoFocus={runChosen}>
-      {projects.map((item) => (
-        <SelectItem key={item.name} value={item.name}>
-          {item.displayName}
-        </SelectItem>
-      ))}
+    <SelectContent
+      align={variant === 'header' ? 'center' : 'start'}
+      collisionPadding={8}
+      className="w-80 max-w-[calc(100vw-1rem)]"
+      onCloseAutoFocus={runChosen}
+    >
+      {projects.map((item, index) => {
+        const duplicate = duplicates.has(item.displayName);
+        const showName = item.name !== item.displayName;
+        const labelId = `${descriptionId}-label-${index}`;
+        const roleId = `${descriptionId}-role-${index}`;
+        const nameId = `${descriptionId}-name-${index}`;
+        return (
+          <SelectItem
+            key={item.name}
+            value={item.name}
+            textValue={duplicate ? item.name : item.displayName}
+            aria-labelledby={
+              duplicate && showName ? `${labelId} ${nameId}` : labelId
+            }
+            aria-describedby={
+              showName && !duplicate ? `${nameId} ${roleId}` : roleId
+            }
+            className="py-2 pl-2.5 data-[state=checked]:bg-muted/60 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1"
+          >
+            <span className="min-w-0 flex-1">
+              <span
+                id={labelId}
+                className="block text-sm font-medium [overflow-wrap:anywhere]"
+              >
+                {item.displayName}
+              </span>
+              {showName && (
+                <span
+                  id={nameId}
+                  className="block font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                >
+                  {item.name}
+                </span>
+              )}
+            </span>
+            <span
+              id={roleId}
+              className="shrink-0 rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+            >
+              {ts(ROLE_LABELS[item.role])}
+            </span>
+          </SelectItem>
+        );
+      })}
       {isAdmin && (
         <>
           <SelectSeparator />
@@ -163,17 +238,19 @@ export function ProjectSelector({
       )}
     </SelectContent>
   );
-  const dialog = isAdmin && (
-    <CreateProjectDialog
-      open={creating}
-      projects={projects}
-      onClose={() => setCreating(false)}
-      onCreated={(next) => {
-        setCreating(false);
-        created.current = next.name;
-        refresh();
-      }}
-    />
+  const dialog = isAdmin && creating && (
+    <React.Suspense fallback={<span role="status">{ts('Loading...')}</span>}>
+      <CreateProjectDialog
+        open
+        projects={projects}
+        onClose={() => setCreating(false)}
+        onCreated={(next) => {
+          setCreating(false);
+          created.current = next.name;
+          refresh();
+        }}
+      />
+    </React.Suspense>
   );
   if (variant === 'header') {
     return (
@@ -185,12 +262,13 @@ export function ProjectSelector({
         >
           <SelectTrigger
             aria-label={t('common.project')}
-            title={label}
+            aria-description={description}
+            title={title}
             className="h-7 max-w-full gap-1 border-transparent bg-transparent px-1.5 text-xs text-inherit shadow-none hover:border-transparent hover:bg-muted"
           >
             <Folders size={14} className="text-current" />
             <span className="min-w-0 truncate">
-              <SelectValue>{label}</SelectValue>
+              <SelectValue>{currentLabel}</SelectValue>
             </span>
           </SelectTrigger>
           {options}
@@ -204,23 +282,19 @@ export function ProjectSelector({
       <Select value={project} onValueChange={choose} onOpenChange={openChange}>
         <SelectTrigger
           aria-label={t('common.project')}
-          className={cn(
-            'h-9 text-xs text-sidebar-foreground rounded-md',
-            collapsed
-              ? 'w-9 justify-center px-0 bg-transparent border-transparent hover:bg-sidebar-hover [&>svg:last-child]:hidden'
-              : 'w-full bg-sidebar-hover border-sidebar-border hover:bg-sidebar-active'
-          )}
-          title={collapsed ? label : undefined}
+          className={sidebarSelectorClass(collapsed)}
+          aria-description={description}
+          title={title}
         >
           {collapsed ? (
             <span className="flex size-6 items-center justify-center rounded-md bg-sidebar-active text-[10px] font-semibold leading-none">
-              {initials(label) || initials(project)}
+              {initials(currentLabel) || initials(project)}
             </span>
           ) : (
-            <div className="flex items-center gap-2 min-w-0">
-              <Folders size={18} className="flex-shrink-0" />
-              <span className="overflow-hidden whitespace-nowrap min-w-0 max-w-[150px]">
-                <SelectValue>{label}</SelectValue>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Folders size={16} className="shrink-0" />
+              <span className="min-w-0 truncate">
+                <SelectValue>{currentLabel}</SelectValue>
               </span>
             </div>
           )}

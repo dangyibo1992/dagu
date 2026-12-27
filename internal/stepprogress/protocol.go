@@ -90,9 +90,9 @@ func (s *Stream) Finish() {
 }
 
 type event struct {
-	kind, name, status string
-	message            *string
-	current, total     *int64
+	kind, id, name, status string
+	message                *string
+	current, total         *int64
 }
 
 func parse(line []byte) (event, bool) {
@@ -107,6 +107,7 @@ func parse(line []byte) (event, bool) {
 		return event{}, false
 	}
 	var e event
+	var v2 bool
 	seen := make(map[string]bool)
 	for dec.More() {
 		key, err := dec.Token()
@@ -121,7 +122,11 @@ func parse(line []byte) (event, bool) {
 		}
 		switch k {
 		case "version":
-			ok = value == json.Number("1")
+			v2 = value == json.Number("2")
+			ok = v2 || value == json.Number("1")
+		case "id":
+			e.id, ok = value.(string)
+			ok = ok && strings.TrimSpace(e.id) != "" && validText(e.id, maxName)
 		case "event":
 			e.kind, ok = value.(string)
 		case "name":
@@ -155,7 +160,8 @@ func parse(line []byte) (event, bool) {
 	if _, err := dec.Token(); err != io.EOF {
 		return event{}, false
 	}
-	if (e.current == nil) != (e.total == nil) ||
+	// Never route an incomplete V2 report to the implicit V1 phase.
+	if v2 != seen["id"] || (e.current == nil) != (e.total == nil) ||
 		e.current != nil && (*e.total == 0 || *e.current > *e.total) {
 		return event{}, false
 	}
@@ -165,7 +171,7 @@ func parse(line []byte) (event, bool) {
 	case "progress":
 		return e, !seen["status"] && (e.current != nil || e.message != nil)
 	case "phase_end":
-		return e, e.name != "" && e.current == nil &&
+		return e, (v2 || e.name != "") && e.current == nil &&
 			(e.status == "success" || e.status == "failed" || e.status == "skipped")
 	default:
 		return event{}, false

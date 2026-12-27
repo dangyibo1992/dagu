@@ -45,7 +45,11 @@ export function ScriptDialog({
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
+          if (
+            !e.nativeEvent.isComposing &&
+            !e.repeat &&
+            (e.key === 'Enter' || e.key === ' ')
+          ) {
             e.preventDefault();
             setOpen(true);
           }
@@ -53,10 +57,16 @@ export function ScriptDialog({
       >
         {children}
       </div>
-      <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col p-0 gap-0">
-        <DialogHeader className="px-4 py-3 border-b border-border">
+      <DialogContent
+        aria-describedby={undefined}
+        className="w-[calc(100%-1rem)] rounded-xl max-w-2xl max-h-[85dvh] flex flex-col p-0 gap-0"
+      >
+        <DialogHeader className="px-4 py-3 pr-12 border-b border-border">
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-            <FileText className="h-4 w-4 text-warning" />
+            <FileText
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground"
+            />
             {stepName ? (
               ts('Script: {name}', { name: stepName })
             ) : (
@@ -64,15 +74,21 @@ export function ScriptDialog({
             )}
           </DialogTitle>
         </DialogHeader>
-        <div className="flex-1 overflow-auto min-h-0 rounded-b-lg">
-          <div className="min-h-full rounded-b-lg bg-slate-950">
-            <pre className="font-mono text-xs text-slate-100 p-3 selection:bg-violet-500/40 selection:text-white">
+        <div
+          tabIndex={0}
+          className="flex-1 overflow-auto min-h-10 overscroll-contain rounded-b-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <div className="min-h-full bg-muted/40">
+            <pre className="font-mono text-xs text-foreground p-3">
               {lines.map((line, index) => (
-                <div key={index} className="flex px-1 hover:bg-slate-900">
-                  <span className="mr-4 w-8 flex-shrink-0 select-none text-right text-slate-500">
+                <div key={index} className="flex px-1 hover:bg-muted">
+                  <span
+                    aria-hidden
+                    className="mr-4 min-w-8 flex-shrink-0 select-none text-right text-muted-foreground"
+                  >
                     {index + 1}
                   </span>
-                  <span className="whitespace-pre-wrap break-all flex-grow selection:bg-violet-500/40 selection:text-white">
+                  <span className="min-w-0 whitespace-pre-wrap break-all flex-grow">
                     {line || ' '}
                   </span>
                 </div>

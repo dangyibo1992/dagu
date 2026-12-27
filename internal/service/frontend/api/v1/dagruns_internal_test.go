@@ -1216,7 +1216,7 @@ func TestApprovalIterationAtWrite(t *testing.T) {
 	backend := &manualCASStore{status: latest}
 	a := &API{dagRunRepository: persis.NewDAGRunRepository(backend, nil, persis.DAGRunRepositoryOptions{})}
 	_, swapped, err := a.compareAndSwapApproval(t.Context(), seen.DAGRun(), seen, "gate",
-		&seen.Nodes[0].ApprovalIteration, func(*ir.DAGRunStatus, *ir.Node) error {
+		nil, reviewParams{ExpectedIteration: &seen.Nodes[0].ApprovalIteration}, false, func(*ir.DAGRunStatus, *ir.Node) error {
 			t.Fatal("applied a decision to a different iteration")
 			return nil
 		})
@@ -2008,6 +2008,10 @@ func TestStepPhaseRevision(t *testing.T) {
 	node := &ir.Node{Step: ir.Step{Name: "main", Progress: true}, Stdout: path, Status: ir.NodeRunning}
 	status := ir.DAGRunStatus{Nodes: []*ir.Node{node}}
 	require.Nil(t, ToDAGRunDetails(status).Nodes[0].ProgressRevision)
+	require.Equal(t, ptrOf(true), ToDAGRunDetails(status).Nodes[0].ProgressEnabled)
+	require.Nil(t, ToDAGRunDetails(status).StepProgressSupported)
+	status.StepProgressSupported = true
+	require.Equal(t, ptrOf(true), ToDAGRunDetails(status).StepProgressSupported)
 
 	recorder := stepprogress.NewRecorder(path, 1, nil, nil, nil)
 	defer recorder.Finish(false)

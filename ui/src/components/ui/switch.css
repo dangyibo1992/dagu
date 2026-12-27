@@ -13,7 +13,8 @@
 }
 
 .switch-root:focus-visible {
-  outline: none;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .switch-root:disabled {
@@ -22,15 +23,7 @@
 }
 
 .switch-root[data-state='checked'] {
-  background-color: var(--primary);
-}
-
-.dark .switch-root {
-  background-color: var(--input);
-}
-
-.dark .switch-root[data-state='checked'] {
-  background-color: var(--primary);
+  background-color: var(--primary-fill);
 }
 
 .switch-thumb {
@@ -50,4 +43,11 @@
 
 .switch-thumb[data-state='checked'] {
   transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-root,
+  .switch-thumb {
+    transition: none;
+  }
 }

@@ -9,19 +9,8 @@ $RootDir = Split-Path -Parent $ScriptDir
 $BinDir = Join-Path $RootDir ".local\bin"
 $AppName = "dagu"
 
-# Get version info
-Push-Location $RootDir
-try {
-    $BuildVersion = git describe --tags 2>$null
-    if (-not $BuildVersion) {
-        $BuildVersion = "dev"
-    }
-} finally {
-    Pop-Location
-}
-
-$Date = Get-Date -Format "yyMMddHHmmss"
-$LDFlags = "-X 'main.version=$BuildVersion-$Date'"
+$BuildVersion = (Get-Content -LiteralPath (Join-Path $RootDir "cmd\VERSION") -Raw).Trim()
+$LDFlags = "-X 'main.version=$BuildVersion'"
 
 # Step 1: Build UI
 Write-Host "Building UI..." -ForegroundColor Green

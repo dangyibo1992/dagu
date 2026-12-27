@@ -128,10 +128,10 @@ export function NotificationConnectionPanel({
   return (
     <section
       aria-label={ts('Notification connection')}
-      className="space-y-3 rounded-lg border border-border bg-card p-4"
+      className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold">
             {ts('Notification connection')}
           </h2>
@@ -174,10 +174,12 @@ export function NotificationConnectionPanel({
           </div>
         )}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {ts(
-          'Email notifications sign in through this connection. It belongs to no workspace, and no DAG can name it.'
-        )}
+      <p className="text-xs text-muted-foreground">
+        {usesConnection
+          ? ts(
+              'Email notifications sign in through this connection. It belongs to no workspace, and no DAG can name it.'
+            )
+          : ts('Not used by email delivery')}
       </p>
       {actionError && (
         <p role="alert" className="text-sm text-destructive">
@@ -193,7 +195,7 @@ export function NotificationConnectionPanel({
       {connection?.statusReason && (
         <p
           role="status"
-          className="whitespace-normal break-words rounded-md bg-warning/10 p-2 text-sm"
+          className="whitespace-normal rounded-md border bg-muted/50 p-2 text-xs [overflow-wrap:anywhere]"
         >
           {connection.statusReason}
         </p>

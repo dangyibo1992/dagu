@@ -7,9 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 
-	"github.com/dagucloud/dagu/v2/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 )
 
@@ -58,12 +57,22 @@ var errReviewChanged = errors.New("the reviewed step has run again. Refresh and 
 // decision. A push-back can leave both the run and the step waiting again.
 func (a *API) compareAndSwapApproval(
 	ctx context.Context, ref ir.DAGRunRef, status *ir.DAGRunStatus,
-	stepName string, reviewed *int, decide func(*ir.DAGRunStatus, *ir.Node) error,
+	stepName string, attempt dagrun.Attempt, params reviewParams, reject bool, decide func(*ir.DAGRunStatus, *ir.Node) error,
 ) (*ir.DAGRunStatus, bool, error) {
+	reviewed := params.ExpectedIteration
 	if reviewed != nil && *reviewed < 0 {
 		return nil, false, badRequest("expectedIteration must be non-negative")
 	}
+	if reviewed == nil {
+		// Older clients still decide the wait observed by this request.
+		if idx := findStepByName(status.Nodes, stepName); idx >= 0 {
+			reviewed = new(status.Nodes[idx].ApprovalIteration)
+		}
+	}
 	updated, swapped, err := a.compareAndSwapManualStatus(ctx, ref, status, func(latest *ir.DAGRunStatus) error {
+		if !sameReview(status, latest) {
+			return errReviewChanged
+		}
 		idx := findStepByName(latest.Nodes, stepName)
 		if idx < 0 {
 			return fmt.Errorf("step %s not found in DAG %s", stepName, latest.Name)
@@ -81,10 +90,17 @@ func (a *API) compareAndSwapApproval(
 		if err := checkStepDecisionGuard(ctx, latest, node); err != nil {
 			return err
 		}
+		if err := a.checkReview(ctx, attempt, latest, params, reject); err != nil {
+			return err
+		}
 		return decide(latest, node)
 	})
-	if errors.Is(err, errReviewChanged) {
-		return nil, false, &Error{HTTPStatus: http.StatusConflict, Code: api.ErrorCodeConflict, Message: errReviewChanged.Error()}
+	if errors.Is(err, errReviewChanged) || (err == nil && !swapped && params.ExpectedAttemptId != nil) {
+		return nil, false, reviewConflict(errReviewChanged.Error())
+	}
+	// Return the original response code, not the generic invalid-mutation 400.
+	if apiErr, ok := errors.AsType[*Error](err); ok {
+		return nil, false, apiErr
 	}
 	return updated, swapped, err
 }

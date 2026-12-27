@@ -50,6 +50,7 @@ type CardSubmit func(ctx context.Context, e feishu.CardEvent) (feishu.CardAction
 // Config wires the runtime to Dagu and to the Feishu adapters. The
 // adapters default to the official SDK ones; tests inject fakes.
 type Config struct {
+	Project       ProjectResolver
 	ApprovalScope func(context.Context, feishu.Target, opssettings.FeishuSettings) (feishu.Scope, error)
 	// API applies step decisions and checks the bound users' rights.
 	API StepDecider
@@ -106,10 +107,11 @@ type Config struct {
 // a Feishu connection that is down leaves the web UI untouched, because the
 // web UI never depends on it.
 type Runtime struct {
-	cfg    Config
-	log    *slog.Logger
-	store  feishu.Store
-	source *Source
+	cfg           Config
+	log           *slog.Logger
+	store         feishu.Store
+	source        *Source
+	routesChanged chan struct{}
 
 	// settings is the settings in force, or the error that says they
 	// cannot be used. The watcher keeps it current.
@@ -170,8 +172,8 @@ func New(cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the Feishu card store: %w", err)
 	}
-	r := &Runtime{cfg: cfg, log: cfg.Logger, store: store}
-	r.source = &Source{Routed: cfg.ApprovalScope != nil, Runs: cfg.Runs, Users: cfg.Users, API: cfg.API, Settings: r.current}
+	r := &Runtime{cfg: cfg, log: cfg.Logger, store: store, routesChanged: make(chan struct{}, 1)}
+	r.source = &Source{Routed: true, Runs: cfg.Runs, Users: cfg.Users, API: cfg.API, Settings: r.current, Project: cfg.Project}
 	r.status.Store(&opssettings.FeishuStatus{State: StateStopped})
 	return r, nil
 }
@@ -265,6 +267,10 @@ func (r *Runtime) apply(ctx context.Context) {
 	running := r.transport != nil && r.connection == target
 	r.mu.Unlock()
 	if running {
+		select {
+		case r.routesChanged <- struct{}{}:
+		default:
+		}
 		return
 	}
 	r.halt(ctx)
@@ -279,14 +285,23 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 	ctx, cancel := context.WithCancel(parent)
 	resolve := func(call context.Context, t feishu.Target) (feishu.Scope, error) {
 		latest, err := r.current()
-		if err != nil || ctx.Err() != nil || connectionKey(latest, r.domain(latest)) != connectionKey(s, r.domain(s)) || !latest.Allows(t.DAGName, t.StepName) {
+		chat, allowed := latest.ApprovalChat(t.Project, t.ProjectID, t.DAGName, t.StepName)
+		if err != nil || ctx.Err() != nil || connectionKey(latest, r.domain(latest)) != connectionKey(s, r.domain(s)) || !allowed {
 			return feishu.Scope{}, nil
 		}
 		latest.Platform = string(r.domain(latest))
-		if r.cfg.ApprovalScope != nil {
-			return r.cfg.ApprovalScope(call, t, latest)
+		scope := r.cfg.ApprovalScope
+		if t.ProjectID != "" || t.Project != "" {
+			p, err := r.cfg.Project.lookup(call, t.Project, t.ProjectID)
+			if err != nil {
+				return feishu.Scope{}, err
+			}
+			scope = p.ApprovalScope
 		}
-		return feishu.DefaultScope(latest.AppID, latest.TenantKey, latest.ChatID, latest.Platform), nil
+		if scope != nil {
+			return scope(call, t, latest)
+		}
+		return feishu.DefaultScope(latest.AppID, latest.TenantKey, chat, latest.Platform), nil
 	}
 	decisions, err := feishu.NewDecisionService(feishu.Config{
 		Active: func(call context.Context, b feishu.Binding) bool {
@@ -300,7 +315,7 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 		Approvals:    r.source,
 		Directory:    r.source,
 		Permissions:  r.source,
-		Decider:      &Decider{API: r.cfg.API},
+		Decider:      &Decider{API: r.cfg.API, Project: r.cfg.Project},
 		Store:        r.store,
 		Now:          r.cfg.Now,
 		CardValidity: r.cfg.CardValidity,
@@ -318,6 +333,9 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 		return err
 	}
 	transport, err = feishu.NewTransport(feishu.TransportConfig{
+		StoredDisplay: func(w feishu.WaitingInstance) feishu.CardDisplay {
+			return reviewDisplay("", w, r.cfg.PublicURL, r.cfg.Project != nil)
+		},
 		Resolve:      resolve,
 		AppID:        s.AppID,
 		TenantKey:    s.TenantKey,
@@ -341,12 +359,13 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 		cancel()
 		return err
 	}
-	monitor, err := NewMonitor(MonitorConfig{
-		Resolve: resolve,
-		Events:  r.cfg.Events,
-		Waits:   r.source,
-		Cards:   r.store,
-		Sender:  transport,
+	base := MonitorConfig{
+		projectsEnabled: r.cfg.Project != nil,
+		Resolve:         resolve,
+		Events:          r.cfg.Events,
+		Waits:           r.source,
+		Cards:           feishu.ProjectStore(r.store, "", ""),
+		Sender:          transport,
 		Settings: func() (opssettings.FeishuSettings, error) {
 			latest, err := r.current()
 			if err != nil || connectionKey(latest, r.domain(latest)) != connectionKey(s, r.domain(s)) {
@@ -359,7 +378,8 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 		PurgeInterval: r.cfg.PurgeInterval,
 		Logger:        r.log,
 		Now:           r.cfg.Now,
-	})
+	}
+	monitor, err := NewMonitor(base)
 	if err != nil {
 		_ = transport.Stop(context.WithoutCancel(ctx))
 		cancel()
@@ -368,7 +388,7 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		monitor.Run(ctx)
+		r.runMonitors(ctx, monitor, base)
 	}()
 
 	r.mu.Lock()

@@ -1,10 +1,18 @@
-import { Clock, Copy, ExternalLink, Globe, Lock } from 'lucide-react';
+import { useI18n } from '@/i18n/I18nProvider';
+import { ServiceUptime } from './ServiceUptime';
+import {
+  Copy,
+  ExternalLink,
+  Globe,
+  Lock,
+  TriangleAlert,
+  Network,
+} from 'lucide-react';
 import type { components } from '../../../api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { cn } from '../../../lib/utils';
 import { I18nText } from '@/i18n/I18nText';
-import { I18nProps } from '@/i18n/I18nProps';
 
 type TunnelStatusResponse = components['schemas']['TunnelStatusResponse'];
 
@@ -14,7 +22,27 @@ interface TunnelStatusCardProps {
   error?: string;
 }
 
+// Only surface a public address. Credentials and signed query strings
+// must not end up in the status panel, a tooltip, or the clipboard.
+function tunnelAddress(value?: string) {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    )
+      return value;
+  } catch {
+    return;
+  }
+}
+
 function TunnelStatusCard({ data, isLoading, error }: TunnelStatusCardProps) {
+  const { ts } = useI18n();
   const { copied, copy } = useCopyFeedback();
 
   const getStatusColor = (status: string | undefined) => {
@@ -36,9 +64,9 @@ function TunnelStatusCard({ data, isLoading, error }: TunnelStatusCardProps) {
       case 'connected':
         return 'Connected';
       case 'connecting':
-        return 'Connecting...';
+        return 'Connecting…';
       case 'reconnecting':
-        return 'Reconnecting...';
+        return 'Reconnecting…';
       case 'error':
         return 'Error';
       case 'disabled':
@@ -48,30 +76,17 @@ function TunnelStatusCard({ data, isLoading, error }: TunnelStatusCardProps) {
     }
   };
 
-  const getUptime = (startedAt: string | undefined): string => {
-    if (!startedAt) return '';
-    const start = new Date(startedAt);
-    const now = new Date();
-    const diff = now.getTime() - start.getTime();
-
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-
-    if (days > 0) return `${days}d ${hours}h`;
-    if (hours > 0) return `${hours}h ${minutes}m`;
-    return `${minutes}m`;
-  };
-
+  const enabled = data?.enabled && data.status !== 'disabled';
+  const address = enabled ? tunnelAddress(data.publicUrl) : undefined;
   const handleCopyUrl = () => {
-    if (data?.publicUrl) {
-      void copy(data.publicUrl);
+    if (address) {
+      void copy(address);
     }
   };
 
   const handleOpenUrl = () => {
-    if (data?.publicUrl) {
-      window.open(data.publicUrl, '_blank', 'noopener,noreferrer');
+    if (address) {
+      window.open(address, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -83,55 +98,64 @@ function TunnelStatusCard({ data, isLoading, error }: TunnelStatusCardProps) {
     : '';
 
   return (
-    <div className="border rounded-lg bg-card">
+    <div
+      data-testid="tunnel-status"
+      className="min-w-0 overflow-hidden rounded-lg border border-border bg-card [overflow-wrap:anywhere]"
+    >
       {/* Header */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b">
-        <div className="text-muted-foreground">
-          {data?.isPublic ? (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-3 py-2.5">
+        <div aria-hidden="true" className="text-muted-foreground">
+          {!enabled || error || data.isPublic === undefined ? (
+            <Network className="size-4" />
+          ) : data.isPublic ? (
             <Globe className="h-4 w-4" />
           ) : (
             <Lock className="h-4 w-4" />
           )}
         </div>
-        <h2 className="text-sm font-medium"><I18nText text={"Tunnel Service"} /></h2>
-        <span className="text-xs text-muted-foreground ml-auto">
-          {data?.isPublic ? <I18nText text={"Public"} /> : <I18nText text={"Private"} />}
-        </span>
+        <h2 className="text-sm font-semibold">
+          <I18nText text={'Tunnel Service'} />
+        </h2>
+        {enabled && !error && data.isPublic !== undefined && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            {data?.isPublic ? (
+              <I18nText text={'Public'} />
+            ) : (
+              <I18nText text={'Private'} />
+            )}
+          </span>
+        )}
       </div>
 
       {/* Content */}
-      <div className="px-3 py-2">
-        {isLoading && !data && (
-          <div className="text-xs text-muted-foreground"><I18nText text={"Loading..."} /></div>
+      <div className="px-3 py-3">
+        {isLoading && !data && !error && (
+          <div className="text-xs text-muted-foreground">
+            <I18nText text={'Loading...'} />
+          </div>
         )}
 
-        {error && <div className="text-xs text-error">{error}</div>}
+        {error && (
+          <div role="alert" className="flex items-center gap-2 text-xs">
+            <TriangleAlert aria-hidden className="size-4 shrink-0" />
+            {ts('Failed to load data')}
+          </div>
+        )}
 
         {!error && data && (
           <div className="space-y-2">
             {/* Status Row */}
-            <div className="flex items-center gap-3 text-xs">
-              {/* Status indicator */}
-              <div className="relative flex-shrink-0">
-                <div
-                  className={cn(
-                    'w-1.5 h-1.5 rounded-full',
-                    getStatusColor(data.status)
-                  )}
-                />
-                {data.status === 'connected' && (
-                  <div
-                    className={cn(
-                      'absolute inset-0 rounded-full animate-ping opacity-75',
-                      getStatusColor(data.status)
-                    )}
-                  />
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-2 shrink-0 rounded-full',
+                  getStatusColor(enabled ? data.status : 'disabled')
                 )}
-              </div>
-              <span className="text-muted-foreground">
-                {getStatusLabel(data.status)}
+              />
+              <span className="font-medium">
+                {ts(getStatusLabel(enabled ? data.status : 'disabled'))}
               </span>
-
               {/* Provider & Mode */}
               {providerLabel && (
                 <span className="font-mono text-muted-foreground">
@@ -141,55 +165,67 @@ function TunnelStatusCard({ data, isLoading, error }: TunnelStatusCardProps) {
               )}
 
               {/* Uptime */}
-              {data.status === 'connected' && data.startedAt && (
-                <span className="flex items-center gap-1 text-muted-foreground ml-auto">
-                  <Clock className="h-3 w-3" />
-                  {getUptime(data.startedAt)}
-                </span>
+              {enabled && data.status === 'connected' && (
+                <ServiceUptime startedAt={data.startedAt} />
               )}
             </div>
-
             {/* URL Row */}
-            {data.publicUrl && (
-              <div className="flex items-center gap-2">
-                <code className="text-xs font-mono text-foreground bg-muted px-1.5 py-0.5 rounded flex-1 truncate">
-                  {data.publicUrl}
+            {address && (
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="text-xs font-mono text-foreground bg-muted px-1.5 py-1 rounded min-w-12 flex-1 select-all [overflow-wrap:anywhere]">
+                  {address}
                 </code>
-                <I18nProps><Button
+                <Button
                   size="icon"
                   variant="ghost"
                   className="h-6 w-6"
                   onClick={handleCopyUrl}
-                  title="Copy URL"
+                  title={ts('Copy URL')}
+                  aria-label={ts('Copy URL')}
                 >
                   <Copy className="h-3 w-3" />
-                </Button></I18nProps>
-                <I18nProps><Button
+                </Button>
+                <Button
                   size="icon"
                   variant="ghost"
                   className="h-6 w-6"
                   onClick={handleOpenUrl}
-                  title="Open in new tab"
+                  title={ts('Open in new tab')}
+                  aria-label={ts('Open in new tab')}
                 >
                   <ExternalLink className="h-3 w-3" />
-                </Button></I18nProps>
+                </Button>
                 {copied && (
-                  <span className="text-xs text-success"><I18nText text={"Copied!"} /></span>
+                  <span role="status" className="text-xs text-foreground">
+                    <I18nText text={'Copied!'} />
+                  </span>
                 )}
               </div>
             )}
 
             {/* Error Message */}
+            {enabled && data.publicUrl && !address && (
+              <p role="alert" className="text-xs text-muted-foreground">
+                {ts('Tunnel address hidden. Check the service configuration.')}
+              </p>
+            )}
             {data.error && (
-              <div className="text-xs text-error bg-error/10 px-2 py-1 rounded">
-                {data.error}
+              <div
+                role="alert"
+                className="text-xs border bg-muted/40 px-2 py-1 rounded"
+              >
+                {ts('Tunnel connection failed. Check the server logs.')}
               </div>
             )}
 
             {/* Disabled State */}
-            {data.status === 'disabled' && !data.enabled && (
+            {!enabled && (
               <div className="text-xs text-muted-foreground">
-                <I18nText text={"Tunnel is not enabled. Start the server with --tunnel flag to enable."} />
+                <I18nText
+                  text={
+                    'Tunnel is not enabled. Start the server with --tunnel flag to enable.'
+                  }
+                />
               </div>
             )}
           </div>
@@ -197,7 +233,7 @@ function TunnelStatusCard({ data, isLoading, error }: TunnelStatusCardProps) {
 
         {!error && !data && !isLoading && (
           <div className="text-xs text-muted-foreground">
-            <I18nText text={"Tunnel status unavailable"} />
+            <I18nText text={'Tunnel status unavailable'} />
           </div>
         )}
       </div>

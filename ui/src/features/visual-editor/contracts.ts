@@ -15,6 +15,7 @@ import type {
   EditorConnections,
 } from '@/features/dags/components/dag-editor/connectionSchema';
 import type { EditorCustomActionHint } from '@/features/dags/components/dag-editor/customActionSchema';
+import type { StepProgressTarget } from '@/features/dags/hooks/useStepProgress';
 
 export type ApiDAGDetails = components['schemas']['DAGDetails'];
 export type ApiStep = components['schemas']['Step'];
@@ -295,6 +296,8 @@ export interface StepRunState {
   reuseFailed?: { runId: string };
   /** The node runs of a step with nodes, by status. */
   nodeRuns?: components['schemas']['NodeRunCounts'];
+  /** The address of live progress, without log or phase contents. */
+  progress?: StepProgressTarget;
 }
 export type RunOverlay = Record<string /* server step name */, StepRunState>;
 

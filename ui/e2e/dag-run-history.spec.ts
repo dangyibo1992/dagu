@@ -64,18 +64,26 @@ steps:
 
     if (view === 'activity') {
       await page.goto('/dashboard');
+      const desktop = page.viewportSize();
+      const counts = page.getByTestId('activity-counts').getByRole('link');
+      // A flex item can collapse to its border and clip every metric.
+      await counts.first().scrollIntoViewIfNeeded();
+      await expect(counts.first()).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      // The getting-started checklist may occupy the first screen.
+      await counts.last().scrollIntoViewIfNeeded();
+      await expect(counts.last()).toBeInViewport({ ratio: 1 });
+      if (desktop) await page.setViewportSize(desktop);
       await page.getByLabel('Filter workflows').fill(dagName);
       await openNewestRunFromLane(page, dagName);
     } else {
       await page.goto(`/dag-runs?name=${dagName}`);
       if (view === 'grouped') {
         await page.getByRole('button', { name: 'Grouped view' }).click();
-        await page.getByText(dagName, { exact: true }).click();
         await page
-          .getByRole('link', { name: runId, exact: true })
-          .locator('xpath=..')
-          .getByText('Duration:')
+          .getByRole('button', { name: `Expand ${dagName}`, exact: true })
           .click();
+        await page.getByRole('link', { name: runId, exact: true }).click();
       } else {
         await page
           .getByRole('row')
@@ -105,12 +113,11 @@ steps:
         page.context().waitForEvent('page'),
         row.click({ modifiers: ['ControlOrMeta'] }),
       ]);
-      await expect
-        .poll(() => {
-          const url = new URL(popup.url());
-          return { path: url.pathname, run: url.searchParams.get('run') };
-        })
-        .toEqual({ path: `/dags/${dagName}`, run: runId });
+      await expect(popup).toHaveURL(
+        (url) =>
+          url.pathname === `/dags/${dagName}` &&
+          url.searchParams.get('run') === runId
+      );
       await popup.close();
       // The list stays where it was.
       expect(new URL(page.url()).pathname).toBe('/dag-runs');
@@ -192,4 +199,30 @@ steps:
   await expect(logPage.getByTestId('ww-popout-bar')).toContainText(runId);
   await expect(logPage.getByText('named-run-output').first()).toBeVisible();
   await logPage.close();
+});
+
+test('keeps quick run filters available on a phone and preserves draft filters @webkit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAsAdmin(page);
+  await page.goto('/dag-runs');
+  const toggle = page.getByRole('button', { name: 'Filters', exact: true });
+  const field = page.getByPlaceholder('Filter by workflow name...');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(field).toBeHidden();
+  await expect(
+    page
+      .getByRole('group', { name: 'Run status' })
+      .getByRole('button', { name: 'Failed' })
+  ).toBeVisible();
+  await toggle.click();
+  await field.fill('check');
+  await toggle.click();
+  await expect(field).toBeHidden();
+  await toggle.click();
+  await expect(field).toHaveValue('check');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(toggle).toBeHidden();
+  await expect(field).toBeVisible();
 });

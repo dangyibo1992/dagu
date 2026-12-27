@@ -4,6 +4,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Status } from '@/api/v1/schema';
+import { statusClasses } from '@/lib/statusPalette';
 import {
   usePeekOrOpen,
   usePeekSequence,
@@ -48,16 +49,6 @@ type Props = {
   tzOffsetSeconds?: number;
   /** Narrows the window to a range dragged across the lanes. */
   onZoom: (range: TimeRange) => void;
-};
-
-const MARK_COLOR: Partial<Record<Status, string>> = {
-  [Status.Failed]: 'var(--status-error)',
-  [Status.Rejected]: 'var(--status-error)',
-  [Status.Aborted]: 'var(--status-aborted)',
-  [Status.PartialSuccess]: 'var(--status-warning)',
-  [Status.Running]: 'var(--status-running)',
-  [Status.Waiting]: 'var(--status-running)',
-  [Status.Queued]: 'var(--status-neutral)',
 };
 
 const PROBLEM_STATUSES = new Set<Status>([
@@ -172,6 +163,13 @@ export function ActivityLanes({
   const lanes = React.useMemo(
     () => sortLanes(groupLanes(runs), active),
     [runs, active]
+  );
+  const legend = React.useMemo(
+    () =>
+      [...new Set(runs.map((run) => run.status))].sort(
+        (left, right) => left - right
+      ),
+    [runs]
   );
   // Older pages hold only runs created in the window, so runs still going
   // from before it do not move the unloaded boundary.
@@ -397,8 +395,25 @@ export function ActivityLanes({
 
   return (
     <div className="min-w-0">
-      <div className="grid grid-cols-1 border-b border-border sm:grid-cols-[minmax(7rem,13rem)_1fr]">
-        <div className="hidden sm:block" />
+      <div
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2 text-xs text-muted-foreground"
+        role="group"
+        aria-label={ts('Run status legend')}
+      >
+        {legend.map((status) => (
+          <span key={status} className="inline-flex items-center gap-1.5">
+            <span
+              className={cn('size-2 rounded-full', statusClasses(status).dot)}
+              aria-hidden="true"
+            />
+            {ts(runStatusText(status))}
+          </span>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 items-center border-b border-border bg-muted/40 px-3 sm:grid-cols-[minmax(7rem,16rem)_1fr]">
+        <div className="hidden text-xs font-medium text-muted-foreground sm:block">
+          {ts('Workflow')}
+        </div>
         <div
           ref={axisRef}
           className="relative h-6 overflow-hidden text-[11px] text-muted-foreground tabular-nums"
@@ -432,13 +447,13 @@ export function ActivityLanes({
           return (
             <li
               key={workflow.name}
-              className="grid grid-cols-1 items-stretch border-b border-border/60 last:border-b-0 sm:grid-cols-[minmax(7rem,13rem)_1fr]"
+              className="grid grid-cols-1 items-stretch border-b border-border/60 px-3 last:border-b-0 hover:bg-muted/30 focus-within:bg-muted/30 sm:grid-cols-[minmax(7rem,16rem)_1fr]"
               style={{
                 contentVisibility: 'auto',
                 containIntrinsicSize: 'auto 2.25rem',
               }}
             >
-              <div className="flex min-w-0 items-center gap-2 pt-1.5 pr-3 sm:py-1.5">
+              <div className="flex min-w-0 items-center justify-between gap-2 pt-1.5 pr-3 sm:border-r sm:py-1.5">
                 <Link
                   to={executionsURL({
                     name: workflow.name,
@@ -505,6 +520,14 @@ export function ActivityLanes({
                   setHover(null);
                 }}
               >
+                {ticks.map((tick) => (
+                  <span
+                    aria-hidden="true"
+                    key={tick}
+                    className="pointer-events-none absolute inset-y-0 w-px bg-border/60"
+                    style={{ left: percentOf(range, tick) + '%' }}
+                  />
+                ))}
                 {unloadedPercent > 0 && (
                   <span
                     aria-hidden="true"
@@ -529,6 +552,7 @@ export function ActivityLanes({
                         // The card-coloured ring leaves a gap between
                         // back-to-back runs.
                         'absolute rounded-sm ring-1 ring-card',
+                        statusClasses(run.status).dot,
                         shown &&
                           'ring-2 ring-primary ring-offset-1 ring-offset-background',
                         focused === run &&
@@ -540,8 +564,6 @@ export function ActivityLanes({
                         minWidth,
                         top: inset,
                         bottom: inset,
-                        backgroundColor:
-                          MARK_COLOR[run.status] ?? 'var(--status-success)',
                       }}
                     />
                   );

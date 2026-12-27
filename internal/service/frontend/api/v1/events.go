@@ -20,6 +20,10 @@ func (a *API) ListEventLogs(ctx context.Context, request api.ListEventLogsReques
 		return nil, err
 	}
 
+	// Event access remains server-wide privileged, even for a project manager.
+	if err := a.requireManagerInScope(ctx); err != nil {
+		return nil, err
+	}
 	if a.eventService == nil {
 		return nil, &Error{
 			Code:       api.ErrorCodeInternalError,
