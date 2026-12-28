@@ -330,11 +330,17 @@ describe('approvals page', () => {
     expect(getMock).toHaveBeenCalledTimes(1);
     expect(queryOf(0)).toMatchObject({
       status: [Status.Waiting],
+      fromDate: 1,
       limit: 50,
       remoteNode: 'local',
       workspace: 'all',
       project: 'proj-1',
     });
+    expect(useDAGRunsListSSE).toHaveBeenCalledWith(
+      expect.objectContaining({ status: [Status.Waiting], fromDate: 1 }),
+      true,
+      'local'
+    );
     expect(queryOf(0)?.cursor).toBeUndefined();
     expect(
       screen.getByText('Loaded waiting runs: 1, oldest wait first')
@@ -353,6 +359,7 @@ describe('approvals page', () => {
     });
     expect(queryOf(1)).toMatchObject({
       status: [Status.Waiting],
+      fromDate: 1,
       limit: 50,
       cursor: 'c1',
     });
@@ -593,6 +600,7 @@ describe('approvals page', () => {
       project: 'proj-2',
       limit: 50,
       status: [Status.Waiting],
+      fromDate: 1,
     });
     expect(queryOf(2)?.cursor).toBeUndefined();
 

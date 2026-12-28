@@ -190,6 +190,8 @@ function useWaitingRuns(
   const query = React.useMemo<DAGRunListQuery>(
     () => ({
       status: [Status.Waiting],
+      // Without a lower bound the API only returns runs started today.
+      fromDate: 1,
       limit: WAITING_PAGE_LIMIT,
       ...workspaceQuery,
       remoteNode,
@@ -213,7 +215,7 @@ function useWaitingRuns(
   );
 
   const sse = useDAGRunsListSSE(
-    { status: [Status.Waiting], ...workspaceQuery },
+    { status: [Status.Waiting], fromDate: 1, ...workspaceQuery },
     visible,
     remoteNode
   );
