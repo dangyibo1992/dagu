@@ -39,6 +39,7 @@ test.describe('Business calendars', () => {
     const holiday = firstMondayOfMarch();
 
     await page.goto('/calendars');
+    await page.getByRole('button', { name: 'Manage calendars' }).click();
     await page.getByRole('button', { name: 'New calendar' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(calendarName);

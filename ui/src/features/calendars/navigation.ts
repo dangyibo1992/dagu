@@ -50,7 +50,7 @@ export function calendarPath(name: string, remoteNode: string): string {
 
 /** The calendar list of remoteNode. */
 export function calendarsPath(remoteNode: string): string {
-  return withQuery('/calendars', { remoteNode });
+  return withQuery('/calendars', { remoteNode }) + '&view=manage';
 }
 
 /**

@@ -1086,6 +1086,10 @@ func (a *API) readHistoryData(_ context.Context, dag *ir.DAG, statusList []ir.DA
 }
 
 func (a *API) ListDAGs(ctx context.Context, request api.ListDAGsRequestObject) (api.ListDAGsResponseObject, error) {
+	window, err := newScheduleWindow(request.Params.ScheduleFrom, request.Params.ScheduleUntil)
+	if err != nil {
+		return nil, err
+	}
 	sortField := a.config.UI.DAGs.SortField
 	if sortField == "" {
 		sortField = "name"
@@ -1123,7 +1127,7 @@ func (a *API) ListDAGs(ctx context.Context, request api.ListDAGsRequestObject) (
 		Sort:            sortField,
 		Order:           sortOrder,
 		WorkspaceFilter: workspaceFilter,
-	}, dagListSource{pinnedFirst: true})
+	}, dagListSource{pinnedFirst: true, window: window})
 	if err != nil {
 		return nil, err
 	}
@@ -2612,6 +2616,7 @@ func (a *API) GetDAGsListDataIncludingAltDirs(ctx context.Context, queryString s
 // dagListSource selects which DAGs a list includes and whether pinned DAGs
 // come first. Every list reports which DAGs are pinned.
 type dagListSource struct {
+	window             *scheduleWindow
 	includeSearchPaths bool
 	pinnedFirst        bool
 }
@@ -2747,6 +2752,9 @@ func (a *API) listDAGsDataWithSearchPaths(ctx context.Context, listOpts persis.D
 		}
 		if statusErr != nil {
 			errList = append(errList, statusErr.Error())
+		}
+		if source.window != nil {
+			a.projectStarts(ctx, source.window, &dagFile, item, projectionTime)
 		}
 		dagFiles = append(dagFiles, dagFile)
 	}
@@ -2906,6 +2914,9 @@ func (a *API) listDAGsDataSortedByRun(ctx context.Context, listOpts persis.DAGLi
 		}
 		if k.statusErr != nil {
 			errList = append(errList, k.statusErr.Error())
+		}
+		if source.window != nil {
+			a.projectStarts(ctx, source.window, &dagFile, item, projectionTime)
 		}
 		dagFiles = append(dagFiles, dagFile)
 	}

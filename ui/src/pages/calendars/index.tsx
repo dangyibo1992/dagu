@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { components } from '@/api/v1/schema';
+import { ScheduleBoard } from '@/features/calendars/ScheduleBoard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,7 +33,14 @@ import { Link, useNavigate } from 'react-router-dom';
 const COLUMN_COUNT = 5;
 
 /** Lists business calendars with what needs attention and who uses them. */
-function CalendarsPage(): React.ReactElement {
+function CalendarsPage() {
+  return (
+    <ScheduleBoard>
+      <Management />
+    </ScheduleBoard>
+  );
+}
+function Management(): React.ReactElement {
   const appBarContext = useContext(AppBarContext);
   useFollowAppBarRemoteNode();
   const remoteNode = useScopedRemoteNode();
@@ -56,7 +64,7 @@ function CalendarsPage(): React.ReactElement {
     .map((calendar) => calendar.name);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
           <h1 className="text-2xl font-semibold tracking-[-0.01em]">

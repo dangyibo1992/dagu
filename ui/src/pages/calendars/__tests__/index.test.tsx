@@ -25,7 +25,7 @@ const canWriteMock = useCanWriteCalendars as unknown as ReturnType<
 
 function renderPage() {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/calendars?view=manage']}>
       <AppBarContext.Provider
         value={{ setTitle: vi.fn(), selectedRemoteNode: 'local' } as never}
       >

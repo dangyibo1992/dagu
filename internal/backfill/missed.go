@@ -48,31 +48,7 @@ type Catchup struct {
 // firstSeen, when the scheduler first saw the DAG; without firstSeen, those
 // periods count none.
 func FindMissed(dag *ir.DAG, sched SlotSchedule, periods []schedulerstate.Period, catchup Catchup, firstSeen, now time.Time) Missed {
-	var cutoff time.Time
-	if dag.SlotRetentionDays > 0 {
-		cutoff = now.AddDate(0, 0, -dag.SlotRetentionDays)
-	}
-	var bounds []periodBounds
-	for _, period := range periods {
-		b := periodBounds{lo: period.From.Add(time.Nanosecond), hi: period.To.Add(-time.Nanosecond), period: period}
-		if b.lo.Before(cutoff) {
-			b.lo = cutoff
-		}
-		if period.Reason != schedulerstate.PeriodSuspended {
-			if firstSeen.IsZero() {
-				continue
-			}
-			if seen := firstSeen.Add(time.Nanosecond); b.lo.Before(seen) {
-				b.lo = seen
-			}
-		}
-		b.unclamped = period.Reason == schedulerstate.PeriodDown
-		if !b.hi.Before(b.lo) {
-			bounds = append(bounds, b)
-		}
-	}
-
-	fires := catchup.firesIn(sched, bounds)
+	fires, bounds := missedFires(dag, sched, periods, catchup, firstSeen, now)
 	if len(fires) == 0 {
 		return Missed{}
 	}
@@ -203,4 +179,37 @@ func newestFires(sched SlotSchedule, lo, hi time.Time, limit int) []time.Time {
 	}
 	slices.Reverse(windows)
 	return slices.Concat(windows...)
+}
+
+// MissedFires returns the exact instants counted by FindMissed.
+func MissedFires(dag *ir.DAG, sched SlotSchedule, periods []schedulerstate.Period, catchup Catchup, firstSeen, now time.Time) []time.Time {
+	fires, _ := missedFires(dag, sched, periods, catchup, firstSeen, now)
+	return fires
+}
+func missedFires(dag *ir.DAG, sched SlotSchedule, periods []schedulerstate.Period, catchup Catchup, firstSeen, now time.Time) ([]time.Time, []periodBounds) {
+	var cutoff time.Time
+	if dag.SlotRetentionDays > 0 {
+		cutoff = now.AddDate(0, 0, -dag.SlotRetentionDays)
+	}
+	var bounds []periodBounds
+	for _, period := range periods {
+		b := periodBounds{lo: period.From.Add(time.Nanosecond), hi: period.To.Add(-time.Nanosecond), period: period}
+		if b.lo.Before(cutoff) {
+			b.lo = cutoff
+		}
+		if period.Reason != schedulerstate.PeriodSuspended {
+			if firstSeen.IsZero() {
+				continue
+			}
+			if seen := firstSeen.Add(time.Nanosecond); b.lo.Before(seen) {
+				b.lo = seen
+			}
+		}
+		b.unclamped = period.Reason == schedulerstate.PeriodDown
+		if !b.hi.Before(b.lo) {
+			bounds = append(bounds, b)
+		}
+	}
+
+	return catchup.firesIn(sched, bounds), bounds
 }

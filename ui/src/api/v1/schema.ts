@@ -8056,6 +8056,12 @@ export interface components {
              * @description Scheduler-aware next planned run time. Pending overdue one-offs remain visible until consumed.
              */
             nextRun?: string;
+            /** @description Future schedule times within the requested window as Unix seconds. */
+            plannedStarts?: number[];
+            /** @description Undismissed schedule gaps reported by the scheduler within the requested window, in Unix seconds. */
+            missedStarts?: number[];
+            /** @description The projection was truncated or some scheduling data could not be read. */
+            scheduleIncomplete?: boolean;
             /** @description Whether the DAG is suspended */
             suspended: boolean;
             /** @description Whether the DAG is pinned to the top of the DAG list */
@@ -15303,6 +15309,10 @@ export interface operations {
     listDAGs: {
         parameters: {
             query?: {
+                /** @description Inclusive start of the optional schedule calendar. Supply both bounds, up to 32 days. */
+                scheduleFrom?: string;
+                /** @description Exclusive end of the optional schedule calendar. */
+                scheduleUntil?: string;
                 /** @description page number of items to fetch (default is 1) */
                 page?: components["parameters"]["Page"];
                 /** @description number of items per page (default is 30, max is 100) */

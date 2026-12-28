@@ -1567,6 +1567,14 @@ paths:
       tags:
         - "dags"
       parameters:
+        - name: scheduleFrom
+          in: query
+          description: Inclusive start of the optional schedule calendar. Supply both bounds, up to 32 days.
+          schema: {type: string, format: date-time}
+        - name: scheduleUntil
+          in: query
+          description: Exclusive end of the optional schedule calendar.
+          schema: {type: string, format: date-time}
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PerPage"
         - $ref: "#/components/parameters/RemoteNode"
@@ -20901,6 +20909,17 @@ components:
           type: string
           format: date-time
           description: "Scheduler-aware next planned run time. Pending overdue one-offs remain visible until consumed."
+        plannedStarts:
+          description: Future schedule times within the requested window as Unix seconds.
+          type: array
+          items: {type: integer, format: int64}
+        missedStarts:
+          description: Undismissed schedule gaps reported by the scheduler within the requested window, in Unix seconds.
+          type: array
+          items: {type: integer, format: int64}
+        scheduleIncomplete:
+          type: boolean
+          description: The projection was truncated or some scheduling data could not be read.
         suspended:
           type: boolean
           description: "Whether the DAG is suspended"
