@@ -10,7 +10,6 @@ type File = components['schemas']['DAGFile'];
 export type Scope = { remoteNode: string; project?: string; workspace: string };
 export const states = [
   'planned',
-  'excluded',
   'running',
   'waiting',
   'success',
@@ -129,8 +128,6 @@ export async function loadSchedule(
         };
         for (const at of file.plannedStarts ?? [])
           events.push({ ...base, at, state: 'planned' });
-        for (const at of file.calendarSkippedStarts ?? [])
-          events.push({ ...base, at, state: 'excluded' });
         for (const at of file.missedStarts ?? [])
           events.push({ ...base, at, state: 'missed' });
       }

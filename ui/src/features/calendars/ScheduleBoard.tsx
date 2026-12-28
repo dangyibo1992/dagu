@@ -48,7 +48,6 @@ const WEEK_LIMIT = 10;
 const DAY_PAGE = 20;
 const tones: Record<State, string> = {
   planned: 'bg-slate-400',
-  excluded: 'bg-indigo-400',
   running: 'bg-sky-500',
   waiting: 'bg-amber-500',
   success: 'bg-emerald-500',
@@ -158,13 +157,7 @@ function Summary({ rows }: { rows: Entry[] }) {
             className="inline-flex items-center gap-1"
           >
             <span className={cn('size-2 rounded-full', tones[state])} />
-            <span
-              className={
-                state === 'excluded' ? 'text-muted-foreground' : 'sr-only'
-              }
-            >
-              {t(`schedule.${state}`)}
-            </span>
+            <span className="sr-only">{t(`schedule.${state}`)}</span>
             {n}
           </span>
         ))}
@@ -245,13 +238,11 @@ function Timeline({
             <div className="text-xs text-muted-foreground">
               {[
                 e.workspace,
-                e.state === 'excluded'
-                  ? null
-                  : e.run?.triggerType === 'manual'
-                    ? t('schedule.manual')
-                    : !e.run || e.run.triggerType === 'scheduler'
-                      ? t('schedule.scheduled')
-                      : e.run.triggerType,
+                e.run?.triggerType === 'manual'
+                  ? t('schedule.manual')
+                  : !e.run || e.run.triggerType === 'scheduler'
+                    ? t('schedule.scheduled')
+                    : e.run.triggerType,
                 e.run && e.state !== 'expired'
                   ? ts(statusLabelText(e.run.statusLabel))
                   : null,
@@ -669,7 +660,6 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                   key={d}
                   className={cn(
                     'min-w-0 bg-card transition-colors',
-
                     today === d && 'bg-card ring-1 ring-inset ring-primary/70'
                   )}
                 >
@@ -742,11 +732,6 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                           <div className="mt-0.5 truncate text-muted-foreground group-hover:text-foreground">
                             {e.name}
                           </div>
-                          {e.state === 'excluded' && (
-                            <div className="mt-1 text-[11px] leading-tight text-indigo-600 dark:text-indigo-300">
-                              {t('schedule.excluded')}
-                            </div>
-                          )}
                         </Link>
                       ))}
                       {rows.length > WEEK_LIMIT && (

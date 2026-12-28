@@ -62,7 +62,7 @@ describe('schedule calendar', () => {
     expect(Date.parse(a.scheduleFrom)).toBe(from * 1000);
     expect(Date.parse(b.scheduleUntil)).toBe(until * 1000);
   });
-  it('keeps calendar exclusions distinct from real starts and missed slots across years', async () => {
+  it('ignores excluded slots from older servers across years', async () => {
     const { from, until } = rangeOf('2099-12-31', true, 'Asia/Shanghai');
     const GET = vi
       .fn()
@@ -86,8 +86,7 @@ describe('schedule calendar', () => {
       until,
       new AbortController().signal
     );
-    expect(result.events.map((e) => e.state)).toEqual(['planned', 'excluded']);
-    expect(exception(result.events[1]!)).toBe(false);
+    expect(result.events.map((e) => e.state)).toEqual(['planned']);
   });
   it('distinguishes timed-out decisions from manual rejections', () => {
     const state = classify({
