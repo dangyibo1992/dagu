@@ -1289,6 +1289,10 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             }
                                           />
                                           <Route
+                                            path="/schedule"
+                                            element={<CalendarsPage />}
+                                          />
+                                          <Route
                                             path="/calendars"
                                             element={<CalendarsPage />}
                                           />

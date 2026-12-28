@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleButton } from '@/components/ui/toggle-group';
 import { AppBarContext } from '@/contexts/AppBarContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useAuth } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useProjectQuery } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
@@ -48,17 +50,17 @@ import {
 const WEEK_LIMIT = 10;
 const DAY_PAGE = 20;
 const tones: Record<State, string> = {
-  planned: 'bg-slate-400',
-  running: 'bg-sky-500',
-  waiting: 'bg-amber-500',
-  success: 'bg-emerald-500',
-  failed: 'bg-red-500',
-  expired: 'bg-orange-600',
-  missed: 'bg-fuchsia-500',
-  other: 'bg-stone-500',
+  planned: 'bg-muted-foreground/60',
+  running: 'bg-[var(--status-running)]',
+  waiting: 'bg-[var(--status-warning)]',
+  success: 'bg-[var(--status-success)]',
+  failed: 'bg-destructive',
+  expired: 'bg-[var(--status-warning)]',
+  missed: 'bg-destructive',
+  other: 'bg-muted-foreground',
 };
 const selectClass =
-  'h-8 min-w-0 max-w-48 rounded-md border bg-background px-2 text-xs';
+  'h-7 min-w-0 max-w-48 rounded-md border bg-background px-2 text-xs';
 type Filters = { text: string; status: string; tag: string; only: boolean };
 const empty = { text: '', status: '', tag: '', only: false };
 function match(event: Entry, f: Filters) {
@@ -83,7 +85,7 @@ function FiltersBar({
     <div className="flex flex-wrap items-center gap-2">
       <Input
         type="search"
-        className="h-8 w-48 max-w-full text-sm"
+        className="h-7 w-48 max-w-full text-xs"
         aria-label={t('schedule.search')}
         placeholder={t('schedule.search')}
         value={f.text}
@@ -127,42 +129,20 @@ function FiltersBar({
 
 function Summary({ rows }: { rows: Entry[] }) {
   const { t } = useI18n();
-  const flows = new Set(rows.map((e) => JSON.stringify([e.name, e.workspace])))
-    .size;
-  const counts = states
-    .map((state) => ({
-      state,
-      n: rows.filter((e) => e.state === state).length,
-    }))
-    .filter((x) => x.n);
+  const issues = rows.filter(exception).length;
   return (
-    <div className="space-y-2 text-xs tabular-nums">
-      <div className="text-muted-foreground">
-        <strong className="text-foreground">{rows.length}</strong>{' '}
-        {t('schedule.runs')} · {flows} {t('schedule.flows')}
-      </div>
-      <div className="flex h-1.5 overflow-hidden rounded-full">
-        {counts.map(({ state, n }) => (
-          <span
-            key={state}
-            className={tones[state]}
-            style={{ width: (n / rows.length) * 100 + '%' }}
-          />
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-x-2 gap-y-1">
-        {counts.map(({ state, n }) => (
-          <span
-            key={state}
-            title={t(`schedule.${state}`)}
-            className="inline-flex items-center gap-1"
-          >
-            <span className={cn('size-2 rounded-full', tones[state])} />
-            <span className="sr-only">{t(`schedule.${state}`)}</span>
-            {n}
-          </span>
-        ))}
-      </div>
+    <div className="w-full truncate text-xs tabular-nums text-muted-foreground">
+      <span className="font-medium text-foreground">{rows.length}</span>{' '}
+      <span className="hidden sm:inline">{t('schedule.runs')}</span>
+      {issues > 0 && (
+        <span
+          className="block truncate font-medium text-destructive"
+          title={t('schedule.issues')}
+        >
+          ! {issues}{' '}
+          <span className="hidden sm:inline">{t('schedule.issues')}</span>
+        </span>
+      )}
     </div>
   );
 }
@@ -268,51 +248,65 @@ function Timeline({
 }
 type Timed = Entry & { clock: string };
 type View = 'month' | 'week' | 'agenda';
-export function ScheduleBoard({ children }: { children: React.ReactNode }) {
+export function ScheduleBoard() {
   const [params, setParams] = useSearchParams();
   const { t } = useI18n();
   const context = useContext(AppBarContext);
   useFollowAppBarRemoteNode();
   const remoteNode = useScopedRemoteNode();
   const { project } = useProjectQuery();
+  const { user } = useAuth();
   const { workspace } = workspaceSelectionQuery(context.workspaceSelection);
-  useEffect(() => context.setTitle('Calendars'), [context]);
+  useEffect(() => context.setTitle(t('navigation.schedule')), [context, t]);
+  const phone = useMediaQuery('(max-width: 639px)');
+  const manageParams = new URLSearchParams(params);
+  manageParams.set('view', 'manage');
+  manageParams.set('remoteNode', remoteNode);
   const tab = params.get('view');
   const view =
-    tab === 'manage' || tab === 'agenda' || tab === 'week' ? tab : 'month';
+    tab === 'month' || tab === 'agenda' || tab === 'week'
+      ? tab
+      : phone
+        ? 'agenda'
+        : 'month';
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-xl font-semibold">
-          <CalendarDays className="size-5 text-primary" />
-          {t('schedule.detail')}
+          <CalendarDays className="size-5 text-foreground" />
+          {t('navigation.schedule')}
         </h1>
-        <ToggleGroup className="flex-wrap">
-          {(['month', 'week', 'agenda', 'manage'] as const).map((v) => (
-            <ToggleButton
-              key={v}
-              value={v}
-              groupValue={view}
-              onClick={() => {
-                const next = new URLSearchParams(params);
-                next.set('view', v);
-                setParams(next);
-              }}
-            >
-              {t(`schedule.${v}`)}
-            </ToggleButton>
-          ))}
-        </ToggleGroup>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="ghost" size="sm">
+            <Link to={'/calendars?' + manageParams.toString()}>
+              {t('schedule.manage')}
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </Button>
+          <ToggleGroup className="flex-wrap">
+            {(['month', 'week', 'agenda'] as const).map((v) => (
+              <ToggleButton
+                key={v}
+                value={v}
+                groupValue={view}
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.set('view', v);
+                  setParams(next);
+                }}
+              >
+                {t(`schedule.${v}`)}
+              </ToggleButton>
+            ))}
+          </ToggleGroup>
+        </div>
       </div>
-      {view === 'manage' ? (
-        children
-      ) : (
-        <Board
-          key={JSON.stringify([remoteNode, workspace, project])}
-          view={view}
-          scope={{ remoteNode, workspace, project }}
-        />
-      )}
+      <Board
+        key={JSON.stringify([user?.id, remoteNode, workspace, project])}
+        userId={user?.id}
+        view={view}
+        scope={{ remoteNode, workspace, project }}
+      />
     </div>
   );
 }
@@ -338,7 +332,15 @@ function byDate(events: Entry[], tz: string) {
   return result;
 }
 
-function Board({ scope, view }: { scope: Scope; view: View }) {
+function Board({
+  scope,
+  view,
+  userId,
+}: {
+  scope: Scope;
+  view: View;
+  userId?: string;
+}) {
   const { remoteNode, workspace, project } = scope;
   const { t, locale } = useI18n();
   const config = useConfig();
@@ -366,17 +368,32 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
   const [filters, setFilters] = useState<Filters>(empty);
   const [focus, setFocus] = useState('');
   const [local, setLocal] = useState<Filters>(empty);
-  const [selected, setSelected] = useState<string>();
+
+  const preference =
+    'schedule.overlay:' +
+    JSON.stringify([userId, remoteNode, project, workspace]);
+  const [selected, setSelected] = useState(() => {
+    try {
+      return localStorage.getItem(preference) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  function selectOverlay(value: string) {
+    setSelected(value);
+    try {
+      if (value) localStorage.setItem(preference, value);
+      else localStorage.removeItem(preference);
+    } catch {
+      /* Session only when browser storage is unavailable. */
+    }
+  }
   const calendars = useQuery('/calendars', {
     params: { query: { remoteNode } },
   });
   const files =
     calendars.data?.calendars.filter((c) => !c.builtin && !c.error) ?? [];
-  const marker =
-    selected ??
-    files.find((c) => c.name === 'cn-standard')?.name ??
-    (files.length === 1 ? files[0]?.name : '') ??
-    '';
+  const marker = files.some((c) => c.name === selected) ? selected : '';
   const [labels, setLabels] = useState<Awaited<ReturnType<typeof dayLabels>>>();
   const [labelError, setLabelError] = useState(false);
   const years = [...new Set(dates.map((d) => d.slice(0, 4)))].join(',');
@@ -511,25 +528,34 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
     setFocus(date);
     setLocal(filters);
   }
+  function isRestDay(date: string) {
+    const status = labels?.get(date)?.status;
+    return status
+      ? status === 'nonBusiness' || status === 'holiday'
+      : [0, 6].includes(dayjs.utc(date).day());
+  }
+  function markerName(date: string) {
+    const day = labels?.get(date);
+    if (day?.status === 'extraBusinessDay') return t('schedule.extra');
+    if (day?.status === 'holiday')
+      return holidayLabel(marker, day.holidayName, t) || t('schedule.holiday');
+    return '';
+  }
   function label(date: string) {
-    const d = labels?.get(date);
-    if (d?.status === 'extraBusinessDay')
-      return (
-        <span className="text-xs text-primary">{t('schedule.extra')}</span>
-      );
-    if (d?.status === 'holiday') {
-      const name =
-        holidayLabel(marker, d.holidayName, t) || t('schedule.holiday');
-      return (
-        <span
-          title={name}
-          className="max-w-full break-words text-xs text-destructive"
-        >
-          {name}
-        </span>
-      );
-    }
-    return null;
+    const name = markerName(date);
+    return name ? (
+      <span
+        title={name}
+        className={cn(
+          'max-w-full break-words text-xs font-medium',
+          labels?.get(date)?.status === 'holiday'
+            ? 'text-destructive'
+            : 'text-foreground'
+        )}
+      >
+        {name}
+      </span>
+    ) : null;
   }
   const pending = narrow && detail?.date !== focus;
   const drawer = ((narrow ? detail?.rows : allRows.get(focus)) ?? []).filter(
@@ -576,7 +602,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
           <select
             className={selectClass}
             value={marker}
-            onChange={(e) => setSelected(e.target.value)}
+            onChange={(e) => selectOverlay(e.target.value)}
           >
             <option value="">{t('schedule.off')}</option>
             {files.map((c) => (
@@ -586,33 +612,27 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
         </label>
       </div>
       <FiltersBar filters={filters} set={setFilters} tags={tags} />
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {states.map((s) => (
-          <span className="inline-flex items-center gap-1.5" key={s}>
-            <span className={cn('size-2 rounded-full', tones[s])} />
-            {t(`schedule.${s}`)}
-          </span>
-        ))}
-      </div>
       {(calendars.error || labelError) && (
-        <p role="alert">{t('schedule.markerError')}</p>
+        <p role="alert" className="text-sm text-warning">
+          {t('schedule.markerError')}
+        </p>
       )}
       {current?.partial && (
-        <p role="alert" className="text-sm text-amber-600">
+        <p role="alert" className="text-sm text-[var(--status-warning)]">
           {t('schedule.partial')}
         </p>
       )}
       {error ? (
-        <div role="alert">
+        <div role="alert" className="text-sm text-destructive">
           {t('schedule.error')}{' '}
           <Button onClick={() => refresh(tick + 1)}>
             {t('schedule.retry')}
           </Button>
         </div>
       ) : !current ? (
-        <div role="status" className="h-56 animate-pulse rounded-xl bg-muted" />
+        <div role="status" className="h-56 animate-pulse rounded-lg bg-muted" />
       ) : view === 'agenda' ? (
-        <div className="divide-y rounded-xl border bg-card px-4">
+        <div className="divide-y rounded-lg border bg-card px-4">
           {!grouped.size && (
             <p className="p-6 text-center">{t('schedule.empty')}</p>
           )}
@@ -637,47 +657,47 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
           })}
         </div>
       ) : (
-        <div className="shrink-0 overflow-x-auto rounded-xl border bg-card">
-          <div
-            className={cn(
-              'grid grid-cols-7 gap-px bg-border',
-              week ? 'min-w-[945px]' : 'min-w-[805px]'
-            )}
-          >
+        <div className="shrink-0 overflow-x-auto rounded-lg border bg-card">
+          <div className="grid w-full min-w-0 grid-cols-7 gap-px bg-border">
             {Array.from({ length: 7 }, (_, i) => (
               <div
                 key={i}
                 className={cn(
                   'bg-muted py-2 text-center text-xs font-medium',
-                  i >= 5 ? 'text-destructive' : 'text-muted-foreground'
+                  i >= 5 ? 'text-muted-foreground' : 'text-foreground'
                 )}
               >
                 {at('2024-01-0' + (i + 1), { weekday: 'short' })}
               </div>
             ))}
             {dates.map((d) => {
-              const outside = d.slice(0, 7) !== baseMonth;
+              const outside = !week && d.slice(0, 7) !== baseMonth;
               const boundary = d.endsWith('-01') || d === start;
               const rows = grouped.get(d) ?? [];
               const status = labels?.get(d)?.status;
-              const nonWorking = status
-                ? status === 'nonBusiness' || status === 'holiday'
-                : [0, 6].includes(dayjs.utc(d).day());
+              const nonWorking = isRestDay(d);
+              const dayLabel = [title(d), markerName(d)]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <div
                   key={d}
                   className={cn(
                     'min-w-0 transition-colors',
-                    nonWorking ? 'bg-red-50 dark:bg-red-950/40' : 'bg-card',
-                    today === d && 'ring-1 ring-inset ring-primary/70'
+                    status === 'holiday'
+                      ? 'bg-calendar-holiday'
+                      : nonWorking
+                        ? 'bg-muted'
+                        : 'bg-card',
+                    today === d && 'ring-1 ring-inset ring-foreground'
                   )}
                 >
                   <button
                     type="button"
                     aria-label={
                       week
-                        ? title(d)
-                        : title(d) +
+                        ? dayLabel
+                        : dayLabel +
                           ' · ' +
                           rows.length +
                           ' ' +
@@ -687,24 +707,25 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                     aria-current={today === d ? 'date' : undefined}
                     onClick={() => open(d)}
                     className={cn(
-                      'flex w-full flex-col gap-2 p-2.5 text-left transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                      'flex w-full flex-col gap-1 p-1 sm:p-2 text-left transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground',
                       week
                         ? 'min-h-11 justify-center border-b border-border/60'
-                        : 'min-h-28'
+                        : 'min-h-16 sm:min-h-20'
                     )}
                   >
                     <div className="flex w-full flex-wrap items-center justify-between gap-1">
                       <div className="flex items-center gap-1">
-                        {(week || boundary || outside) && (
-                          <span className="text-xs font-medium text-muted-foreground">
+                        {boundary && !week && (
+                          <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
                             {at(d, { month: 'short' })}
                           </span>
                         )}
                         <span
                           className={cn(
                             'grid size-6 shrink-0 place-items-center rounded-full text-sm font-medium',
-                            nonWorking && 'text-destructive',
-                            today === d && 'bg-primary text-primary-foreground'
+                            (nonWorking || outside) && 'text-muted-foreground',
+                            status === 'holiday' && 'text-destructive',
+                            today === d && 'bg-foreground text-background'
                           )}
                         >
                           {Number(d.slice(-2))}
@@ -715,7 +736,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                     {!week && rows.length > 0 && <Summary rows={rows} />}
                   </button>
                   {week && (
-                    <div className="space-y-1.5 p-1.5">
+                    <div className="space-y-1 p-0.5 sm:p-1">
                       {rows.slice(0, WEEK_LIMIT).map((e, i) => (
                         <Link
                           key={i}
@@ -726,7 +747,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                             ' · ' +
                             t(`schedule.${e.state}`)
                           }
-                          className="group relative block overflow-hidden rounded-md border border-border/60 bg-muted/40 py-1.5 pl-2.5 pr-1.5 text-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
+                          className="group relative block overflow-hidden rounded-md border border-border/60 bg-muted/40 py-1.5 pl-1 pr-0.5 sm:pl-2 sm:pr-1 text-xs transition-colors hover:border-foreground/40 hover:bg-foreground/5"
                           to={href(e, scope)}
                         >
                           <div className="flex items-center gap-1 font-mono font-semibold tabular-nums">
@@ -745,7 +766,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                       ))}
                       {rows.length > WEEK_LIMIT && (
                         <button
-                          className="w-full rounded-md p-2 text-xs font-medium text-primary hover:bg-primary/10"
+                          className="w-full rounded-md p-2 text-xs font-medium text-foreground hover:bg-foreground/10"
                           onClick={() => open(d)}
                         >
                           +{rows.length - WEEK_LIMIT} {t('schedule.more')}
@@ -791,7 +812,10 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
               ) : (
                 <>
                   {narrow && detail?.partial && (
-                    <p role="alert" className="text-xs text-amber-600">
+                    <p
+                      role="alert"
+                      className="text-xs text-[var(--status-warning)]"
+                    >
                       {t('schedule.partial')}
                     </p>
                   )}

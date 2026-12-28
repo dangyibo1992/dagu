@@ -17,6 +17,9 @@ import { ApprovalTab } from '@/features/dags/components/approval/ApprovalTab';
 import { matchingProject } from '@/features/dags/components/approval/reviewDecision';
 import { InlineLogViewer } from '@/features/dags/components/common/InlineLogViewer';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { LAPTOP_QUERY } from '@/lib/breakpoints';
+import { cn } from '@/lib/utils';
 import { useClient } from '@/hooks/api';
 import { formatAbsoluteTime, isUnsetTime } from '@/lib/dagRunTiming';
 import dayjs from '@/lib/dayjs';
@@ -37,11 +40,17 @@ const states = [
 ] as const;
 type Filter = (typeof states)[number];
 const outcomes = new Map<string, Filter>(states.map((key) => [key, key]));
-const tones: Partial<Record<Filter, string>> = {
-  pending: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  approved: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  rejected: 'bg-red-500/10 text-red-700 dark:text-red-300',
-  returned: 'bg-blue-500/10 text-blue-700 dark:text-blue-300',
+type ViewFilter = Filter | 'processed';
+const compactFilters = ['pending', 'processed', 'all'] as const;
+const decisions = states.filter((id) => id !== 'all' && id !== 'pending');
+const wideFilters: ViewFilter[] = ['pending', 'processed', ...decisions, 'all'];
+const tones: Partial<Record<ViewFilter, string>> = {
+  pending: 'status-warning',
+  approved: 'status-success',
+  rejected: 'status-error',
+  returned: 'status-warning',
+  expired: 'status-error',
+  cancelled: 'status-neutral',
 };
 function stamp(value: string) {
   return isUnsetTime(value) ? '—' : formatAbsoluteTime(value) || '—';
@@ -149,7 +158,9 @@ function Review({
         {run.name} · {run.dagRunId} · {t('review.round')} {item.iteration + 1}
       </DialogDescription>
       {changed ? (
-        <p role="alert">{t('review.changed')}</p>
+        <p className="text-warning" role="alert">
+          {t('review.changed')}
+        </p>
       ) : !details || !node ? (
         <p>{t('common.loading')}</p>
       ) : pending ? (
@@ -306,7 +317,8 @@ export function ApprovalCenter({
   loadingWaiting,
 }: Props) {
   const { t } = useI18n();
-  const [filter, setFilter] = React.useState<Filter>('pending');
+  const wide = useMediaQuery(LAPTOP_QUERY);
+  const [filter, setFilter] = React.useState<ViewFilter>('pending');
   const [search, setSearch] = React.useState('');
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
@@ -350,60 +362,102 @@ export function ApprovalCenter({
         return open ? time(a) - time(b) : time(b) - time(a);
       });
   }, [history, waiting, search, from, to]);
+  const counts: Record<ViewFilter, number> = {
+    pending: 0,
+    processed: 0,
+    all: rows.length,
+    approved: 0,
+    rejected: 0,
+    returned: 0,
+    expired: 0,
+    cancelled: 0,
+  };
+  for (const { item } of rows) {
+    const outcome = outcomes.get(item.outcome);
+    if (outcome) counts[outcome]++;
+  }
+  counts.processed = counts.all - counts.pending;
   const visible = rows.filter(
-    ({ item }) => filter === 'all' || item.outcome === filter
+    ({ item }) =>
+      filter === 'all' ||
+      (filter === 'processed'
+        ? item.outcome !== 'pending'
+        : item.outcome === filter)
   );
+  const specific =
+    filter !== 'all' && filter !== 'pending' && filter !== 'processed';
+  const active = !wide && specific ? 'processed' : filter;
   return (
     <div className="space-y-4">
-      <div className="flex gap-1 overflow-x-auto border-b border-border">
-        {states.map((id) => (
+      <div className="flex flex-wrap gap-1 border-b border-border">
+        {(wide ? wideFilters : compactFilters).map((id) => (
           <button
             type="button"
             key={id}
             aria-label={t(`review.${id}`)}
-            aria-pressed={filter === id}
+            aria-pressed={active === id}
             onClick={() => setFilter(id)}
-            className="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground aria-pressed:font-semibold"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-xs sm:flex-none sm:gap-1.5 sm:px-2 sm:text-sm text-muted-foreground hover:text-foreground aria-pressed:border-foreground aria-pressed:text-foreground aria-pressed:font-semibold"
           >
             {t(`review.${id}`)}
-            <span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">
-              {id === 'all'
-                ? rows.length
-                : rows.filter((r) => r.item.outcome === id).length}
+            <span
+              className={cn(
+                'rounded-md px-1.5 text-xs tabular-nums',
+                counts[id] && tones[id] ? tones[id] : 'bg-muted'
+              )}
+            >
+              {counts[id]}
             </span>
           </button>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {!wide && active === 'processed' && (
+          <select
+            className="h-7 max-w-full rounded-md border bg-background px-2 text-xs text-foreground"
+            aria-label={t('review.decision')}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as ViewFilter)}
+          >
+            <option value="processed">
+              {t('review.all')} ({counts.processed})
+            </option>
+            {decisions.map((id) => (
+              <option key={id} value={id}>
+                {t(`review.${id}`)} ({counts[id]})
+              </option>
+            ))}
+          </select>
+        )}
         <Input
-          className="min-w-48 flex-1"
+          className="h-7 min-w-0 basis-full text-xs sm:min-w-44 sm:flex-1"
           type="search"
           placeholder={t('review.search')}
           aria-label={t('review.search')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <label className="flex items-center gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-none sm:flex-row sm:items-center sm:gap-2">
           {t('review.from')}
           <Input
-            className="w-auto"
+            className="h-7 w-full min-w-0 px-1.5 text-xs sm:w-auto"
             type="date"
             value={from}
             max={to}
             onChange={(e) => setFrom(e.target.value)}
           />
         </label>
-        <label className="flex items-center gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-none sm:flex-row sm:items-center sm:gap-2">
           {t('review.to')}
           <Input
-            className="w-auto"
+            className="h-7 w-full min-w-0 px-1.5 text-xs sm:w-auto"
             type="date"
             value={to}
             min={from}
             onChange={(e) => setTo(e.target.value)}
           />
         </label>
-        {(from || to || search) && (
+        {(from || to || search || (!wide && specific)) && (
           <Button
             size="sm"
             variant="ghost"
@@ -411,6 +465,7 @@ export function ApprovalCenter({
               setFrom('');
               setTo('');
               setSearch('');
+              if (!wide && specific) setFilter('processed');
             }}
           >
             {t('review.clear')}
@@ -427,8 +482,8 @@ export function ApprovalCenter({
         </p>
       ) : (
         <div className="overflow-auto rounded-lg border">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <table className="block w-full text-left text-sm md:table">
+            <thead className="sr-only bg-muted/50 text-xs text-muted-foreground md:not-sr-only">
               <tr>
                 {[
                   t('approvals.workflow'),
@@ -445,13 +500,16 @@ export function ApprovalCenter({
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block md:table-row-group">
               {visible.map((row) => {
                 const { item, run } = row;
                 const state = outcomes.get(item.outcome)!;
                 return (
-                  <tr key={keyOf(row)} className="border-t hover:bg-muted/25">
-                    <td className="min-w-48 max-w-80 p-3 [overflow-wrap:anywhere]">
+                  <tr
+                    key={keyOf(row)}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-t p-3 hover:bg-muted/25 max-md:first:border-t-0 md:table-row md:p-0"
+                  >
+                    <td className="min-w-0 md:min-w-48 md:max-w-80 md:p-3 [overflow-wrap:anywhere]">
                       <strong>{item.step}</strong>
                       <p>{run.name}</p>
                       <Link
@@ -462,7 +520,7 @@ export function ApprovalCenter({
                         {run.dagRunId}
                       </Link>
                     </td>
-                    <td className="p-3">
+                    <td className="text-right md:p-3 md:text-left">
                       <span
                         className={
                           'inline-block whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ' +
@@ -472,22 +530,34 @@ export function ApprovalCenter({
                         {t(`review.${state}`)}
                       </span>
                     </td>
-                    <td className="p-3 text-xs tabular-nums">
+                    <td className="col-span-2 text-xs tabular-nums md:p-3">
+                      <span className="mr-2 text-muted-foreground md:hidden">
+                        {t('review.requested')}
+                      </span>
                       {stamp(item.requestedAt)}
                     </td>
-                    <td className="max-w-52 break-words p-3">
+                    <td className="col-span-2 break-words text-xs md:max-w-52 md:p-3 md:text-sm">
+                      <span className="mr-2 text-muted-foreground md:hidden">
+                        {t('review.actor')}
+                      </span>
                       {item.actor ||
                         (state === 'expired' ? t('review.system') : '—')}
                     </td>
-                    <td className="p-3 text-xs tabular-nums">
+                    <td className="col-span-2 text-xs tabular-nums md:p-3">
+                      <span className="mr-2 text-muted-foreground md:hidden">
+                        {t('review.decided')}
+                      </span>
                       {stamp(item.decidedAt)}
                     </td>
-                    <td className="p-3">
+                    <td className="text-xs md:p-3">
+                      <span className="mr-2 text-muted-foreground md:hidden">
+                        {t('review.execution')}
+                      </span>
                       <StatusChip status={run.status}>
                         {run.statusLabel}
                       </StatusChip>
                     </td>
-                    <td className="p-3 text-right">
+                    <td className="text-right md:p-3">
                       <Button
                         size="sm"
                         variant={state === 'pending' ? 'primary' : 'outline'}

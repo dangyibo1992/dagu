@@ -170,7 +170,19 @@ export const messages = {
       'Create a shared calendar to define holidays and working days.',
     'calendar.read': 'No shared calendars yet. You have read-only access.',
     'calendar.rules': 'Calendar settings',
-    'calendar.hint': 'Select a date to edit a day or range.',
+    'navigation.schedule': 'Schedule calendar',
+    'schedule.issues': 'exceptions',
+    'review.processed': 'Processed',
+    'calendar.freezeNote':
+      'Only scheduled starts using this calendar are skipped. Manual runs remain available.',
+    'calendar.weekdaysOnly': 'Monday to Friday, no holidays',
+    'calendar.businessDays': 'Business days',
+    'calendar.expiring': 'Add the next holidays for {name} before {date}.',
+    'calendar.expired':
+      'After {date}, {name} only checks weekdays. Add the next holidays.',
+    'calendar.dateImpact':
+      'Dates excluded from schedules: {off} · Dates restored: {on}',
+    'calendar.hint': 'Select a day, drag or Shift-click for a range.',
     'calendar.impact':
       'Saving may change future runs. Review the dependencies below.',
     'calendar.draft':
@@ -499,7 +511,18 @@ export const messages = {
     'calendar.empty': '新建共享日历，设置节假日和补班。',
     'calendar.read': '暂无共享日历。你只有查看权限。',
     'calendar.rules': '日历设置',
-    'calendar.hint': '点击日期设置单日或连续日期。',
+    'navigation.schedule': '调度日历',
+    'schedule.issues': '异常',
+    'review.processed': '已处理',
+    'calendar.freezeNote': '仅跳过使用此日历的定时启动，仍可手动执行。',
+    'calendar.weekdaysOnly': '周一至周五，不扣除节假日',
+    'calendar.businessDays': '工作日',
+    'calendar.expiring': '请在 {date} 前为 {name} 补充下一期节假日。',
+    'calendar.expired':
+      '{name} 在 {date} 之后只按星期判断工作日，请补充节假日。',
+    'calendar.dateImpact':
+      '停止定时启动的日期 {off} 天 · 恢复可调度的日期 {on} 天',
+    'calendar.hint': '单击编辑一天，拖动或按住 Shift 点击选择连续日期。',
     'calendar.impact': '保存可能影响后续调度，请核对下方的引用列表。',
     'calendar.draft': '应用后可预览，保存日历后才会生效。',
     'calendar.apply': '应用到草稿',
@@ -822,7 +845,20 @@ export const messages = {
     'calendar.empty': '共有カレンダーを作成し、休日と出勤日を設定します。',
     'calendar.read': '共有カレンダーはまだありません。閲覧のみ可能です。',
     'calendar.rules': 'カレンダー設定',
-    'calendar.hint': '日付を選択して単日または期間を編集します。',
+    'navigation.schedule': 'スケジュール',
+    'schedule.issues': '異常',
+    'review.processed': '処理済み',
+    'calendar.freezeNote':
+      'このカレンダーを使う定期実行のみスキップします。手動実行は可能です。',
+    'calendar.weekdaysOnly': '月曜から金曜、祝日も含む',
+    'calendar.businessDays': '営業日',
+    'calendar.expiring':
+      '{date} までに {name} に次の期間の休日を追加してください。',
+    'calendar.expired':
+      '{date} より後は {name} の曜日設定のみ有効です。休日を追加してください。',
+    'calendar.dateImpact': '定期実行の対象外 {off} 日 · 対象に復帰 {on} 日',
+    'calendar.hint':
+      '日付をクリック、ドラッグまたは Shift＋クリックで範囲を選択。',
     'calendar.impact':
       '保存すると今後の実行に影響します。下の参照先を確認してください。',
     'calendar.draft': '適用して確認し、保存すると有効になります。',
@@ -1155,7 +1191,21 @@ export const messages = {
       'Einen gemeinsamen Kalender für Feiertage und Arbeitstage erstellen.',
     'calendar.read': 'Noch keine gemeinsamen Kalender. Nur Lesezugriff.',
     'calendar.rules': 'Kalendereinstellungen',
-    'calendar.hint': 'Datum für einen Tag oder Zeitraum wählen.',
+    'navigation.schedule': 'Zeitplan',
+    'schedule.issues': 'Ausnahmen',
+    'review.processed': 'Erledigt',
+    'calendar.freezeNote':
+      'Nur geplante Starts mit diesem Kalender entfallen. Manuelle Starts bleiben möglich.',
+    'calendar.weekdaysOnly': 'Montag bis Freitag, auch an Feiertagen',
+    'calendar.businessDays': 'Arbeitstage',
+    'calendar.expiring':
+      'Bitte vor dem {date} die nächsten Feiertage für {name} eintragen.',
+    'calendar.expired':
+      'Nach dem {date} gelten für {name} nur die Wochentage. Bitte Feiertage ergänzen.',
+    'calendar.dateImpact':
+      'Ausgeschlossene Tage {off} · Wieder eingeplante Tage {on}',
+    'calendar.hint':
+      'Tag auswählen, ziehen oder mit Umschalt + Klick einen Zeitraum markieren.',
     'calendar.impact':
       'Speichern kann künftige Läufe ändern. Abhängigkeiten unten prüfen.',
     'calendar.draft': 'Anwenden für die Vorschau, zum Aktivieren speichern.',
@@ -1497,7 +1547,21 @@ export const messages = {
       'Créez un calendrier partagé pour les jours fériés et travaillés.',
     'calendar.read': 'Aucun calendrier partagé. Accès en lecture seule.',
     'calendar.rules': 'Paramètres du calendrier',
-    'calendar.hint': 'Sélectionnez un jour ou une période.',
+    'navigation.schedule': 'Planning',
+    'schedule.issues': 'anomalies',
+    'review.processed': 'Traitées',
+    'calendar.freezeNote':
+      'Seuls les démarrages planifiés avec ce calendrier sont ignorés. Le lancement manuel reste possible.',
+    'calendar.weekdaysOnly': 'Du lundi au vendredi, jours fériés inclus',
+    'calendar.businessDays': 'Jours ouvrés',
+    'calendar.expiring':
+      'Ajoutez les prochains jours fériés de {name} avant le {date}.',
+    'calendar.expired':
+      'Après le {date}, {name} se base uniquement sur les jours de la semaine. Ajoutez les jours fériés.',
+    'calendar.dateImpact':
+      'Jours exclus du planning {off} · Jours rétablis {on}',
+    'calendar.hint':
+      'Cliquez sur un jour, faites glisser ou utilisez Maj + clic pour choisir une période.',
     'calendar.impact':
       'Vérifiez les dépendances ci-dessous avant de modifier les prochaines exécutions.',
     'calendar.draft':

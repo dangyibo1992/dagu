@@ -149,7 +149,10 @@ export function ActionHistory({ remoteNode }: { remoteNode: string }) {
         </div>
       </form>
       {error ? (
-        <div role="alert" className="rounded-lg border p-4 text-sm">
+        <div
+          role="alert"
+          className="status-error rounded-lg border p-4 text-sm"
+        >
           {ts(
             'Action history unavailable. Check event storage and access to this project.'
           )}

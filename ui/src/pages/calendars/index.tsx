@@ -23,24 +23,38 @@ import {
   useScopedRemoteNode,
 } from '@/features/calendars/navigation';
 import { useQuery } from '@/hooks/api';
+import {
+  calendarDescription,
+  calendarWarning,
+} from '@/features/calendars/calendarText';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { I18nText } from '@/i18n/I18nText';
 import { CalendarDays, Plus } from 'lucide-react';
 import React, { useContext, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
 
 const COLUMN_COUNT = 5;
 
 /** Lists business calendars with what needs attention and who uses them. */
 function CalendarsPage() {
-  return (
-    <ScheduleBoard>
-      <Management />
-    </ScheduleBoard>
-  );
+  const { pathname, search } = useLocation();
+  const [params] = useSearchParams();
+  if (pathname === '/schedule') return <ScheduleBoard />;
+  if (['month', 'week', 'agenda'].includes(params.get('view') ?? ''))
+    return <Navigate replace to={'/schedule' + search} />;
+  return <Management />;
 }
 function Management(): React.ReactElement {
+  const [params] = useSearchParams();
+  const scheduleParams = new URLSearchParams(params);
+  scheduleParams.delete('view');
   const appBarContext = useContext(AppBarContext);
   useFollowAppBarRemoteNode();
   const remoteNode = useScopedRemoteNode();
@@ -64,11 +78,11 @@ function Management(): React.ReactElement {
     .map((calendar) => calendar.name);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-            <I18nText text={'Calendars'} />
+          <h1 className="text-xl font-semibold tracking-[-0.01em]">
+            {t('navigation.calendars')}
           </h1>
           <p className="text-sm text-muted-foreground">
             <I18nTemplate
@@ -77,6 +91,12 @@ function Management(): React.ReactElement {
             />
           </p>
         </div>
+        <Button asChild variant="ghost" size="sm">
+          <Link to={'/schedule?' + scheduleParams.toString()}>
+            <CalendarDays className="size-4" />
+            {t('navigation.schedule')}
+          </Link>
+        </Button>
         {canWrite && (
           <Button
             size="sm"
@@ -144,7 +164,7 @@ function Management(): React.ReactElement {
                       ) : (
                         <Link
                           to={calendarPath(calendar.name, remoteNode)}
-                          className="break-words font-medium text-primary hover:underline"
+                          className="break-words font-medium text-foreground hover:underline"
                         >
                           {calendar.name}
                         </Link>
@@ -157,7 +177,7 @@ function Management(): React.ReactElement {
                     )}
                   </TableCell>
                   <TableCell className="whitespace-normal break-words text-muted-foreground">
-                    {calendar.description}
+                    {calendarDescription(calendar.description, t)}
                   </TableCell>
                   <TableCell className="tabular-nums">
                     {calendar.through ?? (
@@ -209,6 +229,7 @@ function CalendarStatus({
 }: {
   calendar: CalendarSummary;
 }): React.ReactElement | null {
+  const { t } = useI18n();
   if (calendar.builtin) {
     return (
       <Badge variant="outline">
@@ -225,7 +246,7 @@ function CalendarStatus({
   }
   if (calendar.warning) {
     return (
-      <Badge variant="warning" title={calendar.warning}>
+      <Badge variant="warning" title={calendarWarning(calendar.warning, t)}>
         <I18nText text={'Holidays run out'} />
       </Badge>
     );

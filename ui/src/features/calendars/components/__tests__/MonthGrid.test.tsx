@@ -47,6 +47,30 @@ function january2027(): CalendarDay[] {
 }
 
 describe('MonthGrid', () => {
+  it('distinguishes selected dates, a working Sunday and today', () => {
+    const days = january2027();
+    days[2] = { ...days[2]!, status: CalendarDayStatus.extraBusinessDay };
+    render(
+      <MonthGrid
+        days={days}
+        today="2027-01-04"
+        selected="2027-01-01"
+        end="2027-01-02"
+        onSelect={vi.fn()}
+        locale="en"
+      />
+    );
+    for (const day of [/Fri 2027-01-01/, /Sat 2027-01-02/]) {
+      expect(screen.getByTitle(day)).toHaveClass(
+        'bg-foreground',
+        'text-background'
+      );
+    }
+    const work = screen.getByTitle(/Sun 2027-01-03/);
+    expect(work).toHaveClass('border-foreground', 'text-foreground');
+    expect(work).not.toHaveClass('bg-muted');
+    expect(screen.getByTitle(/Mon 2027-01-04/)).toHaveClass('ring-foreground');
+  });
   it('lays out the month from Monday and describes each date', () => {
     const onSelect = vi.fn();
     const { container } = render(
@@ -59,15 +83,21 @@ describe('MonthGrid', () => {
       />
     );
 
-    expect(screen.getByTitle(/Sat 2027-01-02/)).toHaveClass('text-destructive');
+    expect(screen.getByTitle(/Sat 2027-01-02/)).toHaveClass(
+      'bg-muted',
+      'text-muted-foreground'
+    );
     expect(screen.getByTitle(/Fri 2027-01-01/)).toHaveClass(
-      'bg-destructive/15'
+      'bg-destructive/15',
+      'text-destructive'
     );
     expect(screen.getByTitle(/Mon 2027-01-04/)).not.toHaveClass(
       'text-destructive'
     );
     // Seven weekday headings, then Monday to Thursday left blank.
-    expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(11);
+    expect(
+      container.querySelectorAll('.grid > [aria-hidden="true"]')
+    ).toHaveLength(11);
     expect(
       screen.getByRole('button', {
         name: 'Mon 2027-01-11: Holiday: Coming of Age Day',
@@ -78,7 +108,7 @@ describe('MonthGrid', () => {
         name: 'Mon 2027-01-04: Business day 1 of 19',
       })
     );
-    expect(onSelect).toHaveBeenCalledWith('2027-01-04');
+    expect(onSelect).toHaveBeenCalledWith('2027-01-04', false);
   });
 });
 

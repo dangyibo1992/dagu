@@ -95,7 +95,10 @@ function LookupMatches({ remoteNode, workspace, id }: Scope & { id: string }) {
   );
   if (error)
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs" role="alert">
+      <div
+        className="flex flex-wrap items-center gap-2 text-xs text-destructive"
+        role="alert"
+      >
         {ts('Could not load results. Check access or refresh.')}
         <Button size="sm" variant="outline" onClick={() => void mutate()}>
           {ts('Refresh')}

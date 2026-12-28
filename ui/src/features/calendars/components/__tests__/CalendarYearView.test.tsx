@@ -18,6 +18,32 @@ const preview2027 = {
 };
 
 describe('CalendarYearView', () => {
+  it('extends selections across months in either direction', () => {
+    const onPick = vi.fn();
+    const days = ['2027-01-31', '2027-02-01', '2027-02-02'].map((date) => ({
+      date,
+      status: CalendarDayStatus.business,
+      changed: false,
+    }));
+    render(
+      <CalendarYearView
+        preview={{ ...preview2027, days }}
+        year={2027}
+        failed={false}
+        onPick={onPick}
+        onRetry={vi.fn()}
+        onYearChange={vi.fn()}
+        locale="en"
+      />
+    );
+    fireEvent.click(screen.getByTitle(/2027-02-02/));
+    expect(onPick).toHaveBeenLastCalledWith('2027-02-02', '2027-02-02');
+    fireEvent.click(screen.getByTitle(/2027-01-31/), { shiftKey: true });
+    expect(onPick).toHaveBeenLastCalledWith('2027-01-31', '2027-02-02');
+    fireEvent.click(screen.getByTitle(/2027-02-01/));
+    expect(onPick).toHaveBeenLastCalledWith('2027-02-01', '2027-02-01');
+  });
+
   // The dates of the previous year must not appear under the next one
   // while it loads or when it fails.
   it('shows only the dates of the year it names', () => {

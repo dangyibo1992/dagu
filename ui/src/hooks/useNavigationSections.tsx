@@ -127,10 +127,11 @@ export function useNavigationSections(): {
       icon: <History size={16} />,
     },
     {
-      to: '/queues',
-      text: t('navigation.queues'),
-      icon: <Layers size={16} />,
+      to: '/schedule',
+      text: t('navigation.schedule'),
+      icon: <CalendarDays size={16} />,
     },
+    { to: '/queues', text: t('navigation.queues'), icon: <Layers size={16} /> },
   ];
 
   const sections: NavigationSection<NavigationLink | false>[] = [

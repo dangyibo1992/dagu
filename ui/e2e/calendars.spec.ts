@@ -38,8 +38,8 @@ test.describe('Business calendars', () => {
     const calendarName = uniqueName('e2e-cal');
     const holiday = firstMondayOfMarch();
 
-    await page.goto('/calendars');
-    await page.getByRole('button', { name: 'Manage calendars' }).click();
+    await page.goto('/schedule');
+    await page.getByRole('link', { name: 'Manage calendars' }).click();
     await page.getByRole('button', { name: 'New calendar' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(calendarName);

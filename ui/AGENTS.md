@@ -261,7 +261,10 @@ This document outlines the design principles and guidelines for the Dagu UI base
 - **Clean Lines**: Use simple borders and clean layouts
 - **Consistent Styling**: Maintain uniform background colors and text styles
 - **Dark Mode Support**: Ensure all components work well in both light and dark modes
-- **Minimal Color Palette**: Use colors purposefully for status and actions
+- **Neutral base, semantic color**: Use black, white, and gray for layout, navigation, ordinary text, and controls. Give meaningful states a consistent color, including on dense lists, filters, charts, and detail panels.
+  - Use red for errors, failures, rejected or expired approvals, and destructive actions. Use green for verified success or healthy states. Use amber for pending reviews, returned requests that need action, warnings, and approaching expiry. Keep cancelled, inactive, unknown, and zero-count states neutral.
+  - Keep calendar headers and ordinary weekends neutral. Shade non-working days in gray. Reserve a pale red surface and red text for holidays. Respect the configured workweek, and distinguish make-up workdays using normal foreground and a border or localized label. Keep selection and today distinct in both themes.
+  - Use shared theme tokens and status components. Pair color with text, icons, or position. Maintain readable contrast in light and dark modes and verify overlapping states, mobile layouts, and translated labels. Reserve accents for meaningful distinctions.
 
 ### 3. **Performance & Responsiveness**
 - **No Blocking Loading States**: Never hide content with full-page loading indicators

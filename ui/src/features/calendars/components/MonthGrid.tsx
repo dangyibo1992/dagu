@@ -19,11 +19,12 @@ const WEEK_DATES = Array.from(
 
 export const DAY_STATUS_CLASSES: Record<CalendarDayStatus, string> = {
   [CalendarDayStatus.business]: 'text-foreground hover:bg-muted',
-  [CalendarDayStatus.nonBusiness]: 'text-destructive hover:bg-destructive/10',
+  [CalendarDayStatus.nonBusiness]:
+    'bg-muted text-muted-foreground hover:bg-accent',
   [CalendarDayStatus.holiday]:
     'bg-destructive/15 font-medium text-destructive hover:bg-destructive/25',
   [CalendarDayStatus.extraBusinessDay]:
-    'bg-primary/15 font-medium text-primary hover:bg-primary/25',
+    'border border-foreground font-semibold text-foreground hover:bg-muted',
 };
 
 type Props = {
@@ -33,7 +34,10 @@ type Props = {
   /** Dates after it count the weekdays alone. */
   through?: string;
   selected: string | null;
-  onSelect: (date: string) => void;
+  end?: string;
+  onSelect: (date: string, extend: boolean) => void;
+  onDragStart?: (date: string) => void;
+  onDragOver?: (date: string) => void;
   /** dayjs locale for date labels. */
   locale: string;
 };
@@ -45,6 +49,9 @@ export function MonthGrid({
   through,
   selected,
   onSelect,
+  end,
+  onDragStart,
+  onDragOver,
   locale,
 }: Props): React.ReactElement | null {
   const { ts } = useI18n();
@@ -67,7 +74,7 @@ export function MonthGrid({
     <div
       role="group"
       aria-label={monthName}
-      className="rounded-lg border bg-background p-3"
+      className="min-w-0 select-none border-t py-2"
     >
       <div className="mb-2 text-sm font-semibold text-foreground">
         {monthName}
@@ -77,7 +84,7 @@ export function MonthGrid({
           <div
             key={date.toISOString()}
             aria-hidden="true"
-            className="text-[10px] text-muted-foreground"
+            className="text-[11px] text-muted-foreground"
           >
             {weekdayFormat.format(date)}
           </div>
@@ -86,6 +93,8 @@ export function MonthGrid({
           <div key={`blank-${i}`} aria-hidden="true" />
         ))}
         {days.map((day) => {
+          const active =
+            !!selected && day.date >= selected && day.date <= (end || selected);
           const label = `${formatCalendarDate(day.date, locale)}: ${describeCalendarDay(day, ts)}`;
           return (
             <button
@@ -94,16 +103,24 @@ export function MonthGrid({
               title={label}
               aria-label={label}
               aria-current={day.date === today ? 'date' : undefined}
-              aria-pressed={selected === day.date}
-              onClick={() => onSelect(day.date)}
+              aria-pressed={active}
+              data-calendar-date={day.date}
+              onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' && e.button === 0 && !e.shiftKey)
+                  onDragStart?.(day.date);
+              }}
+              onPointerEnter={(e) => {
+                if (e.buttons === 1) onDragOver?.(day.date);
+              }}
+              onClick={(e) => onSelect(day.date, e.shiftKey)}
               className={cn(
-                'h-7 rounded-md',
+                'h-7 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1',
                 DAY_STATUS_CLASSES[day.status],
-                day.changed && 'ring-1 ring-inset ring-amber-500',
-                through && day.date > through && 'opacity-50',
+                day.changed && 'ring-1 ring-inset ring-[var(--status-warning)]',
+                through && day.date > through && !active && 'opacity-60',
                 day.date === today &&
-                  'underline decoration-2 underline-offset-2',
-                selected === day.date && 'outline outline-2 outline-primary'
+                  'ring-1 ring-inset ring-foreground font-bold',
+                active && 'bg-foreground text-background hover:bg-foreground'
               )}
             >
               {Number(day.date.slice(8))}

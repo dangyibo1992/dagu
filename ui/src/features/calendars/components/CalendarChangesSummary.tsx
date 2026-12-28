@@ -1,7 +1,11 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { CalendarWeekday, type components } from '@/api/v1/schema';
+import {
+  CalendarDayStatus,
+  CalendarWeekday,
+  type components,
+} from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
@@ -39,7 +43,7 @@ export function CalendarChangesSummary({
   dagCount,
   locale,
 }: Props): React.ReactElement | null {
-  const { ts } = useI18n();
+  const { ts, t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const weekdayFormat = new Intl.DateTimeFormat(locale, {
     weekday: 'short',
@@ -55,6 +59,15 @@ export function CalendarChangesSummary({
     return null;
   }
 
+  const working = (status: CalendarDayStatus) =>
+    status === CalendarDayStatus.business ||
+    status === CalendarDayStatus.extraBusinessDay;
+  const off = changes.dates.filter(
+    (d) => working(d.before) && !working(d.after)
+  ).length;
+  const on = changes.dates.filter(
+    (d) => !working(d.before) && working(d.after)
+  ).length;
   const parts: string[] = [];
   if (changes.dates.length > 0) {
     parts.push(
@@ -80,7 +93,7 @@ export function CalendarChangesSummary({
   return (
     <div
       role="status"
-      className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100"
+      className="rounded-md border status-warning border-border px-3 py-2 text-sm"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">
@@ -99,8 +112,11 @@ export function CalendarChangesSummary({
           </Button>
         )}
       </div>
+      {(on > 0 || off > 0) && (
+        <p className="mt-1 text-xs">{t('calendar.dateImpact', { off, on })}</p>
+      )}
       {expanded && (
-        <ul className="mt-1 space-y-0.5 tabular-nums">
+        <ul className="mt-1 max-h-40 overflow-auto space-y-0.5 tabular-nums">
           {changes.dates.map((change) => (
             <li key={change.date}>
               {formatCalendarDate(change.date, locale)}:{' '}

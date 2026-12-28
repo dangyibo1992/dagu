@@ -465,7 +465,7 @@ export function StepsGrid({
         <Button
           type="button"
           size="xs"
-          variant={onlyFailed ? 'default' : 'outline'}
+          variant={onlyFailed ? 'primary' : 'outline'}
           aria-pressed={onlyFailed}
           data-testid="ww-history-failures"
           onClick={() => setOnlyFailed((value) => !value)}

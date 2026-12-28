@@ -123,7 +123,10 @@ export default function SSOUsers() {
         )}
       </p>
       {error && (
-        <p className="rounded-md border p-3 text-sm" role="alert">
+        <p
+          className="status-warning rounded-md border p-3 text-sm"
+          role="alert"
+        >
           {ts(
             'Could not verify SSO account status. Refresh before trying again.'
           )}

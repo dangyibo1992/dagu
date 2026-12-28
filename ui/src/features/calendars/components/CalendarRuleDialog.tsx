@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -7,22 +7,29 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/I18nProvider';
 import { type Rule, applyRule, readRules, weekdays } from '../dayRules';
 
 type Props = {
-  date: string;
+  range: [string, string] | null;
+  onRangeChange: (range: [string, string]) => void;
+  inline?: boolean;
   content: string;
   onApply: (content: string) => void;
   onClose: () => void;
 };
-export function CalendarRuleDialog({ date, content, onApply, onClose }: Props) {
+export function CalendarRuleDialog({
+  range,
+  onRangeChange,
+  inline,
+  content,
+  onApply,
+  onClose,
+}: Props) {
   const { t, ts, locale } = useI18n();
-  const [from, setFrom] = useState(date);
-  const [to, setTo] = useState(date);
+  const [from, to] = range ?? ['', ''];
   const [name, setName] = useState('');
   const [rule, setRule] = useState<Rule>('holiday');
   const [error, setError] = useState(false);
@@ -49,7 +56,7 @@ export function CalendarRuleDialog({ date, content, onApply, onClose }: Props) {
   function apply() {
     try {
       let result: string;
-      if (date)
+      if (range)
         result = applyRule(
           content,
           from,
@@ -74,6 +81,151 @@ export function CalendarRuleDialog({ date, content, onApply, onClose }: Props) {
       setError(true);
     }
   }
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!inline) return;
+    const trigger = document.activeElement;
+    const element = panel.current;
+    panel.current?.focus({ preventScroll: true });
+    return () => {
+      if (
+        trigger instanceof HTMLElement &&
+        trigger.isConnected &&
+        (document.activeElement === document.body ||
+          element?.contains(document.activeElement))
+      )
+        trigger.focus({ preventScroll: true });
+    };
+  }, [inline]);
+  const fields = (
+    <div className="grid min-w-0 gap-3 text-xs [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1 [&_input]:h-8 [&_input]:min-w-0 [&_input]:text-xs">
+      {range ? (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              {t('calendar.from')}
+              <Input
+                type="date"
+                value={from}
+                onChange={(e) => onRangeChange([e.target.value, to])}
+              />
+            </label>
+            <label>
+              {t('calendar.to')}
+              <Input
+                type="date"
+                min={from}
+                value={to}
+                onChange={(e) => onRangeChange([from, e.target.value])}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(Object.keys(options) as Rule[]).map((key) => (
+              <Button
+                key={key}
+                size="sm"
+                className="h-auto min-h-8 whitespace-normal px-1 py-1"
+                variant={rule === key ? 'primary' : 'outline'}
+                aria-pressed={rule === key}
+                onClick={() => setRule(key)}
+              >
+                {options[key]}
+              </Button>
+            ))}
+          </div>
+          {rule === 'freeze' && (
+            <p className="text-muted-foreground">{t('calendar.freezeNote')}</p>
+          )}
+          {(rule === 'holiday' || rule === 'freeze') && (
+            <label>
+              {t('calendar.label')}
+              <Input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
+        </>
+      ) : (
+        <>
+          <label>
+            {ts('Description')}
+            <Input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <fieldset>
+            <legend>{t('calendar.week')}</legend>
+            <div className="flex flex-wrap gap-1">
+              {weekdays.map((day, i) => (
+                <Button
+                  key={day}
+                  size="sm"
+                  variant={days.includes(day) ? 'primary' : 'outline'}
+                  aria-pressed={days.includes(day)}
+                  onClick={() =>
+                    setDays(
+                      days.includes(day)
+                        ? days.filter((d) => d !== day)
+                        : [...days, day]
+                    )
+                  }
+                >
+                  {format.format(new Date(Date.UTC(2024, 0, i + 1)))}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          <label>
+            {t('calendar.through')}
+            <Input
+              type="date"
+              value={through}
+              onChange={(e) => setThrough(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {(!initial || error) && (
+        <p role="alert" className="text-destructive">
+          {t('calendar.error')}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="outline" onClick={onClose}>
+          {ts('Cancel')}
+        </Button>
+        <Button
+          disabled={
+            !initial || (range ? !from || !to || to < from : !days.length)
+          }
+          size="sm"
+          variant="primary"
+          onClick={apply}
+        >
+          {t('calendar.apply')}
+        </Button>
+      </div>
+    </div>
+  );
+  const title = range ? t('calendar.date') : t('calendar.rules');
+  if (inline)
+    return (
+      <aside
+        ref={panel}
+        tabIndex={-1}
+        aria-label={title}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose();
+        }}
+        className="order-last w-[21rem] shrink-0 overflow-auto border-l p-4 outline-none"
+      >
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="mb-4 mt-1 text-xs text-muted-foreground">
+          {t('calendar.draft')}
+        </p>
+        {fields}
+      </aside>
+    );
   return (
     <Dialog
       open
@@ -81,112 +233,12 @@ export function CalendarRuleDialog({ date, content, onApply, onClose }: Props) {
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-auto">
         <DialogHeader>
-          <DialogTitle>
-            {date ? t('calendar.date') : t('calendar.rules')}
-          </DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{t('calendar.draft')}</DialogDescription>
         </DialogHeader>
-        {date ? (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <label>
-                {t('calendar.from')}
-                <Input
-                  type="date"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </label>
-              <label>
-                {t('calendar.to')}
-                <Input
-                  type="date"
-                  min={from}
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {(Object.keys(options) as Rule[]).map((key) => (
-                <Button
-                  key={key}
-                  variant={rule === key ? 'default' : 'outline'}
-                  aria-pressed={rule === key}
-                  onClick={() => setRule(key)}
-                >
-                  {options[key]}
-                </Button>
-              ))}
-            </div>
-            {(rule === 'holiday' || rule === 'freeze') && (
-              <label>
-                {t('calendar.label')}
-                <Input value={name} onChange={(e) => setName(e.target.value)} />
-              </label>
-            )}
-          </>
-        ) : (
-          <>
-            <label>
-              {ts('Description')}
-              <Input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
-            <fieldset>
-              <legend>{t('calendar.week')}</legend>
-              <div className="flex flex-wrap gap-1">
-                {weekdays.map((day, i) => (
-                  <Button
-                    key={day}
-                    size="sm"
-                    variant={days.includes(day) ? 'default' : 'outline'}
-                    aria-pressed={days.includes(day)}
-                    onClick={() =>
-                      setDays(
-                        days.includes(day)
-                          ? days.filter((d) => d !== day)
-                          : [...days, day]
-                      )
-                    }
-                  >
-                    {format.format(new Date(Date.UTC(2024, 0, i + 1)))}
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
-            <label>
-              {t('calendar.through')}
-              <Input
-                type="date"
-                value={through}
-                onChange={(e) => setThrough(e.target.value)}
-              />
-            </label>
-          </>
-        )}
-        {(!initial || error) && (
-          <p role="alert" className="text-destructive">
-            {t('calendar.error')}
-          </p>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {ts('Cancel')}
-          </Button>
-          <Button
-            disabled={
-              !initial || (date ? !from || !to || to < from : !days.length)
-            }
-            onClick={apply}
-          >
-            {t('calendar.apply')}
-          </Button>
-        </DialogFooter>
+        {fields}
       </DialogContent>
     </Dialog>
   );

@@ -29,6 +29,11 @@ import { useClient, useQuery } from '@/hooks/api';
 import { useContentEditor } from '@/hooks/useContentEditor';
 import { I18nProps } from '@/i18n/I18nProps';
 import { holidayLabel } from '@/features/calendars/holidayLabel';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import {
+  calendarDescription,
+  calendarWarning,
+} from '@/features/calendars/calendarText';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { applyCalendarNameExamples } from '@/lib/calendarNameExamples';
@@ -71,7 +76,12 @@ function CalendarPage(): React.ReactNode {
   const client = useClient();
   const navigate = useNavigate();
   const [yamlOpen, setYamlOpen] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<'settings' | [string, string] | null>(
+    null
+  );
+  const wide = useMediaQuery('(min-width: 1100px)');
+  const range = Array.isArray(picked) ? picked : null;
+  const inline = wide && !yamlOpen && !!range;
   const { ts, locale, t } = useI18n();
   const dayjsLocale = locale === 'zh-CN' ? 'zh-cn' : locale;
   const { showError } = useErrorModal();
@@ -88,6 +98,7 @@ function CalendarPage(): React.ReactNode {
   const generationRef = useRef(0);
   useEffect(() => {
     generationRef.current += 1;
+    setPicked(null);
   }, [editorKey]);
   // Saving waits out a pending delete, whose response would otherwise be
   // superseded by the save.
@@ -322,7 +333,7 @@ function CalendarPage(): React.ReactNode {
             </Link>
           </Button>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="break-words text-2xl font-semibold tracking-[-0.01em]">
+            <h1 className="break-words text-xl font-semibold tracking-[-0.01em]">
               {data.name}
             </h1>
             {builtin && (
@@ -332,7 +343,7 @@ function CalendarPage(): React.ReactNode {
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            {data.description}
+            {calendarDescription(data.description, t)}
             {data.through && (
               <>
                 {data.description ? ' · ' : ''}
@@ -393,10 +404,10 @@ function CalendarPage(): React.ReactNode {
       {editor.conflict.hasConflict && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm"
+          className="flex flex-wrap items-center gap-2 rounded-md border status-warning border-border px-3 py-2 text-sm"
         >
           <AlertTriangle
-            className="h-4 w-4 text-amber-600"
+            className="h-4 w-4 text-[var(--status-warning)]"
             aria-hidden="true"
           />
           <I18nText
@@ -421,8 +432,13 @@ function CalendarPage(): React.ReactNode {
         </div>
       )}
       {inUse && editor.hasUnsavedChanges && (
-        <p className="text-sm text-amber-700 dark:text-amber-300">
-          {t('calendar.impact')}
+        <p className="text-sm text-[var(--status-warning)]">
+          <a
+            className="underline underline-offset-2"
+            href="#calendar-dependents"
+          >
+            {t('calendar.impact')}
+          </a>
         </p>
       )}
       {editor.hasUnsavedChanges && preview && (
@@ -436,9 +452,9 @@ function CalendarPage(): React.ReactNode {
         <p
           key={warning}
           role="status"
-          className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100"
+          className="rounded-md border status-warning border-border px-3 py-2 text-sm"
         >
-          {warning}
+          {calendarWarning(warning, t)}
         </p>
       ))}
 
@@ -446,7 +462,11 @@ function CalendarPage(): React.ReactNode {
         <div className="flex flex-wrap items-center gap-2 border-b pb-2">
           {editable && (
             <>
-              <Button size="sm" variant="outline" onClick={() => setPicked('')}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPicked('settings')}
+              >
                 <Settings2 className="size-4" />
                 {t('calendar.rules')}
               </Button>
@@ -524,28 +544,43 @@ function CalendarPage(): React.ReactNode {
             </section>
           )
         )}
-        <section className="card-obsidian min-h-[360px] flex-1 overflow-auto p-3">
+        <section className="card-obsidian flex min-h-[360px] flex-1 overflow-hidden">
           {editable && picked !== null && content !== null && (
             <CalendarRuleDialog
-              date={picked}
+              key={editorKey + (range ? '/range' : '/settings')}
+              inline={inline}
+              range={range}
+              onRangeChange={setPicked}
               content={content}
               onClose={() => setPicked(null)}
               onApply={(value) => editor.setCurrentValue(value)}
             />
           )}
-          <CalendarYearView
-            onPick={editable ? setPicked : undefined}
-            preview={preview}
-            year={year}
-            failed={failed}
-            onRetry={retry}
-            onYearChange={setYear}
-            locale={dayjsLocale}
-          />
+          <div className="min-w-0 flex-1 overflow-auto p-3">
+            <CalendarYearView
+              range={range}
+              onPick={
+                editable ? (from, to) => setPicked([from, to]) : undefined
+              }
+              preview={preview}
+              year={year}
+              failed={failed}
+              onRetry={retry}
+              onYearChange={(value) => {
+                setPicked(null);
+                setYear(value);
+              }}
+              locale={dayjsLocale}
+            />
+          </div>
         </section>
       </div>
 
-      <section className="card-obsidian p-3">
+      <section
+        id="calendar-dependents"
+        tabIndex={-1}
+        className="card-obsidian p-3"
+      >
         <CalendarDependents calendar={data} remoteNode={remoteNode} />
       </section>
 

@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -103,12 +104,47 @@ it('separates a patch decision from a failed execution and searches by actor', a
     'aria-pressed',
     'true'
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Processed' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Decision' }), {
+    target: { value: 'approved' },
+  });
   expect(await screen.findByText('Alex')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Decision' }), {
+    target: { value: 'rejected' },
+  });
+  expect(screen.queryByText('Alex')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(screen.queryByRole('combobox', { name: 'Decision' })).toBeNull();
+  expect(screen.getByText('Alex')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox'), {
     target: { value: 'nobody' },
   });
   expect(screen.queryByText('Alex')).not.toBeInTheDocument();
+});
+it('lets desktop users open individual decisions directly and keeps the filter on resize', async () => {
+  let wide = true;
+  let change = () => {};
+  vi.stubGlobal('matchMedia', () => ({
+    matches: wide,
+    addEventListener: (_: string, cb: () => void) => {
+      change = cb;
+    },
+    removeEventListener: () => {},
+  }));
+  try {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
+    expect(await screen.findByText('Alex')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Decision' })).toBeNull();
+    wide = false;
+    act(() => change());
+    expect(screen.getByRole('combobox', { name: 'Decision' })).toHaveValue(
+      'approved'
+    );
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 it('submits an image gate with required input without navigating', async () => {
   open();

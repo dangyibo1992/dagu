@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import type { CalendarPreview } from '../hooks/useCalendarPreview';
 import {
   calendarDayStatusLabel,
@@ -26,7 +26,8 @@ const LEGEND_STATUSES = [
 ];
 
 type Props = {
-  onPick?: (date: string) => void;
+  onPick?: (from: string, to: string) => void;
+  range?: [string, string] | null;
   preview: CalendarPreview | null;
   year: number;
   /** The last preview request failed. */
@@ -43,6 +44,7 @@ type Props = {
  */
 export function CalendarYearView({
   onPick,
+  range,
   preview: lastPreview,
   year,
   failed,
@@ -52,6 +54,25 @@ export function CalendarYearView({
 }: Props): React.ReactElement {
   const { ts } = useI18n();
   const [selected, setSelected] = useState<string | null>(null);
+  const anchor = useRef('');
+  const drag = useRef('');
+  const [dragging, setDragging] = useState<[string, string]>();
+  const ordered = (a: string, b: string): [string, string] =>
+    a < b ? [a, b] : [b, a];
+  const active = dragging ?? range;
+  const grid = useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (range)
+      grid.current
+        ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+  }, [range]);
+  function pick(date: string, extend: boolean) {
+    if (!extend || !anchor.current.startsWith(String(year) + '-'))
+      anchor.current = date;
+    setSelected(date);
+    onPick?.(...ordered(anchor.current, date));
+  }
   // A preview of another year stays out of view until this year's arrives.
   const preview = lastPreview?.year === year ? lastPreview : null;
   const months = useMemo(() => {
@@ -103,9 +124,7 @@ export function CalendarYearView({
                 aria-hidden="true"
                 className={cn(
                   'inline-block h-3 w-3 rounded-sm border',
-                  DAY_STATUS_CLASSES[status],
-                  status === CalendarDayStatus.nonBusiness &&
-                    'border-destructive'
+                  DAY_STATUS_CLASSES[status]
                 )}
               />
               {calendarDayStatusLabel(status, ts)}{' '}
@@ -120,7 +139,7 @@ export function CalendarYearView({
             <li className="flex items-center gap-1">
               <span
                 aria-hidden="true"
-                className="inline-block h-3 w-3 rounded-sm ring-1 ring-inset ring-amber-500"
+                className="inline-block h-3 w-3 rounded-sm ring-1 ring-inset ring-[var(--status-warning)]"
               />
               <I18nText text={'unsaved change'} />
             </li>
@@ -152,18 +171,49 @@ export function CalendarYearView({
           />
         </p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(235px,23%)),1fr))] gap-3">
+        <div
+          className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(216px,23%)),1fr))] gap-x-5 gap-y-2"
+          ref={grid}
+          onPointerUp={(e) => {
+            const start = drag.current;
+            drag.current = '';
+            setDragging(undefined);
+            const date = (e.target as HTMLElement).closest<HTMLElement>(
+              '[data-calendar-date]'
+            )?.dataset.calendarDate;
+            if (start && date && start !== date) {
+              anchor.current = start;
+              pick(date, true);
+            }
+          }}
+          onPointerLeave={() => {
+            drag.current = '';
+            setDragging(undefined);
+          }}
+          onPointerCancel={() => {
+            drag.current = '';
+            setDragging(undefined);
+          }}
+        >
           {months.map((days, index) => (
             <MonthGrid
               key={`${year}-${index}`}
               days={days}
               today={preview?.today ?? ''}
               through={through}
-              selected={selected}
-              onSelect={(date) => {
-                setSelected(date);
-                onPick?.(date);
+              selected={active?.[0] ?? (onPick ? null : selected)}
+              end={active?.[1]}
+              onDragStart={
+                onPick
+                  ? (date) => {
+                      drag.current = date;
+                    }
+                  : undefined
+              }
+              onDragOver={(date) => {
+                if (drag.current) setDragging(ordered(drag.current, date));
               }}
+              onSelect={pick}
               locale={locale}
             />
           ))}

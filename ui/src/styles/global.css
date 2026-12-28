@@ -74,6 +74,12 @@
   --color-info: var(--info);
   --color-info-muted: var(--info-muted);
 
+  --color-calendar-holiday: color-mix(
+    in srgb,
+    var(--status-error) 10%,
+    var(--card)
+  );
+
   /* Line of a graph node and of its dashed outlines: 3:1 on the canvas. */
   --color-node-line: var(--node-line);
 

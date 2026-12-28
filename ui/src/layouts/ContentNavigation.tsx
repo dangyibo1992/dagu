@@ -39,6 +39,7 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/skills': 'navigation.skills',
   '/search': 'navigation.search',
   '/base-config': 'navigation.baseConfig',
+  '/schedule': 'navigation.schedule',
   '/calendars': 'navigation.calendars',
   '/connections': 'navigation.connections',
   '/profiles': 'navigation.profilesSecrets',
