@@ -21,6 +21,7 @@ import { AppBarContext } from '@/contexts/AppBarContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useProjectQuery } from '@/contexts/ProjectContext';
 import { useClient, useQuery } from '@/hooks/api';
+import { holidayLabel } from '@/features/calendars/holidayLabel';
 import { useI18n } from '@/i18n/I18nProvider';
 import { projectLink } from '@/lib/project';
 import { workspaceSelectionQuery } from '@/lib/workspace';
@@ -516,12 +517,18 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
       return (
         <span className="text-xs text-primary">{t('schedule.extra')}</span>
       );
-    if (d?.status === 'holiday')
+    if (d?.status === 'holiday') {
+      const name =
+        holidayLabel(marker, d.holidayName, t) || t('schedule.holiday');
       return (
-        <span className="truncate text-xs text-destructive">
-          {d.holidayName || t('schedule.holiday')}
+        <span
+          title={name}
+          className="max-w-full break-words text-xs text-destructive"
+        >
+          {name}
         </span>
       );
+    }
     return null;
   }
   const pending = narrow && detail?.date !== focus;

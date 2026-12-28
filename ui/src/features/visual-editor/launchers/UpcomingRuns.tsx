@@ -6,6 +6,7 @@ import { CalendarClock, ChevronDown, Clock3, PauseCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UpcomingRunsHold, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { holidayLabel } from '@/features/calendars/holidayLabel';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ScheduleCalendarLinks } from '@/features/calendars/components/ScheduleCalendarLinks';
 import {
@@ -58,7 +59,7 @@ export function UpcomingRuns({
   hold?: UpcomingRunsHold;
   schedules: Schedule[];
 }): ReactElement {
-  const { ts, locale } = useI18n();
+  const { ts, locale, t } = useI18n();
   const dayjsLocale = locale === 'zh-CN' ? 'zh-cn' : locale;
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -168,7 +169,13 @@ export function UpcomingRuns({
           >
             {visibleRuns.map((run, i) => {
               const schedule = schedules[run.scheduleIndex];
-              const notes = upcomingRunNotes(run, dayjsLocale, ts);
+              const notes = upcomingRunNotes(
+                run,
+                dayjsLocale,
+                ts,
+                t,
+                schedule?.calendar
+              );
               const params = formatParamOverrides(schedule?.paramOverrides);
               const pattern = dayjs(run.time).second()
                 ? 'ddd YYYY-MM-DD HH:mm:ss'
@@ -288,7 +295,9 @@ export function UpcomingRuns({
 function upcomingRunNotes(
   run: UpcomingRun,
   locale: string,
-  ts: Translate
+  ts: Translate,
+  t: ReturnType<typeof useI18n>['t'],
+  calendar?: string
 ): string[] {
   const notes: string[] = [];
   const businessDay = run.businessDay ?? 0;
@@ -308,7 +317,9 @@ function upcomingRunNotes(
     const day = dayjs(holiday.date).locale(locale).format('ddd YYYY-MM-DD');
     notes.push(
       ts('skips {day}', {
-        day: holiday.name ? `${day} (${holiday.name})` : day,
+        day: holiday.name
+          ? `${day} (${holidayLabel(calendar, holiday.name, t)})`
+          : day,
       })
     );
   }

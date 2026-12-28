@@ -28,6 +28,7 @@ import { parseValidationMarkers } from '@/features/dags/components/dag-editor/va
 import { useClient, useQuery } from '@/hooks/api';
 import { useContentEditor } from '@/hooks/useContentEditor';
 import { I18nProps } from '@/i18n/I18nProps';
+import { holidayLabel } from '@/features/calendars/holidayLabel';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { applyCalendarNameExamples } from '@/lib/calendarNameExamples';
@@ -116,13 +117,37 @@ function CalendarPage(): React.ReactNode {
   });
   useHoldUnsavedEdits(editor.hasUnsavedChanges);
   const content = editable ? editor.currentValue : (data?.spec ?? null);
-  const { preview, isPreviewing, failed, retry } = useCalendarPreview({
+  const {
+    preview: rawPreview,
+    isPreviewing,
+    failed,
+    retry,
+  } = useCalendarPreview({
     name,
     remoteNode,
     spec: content,
     baseline: data?.spec ?? null,
     year,
   });
+  const preview = useMemo(() => {
+    if (!rawPreview || name !== 'cn-standard') return rawPreview;
+    const label = (value?: string) => holidayLabel(name, value, t);
+    const { days, changes } = rawPreview;
+    return {
+      ...rawPreview,
+      days: days.map((day) =>
+        day.holidayName ? { ...day, holidayName: label(day.holidayName) } : day
+      ),
+      changes: {
+        ...changes,
+        dates: changes.dates.map((change) => ({
+          ...change,
+          beforeHolidayName: label(change.beforeHolidayName),
+          afterHolidayName: label(change.afterHolidayName),
+        })),
+      },
+    };
+  }, [rawPreview, name, t]);
   const problems = preview?.errors ?? data?.errors ?? [];
   const { markers, unpositioned } = useMemo(
     () => parseValidationMarkers(problems),
