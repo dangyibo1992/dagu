@@ -7234,6 +7234,18 @@
           },
           "description": "Volume mounts for the Job container."
         },
+        "cloudtools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tag", "key", "platform", "min_ttl_seconds"],
+          "properties": {
+            "tag": { "type": "string", "minLength": 1 },
+            "key": { "type": "string", "minLength": 1 },
+            "platform": { "type": "string", "minLength": 1 },
+            "reserve_seconds": { "type": "integer", "minimum": 1 },
+            "min_ttl_seconds": { "type": "integer", "minimum": 1 }
+          }
+        },
         "active_deadline": {
           "type": "integer",
           "minimum": 0,

@@ -5,6 +5,7 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -396,4 +397,58 @@ func TestSanitizeNameTruncation(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, strings.Repeat("a", 49), sanitizeName(strings.Repeat("a", 49)+"-step"))
+}
+
+func TestCloudToolsJob(t *testing.T) {
+	config := map[string]any{"image": "packer", "active_deadline": 3600,
+		"cloudtools": map[string]any{"tag": "credential-purpose", "key": "golden-image-build", "platform": "aws", "min_ttl_seconds": 4200}}
+	cfg, err := LoadConfigFromMap(config)
+	require.NoError(t, err)
+	config["active_deadline"] = 4200
+	_, err = LoadConfigFromMap(config)
+	require.Error(t, err)
+	c := &Client{cfg: cfg, namespace: cfg.Namespace, clientset: fake.NewSimpleClientset()}
+	job, err := c.buildJob("build", nil)
+	require.NoError(t, err)
+	job.Name = "build-1"
+	job.UID = "uid"
+	secret := bindCredential(job, `{"ak":"foo-cred","sk":"bar-cred","securityToken":"temp-cred"}`)
+	require.True(t, *job.Spec.Suspend)
+	require.True(t, *secret.Immutable)
+	jobs := c.clientset.BatchV1().Jobs(cfg.Namespace)
+	ctx := t.Context()
+	_, err = jobs.Create(ctx, job, metav1.CreateOptions{})
+	require.NoError(t, err)
+	// An existing Secret must never be adopted or start the Job.
+	duplicate := secret.DeepCopy()
+	duplicate.Name = "collision"
+	secrets := c.clientset.CoreV1().Secrets(cfg.Namespace)
+	_, err = secrets.Create(ctx, duplicate, metav1.CreateOptions{})
+	require.NoError(t, err)
+	require.Error(t, c.activate(ctx, job, duplicate))
+	pending, err := jobs.Get(ctx, job.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.True(t, *pending.Spec.Suspend)
+	require.NoError(t, c.activate(ctx, job, secret))
+	active, err := jobs.Get(ctx, job.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.False(t, *active.Spec.Suspend)
+	data, err := json.Marshal(active)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "foo-cred")
+	ref := active.Spec.Template.Spec.Containers[0].Env[0].ValueFrom.SecretKeyRef
+	stored, err := c.clientset.CoreV1().Secrets(cfg.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, job.UID, stored.OwnerReferences[0].UID)
+	assert.Equal(t, "******* ******* *******", c.masker.MaskString("foo-cred bar-cred temp-cred"))
+}
+
+func TestCloudToolsDeadline(t *testing.T) {
+	job := &batchv1.Job{Spec: batchv1.JobSpec{ActiveDeadlineSeconds: new(int64(3600))}}
+	now := time.UnixMilli(1000)
+	require.NoError(t, limitDeadline(job, `{"expiresAt":"7201000"}`, 300, now))
+	require.EqualValues(t, 3600, *job.Spec.ActiveDeadlineSeconds)
+	require.NoError(t, limitDeadline(job, `{"expiresAt":"3601000"}`, 300, now))
+	require.EqualValues(t, 3300, *job.Spec.ActiveDeadlineSeconds)
+	require.Error(t, limitDeadline(job, `{"expiresAt":"301000"}`, 300, now))
 }

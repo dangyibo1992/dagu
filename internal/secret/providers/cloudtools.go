@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,8 +47,7 @@ func init() {
 }
 
 // cloudtoolsResolver reads cloud account credentials from the CloudTools
-// endpoint of the administrator's environment. The key of a reference is an
-// account name, and its field option names one credential of the account.
+// configured endpoint. A key identifies an account or a tag value.
 type cloudtoolsResolver struct {
 	draft *opssettings.Item
 	// transport is for tests: one that trusts their server. nil selects
@@ -100,16 +100,16 @@ type cloudtoolsResult struct {
 }
 
 type cloudtoolsReference struct {
-	account string
-	field   string
+	account  string
+	field    string
+	selector cloudtoolsSelector
 }
 
 func (r *cloudtoolsResolver) Name() string {
 	return cloudtoolsProvider
 }
 
-// Validate checks that the key is an account name and that field is the
-// only option.
+// Validate checks account and tag references before contacting CloudTools.
 func (r *cloudtoolsResolver) Validate(ref secretref.Ref) error {
 	_, err := parseCloudtoolsReference(ref)
 	return err
@@ -119,6 +119,24 @@ func parseCloudtoolsReference(ref secretref.Ref) (cloudtoolsReference, error) {
 	account := strings.TrimSpace(ref.Key)
 	if account == "" {
 		return cloudtoolsReference{}, fmt.Errorf("key (CloudTools account name) is required")
+	}
+	if tag, ok := ref.Options["tag"]; ok {
+		platform := strings.TrimSpace(ref.Options["platform"])
+		if strings.TrimSpace(tag) == "" || platform == "" {
+			return cloudtoolsReference{}, fmt.Errorf("cloudtools tag and platform are required")
+		}
+		for opt := range ref.Options {
+			switch opt {
+			case "field", "platform", "tag", "min_ttl_seconds":
+			default:
+				return cloudtoolsReference{}, fmt.Errorf("unsupported cloudtools tag option %q", opt)
+			}
+		}
+		ttl, err := strconv.ParseInt(ref.Options["min_ttl_seconds"], 10, 32)
+		if err != nil || ttl <= 0 {
+			return cloudtoolsReference{}, fmt.Errorf("cloudtools requires positive min_ttl_seconds")
+		}
+		return cloudtoolsReference{account: account, field: ref.Options["field"], selector: cloudtoolsSelector{strings.TrimSpace(tag), account, platform, ttl}}, nil
 	}
 	for option := range ref.Options {
 		if option != cloudtoolsFieldOption {
@@ -144,9 +162,7 @@ func (r *cloudtoolsResolver) Resolve(ctx context.Context, ref secretref.Ref) (st
 	return values[0], nil
 }
 
-// ResolveBatch fetches the credentials of every account the refs name with
-// one request, so that all the values come from one snapshot, and returns
-// the value of each ref in the order of refs.
+// ResolveBatch groups named accounts and reuses each tagged snapshot within the batch.
 func (r *cloudtoolsResolver) ResolveBatch(ctx context.Context, refs []secretref.Ref) ([]string, error) {
 	if len(refs) == 0 {
 		return nil, nil
@@ -159,19 +175,35 @@ func (r *cloudtoolsResolver) ResolveBatch(ctx context.Context, refs []secretref.
 			return nil, err
 		}
 		parsed = append(parsed, p)
-		if !slices.Contains(accounts, p.account) {
+		if p.selector.tag == "" && !slices.Contains(accounts, p.account) {
 			accounts = append(accounts, p.account)
 		}
 	}
 
-	credentials, err := r.fetch(ctx, accounts)
-	if err != nil {
-		return nil, err
+	var credentials map[string]cloudtoolsCredentials
+	if len(accounts) > 0 {
+		var err error
+		credentials, err = r.fetch(ctx, accounts)
+		if err != nil {
+			return nil, err
+		}
 	}
-
+	tagged := make(map[cloudtoolsSelector]cloudtoolsCredentials)
 	values := make([]string, 0, len(refs))
 	for _, p := range parsed {
-		value, err := credentials[p.account].credential(p.account, p.field)
+		c := credentials[p.account]
+		if p.selector.tag != "" {
+			c = tagged[p.selector]
+			if c == nil {
+				var err error
+				c, err = r.fetchTagged(ctx, p.selector)
+				if err != nil {
+					return nil, err
+				}
+				tagged[p.selector] = c
+			}
+		}
+		value, err := c.credential(p.account, p.field)
 		if err != nil {
 			return nil, err
 		}
@@ -213,75 +245,10 @@ func (c cloudtoolsCredentials) credential(account, field string) (string, error)
 // fetch returns the credentials of each account in accounts, by name, from
 // one request. The provider keeps no credentials between calls.
 func (r *cloudtoolsResolver) fetch(ctx context.Context, accounts []string) (map[string]cloudtoolsCredentials, error) {
-	item, err := managedSettings(r.draft, cloudtoolsProvider)
-	if err != nil {
-		return nil, err
-	}
-	raw := os.Getenv(cloudtoolsURLEnv)
-	if item != nil {
-		raw = item.Fields["url"]
-	}
-	endpoint, err := cloudtoolsEndpoint(raw)
-	if err != nil {
-		return nil, err
-	}
-	var token string
-	if item != nil {
-		token = item.Secrets["token"]
-	} else {
-		token, err = cloudtoolsToken()
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	body, err := json.Marshal(cloudtoolsRequest{Names: accounts})
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode cloudtools request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create cloudtools request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
-	// Each request gets its own client so that the policy below always
-	// holds: a redirect is never followed, so the bearer token reaches the
-	// configured endpoint only, and cloudtoolsTimeout bounds the request.
-	client := &http.Client{
-		Transport: r.transport,
-		Timeout:   cloudtoolsTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("cloudtools request failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	// A response holds credentials, so no error below reports any of it.
-	body, err = io.ReadAll(io.LimitReader(resp.Body, cloudtoolsMaxResponse+1))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read cloudtools response: %w", err)
-	}
-	switch {
-	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		return nil, fmt.Errorf("cloudtools endpoint answered with a redirect (status %d), which is not followed", resp.StatusCode)
-	case resp.StatusCode < 200 || resp.StatusCode >= 300:
-		return nil, fmt.Errorf("cloudtools endpoint answered with status %d", resp.StatusCode)
-	case len(body) > cloudtoolsMaxResponse:
-		return nil, fmt.Errorf("cloudtools response exceeds %d bytes", cloudtoolsMaxResponse)
-	}
-
 	var response cloudtoolsResponse
-	if err := json.Unmarshal(body, &response); err != nil {
-		return nil, fmt.Errorf("cloudtools endpoint returned an invalid response: %w", err)
+	if err := r.request(ctx, cloudtoolsRequest{Names: accounts}, &response); err != nil {
+		return nil, err
 	}
-
 	credentials := make(map[string]cloudtoolsCredentials, len(accounts))
 	for _, result := range response.Results {
 		if _, ok := credentials[result.Name]; ok {
@@ -300,6 +267,130 @@ func (r *cloudtoolsResolver) fetch(ctx context.Context, accounts []string) (map[
 		}
 	}
 	return credentials, nil
+}
+
+func (r *cloudtoolsResolver) request(ctx context.Context, request, response any) error {
+	item, err := managedSettings(r.draft, cloudtoolsProvider)
+	if err != nil {
+		return err
+	}
+	raw := os.Getenv(cloudtoolsURLEnv)
+	if item != nil {
+		raw = item.Fields["url"]
+	}
+	endpoint, err := cloudtoolsEndpoint(raw)
+	if err != nil {
+		return err
+	}
+	var token string
+	if item != nil {
+		token = item.Secrets["token"]
+	} else {
+		token, err = cloudtoolsToken()
+	}
+	if err != nil {
+		return err
+	}
+
+	body, err := json.Marshal(request)
+	if err != nil {
+		return fmt.Errorf("failed to encode cloudtools request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("failed to create cloudtools request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	// Each request gets its own client so that the policy below always
+	// holds: a redirect is never followed, so the bearer token reaches the
+	// configured endpoint only, and cloudtoolsTimeout bounds the request.
+	client := &http.Client{
+		Transport: r.transport,
+		Timeout:   cloudtoolsTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("cloudtools request failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	// A response holds credentials, so no error below reports any of it.
+	body, err = io.ReadAll(io.LimitReader(resp.Body, cloudtoolsMaxResponse+1))
+	if err != nil {
+		return fmt.Errorf("failed to read cloudtools response: %w", err)
+	}
+	switch {
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return fmt.Errorf("cloudtools endpoint answered with a redirect (status %d), which is not followed", resp.StatusCode)
+	case resp.StatusCode < 200 || resp.StatusCode >= 300:
+		return fmt.Errorf("cloudtools endpoint answered with status %d", resp.StatusCode)
+	case len(body) > cloudtoolsMaxResponse:
+		return fmt.Errorf("cloudtools response exceeds %d bytes", cloudtoolsMaxResponse)
+	}
+
+	if err := json.Unmarshal(body, response); err != nil {
+		return fmt.Errorf("cloudtools endpoint returned an invalid response: %w", err)
+	}
+
+	return nil
+}
+
+type cloudtoolsSelector struct {
+	tag, value, platform string
+	ttl                  int64
+}
+
+// Fetch only the selected platform. A refresh must keep the same account.
+func (r *cloudtoolsResolver) fetchTagged(ctx context.Context, sel cloudtoolsSelector) (cloudtoolsCredentials, error) {
+	platforms := []string{sel.platform}
+	if sel.platform == "volcengine" {
+		platforms = append(platforms, "volc")
+	}
+	filter := map[string]any{"tags": map[string][]string{sel.tag: {sel.value}}, "platforms": platforms}
+	var previousName, previousID string
+	for _, refresh := range []bool{false, true} {
+		var response struct {
+			Results []struct {
+				Name, Platform string
+				Credentials    struct {
+					AK, SK, SecurityToken, Region, AccountID, Source string
+					ExpiresAt                                        int64
+				}
+			}
+			Errors  []json.RawMessage
+			Summary struct{ Failed int }
+		}
+		if err := r.request(ctx, map[string]any{"filter": filter, "forceRefresh": refresh}, &response); err != nil {
+			return nil, err
+		}
+		if len(response.Errors) > 0 || response.Summary.Failed != 0 || len(response.Results) != 1 || !slices.Contains(platforms, response.Results[0].Platform) {
+			return nil, fmt.Errorf("cloudtools tag must match exactly one account on the requested platform")
+		}
+		row := response.Results[0]
+		c := row.Credentials
+		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(c.AK) == "" || strings.TrimSpace(c.SK) == "" || strings.TrimSpace(c.SecurityToken) == "" || c.ExpiresAt <= 0 {
+			return nil, fmt.Errorf("cloudtools returned incomplete temporary credentials")
+		}
+		if refresh && (row.Name != previousName || c.AccountID != previousID) {
+			return nil, fmt.Errorf("cloudtools account changed during refresh")
+		}
+		if c.ExpiresAt > time.Now().Add(time.Duration(sel.ttl)*time.Second).UnixMilli() {
+			return cloudtoolsCredentials{
+				"name": row.Name, "platform": sel.platform,
+				"ak": c.AK, "sk": c.SK, "securityToken": c.SecurityToken,
+				"region": c.Region, "accountId": c.AccountID, "source": c.Source,
+				"expiresAt": strconv.FormatInt(c.ExpiresAt, 10),
+			}, nil
+		}
+		previousName, previousID = row.Name, c.AccountID
+	}
+	return nil, fmt.Errorf("cloudtools credential lifetime too short after refresh")
 }
 
 // cloudtoolsEndpoint returns the endpoint DAGU_CLOUDTOOLS_URL names. It must

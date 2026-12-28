@@ -584,3 +584,43 @@ func TestCloudtoolsExpiry(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudtoolsTaggedRefresh(t *testing.T) {
+	var calls atomic.Int32
+	r, _ := cloudtoolsTestServer(t, func(w http.ResponseWriter, req *http.Request) {
+		n := calls.Add(1)
+		body, err := io.ReadAll(req.Body)
+		assert.NoError(t, err)
+		expected := `{"filter":{"tags":{"credential-purpose":["prod"]},"platforms":["volcengine","volc"]},"forceRefresh":false}`
+		expiry := "1"
+		if n == 2 {
+			expected = strings.ReplaceAll(expected, "false", "true")
+			expiry = "4102444800000"
+		}
+		assert.JSONEq(t, expected, string(body))
+		_, _ = io.WriteString(w, `{"results":[{"name":"build","platform":"volc","credentials":{"ak":"mock-ak","sk":"mock-sk","securityToken":"session","expiresAt":`+expiry+`}}]}`)
+	})
+	opts := map[string]string{"tag": "credential-purpose", "platform": "volcengine", "min_ttl_seconds": "4200"}
+	field := cloudtoolsRef(map[string]string{"tag": "credential-purpose", "platform": "volcengine", "min_ttl_seconds": "4200", "field": "ak"})
+	got, err := r.ResolveBatch(t.Context(), []secretref.Ref{cloudtoolsRef(opts), field})
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), calls.Load())
+	assert.Equal(t, "mock-ak", got[1])
+	assert.Contains(t, got[0], `"platform":"volcengine"`)
+	assert.Contains(t, got[0], `"expiresAt":"4102444800000"`)
+}
+
+func TestCloudtoolsTaggedReject(t *testing.T) {
+	row := `{"name":"build","platform":"aws","credentials":{"ak":"sensitive","sk":"mock-sk","securityToken":"session","expiresAt":4102444800000}}`
+	for name, rows := range map[string]string{
+		"missing": "", "duplicate": row + "," + row, "platform": strings.ReplaceAll(row, "aws", "aliyun"),
+		"expired": strings.ReplaceAll(row, "4102444800000", "1"), "missing-token": strings.ReplaceAll(row, "session", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := cloudtoolsTestServer(t, serveCloudtools(200, `{"results":[`+rows+`]}`))
+			_, err := r.Resolve(t.Context(), cloudtoolsRef(map[string]string{"tag": "purpose", "platform": "aws", "min_ttl_seconds": "60"}))
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "sensitive")
+		})
+	}
+}

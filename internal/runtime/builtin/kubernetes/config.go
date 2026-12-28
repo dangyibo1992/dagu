@@ -39,6 +39,7 @@ const (
 
 // Config holds the configuration for creating a Kubernetes Job.
 type Config struct {
+	CloudTools *CloudToolsConfig `mapstructure:"cloudtools"`
 	// Kubeconfig is the path to the kubeconfig file.
 	// If empty, uses default discovery (KUBECONFIG env, ~/.kube/config, in-cluster).
 	Kubeconfig string `mapstructure:"kubeconfig"`
@@ -102,6 +103,15 @@ type Config struct {
 	CleanupPolicy string `mapstructure:"cleanup_policy"`
 	// PodFailurePolicy configures Kubernetes-native Job failure handling.
 	PodFailurePolicy *PodFailurePolicy `mapstructure:"pod_failure_policy"`
+}
+
+// CloudToolsConfig selects one short-lived credential at Job creation.
+type CloudToolsConfig struct {
+	Tag      string `mapstructure:"tag"`
+	Key      string `mapstructure:"key"`
+	Platform string `mapstructure:"platform"`
+	MinTTL   int64  `mapstructure:"min_ttl_seconds"`
+	Reserve  int64  `mapstructure:"reserve_seconds"`
 }
 
 // EnvVar represents a Kubernetes environment variable.
@@ -409,6 +419,22 @@ func validateConfig(cfg *Config) error {
 	}
 	if _, err := cfg.toK8sResourceRequirements(); err != nil {
 		return err
+	}
+	if ct := cfg.CloudTools; ct != nil {
+		if strings.TrimSpace(ct.Tag) == "" || strings.TrimSpace(ct.Key) == "" || strings.TrimSpace(ct.Platform) == "" {
+			return errors.New("cloudtools requires tag, key and platform")
+		}
+		if cfg.ActiveDeadlineSeconds == nil || *cfg.ActiveDeadlineSeconds <= 0 || cfg.CleanupPolicy != cleanupPolicyDelete {
+			return errors.New("cloudtools requires cleanup_policy delete and a positive active_deadline")
+		}
+		if ct.Reserve < 0 || ct.MinTTL <= ct.Reserve || (ct.Reserve == 0 && ct.MinTTL <= *cfg.ActiveDeadlineSeconds) {
+			return errors.New("cloudtools min_ttl_seconds must exceed reserve_seconds or, without a reserve, active_deadline")
+		}
+		for _, e := range cfg.Env {
+			if e.Name == cloudEnv || e.Name == deadlineEnv {
+				return errors.New("environment variable is reserved for cloudtools")
+			}
+		}
 	}
 	if err := validateEnvVars(cfg.Env); err != nil {
 		return err
@@ -1450,6 +1476,11 @@ var configDefaultsSchema = &jsonschema.Schema{
 }
 
 var kubernetesConfigProperties = map[string]*jsonschema.Schema{
+	"cloudtools": closedObjectSchema(map[string]*jsonschema.Schema{
+		"tag": {Type: "string"}, "key": {Type: "string"}, "platform": {Type: "string"},
+		"reserve_seconds": {Type: "integer", Minimum: new(float64(1))},
+		"min_ttl_seconds": {Type: "integer", Minimum: new(float64(1))},
+	}, "tag", "key", "platform", "min_ttl_seconds"),
 	"image":                {Type: "string", Description: "Container image (required after DAG-level defaults are merged)"},
 	"namespace":            {Type: "string", Description: "Kubernetes namespace (default: default)"},
 	"kubeconfig":           {Type: "string", Description: "Path to kubeconfig file"},

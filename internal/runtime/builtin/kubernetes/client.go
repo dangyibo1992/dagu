@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/cmn/masking"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -25,6 +26,7 @@ var clientPollInterval = 500 * time.Millisecond
 
 // Client wraps the Kubernetes clientset and manages Job lifecycle.
 type Client struct {
+	masker    *masking.Masker
 	clientset kubernetes.Interface
 	cfg       *Config
 	jobName   string
@@ -109,12 +111,29 @@ func (c *Client) CreateJob(ctx context.Context, stepName string, command []strin
 		return err
 	}
 
+	var secret *corev1.Secret
+	if ct := c.cfg.CloudTools; ct != nil {
+		secret, err = ct.prepare(ctx, job)
+		if err != nil {
+			return err
+		}
+	}
 	created, err := c.clientset.BatchV1().Jobs(c.namespace).Create(ctx, job, metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to create kubernetes job: %w", err)
 	}
 
 	c.setJobName(created.Name)
+	if secret != nil {
+		if err := c.activate(ctx, created, secret); err != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobCleanupTimeout)
+			defer cancel()
+			if delErr := c.DeleteJob(cleanup); delErr != nil {
+				return fmt.Errorf("%w (cleanup failed: %v)", err, delErr)
+			}
+			return err
+		}
+	}
 
 	return nil
 }
@@ -266,6 +285,13 @@ func (c *Client) StreamLogs(ctx context.Context, podName string, stdout io.Write
 	}
 	defer func() { _ = stream.Close() }()
 
+	if c.masker != nil {
+		writer := masking.NewMaskingWriter(stdout, c.masker)
+		if _, err := io.Copy(writer, stream); err != nil {
+			return fmt.Errorf("log streaming error: %w", err)
+		}
+		return writer.Flush()
+	}
 	if _, err := io.Copy(stdout, stream); err != nil {
 		// Context cancellation during streaming is expected during Kill
 		if ctx.Err() != nil {
