@@ -393,11 +393,32 @@ func (m *Manager) stopSingleDAGRun(ctx context.Context, dag *ir.DAG, dagRunID, a
 // checkpoint has released it, so that process's last status write cannot
 // replace the stop.
 func (m *Manager) abortWaitingRun(ctx context.Context, dag *ir.DAG, run dagrun.Attempt, status *ir.DAGRunStatus) error {
+	return m.closeWaiting(ctx, dag, run, status, "")
+}
+
+// ExpireApproval never falls back to interrupting an active process.
+func (m *Manager) ExpireApproval(ctx context.Context, dag *ir.DAG, run dagrun.Attempt, step string) error {
+	status, err := run.ReadStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if status.Status != ir.Waiting || step == "" {
+		return dagrun.ErrWaitingAbortStateChanged
+	}
+	return m.closeWaiting(ctx, dag, run, status, step)
+}
+
+func (m *Manager) closeWaiting(ctx context.Context, dag *ir.DAG, run dagrun.Attempt, status *ir.DAGRunStatus, step string) error {
 	status, err := m.settledWaitingStatus(ctx, dag, run, status)
 	if err != nil {
 		return err
 	}
-	if err := m.dagRunRepository.AbortWaitingRun(ctx, status, m.nowFunc()); err != nil {
+	if step != "" {
+		err = m.dagRunRepository.ExpireApproval(ctx, status, m.nowFunc(), step)
+	} else {
+		err = m.dagRunRepository.AbortWaitingRun(ctx, status, m.nowFunc())
+	}
+	if err != nil {
 		return err
 	}
 	// The cancel request marks an operator stop, which keeps a DAG with a

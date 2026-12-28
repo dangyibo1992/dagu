@@ -3977,6 +3977,11 @@ paths:
       tags:
         - "dag-runs"
       parameters:
+        - name: includeApprovals
+          in: query
+          description: Include step approval records for this page of runs. Excludes inputs and logs.
+          schema:
+            type: boolean
         - $ref: "#/components/parameters/StatusList"
         - $ref: "#/components/parameters/DateTimeFrom"
         - $ref: "#/components/parameters/DateTimeTo"
@@ -17982,10 +17987,35 @@ components:
       required:
         - entries
 
+    ApprovalRecord:
+      type: object
+      description: One observed approval checkpoint on a retained run.
+      required: [step, outcome, iteration, attemptId, requestedAt, decidedAt, actor]
+      properties:
+        step:
+          type: string
+        outcome:
+          type: string
+          description: pending, approved, rejected, returned, expired or cancelled
+        iteration:
+          type: integer
+        attemptId:
+          type: string
+        requestedAt:
+          type: string
+          description: Time the step reached approval, empty when unknown.
+        decidedAt:
+          type: string
+        actor:
+          type: string
+
     DAGRunsPageResponse:
       type: object
       description: "Forward-only paginated DAG-run list response"
       properties:
+        approvalsIncluded:
+          type: boolean
+          description: True when this page includes approval metadata, even if empty.
         dagRuns:
           type: array
           description: "List of DAG-runs with their status and metadata"
@@ -22539,6 +22569,10 @@ components:
       type: object
       description: "Current status of a DAG-run"
       properties:
+        approvals:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalRecord"
         dagRunId:
           $ref: "#/components/schemas/DAGRunId"
         name:

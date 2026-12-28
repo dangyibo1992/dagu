@@ -22,6 +22,18 @@ import (
 // steps wait on. It fails with dagrun.ErrWaitingAbortStateChanged, changing
 // nothing, when the run has left the waiting checkpoint that status describes.
 func (r *DAGRunRepository) AbortWaitingRun(ctx context.Context, status *ir.DAGRunStatus, stoppedAt time.Time) error {
+	return r.abortWaitingRun(ctx, status, stoppedAt, "")
+}
+
+// ExpireApproval stops only a root run still held at the named approval.
+func (r *DAGRunRepository) ExpireApproval(ctx context.Context, status *ir.DAGRunStatus, stoppedAt time.Time, step string) error {
+	if step == "" {
+		return dagrun.ErrWaitingAbortStateChanged
+	}
+	return r.abortWaitingRun(ctx, status, stoppedAt, step)
+}
+
+func (r *DAGRunRepository) abortWaitingRun(ctx context.Context, status *ir.DAGRunStatus, stoppedAt time.Time, step string) error {
 	if status == nil || status.Status != ir.Waiting {
 		return dagrun.ErrWaitingAbortStateChanged
 	}
@@ -31,6 +43,18 @@ func (r *DAGRunRepository) AbortWaitingRun(ctx context.Context, status *ir.DAGRu
 	root := status.DAGRun()
 	finishedAt := stringutil.FormatTime(stoppedAt)
 	abort := func(latest *ir.DAGRunStatus) error {
+		if step != "" && latest.Parent.Zero() {
+			expected, err := status.NodeByName(step)
+			if err != nil {
+				return dagrun.ErrWaitingAbortStateChanged
+			}
+			gate, err := latest.NodeByName(step)
+			if err != nil || gate.Step.Approval == nil || gate.Status != ir.NodeWaiting ||
+				gate.ApprovalIteration != expected.ApprovalIteration || gate.FinishedAt != expected.FinishedAt {
+				return dagrun.ErrWaitingAbortStateChanged
+			}
+			gate.ApprovalExpired = true
+		}
 		dagrun.AbortWaiting(latest, finishedAt)
 		return nil
 	}

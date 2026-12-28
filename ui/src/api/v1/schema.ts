@@ -6500,8 +6500,22 @@ export interface components {
             /** @description Opaque cursor for loading the next page of older entries when using cursor pagination */
             nextCursor?: string;
         };
+        /** @description One observed approval checkpoint on a retained run. */
+        ApprovalRecord: {
+            step: string;
+            /** @description pending, approved, rejected, returned, expired or cancelled */
+            outcome: string;
+            iteration: number;
+            attemptId: string;
+            /** @description Time the step reached approval, empty when unknown. */
+            requestedAt: string;
+            decidedAt: string;
+            actor: string;
+        };
         /** @description Forward-only paginated DAG-run list response */
         DAGRunsPageResponse: {
+            /** @description True when this page includes approval metadata, even if empty. */
+            approvalsIncluded?: boolean;
             /** @description List of DAG-runs with their status and metadata */
             dagRuns: components["schemas"]["DAGRunSummary"][];
             /** @description Opaque cursor for loading the next page of older DAG-runs */
@@ -8935,6 +8949,7 @@ export interface components {
         };
         /** @description Current status of a DAG-run */
         DAGRunSummary: {
+            approvals?: components["schemas"]["ApprovalRecord"][];
             dagRunId: components["schemas"]["DAGRunId"];
             name: components["schemas"]["DAGName"];
             /** @description Workspace label value for the DAG-run. Omitted for default DAG-runs and invalid workspace labels. */
@@ -17882,6 +17897,8 @@ export interface operations {
     listDAGRuns: {
         parameters: {
             query?: {
+                /** @description Include step approval records for this page of runs. Excludes inputs and logs. */
+                includeApprovals?: boolean;
                 /** @description status of the DAG-run. Repeat the parameter to match multiple statuses. */
                 status?: components["parameters"]["StatusList"];
                 /** @description start of the time range for filtering DAG-runs, as a Unix timestamp in seconds */

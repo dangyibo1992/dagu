@@ -48,9 +48,17 @@ Example:
 
 var stopFlags = []commandLineFlag{
 	dagRunIDFlagStop,
+	{name: "expire-approval", usage: "Mark a named waiting approval expired after policy verification (local only, requires --run-id)"},
 }
 
 func runStop(ctx *Context, args []string) error {
+	expiry, err := ctx.StringParam("expire-approval")
+	if err != nil {
+		return err
+	}
+	if ctx.Command.Flags().Changed("expire-approval") && (expiry == "" || ctx.IsRemote()) {
+		return fmt.Errorf("expiry requires a local approval step")
+	}
 	if ctx.IsRemote() {
 		return remoteRunStop(ctx, args)
 	}
@@ -59,6 +67,9 @@ func runStop(ctx *Context, args []string) error {
 		return fmt.Errorf("failed to get dag-run ID: %w", err)
 	}
 
+	if expiry != "" && dagRunID == "" {
+		return fmt.Errorf("--expire-approval requires --run-id")
+	}
 	name, err := extractDAGName(ctx, args[0])
 	if err != nil {
 		return fmt.Errorf("failed to extract DAG name: %w", err)
@@ -78,6 +89,9 @@ func runStop(ctx *Context, args []string) error {
 			return fmt.Errorf("failed to read DAG from history record: %w", err)
 		}
 		dag = d
+		if expiry != "" {
+			return ctx.DAGRunMgr.ExpireApproval(ctx, dag, rec, expiry)
+		}
 		if stopHeldRun(ctx, dag, rec, dagRunID) {
 			return nil
 		}

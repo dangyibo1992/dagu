@@ -3821,3 +3821,28 @@ func TestGetDAGRunDetailsExposesLocalProcessWhileRunning(t *testing.T) {
 	finished := requireDAGRunDetails(t, server, dagName, startBody.DagRunId)
 	require.Nil(t, finished.DagRunDetails.Process, "a finished DAG-run names a process that has exited")
 }
+
+func TestListDAGRunsWithApprovals(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t)
+	dag := &ir.DAG{Name: "image", Steps: []ir.Step{{Name: "promote", Approval: &ir.ApprovalConfig{Prompt: "check the test build"}}}}
+	seedLatestDAGRunStatus(t, server, dag, "image-1", ir.Waiting, seedDAGRunStatusOptions{nodeStatuses: map[string]ir.NodeStatus{"promote": ir.NodeWaiting}})
+	const path = "/api/v1/dag-runs?fromDate=1&name=image"
+	for _, flag := range []string{"", "&includeApprovals=true"} {
+		var page api.DAGRunsPageResponse
+		resp := server.Client().Get(path + flag).ExpectStatus(http.StatusOK).Send(t)
+		resp.Unmarshal(t, &page)
+		require.Len(t, page.DagRuns, 1)
+		if flag == "" {
+			require.Nil(t, page.DagRuns[0].Approvals)
+			continue
+		}
+		require.NotNil(t, page.ApprovalsIncluded)
+		require.NotNil(t, page.DagRuns[0].Approvals)
+		records := *page.DagRuns[0].Approvals
+		require.Len(t, records, 1)
+		require.Equal(t, "promote", records[0].Step)
+		require.Equal(t, "pending", records[0].Outcome)
+		require.NotEmpty(t, records[0].AttemptId)
+	}
+}

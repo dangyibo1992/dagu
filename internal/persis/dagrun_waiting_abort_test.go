@@ -177,3 +177,20 @@ func readSubStatus(
 	require.NoError(t, err)
 	return status
 }
+
+func TestExpireApproval(t *testing.T) {
+	ctx := context.Background()
+	repo := newRetryPathRepository(filepath.Join(t.TempDir(), "runs"))
+	ref := ir.NewDAGRunRef("patch", "r1")
+	step := ir.Step{Name: "check", Approval: &ir.ApprovalConfig{}}
+	dag := &ir.DAG{Name: ref.Name, Steps: []ir.Step{step}}
+	createRetryTestAttempt(t, ctx, repo, dag, ref.ID, ir.DAGRunRef{}, ir.DAGRunStatus{Name: ref.Name, DAGRunID: ref.ID, Status: ir.Waiting, Nodes: []*ir.Node{{Step: step, Status: ir.NodeWaiting}}})
+	status := readRootStatus(t, ctx, repo, ref)
+	require.Error(t, repo.ExpireApproval(ctx, status, time.Now(), "wrong"))
+	require.Equal(t, ir.Waiting, readRootStatus(t, ctx, repo, ref).Status)
+	require.NoError(t, repo.ExpireApproval(ctx, status, time.Now(), step.Name))
+	result := readRootStatus(t, ctx, repo, ref)
+	require.Equal(t, ir.Aborted, result.Status)
+	require.True(t, result.Nodes[0].ApprovalExpired)
+	require.Error(t, repo.ExpireApproval(ctx, status, time.Now(), step.Name))
+}

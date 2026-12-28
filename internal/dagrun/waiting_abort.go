@@ -25,6 +25,10 @@ func AbortWaiting(status *ir.DAGRunStatus, finishedAt string) {
 		if node == nil || node.Status != ir.NodeWaiting {
 			continue
 		}
+		if node.Step.Approval != nil {
+			node.ApprovalRequestedAt = node.FinishedAt
+			node.ApprovalClosedAt = finishedAt
+		}
 		node.Status = ir.NodeAborted
 		node.FinishedAt = finishedAt
 	}

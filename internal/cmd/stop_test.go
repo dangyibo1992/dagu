@@ -184,3 +184,29 @@ func seedFailedAutoRetryPendingRun(t *testing.T, th test.Command, dag test.DAG, 
 	require.NoError(t, attempt.Write(th.Context, status))
 	require.NoError(t, attempt.Close(th.Context))
 }
+
+func TestStopExpiredApproval(t *testing.T) {
+	t.Parallel()
+	th := test.SetupCommand(t)
+	dag := th.DAG(t, `name: patch-check
+steps:
+  - name: change-ticket
+    run: echo simulated
+    approval:
+      prompt: Verify patch`)
+	id := uuid.NewString()
+	a, err := th.DAGRunRepository.CreateAttempt(th.Context, dag.DAG, time.Now(), id, persis.DAGRunCreateAttemptOptions{})
+	require.NoError(t, err)
+	status := ir.NewStatusBuilder(dag.DAG).Create(id, ir.Waiting, 0, time.Now().Add(-time.Hour), ir.WithAttemptID(a.ID()))
+	status.FinishedAt = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	status.Nodes = []*ir.Node{{Step: dag.Steps[0], Status: ir.NodeWaiting, FinishedAt: status.FinishedAt}}
+	require.NoError(t, a.Open(th.Context))
+	require.NoError(t, a.Write(th.Context, status))
+	require.NoError(t, a.Close(th.Context))
+	th.RunCommand(t, cmd.Stop(), test.CmdTest{Args: []string{"stop", "--run-id", id, "--expire-approval", "change-ticket", dag.Name}, ExpectedOut: []string{"Stopped waiting DAG run"}})
+	stored, err := a.ReadStatusUncached(th.Context)
+	require.NoError(t, err)
+	require.Equal(t, ir.Aborted, stored.Status)
+	require.True(t, stored.Nodes[0].ApprovalExpired)
+	require.Equal(t, status.FinishedAt, stored.Nodes[0].ApprovalRequestedAt)
+}

@@ -15,6 +15,7 @@
 | --- | --- | --- |
 | [Fork releases](fork-releases.md) | Deploy a reviewed build and plan rollback | Manual deployment only. The original release feed is disabled. |
 | [Release verification](fork-release-tool.md) and [upgrade preflight](upgrade-preflight.md) | Check a package and inspect local data before switching versions | Stop writers and use matching backups for rollback. |
+| [Approval center](approval-center-prd.md) | Review workflow steps and decisions in one place | Approval outcomes and execution status are tracked separately. |
 | [Feishu approvals](feishu.md) | Route decisions to the intended project and review round | Configure each project explicitly for multi-project approvals. |
 | [Safe recovery](safe-recovery.md) | Check a retry against the reviewed snapshot | Missing review evidence can require a new run. |
 | [Version comparison](version-comparison.md) | Inspect definition and step differences | Commit identification depends on available publication evidence. |

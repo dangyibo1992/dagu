@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import * as React from 'react';
+import { ApprovalCenter } from './ApprovalCenter';
 import { Link } from 'react-router-dom';
 import { components, paths, Status } from '@/api/v1/schema';
 import {
@@ -144,6 +145,7 @@ async function fetchWaitingPage(
 }
 
 type WaitingRunsState = {
+  supportsRecords?: boolean;
   scopeKey: string;
   runs: WaitingRun[];
   nextCursor: string | null;
@@ -192,6 +194,7 @@ function useWaitingRuns(
       status: [Status.Waiting],
       // Without a lower bound the API only returns runs started today.
       fromDate: 1,
+      includeApprovals: true,
       limit: WAITING_PAGE_LIMIT,
       ...workspaceQuery,
       remoteNode,
@@ -284,6 +287,7 @@ function useWaitingRuns(
           previous.scopeKey === scopeKey
             ? {
                 ...previous,
+                supportsRecords: page.approvalsIncluded,
                 runs: sortWaitingRuns(mergeUniqueDAGRuns(pageRuns, [])),
                 nextCursor: page.nextCursor || null,
                 error: null,
@@ -704,14 +708,6 @@ function WaitingQueue({
   );
 }
 
-/**
- * The light approval center: the loaded waiting runs of the current scope,
- * oldest wait first, each with a link into the run page where the approval
- * detail and the confirmation live. The run list cannot tell an approval wait
- * from any other waiting input or name the waiting step, so every entry is
- * marked as needing verification and step details stay in the run page. No
- * approval actions, batches, or new permissions here.
- */
 export default function ApprovalsPage(): React.ReactElement {
   const { t, ts } = useI18n();
   const client = useClient();
@@ -725,6 +721,7 @@ export default function ApprovalsPage(): React.ReactElement {
   const visible = usePageVisible();
   const {
     runs,
+    supportsRecords,
     scopeKey,
     error,
     isLoading,
@@ -755,11 +752,53 @@ export default function ApprovalsPage(): React.ReactElement {
     [remoteNode, workspaceQuery.workspace, project]
   );
 
+  const [version, bump] = React.useReducer((n: number) => n + 1, 0);
+  const refreshAll = () => {
+    refresh();
+    bump();
+  };
+  const other = runs.filter(
+    (r) => !r.approvals?.some((a) => a.outcome === 'pending')
+  );
   const scopeNote = t('approvals.scopeNote');
   const showWorkspace = workspaceQuery.workspace === WorkspaceKind.all;
 
   let content: React.ReactNode;
-  if (runs.length === 0 && error) {
+  if (supportsRecords) {
+    content = (
+      <>
+        {error && <InlineLoadError error={error} onRetry={refreshAll} />}
+        <ApprovalCenter
+          key={scopeKey}
+          scope={{ project, remoteNode, ...workspaceQuery }}
+          waiting={runs}
+          refresh={refreshAll}
+          version={version}
+          runHref={runHref}
+          moreWaiting={hasMore}
+          loadWaiting={loadMore}
+          loadingWaiting={isLoadingMore}
+        />
+        {loadMoreError && (
+          <InlineLoadError error={loadMoreError} onRetry={loadMore} />
+        )}
+        {!!other.length && (
+          <details className="mt-4">
+            <summary className="cursor-pointer text-sm text-muted-foreground">
+              {t('review.other')} ({other.length})
+            </summary>
+            <WaitingQueue
+              key={scopeKey}
+              runs={other}
+              runHref={runHref}
+              hasMore={false}
+              showWorkspace={showWorkspace}
+            />
+          </details>
+        )}
+      </>
+    );
+  } else if (runs.length === 0 && error) {
     content = (
       <LoadErrorState
         title={t('approvals.loadError')}
@@ -846,13 +885,15 @@ export default function ApprovalsPage(): React.ReactElement {
               </bdi>
             </div>
           </div>
-          <RefreshButton onRefresh={refresh} isLoading={isLoading} />
+          <RefreshButton onRefresh={refreshAll} isLoading={isLoading} />
         </div>
-        <p className="text-sm text-muted-foreground" title={scopeNote}>
-          {ts(
-            'Open a run to check the waiting step and whether approval is required.'
-          )}
-        </p>
+        {!supportsRecords && (
+          <p className="text-sm text-muted-foreground" title={scopeNote}>
+            {ts(
+              'Open a run to check the waiting step and whether approval is required.'
+            )}
+          </p>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">{content}</div>
     </div>

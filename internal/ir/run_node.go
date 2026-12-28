@@ -144,6 +144,10 @@ type Node struct {
 	HumanTaskCompletedBy string `json:"humanTaskCompletedBy,omitempty"`
 	// HumanTaskCompletedByID records the subject ID that completed this human task.
 	HumanTaskCompletedByID string `json:"humanTaskCompletedById,omitempty"`
+	// ApprovalClosedAt records when a waiting approval was cancelled or expired.
+	ApprovalClosedAt    string `json:"approvalClosedAt,omitempty"`
+	ApprovalExpired     bool   `json:"approvalExpired,omitempty"`
+	ApprovalRequestedAt string `json:"approvalRequestedAt,omitempty"`
 	// ApprovedAt records when this wait step was approved
 	ApprovedAt string `json:"approvedAt,omitempty"`
 	// ApprovalInputs stores key-value parameters provided during approval

@@ -785,6 +785,8 @@ func (a *API) ListDAGRuns(ctx context.Context, request api.ListDAGRunsRequestObj
 		dagRunID = *request.Params.DagRunId
 	}
 
+	includeApprovals := valueOf(request.Params.IncludeApprovals)
+	opts.query.FullStatus = includeApprovals
 	page, err := a.readDAGRunsPage(ctx, dagRunReadRequestInfo{
 		endpoint: "/dag-runs",
 		dagName:  dagName,
@@ -803,7 +805,20 @@ func (a *API) ListDAGRuns(ctx context.Context, request api.ListDAGRunsRequestObj
 		return nil, fmt.Errorf("error listing dag-runs: %w", err)
 	}
 
-	return api.ListDAGRuns200JSONResponse(toDAGRunsPageResponse(page)), nil
+	response := toDAGRunsPageResponse(page)
+	if includeApprovals {
+		response.ApprovalsIncluded = ptrOf(true)
+		i := 0
+		for _, run := range page.Items {
+			if run == nil {
+				continue
+			}
+			records := approvalRecords(run)
+			response.DagRuns[i].Approvals = &records
+			i++
+		}
+	}
+	return api.ListDAGRuns200JSONResponse(response), nil
 }
 
 func (a *API) ListDAGRunsByName(ctx context.Context, request api.ListDAGRunsByNameRequestObject) (api.ListDAGRunsByNameResponseObject, error) {
