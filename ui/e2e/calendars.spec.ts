@@ -52,6 +52,8 @@ test.describe('Business calendars', () => {
 
     // The unsaved holiday shows in the year view before it is saved.
     const editor = page.locator('.monaco-editor textarea').first();
+    await expect(editor).toHaveCount(0);
+    await page.getByRole('button', { name: 'YAML' }).click();
     await editor.focus();
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.insertText(`holidays:\n  - ${holiday}\n`);

@@ -37,6 +37,8 @@ import { useHoldUnsavedEdits } from '@/lib/unsavedEdits';
 import {
   AlertTriangle,
   ArrowLeft,
+  PanelRight,
+  Settings2,
   RotateCcw,
   Save,
   Trash2,
@@ -57,7 +59,7 @@ const DAGEditor = React.lazy(
 );
 
 /**
- * Shows one business calendar: its file in an editor beside a live year of
+ * Shows one business calendar: a year view with an optional YAML pane for
  * its business days, and what depends on it.
  */
 function CalendarPage(): React.ReactNode {
@@ -67,6 +69,7 @@ function CalendarPage(): React.ReactNode {
   const remoteNode = useScopedRemoteNode();
   const client = useClient();
   const navigate = useNavigate();
+  const [yamlOpen, setYamlOpen] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const { ts, locale, t } = useI18n();
   const dayjsLocale = locale === 'zh-CN' ? 'zh-cn' : locale;
@@ -414,7 +417,41 @@ function CalendarPage(): React.ReactNode {
         </p>
       ))}
 
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      {!builtin && (
+        <div className="flex flex-wrap items-center gap-2 border-b pb-2">
+          {editable && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setPicked('')}>
+                <Settings2 className="size-4" />
+                {t('calendar.rules')}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {t('calendar.hint')}
+              </span>
+            </>
+          )}
+          <Button
+            size="sm"
+            className="ml-auto"
+            variant={yamlOpen ? 'secondary' : 'outline'}
+            aria-pressed={yamlOpen}
+            onClick={() => setYamlOpen((open) => !open)}
+          >
+            <PanelRight className="size-4" />
+            YAML
+            {problems.length > 0 && (
+              <span className="text-destructive">{problems.length}</span>
+            )}
+          </Button>
+        </div>
+      )}
+      <div
+        className={
+          yamlOpen && !builtin
+            ? 'grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)]'
+            : 'flex min-h-0 flex-1 flex-col gap-3'
+        }
+      >
         {builtin ? (
           <section className="card-obsidian p-3 text-sm text-muted-foreground">
             <I18nText
@@ -424,51 +461,45 @@ function CalendarPage(): React.ReactNode {
             />
           </section>
         ) : (
-          <section className="flex min-h-[420px] flex-col gap-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <code>{data.name}.yaml</code>
-              <span aria-live="polite">{status}</span>
-            </div>
-            <div className="min-h-[360px] flex-1 overflow-hidden rounded-md border">
-              {schema === null || content === null ? (
-                <PageLoading />
-              ) : (
-                <Suspense fallback={<PageLoading />}>
-                  <DAGEditor
-                    value={content}
-                    readOnly={!editable}
-                    onChange={
-                      editable
-                        ? (value) => editor.setCurrentValue(value ?? '')
-                        : undefined
-                    }
-                    className="h-full"
-                    modelUri={`inmemory://dagu/${remoteNode}/calendars/${data.name}.yaml`}
-                    schema={schema}
-                    markers={markers}
-                  />
-                </Suspense>
-              )}
-            </div>
-            {unpositioned.map((problem) => (
-              <p
-                key={problem}
-                className="whitespace-pre-wrap break-words rounded-md bg-destructive/10 p-2 font-mono text-xs text-destructive"
-              >
-                {problem}
-              </p>
-            ))}
-          </section>
+          yamlOpen && (
+            <section className="flex min-h-[420px] flex-col gap-2 lg:order-last">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <code>{data.name}.yaml</code>
+                <span aria-live="polite">{status}</span>
+              </div>
+              <div className="min-h-[360px] flex-1 overflow-hidden rounded-md border">
+                {schema === null || content === null ? (
+                  <PageLoading />
+                ) : (
+                  <Suspense fallback={<PageLoading />}>
+                    <DAGEditor
+                      value={content}
+                      readOnly={!editable}
+                      onChange={
+                        editable
+                          ? (value) => editor.setCurrentValue(value ?? '')
+                          : undefined
+                      }
+                      className="h-full"
+                      modelUri={`inmemory://dagu/${remoteNode}/calendars/${data.name}.yaml`}
+                      schema={schema}
+                      markers={markers}
+                    />
+                  </Suspense>
+                )}
+              </div>
+              {unpositioned.map((problem) => (
+                <p
+                  key={problem}
+                  className="whitespace-pre-wrap break-words rounded-md bg-destructive/10 p-2 font-mono text-xs text-destructive"
+                >
+                  {problem}
+                </p>
+              ))}
+            </section>
+          )
         )}
-        <section className="card-obsidian min-h-0 overflow-auto p-3">
-          {editable && (
-            <div className="mb-3 flex items-center gap-3 text-xs text-muted-foreground">
-              <Button size="sm" variant="outline" onClick={() => setPicked('')}>
-                {t('calendar.rules')}
-              </Button>
-              <span>{t('calendar.hint')}</span>
-            </div>
-          )}
+        <section className="card-obsidian min-h-[360px] flex-1 overflow-auto p-3">
           {editable && picked !== null && content !== null && (
             <CalendarRuleDialog
               date={picked}

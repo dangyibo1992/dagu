@@ -59,6 +59,13 @@ describe('MonthGrid', () => {
       />
     );
 
+    expect(screen.getByTitle(/Sat 2027-01-02/)).toHaveClass('text-destructive');
+    expect(screen.getByTitle(/Fri 2027-01-01/)).toHaveClass(
+      'bg-destructive/15'
+    );
+    expect(screen.getByTitle(/Mon 2027-01-04/)).not.toHaveClass(
+      'text-destructive'
+    );
     // Seven weekday headings, then Monday to Thursday left blank.
     expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(11);
     expect(

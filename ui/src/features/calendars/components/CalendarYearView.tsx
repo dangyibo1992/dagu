@@ -64,6 +64,9 @@ export function CalendarYearView({
   const selectedDay =
     preview?.days.find((day) => day.date === selected) ?? null;
   const through = preview?.through;
+  const counts = new Map<CalendarDayStatus, number>();
+  for (const day of preview?.days ?? [])
+    counts.set(day.status, (counts.get(day.status) ?? 0) + 1);
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -79,7 +82,7 @@ export function CalendarYearView({
               <ChevronLeft className="h-4 w-4" />
             </Button>
           </I18nProps>
-          <span className="min-w-[3rem] text-center text-sm font-semibold tabular-nums">
+          <span className="min-w-[3rem] text-center text-lg font-semibold tabular-nums">
             {year}
           </span>
           <I18nProps>
@@ -93,26 +96,35 @@ export function CalendarYearView({
             </Button>
           </I18nProps>
         </div>
-        <ul className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+        <ul className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           {LEGEND_STATUSES.map((status) => (
             <li key={status} className="flex items-center gap-1">
               <span
                 aria-hidden="true"
                 className={cn(
                   'inline-block h-3 w-3 rounded-sm border',
-                  DAY_STATUS_CLASSES[status]
+                  DAY_STATUS_CLASSES[status],
+                  status === CalendarDayStatus.nonBusiness &&
+                    'border-destructive'
                 )}
               />
-              {calendarDayStatusLabel(status, ts)}
+              {calendarDayStatusLabel(status, ts)}{' '}
+              {preview?.days.length ? (
+                <strong className="tabular-nums text-foreground">
+                  {counts.get(status) ?? 0}
+                </strong>
+              ) : null}
             </li>
           ))}
-          <li className="flex items-center gap-1">
-            <span
-              aria-hidden="true"
-              className="inline-block h-3 w-3 rounded-sm ring-1 ring-inset ring-amber-500"
-            />
-            <I18nText text={'unsaved change'} />
-          </li>
+          {preview?.days.some((day) => day.changed) && (
+            <li className="flex items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="inline-block h-3 w-3 rounded-sm ring-1 ring-inset ring-amber-500"
+              />
+              <I18nText text={'unsaved change'} />
+            </li>
+          )}
         </ul>
       </div>
 
@@ -140,7 +152,7 @@ export function CalendarYearView({
           />
         </p>
       ) : (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(235px,23%)),1fr))] gap-3">
           {months.map((days, index) => (
             <MonthGrid
               key={`${year}-${index}`}

@@ -114,7 +114,23 @@ function lastCalendarQueryNode(): unknown {
   return calls[calls.length - 1]?.[1]?.params?.query?.remoteNode;
 }
 
+async function openYaml() {
+  const button = screen.getByRole('button', { name: /YAML/ });
+  if (button.getAttribute('aria-pressed') === 'false') fireEvent.click(button);
+  return screen.findByLabelText('Calendar file');
+}
 describe('CalendarPage', () => {
+  it('starts with the calendar and retains the draft across YAML toggles', async () => {
+    renderPage(calendar());
+    expect(screen.queryByLabelText('Calendar file')).toBeNull();
+    fireEvent.change(await openYaml(), {
+      target: { value: 'holidays: [2027-01-01]' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /YAML/ }));
+    expect(screen.queryByLabelText('Calendar file')).toBeNull();
+    expect(await openYaml()).toHaveValue('holidays: [2027-01-01]');
+  });
+
   beforeEach(() => {
     useQueryMock.mockClear();
     mocks.put.mockReset();
@@ -231,7 +247,7 @@ describe('CalendarPage', () => {
     };
     renderPage(calendar());
 
-    await screen.findByLabelText('Calendar file');
+    await openYaml();
     expect(mocks.editorProps.current?.markers).toEqual([
       expect.objectContaining({ startLineNumber: 2, startColumn: 5 }),
     ]);
@@ -253,7 +269,7 @@ describe('CalendarPage', () => {
     mocks.put.mockRejectedValue(new TypeError('Failed to fetch'));
     renderPage(calendar());
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-11]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -277,7 +293,7 @@ describe('CalendarPage', () => {
     );
     const { selectNode } = renderPage(calendar());
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-11]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -303,13 +319,13 @@ describe('CalendarPage', () => {
       .mockResolvedValueOnce({ data: { errors: [], warnings: [] } });
     const { selectNode } = renderPage(calendar());
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-11]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     act(() => selectNode('staging'));
     act(() => selectNode('local'));
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-12]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -335,7 +351,7 @@ describe('CalendarPage', () => {
     );
     renderPage(calendar());
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-11]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -360,7 +376,7 @@ describe('CalendarPage', () => {
     );
     renderPage(calendar());
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-11]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -376,7 +392,7 @@ describe('CalendarPage', () => {
     renderPage(calendar());
     expect(hasUnsavedEdits()).toBe(false);
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [2027-01-11]\n' },
     });
     expect(hasUnsavedEdits()).toBe(true);
@@ -415,7 +431,7 @@ describe('CalendarPage', () => {
     });
     renderPage(calendar());
 
-    fireEvent.change(await screen.findByLabelText('Calendar file'), {
+    fireEvent.change(await openYaml(), {
       target: { value: 'holidays: [nope]\n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

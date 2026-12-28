@@ -19,7 +19,7 @@ const WEEK_DATES = Array.from(
 
 export const DAY_STATUS_CLASSES: Record<CalendarDayStatus, string> = {
   [CalendarDayStatus.business]: 'text-foreground hover:bg-muted',
-  [CalendarDayStatus.nonBusiness]: 'text-muted-foreground/50 hover:bg-muted',
+  [CalendarDayStatus.nonBusiness]: 'text-destructive hover:bg-destructive/10',
   [CalendarDayStatus.holiday]:
     'bg-destructive/15 font-medium text-destructive hover:bg-destructive/25',
   [CalendarDayStatus.extraBusinessDay]:
@@ -64,11 +64,15 @@ export function MonthGrid({
   });
 
   return (
-    <div role="group" aria-label={monthName}>
-      <div className="mb-1 text-xs font-medium text-foreground">
+    <div
+      role="group"
+      aria-label={monthName}
+      className="rounded-lg border bg-background p-3"
+    >
+      <div className="mb-2 text-sm font-semibold text-foreground">
         {monthName}
       </div>
-      <div className="grid grid-cols-7 gap-px text-center text-[11px] tabular-nums">
+      <div className="grid grid-cols-7 gap-px text-center text-xs tabular-nums">
         {WEEK_DATES.map((date) => (
           <div
             key={date.toISOString()}
@@ -93,7 +97,7 @@ export function MonthGrid({
               aria-pressed={selected === day.date}
               onClick={() => onSelect(day.date)}
               className={cn(
-                'h-6 rounded-sm',
+                'h-7 rounded-md',
                 DAY_STATUS_CLASSES[day.status],
                 day.changed && 'ring-1 ring-inset ring-amber-500',
                 through && day.date > through && 'opacity-50',
