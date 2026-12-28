@@ -53,12 +53,23 @@ export function classify(run: Run): State {
 }
 export const exception = (e: Entry) =>
   ['failed', 'expired', 'missed'].includes(e.state);
-export function rangeOf(date: string, week: boolean, tz: string) {
+export function rangeOf(
+  date: string,
+  week: boolean,
+  tz: string,
+  completeWeeks = false
+) {
   const day = dayjs.utc(date);
-  const first = week
-    ? day.subtract((day.day() + 6) % 7, 'day')
-    : day.startOf('month');
-  const last = week ? first.add(7, 'day') : first.add(1, 'month');
+  // Do calendar arithmetic on civil dates, then resolve each boundary in the server zone.
+  const base = week ? day : day.startOf('month');
+  const first =
+    week || completeWeeks ? base.subtract((base.day() + 6) % 7, 'day') : base;
+  const next = base.add(1, 'month');
+  const last = week
+    ? first.add(7, 'day')
+    : completeWeeks
+      ? next.add((8 - next.day()) % 7, 'day')
+      : next;
   const dates = Array.from({ length: last.diff(first, 'day') }, (_, i) =>
     first.add(i, 'day').format('YYYY-MM-DD')
   );
@@ -81,40 +92,50 @@ export async function loadSchedule(
   const key = (name: string, workspace?: string) =>
     JSON.stringify([workspace || '', name]);
   let partial = false;
-  for (let page = 1; ; page++) {
-    const { data, error } = await client.GET('/dags', {
-      signal,
-      params: {
-        query: {
-          ...scope,
-          page,
-          perPage: 100,
-          scheduleFrom: new Date(from * 1000).toISOString(),
-          scheduleUntil: new Date(until * 1000).toISOString(),
+  // The schedule API accepts at most 32 days. Keep the history cursor
+  // continuous, splitting only the projection into adjacent half-open windows.
+  const chunk = 28 * 86400;
+  const split = until - from > 32 * 86400 ? from + chunk : until;
+  for (const [lo, hi] of [
+    [from, split],
+    [split, until],
+  ] as const) {
+    if (lo === hi) continue;
+    for (let page = 1; ; page++) {
+      const { data, error } = await client.GET('/dags', {
+        signal,
+        params: {
+          query: {
+            ...scope,
+            page,
+            perPage: 100,
+            scheduleFrom: new Date(lo * 1000).toISOString(),
+            scheduleUntil: new Date(hi * 1000).toISOString(),
+          },
         },
-      },
-    });
-    if (error || !data) throw Error('catalog');
-    partial ||= !!data.errors?.length;
-    for (const file of data.dags) {
-      const { dag } = file;
-      byName.set(key(dag.name, dag.workspace), file);
-      partial ||= !!file.scheduleIncomplete || !!file.errors?.length;
-      const base = {
-        file: file.fileName,
-        name: dag.name,
-        workspace: dag.workspace,
-        tags: dag.labels ?? dag.tags ?? [],
-      };
-      for (const at of file.plannedStarts ?? [])
-        events.push({ ...base, at, state: 'planned' });
-      for (const at of file.missedStarts ?? [])
-        events.push({ ...base, at, state: 'missed' });
-    }
-    if (!data.pagination.hasNextPage) break;
-    if (page >= 100 || events.length >= 100000) {
-      partial = true;
-      break;
+      });
+      if (error || !data) throw Error('catalog');
+      partial ||= !!data.errors?.length;
+      for (const file of data.dags) {
+        const { dag } = file;
+        byName.set(key(dag.name, dag.workspace), file);
+        partial ||= !!file.scheduleIncomplete || !!file.errors?.length;
+        const base = {
+          file: file.fileName,
+          name: dag.name,
+          workspace: dag.workspace,
+          tags: dag.labels ?? dag.tags ?? [],
+        };
+        for (const at of file.plannedStarts ?? [])
+          events.push({ ...base, at, state: 'planned' });
+        for (const at of file.missedStarts ?? [])
+          events.push({ ...base, at, state: 'missed' });
+      }
+      if (!data.pagination.hasNextPage) break;
+      if (page >= 100 || events.length >= 100000) {
+        partial = true;
+        break;
+      }
     }
   }
   let cursor: string | undefined;
