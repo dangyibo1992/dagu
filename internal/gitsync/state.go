@@ -283,9 +283,10 @@ type SyncItemState struct {
 
 // StateManager manages the sync state persistence.
 type StateManager struct {
-	statePath string
-	mu        sync.RWMutex
-	state     *State
+	localCalendars bool
+	statePath      string
+	mu             sync.RWMutex
+	state          *State
 }
 
 // NewStateManager creates a new state manager.
@@ -322,6 +323,14 @@ func (m *StateManager) Load() (*State, error) {
 		state.Items = make(map[string]*SyncItemState)
 	}
 	normalizeTrackedItems(&state)
+	if m.localCalendars {
+		// Forget previous ownership without deleting any local file.
+		for id, item := range state.Items {
+			if item.Kind == SyncItemKindCalendar || isCalendarItemID(id) {
+				delete(state.Items, id)
+			}
+		}
+	}
 
 	// Recheck content after loading; persisted stats may predate a same-tick edit.
 	for _, itemState := range state.Items {

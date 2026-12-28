@@ -951,6 +951,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 			TzOffsetInSec:         cfg.Core.TzOffsetInSec,
 			MaxDashboardPageLimit: cfg.UI.MaxDashboardPageLimit,
 			RemoteNodes:           remoteNodes,
+			LocalCalendars:        cfg.Core.LocalCalendars,
 			Permissions:           cfg.Server.Permissions,
 			Paths:                 cfg.Paths,
 			AuthMode:              cfg.Server.Auth.Mode,
@@ -1240,6 +1241,9 @@ func initSyncService(ctx context.Context, cfg *config.Config, syncCfg *gitsync.C
 	}
 	if projects != nil {
 		opts = append(opts, gitsync.WithExcludedPaths(projects.excluded))
+	}
+	if cfg.Core.LocalCalendars {
+		opts = append(opts, gitsync.WithLocalCalendars())
 	}
 	svc := gitsync.NewService(syncCfg, cfg.Paths.DAGsDir, cfg.Paths.WikiDir, cfg.Paths.CalendarsDir, cfg.Paths.DataDir, opts...)
 

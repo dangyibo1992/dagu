@@ -22,10 +22,11 @@ type Item struct {
 	Configured []string          `json:"configured"`
 }
 type Event struct {
-	At     time.Time `json:"at"`
-	Actor  string    `json:"actor"`
-	Action string    `json:"action"`
-	Kind   string    `json:"kind"`
+	Changes string    `json:"changes,omitempty"`
+	At      time.Time `json:"at"`
+	Actor   string    `json:"actor"`
+	Action  string    `json:"action"`
+	Kind    string    `json:"kind"`
 }
 type State struct {
 	AccessRevision int64           `json:"access_revision"`
@@ -164,29 +165,48 @@ func commit(rev int64, actor, action string, item Item) (State, bool, error) {
 			state.AccessRevision = state.Revision
 		}
 	}
-	state.Audit = append([]Event{{time.Now().UTC(), actor, action, item.Kind}}, state.Audit...)
+	err = appendEventLocked(&state, Event{At: time.Now().UTC(), Actor: actor, Action: action, Kind: item.Kind})
+	if err != nil {
+		return State{}, false, err
+	}
+	return state, saved, nil
+}
+
+// RecordCalendar appends an audit entry without changing settings revisions.
+func RecordCalendar(actor, action, name, changes string) error {
+	lock.Lock()
+	defer lock.Unlock()
+	state, err := Read()
+	if err != nil {
+		return err
+	}
+	return appendEventLocked(&state, Event{At: time.Now().UTC(), Actor: actor, Action: action, Kind: name, Changes: changes})
+}
+
+func appendEventLocked(state *State, event Event) error {
+	state.Audit = append([]Event{event}, state.Audit...)
 	if len(state.Audit) > 200 {
 		state.Audit = state.Audit[:200]
 	}
 	path, enc, err := open()
 	if err != nil {
-		return State{}, false, err
+		return err
 	}
 	buf, err := json.Marshal(state)
 	if err != nil {
-		return State{}, false, err
+		return err
 	}
 	cipher, err := enc.Encrypt(string(buf))
 	if err != nil {
-		return State{}, false, err
+		return err
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return State{}, false, err
+		return err
 	}
 	f, err := os.CreateTemp(dir, ".settings-")
 	if err != nil {
-		return State{}, false, err
+		return err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.WriteString(cipher)
@@ -197,10 +217,10 @@ func commit(rev int64, actor, action string, item Item) (State, bool, error) {
 		err = closeErr
 	}
 	if err != nil {
-		return State{}, false, err
+		return err
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
-		return State{}, false, err
+		return err
 	}
-	return state, saved, nil
+	return nil
 }

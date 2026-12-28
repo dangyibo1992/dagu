@@ -69,6 +69,7 @@ type SettingsUser = {
 };
 
 type AuditEntry = {
+  changes?: string;
   at: string;
   actor: string;
   action: string;
@@ -1495,7 +1496,7 @@ function UsersView({ users }: { users: SettingsUser[] }) {
 }
 
 function AuditView({ audit }: { audit: AuditEntry[] }) {
-  const { ts } = useI18n();
+  const { ts, t } = useI18n();
   const [query, setQuery] = React.useState('');
   const term = query.trim().toLowerCase();
   const visible = audit.filter((entry) =>
@@ -1534,7 +1535,19 @@ function AuditView({ audit }: { audit: AuditEntry[] }) {
               </TableCell>
               <TableCell>{entry.actor}</TableCell>
               <TableCell>{entry.action}</TableCell>
-              <TableCell>{entry.kind || '—'}</TableCell>
+              <TableCell>
+                {entry.kind || '—'}
+                {entry.changes && (
+                  <details>
+                    <summary className="cursor-pointer text-primary">
+                      {t('calendar.diff')}
+                    </summary>
+                    <pre className="max-h-64 max-w-md overflow-auto whitespace-pre-wrap text-xs">
+                      {entry.changes}
+                    </pre>
+                  </details>
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

@@ -100,6 +100,7 @@ export type Config = {
   restartCanKeepRuns: boolean;
   webUpgradeAvailable: boolean;
   permissions: {
+    localCalendars?: boolean;
     writeDags: boolean;
     runDags: boolean;
   };

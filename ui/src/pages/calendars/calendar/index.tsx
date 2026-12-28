@@ -15,6 +15,7 @@ import { AppBarContext } from '@/contexts/AppBarContext';
 import { useCanWriteCalendars } from '@/contexts/AuthContext';
 import { CalendarChangesSummary } from '@/features/calendars/components/CalendarChangesSummary';
 import { CalendarDependents } from '@/features/calendars/components/CalendarDependents';
+import { CalendarRuleDialog } from '@/features/calendars/components/CalendarRuleDialog';
 import { CalendarYearView } from '@/features/calendars/components/CalendarYearView';
 import { useCalendarPreview } from '@/features/calendars/hooks/useCalendarPreview';
 import { useCalendarSchema } from '@/features/calendars/hooks/useCalendarSchema';
@@ -66,7 +67,8 @@ function CalendarPage(): React.ReactNode {
   const remoteNode = useScopedRemoteNode();
   const client = useClient();
   const navigate = useNavigate();
-  const { ts, locale } = useI18n();
+  const [picked, setPicked] = useState<string | null>(null);
+  const { ts, locale, t } = useI18n();
   const dayjsLocale = locale === 'zh-CN' ? 'zh-cn' : locale;
   const { showError } = useErrorModal();
   const { showToast } = useSimpleToast();
@@ -390,6 +392,11 @@ function CalendarPage(): React.ReactNode {
           </Button>
         </div>
       )}
+      {inUse && editor.hasUnsavedChanges && (
+        <p className="text-sm text-amber-700 dark:text-amber-300">
+          {t('calendar.impact')}
+        </p>
+      )}
       {editor.hasUnsavedChanges && preview && (
         <CalendarChangesSummary
           changes={preview.changes}
@@ -454,7 +461,24 @@ function CalendarPage(): React.ReactNode {
           </section>
         )}
         <section className="card-obsidian min-h-0 overflow-auto p-3">
+          {editable && (
+            <div className="mb-3 flex items-center gap-3 text-xs text-muted-foreground">
+              <Button size="sm" variant="outline" onClick={() => setPicked('')}>
+                {t('calendar.rules')}
+              </Button>
+              <span>{t('calendar.hint')}</span>
+            </div>
+          )}
+          {editable && picked !== null && content !== null && (
+            <CalendarRuleDialog
+              date={picked}
+              content={content}
+              onClose={() => setPicked(null)}
+              onApply={(value) => editor.setCurrentValue(value)}
+            />
+          )}
           <CalendarYearView
+            onPick={editable ? setPicked : undefined}
             preview={preview}
             year={year}
             failed={failed}

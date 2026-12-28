@@ -37,7 +37,7 @@ func resolveGrants(roles, identity opssettings.Item) ([]auth.PersonalGrant, erro
 			}
 			for _, permission := range r.Permissions {
 				switch permission {
-				case "view", "execute", "edit", "delete", "users":
+				case "view", "execute", "edit", "delete", "users", "calendars":
 				default:
 					return nil, errors.New("unsupported permission")
 				}

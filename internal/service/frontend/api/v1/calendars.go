@@ -6,6 +6,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,12 +20,15 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
+	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/ir"
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	"github.com/dagucloud/dagu/v2/internal/pagination"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/service/projectaccess"
 	"github.com/dagucloud/dagu/v2/internal/spec"
+	"github.com/goccy/go-yaml"
 	openapitypes "github.com/oapi-codegen/runtime/types"
 )
 
@@ -142,6 +146,8 @@ func (a *API) GetCalendar(ctx context.Context, request api.GetCalendarRequestObj
 // CreateCalendar creates a calendar file, from a template when no content
 // is given.
 func (a *API) CreateCalendar(ctx context.Context, request api.CreateCalendarRequestObject) (api.CreateCalendarResponseObject, error) {
+	a.calendarWriteMu.Lock()
+	defer a.calendarWriteMu.Unlock()
 	if err := a.requireCalendarWrite(ctx); err != nil {
 		return nil, err
 	}
@@ -167,20 +173,23 @@ func (a *API) CreateCalendar(ctx context.Context, request api.CreateCalendarRequ
 		}
 		return nil, err
 	}
-	a.logCalendarAudit(ctx, "calendar_create", name)
+	a.logCalendarAudit(ctx, "calendar_create", name, nil, data)
 	return api.CreateCalendar201JSONResponse{Name: name}, nil
 }
 
 // UpdateCalendar replaces a calendar file's content, unless the content has
 // problems, which are returned instead.
 func (a *API) UpdateCalendar(ctx context.Context, request api.UpdateCalendarRequestObject) (api.UpdateCalendarResponseObject, error) {
+	a.calendarWriteMu.Lock()
+	defer a.calendarWriteMu.Unlock()
 	if err := a.requireCalendarWrite(ctx); err != nil {
 		return nil, err
 	}
 	if _, ok := ir.BuiltinCalendar(request.Name); ok {
 		return nil, errBuiltinCalendar
 	}
-	if _, err := a.getCalendarFile(ctx, request.Name); err != nil {
+	before, err := a.getCalendarFile(ctx, request.Name)
+	if err != nil {
 		return nil, err
 	}
 	data := []byte(request.Body.Spec)
@@ -191,19 +200,22 @@ func (a *API) UpdateCalendar(ctx context.Context, request api.UpdateCalendarRequ
 	if err := a.calendarStore.Update(ctx, request.Name, data); err != nil {
 		return nil, a.calendarStoreError(request.Name, err)
 	}
-	a.logCalendarAudit(ctx, "calendar_update", request.Name)
+	a.logCalendarAudit(ctx, "calendar_update", request.Name, before, data)
 	return api.UpdateCalendar200JSONResponse{Errors: []string{}, Warnings: calendarWarnings(cal, a.calendarToday())}, nil
 }
 
 // DeleteCalendar deletes a calendar file that nothing uses.
 func (a *API) DeleteCalendar(ctx context.Context, request api.DeleteCalendarRequestObject) (api.DeleteCalendarResponseObject, error) {
+	a.calendarWriteMu.Lock()
+	defer a.calendarWriteMu.Unlock()
 	if err := a.requireCalendarWrite(ctx); err != nil {
 		return nil, err
 	}
 	if _, ok := ir.BuiltinCalendar(request.Name); ok {
 		return nil, errBuiltinCalendar
 	}
-	if _, err := a.getCalendarFile(ctx, request.Name); err != nil {
+	before, err := a.getCalendarFile(ctx, request.Name)
+	if err != nil {
 		return nil, err
 	}
 	summaries, err := a.calendarSource().List()
@@ -226,7 +238,7 @@ func (a *API) DeleteCalendar(ctx context.Context, request api.DeleteCalendarRequ
 	if err := a.calendarStore.Delete(ctx, request.Name); err != nil {
 		return nil, a.calendarStoreError(request.Name, err)
 	}
-	a.logCalendarAudit(ctx, "calendar_delete", request.Name)
+	a.logCalendarAudit(ctx, "calendar_delete", request.Name, before, nil)
 	return api.DeleteCalendar204Response{}, nil
 }
 
@@ -301,9 +313,20 @@ func (a *API) calendarSource() *spec.CalendarSource {
 }
 
 // requireCalendarWrite checks that the caller may change calendar files,
-// which change the business days of DAGs in every workspace. Git Sync in
-// read-only mode owns the files, so they cannot change then.
+// which affect the business days of DAGs in every workspace.
 func (a *API) requireCalendarWrite(ctx context.Context) error {
+	if a.config.Core.LocalCalendars {
+		if a.calendarStore == nil {
+			return errCalendarsNotAvailable
+		}
+		if user, ok := auth.UserFromContext(ctx); ok && len(user.OpsPermissions) > 0 {
+			if slices.Contains(user.OpsPermissions, "calendars") {
+				return nil
+			}
+			return errInsufficientPermissions
+		}
+		return a.requireAdmin(ctx)
+	}
 	if err := a.isAllowed(config.PermissionWriteDAGs); err != nil {
 		return err
 	}
@@ -346,7 +369,37 @@ func (a *API) calendarStoreError(name string, err error) error {
 	return err
 }
 
-func (a *API) logCalendarAudit(ctx context.Context, action, name string) {
+func calendarSnapshot(data []byte) any {
+	if len(data) == 0 {
+		return nil
+	}
+	var fields map[string]any
+	if yaml.Unmarshal(data, &fields) != nil {
+		return "invalid YAML"
+	}
+	for key := range fields {
+		switch key {
+		case "description", "weekdays", "holidays", "through", "extra_business_days", "include":
+		default:
+			delete(fields, key)
+		}
+	}
+	return fields
+}
+func (a *API) logCalendarAudit(ctx context.Context, action, name string, before, after []byte) {
+	if a.config.Core.LocalCalendars && opssettings.Configured() {
+		actor := "anonymous"
+		if user, ok := auth.UserFromContext(ctx); ok {
+			actor = user.Username
+		}
+		raw, _ := json.MarshalIndent(map[string]any{"before": calendarSnapshot(before), "after": calendarSnapshot(after)}, "", "  ")
+		if len(raw) > 8192 {
+			raw = append(raw[:8192], "…"...)
+		}
+		if err := opssettings.RecordCalendar(actor, action, name, string(raw)); err != nil {
+			logger.Warn(ctx, "Failed to record calendar audit")
+		}
+	}
 	a.logAudit(ctx, audit.CategorySystem, action, map[string]any{
 		"resource_type": "calendar",
 		"resource_id":   name,

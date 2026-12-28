@@ -47,6 +47,13 @@ func enforceOperations(next api.StrictHandlerFunc, op string) api.StrictHandlerF
 		switch op {
 		case "GetCurrentUser", "GetHealthStatus", "GetLicenseStatus", "ListProjects", "ListWorkspaces", "GetWorkspaceDeprecation":
 			return next(ctx, w, r, request)
+		case "ListCalendars", "GetCalendar", "PreviewCalendar":
+			if slices.Contains(user.OpsPermissions, "calendars") {
+				return next(ctx, w, r, request)
+			}
+			permission = "view"
+		case "CreateCalendar", "UpdateCalendar", "DeleteCalendar":
+			permission = "calendars"
 		case "ListDAGs", "GetDAGDetails", "GetDAGSpec", "SearchDAGs", "SearchDAGFeed", "SearchDagMatches", "GetAllDAGLabels", "GetAllDAGTags", "GetDAGRunActivity", "GetDAGListActivity", "GetDAGRunChanges", "GetDAGRunNotices", "ListDAGRuns", "ListDAGRunsByName", "GetDAGDAGRunHistory", "GetDAGDAGRunDetails", "GetDAGRunHistorySamples", "GetDAGRunHistoryEvents", "GetDAGRunHistoryAvailability", "GetDAGRunDetails", "GetDAGRunSpec", "GetDAGRunLog", "GetDAGRunOutputs", "GetDAGRunStepLog", "GetDAGRunStepOutputs", "GetSubDAGRuns", "GetSubDAGRunDetails", "GetSubDAGRunLog", "GetSubDAGRunStepLog", "GetSubDAGRunSpec", "GetDAGMissedSlots", "ListDAGSlots", "GetDAGSettings", "GetDAGRunNodeRuns", "GetDAGRunStepSamples", "GetDAGRunStepEvents", "GetDAGRunStepAvailability":
 			permission = "view"
 		case "ExecuteDAG", "PreviewExecuteDAG", "ExecuteDAGSync", "EnqueueDAGDAGRun", "StopAllDAGRuns", "DequeueDAGRun", "RetryDAGRun", "TerminateDAGRun", "ResumeDAGRun", "RescheduleDAGRun":

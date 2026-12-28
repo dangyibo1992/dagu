@@ -2955,3 +2955,37 @@ func TestSkillItemsTrackedAsOtherKinds(t *testing.T) {
 	assert.Equal(t, gitsync.SyncItemKindFile, state.Items["skills/README.md"].Kind)
 	assert.Equal(t, gitsync.SyncItemKindDAG, state.Items["daily"].Kind)
 }
+func TestPullLeavesLocalCalendarsAlone(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	remotePath := filepath.Join(root, "remote")
+	remoteRepo := initPullExternalTestRepo(t, remotePath)
+	commitPullExternalTestFile(t, remoteRepo, remotePath, "workflow.yaml", "steps: []\n", "workflow")
+	commitPullExternalTestFile(t, remoteRepo, remotePath, "calendars/jp.yaml", "holidays: [2027-01-11]\n", "calendar")
+	commitPullExternalTestFile(t, remoteRepo, remotePath, "calendars/nested/report.yaml", "steps: []\n", "nested")
+
+	dataDir := filepath.Join(root, "data")
+	clonePullExternalTestRepo(ctx, t, dataDir, remotePath)
+	dagsDir := filepath.Join(root, "dags")
+	calendarsDir := filepath.Join(root, "calendars")
+	svc := gitsync.NewService(&gitsync.Config{
+		Enabled:    true,
+		Repository: remotePath,
+		Branch:     "main",
+	}, dagsDir, filepath.Join(dagsDir, "wiki"), calendarsDir, dataDir, gitsync.WithLocalCalendars())
+
+	require.NoError(t, os.MkdirAll(calendarsDir, 0700))
+	file := filepath.Join(calendarsDir, "jp.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("holidays: []"), 0600))
+	result, err := svc.Pull(ctx)
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	assert.Equal(t, "holidays: []", readPullExternalTestFile(t, file))
+	status, err := svc.GetStatus(ctx)
+	require.NoError(t, err)
+	assert.NotContains(t, status.Items, "calendars/jp")
+	assert.Contains(t, status.Items, "calendars/nested/report")
+	assert.Contains(t, status.Items, "workflow")
+}

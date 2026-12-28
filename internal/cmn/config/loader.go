@@ -685,6 +685,7 @@ func (l *ConfigLoader) loadCoreConfig(cfg *Config, def Definition) error {
 		LogFormat:              def.LogFormat,
 		TZ:                     def.TZ,
 		DefaultShell:           def.DefaultShell,
+		LocalCalendars:         l.v.GetBool("local_calendars"),
 		SkipExamples:           l.v.GetBool("skip_examples"),
 		EnvPassthrough:         envPassthrough,
 		EnvPassthroughPrefixes: envPassthroughPrefixes,
@@ -2757,6 +2758,7 @@ func (l *ConfigLoader) setupViper(xdgConfig XDGConfig, homeDir, configFile, appH
 
 func (l *ConfigLoader) setViperDefaultValues(paths Paths) {
 	// Paths
+	l.v.SetDefault("local_calendars", false)
 	l.v.SetDefault("skip_examples", false)
 	l.v.SetDefault("dag_discovery.recursive", false)
 	l.v.SetDefault("dag_discovery.symlinks", false)
@@ -2900,6 +2902,7 @@ var envBindings = []envBinding{
 
 	// Core
 	{key: "default_shell", env: "DEFAULT_SHELL"},
+	{key: "local_calendars", env: "LOCAL_CALENDARS"},
 	{key: "skip_examples", env: "SKIP_EXAMPLES"},
 	{key: "dag_discovery.recursive", env: "DAG_DISCOVERY_RECURSIVE"},
 	{key: "dag_discovery.symlinks", env: "DAG_DISCOVERY_SYMLINKS"},

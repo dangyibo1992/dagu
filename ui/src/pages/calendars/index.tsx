@@ -22,6 +22,7 @@ import {
   useScopedRemoteNode,
 } from '@/features/calendars/navigation';
 import { useQuery } from '@/hooks/api';
+import { useI18n } from '@/i18n/I18nProvider';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { I18nText } from '@/i18n/I18nText';
 import { CalendarDays, Plus } from 'lucide-react';
@@ -35,6 +36,7 @@ function CalendarsPage(): React.ReactElement {
   const appBarContext = useContext(AppBarContext);
   useFollowAppBarRemoteNode();
   const remoteNode = useScopedRemoteNode();
+  const { t } = useI18n();
   const canWrite = useCanWriteCalendars();
   const navigate = useNavigate();
   const [isCreating, setIsCreating] = useState(false);
@@ -169,12 +171,7 @@ function CalendarsPage(): React.ReactElement {
                   colSpan={COLUMN_COUNT}
                   className="whitespace-normal py-6 text-center text-muted-foreground"
                 >
-                  <I18nTemplate
-                    text="No calendar files yet. Create one here, or add {file} to paths.calendars_dir."
-                    values={{
-                      file: <code className="text-xs">name.yaml</code>,
-                    }}
-                  />
+                  {canWrite ? t('calendar.empty') : t('calendar.read')}
                 </TableCell>
               </TableRow>
             )}

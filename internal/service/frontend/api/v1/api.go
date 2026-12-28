@@ -118,6 +118,7 @@ type API struct {
 	// samplesReader opens a samples store; nil means samples.OpenReader.
 	samplesReader        func(dir string) samples.Reader
 	calendarStore        persis.CalendarStore
+	calendarWriteMu      sync.Mutex
 	dagSettingsStore     dagsettings.Store
 	dagPinStore          dagpin.Store
 	wikiStore            wiki.PageStore

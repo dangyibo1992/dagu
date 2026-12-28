@@ -154,6 +154,7 @@ type funcsConfig struct {
 	TzOffsetInSec         int
 	MaxDashboardPageLimit int
 	RemoteNodes           []string
+	LocalCalendars        bool
 	Permissions           map[config.Permission]bool
 	Paths                 config.PathsConfig
 	AuthMode              config.AuthMode
@@ -236,6 +237,7 @@ func defaultFunctions(cfg *funcsConfig) template.FuncMap {
 		},
 
 		// Permission functions
+		"localCalendars":       func() string { return boolStr(cfg.LocalCalendars) },
 		"permissionsWriteDags": func() string { return boolStr(cfg.Permissions[config.PermissionWriteDAGs]) },
 		"permissionsRunDags":   func() string { return boolStr(cfg.Permissions[config.PermissionRunDAGs]) },
 

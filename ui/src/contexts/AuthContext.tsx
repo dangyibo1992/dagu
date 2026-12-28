@@ -321,6 +321,13 @@ export function useCanWrite(): boolean {
 export function useCanWriteCalendars(): boolean {
   const { user } = useAuth();
   const config = useConfig();
+  if (config.permissions.localCalendars) {
+    return (
+      config.authMode !== 'builtin' ||
+      user?.role === UserRole.admin ||
+      !!opsPermissions()?.includes('calendars')
+    );
+  }
   if (!config.permissions.writeDags) return false;
   if (config.authMode !== 'builtin') return true;
   return roleAtLeast(user?.role ?? null, UserRole.developer);

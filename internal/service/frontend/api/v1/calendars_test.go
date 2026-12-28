@@ -417,3 +417,29 @@ func TestCalendarHTTP(t *testing.T) {
 	server.Client().Get("/api/v1/calendars/no.such").ExpectStatus(http.StatusBadRequest).Send(t)
 	server.Client().Delete("/api/v1/calendars/ops").ExpectStatus(http.StatusNoContent).Send(t)
 }
+
+func TestLocalCalendarPermissions(t *testing.T) {
+	helper := test.Setup(t, test.WithConfigMutator(func(cfg *config.Config) {
+		cfg.Core.LocalCalendars = true
+		cfg.Server.Permissions[config.PermissionWriteDAGs] = false
+		cfg.GitSync.Enabled = true
+		cfg.GitSync.PushEnabled = false
+	}))
+	impl := newCalendarAPI(t, helper, localapi.WithAuthService(stubAuthService{}))
+	for _, tc := range []struct {
+		name        string
+		role        auth.Role
+		permissions []string
+		allowed     bool
+	}{
+		{"admin", auth.RoleAdmin, nil, true}, {"manager", auth.RoleViewer, []string{"calendars"}, true}, {"dev", auth.RoleDeveloper, nil, false}, {"viewer", auth.RoleViewer, []string{"view"}, false},
+	} {
+		ctx := auth.WithUser(context.Background(), &auth.User{Username: tc.name, Role: tc.role, OpsPermissions: tc.permissions, WorkspaceAccess: auth.AllWorkspaceAccess()})
+		_, err := impl.CreateCalendar(ctx, api.CreateCalendarRequestObject{Body: &api.CreateCalendarJSONRequestBody{Name: tc.name}})
+		if tc.allowed {
+			require.NoError(t, err)
+		} else {
+			requireAPIErrorStatus(t, err, http.StatusForbidden)
+		}
+	}
+}

@@ -337,6 +337,9 @@ func (s *serviceImpl) isExcluded(relPath string) bool {
 // repository's root, lies under a path that the service leaves out. The
 // caller holds mu and the paths.
 func (s *serviceImpl) isRepoPathExcluded(repoPath string) bool {
+	if s.stateManager != nil && s.stateManager.localCalendars && path.Dir(repoPath) == path.Join(cleanRepoPath(s.cfg.Path), calendarsDir) && path.Ext(repoPath) == calendarFileExtension {
+		return true
+	}
 	return repoPathUnder(repoPath, s.excludedNow)
 }
 
@@ -419,6 +422,11 @@ func NewService(cfg *Config, dagsDir, wikiPath, calendarsPath, dataDir string, o
 	}
 	s.gitClient.tokens = s.tokens
 	return s
+}
+
+// WithLocalCalendars leaves calendar files, including formerly tracked ones, to the server.
+func WithLocalCalendars() ServiceOption {
+	return func(s *serviceImpl) { s.stateManager.localCalendars = true }
 }
 
 // WithTokenSource sets where AuthTypeConnection gets its tokens. Without
@@ -1209,7 +1217,9 @@ func (s *serviceImpl) scanLocalItems(state *State) error {
 	}
 
 	s.scanWikiPageFiles(state)
-	s.scanCalendarFiles(state)
+	if s.stateManager == nil || !s.stateManager.localCalendars {
+		s.scanCalendarFiles(state)
+	}
 	s.scanSkillFiles(state)
 	s.scanKindFiles(state, s.a2aDir, a2aDir, SyncItemKindA2APublishing, a2aFileExtension, isA2AItemID)
 
@@ -4074,6 +4084,9 @@ func (s *serviceImpl) renameItemFile(oldID, newID string, kind SyncItemKind, old
 }
 
 func (s *serviceImpl) safeItemFilePath(itemID string, kind SyncItemKind, extension string) (string, error) {
+	if kind == SyncItemKindCalendar && s.stateManager != nil && s.stateManager.localCalendars {
+		return "", &InvalidDAGIDError{DAGID: itemID, Reason: "calendar is managed locally"}
+	}
 	normalized, err := normalizeItemID(itemID, kind)
 	if err != nil {
 		return "", err

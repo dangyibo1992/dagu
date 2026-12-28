@@ -827,5 +827,8 @@ func newSyncService(ctx *Context) (gitsync.Service, error) {
 		}
 		opts = append(opts, gitsync.WithExcludedPaths(func(*gitsync.Config) ([]string, error) { return excluded, nil }))
 	}
+	if ctx.Config.Core.LocalCalendars {
+		opts = append(opts, gitsync.WithLocalCalendars())
+	}
 	return gitsync.NewService(syncCfg, ctx.Config.Paths.DAGsDir, ctx.Config.Paths.WikiDir, ctx.Config.Paths.CalendarsDir, ctx.Config.Paths.DataDir, opts...), nil
 }

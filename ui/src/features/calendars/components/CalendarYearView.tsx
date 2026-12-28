@@ -26,6 +26,7 @@ const LEGEND_STATUSES = [
 ];
 
 type Props = {
+  onPick?: (date: string) => void;
   preview: CalendarPreview | null;
   year: number;
   /** The last preview request failed. */
@@ -41,6 +42,7 @@ type Props = {
  * unsaved changes ringed and the selected date described below.
  */
 export function CalendarYearView({
+  onPick,
   preview: lastPreview,
   year,
   failed,
@@ -146,7 +148,10 @@ export function CalendarYearView({
               today={preview?.today ?? ''}
               through={through}
               selected={selected}
-              onSelect={setSelected}
+              onSelect={(date) => {
+                setSelected(date);
+                onPick?.(date);
+              }}
               locale={locale}
             />
           ))}

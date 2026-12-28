@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 export type Definition = { id: string; name: string; permissions: string[] };
 export const levels = ['viewer', 'operator', 'developer', 'manager', 'admin'];
 export const actions: Record<string, string> = {
+  calendars: 'Manage calendars',
   view: 'View DAGs and history',
   execute: 'Run and stop DAGs',
   edit: 'Create and edit DAGs',
@@ -52,7 +53,7 @@ export function Roles({
   onChange: (value: string) => void;
   used: Set<string>;
 }) {
-  const { ts } = useI18n();
+  const { ts, t } = useI18n();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('all');
   const [removal, setRemoval] = useState<{ id: string; value?: string }>();
@@ -240,7 +241,7 @@ export function Roles({
                       })
                     }
                   />
-                  {ts(action)}
+                  {key === 'calendars' ? t('calendar.manage') : ts(action)}
                 </label>
               ))}
             </div>

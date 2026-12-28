@@ -385,6 +385,7 @@ type Core struct {
 	TzOffsetInSec          int
 	Location               *time.Location
 	DefaultShell           string // Platform default if empty
+	LocalCalendars         bool   // Manage shared calendars independently of DAG writes and Git sync.
 	SkipExamples           bool   // Skip auto-creation of example DAGs and default base config
 	EnvPassthrough         []string
 	EnvPassthroughPrefixes []string
