@@ -26,12 +26,13 @@ var clientPollInterval = 500 * time.Millisecond
 
 // Client wraps the Kubernetes clientset and manages Job lifecycle.
 type Client struct {
-	masker    *masking.Masker
-	clientset kubernetes.Interface
-	cfg       *Config
-	jobName   string
-	namespace string
-	mu        sync.Mutex
+	masker        *masking.Masker
+	clusterMasker *masking.Masker
+	clientset     kubernetes.Interface
+	cfg           *Config
+	jobName       string
+	namespace     string
+	mu            sync.Mutex
 }
 
 // NewClient creates a Kubernetes client using the given config.
@@ -58,6 +59,9 @@ func NewClient(cfg *Config) (*Client, error) {
 }
 
 func buildRESTConfig(cfg *Config) (*rest.Config, error) {
+	if cfg.Connection != "" {
+		return nil, fmt.Errorf("named Kubernetes connection requires runner resolution")
+	}
 	loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
 	explicitKubeconfig := cfg.Kubeconfig != ""
 	explicitKubeconfigEnv := hasExplicitKubeconfigEnv()
@@ -273,7 +277,7 @@ func (c *Client) WaitForPod(ctx context.Context) (string, error) {
 
 // StreamLogs streams logs from the given pod to the stdout writer.
 // Kubernetes merges stdout and stderr into a single log stream.
-func (c *Client) StreamLogs(ctx context.Context, podName string, stdout io.Writer) error {
+func (c *Client) StreamLogs(ctx context.Context, podName string, stdout io.Writer) (result error) {
 	req := c.clientset.CoreV1().Pods(c.namespace).GetLogs(podName, &corev1.PodLogOptions{
 		Follow:    true,
 		Container: "step",
@@ -285,6 +289,15 @@ func (c *Client) StreamLogs(ctx context.Context, podName string, stdout io.Write
 	}
 	defer func() { _ = stream.Close() }()
 
+	if c.clusterMasker != nil {
+		writer := masking.NewMaskingWriter(stdout, c.clusterMasker)
+		defer func() {
+			if err := writer.Flush(); result == nil {
+				result = err
+			}
+		}()
+		stdout = writer
+	}
 	if c.masker != nil {
 		writer := masking.NewMaskingWriter(stdout, c.masker)
 		if _, err := io.Copy(writer, stream); err != nil {

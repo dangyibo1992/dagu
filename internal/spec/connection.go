@@ -33,10 +33,11 @@ const httpStepType = "http"
 // reports the ones it runs, and a DAG is dispatched only to a worker that
 // runs each one the DAG uses.
 const (
-	ConnectionConsumerMCP    = "mcp.call"
-	ConnectionConsumerHTTP   = "http.request"
-	ConnectionConsumerSecret = "secret"
-	ConnectionConsumerMail   = "mail"
+	ConnectionConsumerKubernetes = connection.KubernetesConsumer
+	ConnectionConsumerMCP        = "mcp.call"
+	ConnectionConsumerHTTP       = "http.request"
+	ConnectionConsumerSecret     = "secret"
+	ConnectionConsumerMail       = "mail"
 	// ConnectionConsumerModel is a step that uses a model connection, whose
 	// requests go through the model gateway (Spec 094 "Version Check"). An
 	// attempt of a CLI on a model connection, which its adapter points at
@@ -57,6 +58,7 @@ const agentRunHarnessConsumer = ConnectionConsumerAgentRun + ".harness"
 // connectionStepConsumers maps each executor whose with block takes a
 // connection to its consumer.
 var connectionStepConsumers = map[string]string{
+	"kubernetes": ConnectionConsumerKubernetes, "k8s": ConnectionConsumerKubernetes,
 	"mcp":        ConnectionConsumerMCP,
 	httpStepType: ConnectionConsumerHTTP,
 }
@@ -72,7 +74,7 @@ var connectionStepConsumers = map[string]string{
 func SupportedConnectionConsumers() []string {
 	consumers := []string{
 		ConnectionConsumerAgentRun, agentRunHarnessConsumer, ConnectionConsumerHTTP, ConnectionConsumerMail, ConnectionConsumerMCP,
-		ConnectionConsumerModel, ConnectionConsumerSecret, ConnectionConsumerMCPServers,
+		ConnectionConsumerKubernetes, ConnectionConsumerModel, ConnectionConsumerSecret, ConnectionConsumerMCPServers,
 	}
 	for _, cli := range agentcli.All() {
 		consumers = append(consumers, agentRunConsumer(agentcli.Provider{Name: cli.Name, CLI: cli}))

@@ -57,11 +57,24 @@ func Admit(ctx context.Context, store Store, workspace, name string, consumers [
 // takes only an mcp connection. A connection that Dagu Cloud holds serves
 // git sync and no run.
 //
+// Kubernetes connections require a live, enabled credential. Otherwise
 // Admit reads c's app from store only for the agent check, and reads no
 // token: a connection that is pending, needs reconnecting, or uses an
 // invalid app passes, and fails when a step asks for its token.
 func (c *Connection) Admit(ctx context.Context, store Store, consumers []Consumer, servers, origins []string) error {
 	name := c.Name
+	for _, consumer := range consumers {
+		if (consumer.Name == KubernetesConsumer) != (c.Provider == ProviderKubernetes) {
+			return fmt.Errorf("connection %q: Kubernetes connection and consumer must match", name)
+		}
+	}
+	if c.Provider == ProviderKubernetes {
+		if len(consumers) == 0 || len(servers)+len(origins) > 0 {
+			return fmt.Errorf("connection %q serves Kubernetes steps only", name)
+		}
+		_, err := LoadKubernetes(ctx, store, c)
+		return err
+	}
 	// Dagu Cloud hands out such a connection's tokens to git sync alone.
 	if c.Provider.CloudHeld() {
 		return fmt.Errorf("connection %q: a %s connection serves only git sync", name, c.Provider)

@@ -26,6 +26,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
+	"github.com/dagucloud/dagu/v2/internal/connection/kubeconfig"
 	"github.com/dagucloud/dagu/v2/internal/connection/oauthrefresh"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runctx"
@@ -123,6 +124,29 @@ func newRemoteConnections(client coordinator.ConnectionTokenClient, owner servic
 		bindings:   make(map[string]*connection.Connection),
 		accounts:   make(map[string]string),
 	}
+}
+
+// Kubernetes rechecks the live attempt at each step, even on a cached binding.
+func (c *remoteConnections) Kubernetes(ctx context.Context, name string) (*connection.KubernetesCredential, error) {
+	if c.connectionsOff || c.inParentProcess {
+		return nil, errors.New("Kubernetes connections require a directly dispatched worker attempt with connections enabled")
+	}
+	resp, err := c.send(ctx, &coordinatorv1.ResolveConnectionTokenRequest{Connection: name, CheckOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	b := resp.GetBinding().GetKubernetes()
+	if b == nil || resp.GetBinding().GetProvider() != string(connection.ProviderKubernetes) {
+		return nil, errors.New("coordinator did not authorize a Kubernetes connection")
+	}
+	k, err := kubeconfig.ResolveWorker(b.GetConnectionId(), b.GetMode(), b.GetContext(), b.GetFingerprint())
+	if err != nil {
+		return nil, err
+	}
+	if b.GetDefaultNamespace() == "" {
+		return nil, errors.New("missing Kubernetes namespace policy")
+	}
+	return k, kubeconfig.SetPolicy(k, b.GetDefaultNamespace(), b.GetAllowedNamespaces(), false)
 }
 
 // Connection returns the binding of the connection named name, as the

@@ -7104,7 +7104,16 @@
     "kubernetesCommonConfig": {
       "type": "object",
       "additionalProperties": false,
+      "not": {
+        "required": ["connection"],
+        "anyOf": [{ "required": ["kubeconfig"] }, { "required": ["context"] }]
+      },
       "properties": {
+        "connection": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "Kubernetes connection in this workspace. Cannot be combined with kubeconfig or context."
+        },
         "command": {
           "oneOf": [
             { "type": "string" },

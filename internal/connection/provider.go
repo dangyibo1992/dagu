@@ -36,6 +36,7 @@ type traits struct {
 }
 
 var providerTraits = map[Provider]traits{
+	ProviderKubernetes: {},
 	ProviderGoogle: {
 		tokenURL:  googleTokenURL,
 		presets:   true,

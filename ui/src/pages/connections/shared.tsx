@@ -64,6 +64,7 @@ export const PROVIDER_LABELS: Record<ConnectionProviderName, string> = {
   [ConnectionProviderName.mcp]: 'MCP server',
   [ConnectionProviderName.model]: 'Model API',
   [ConnectionProviderName.github]: 'GitHub',
+  [ConnectionProviderName.kubernetes]: 'Kubernetes',
 };
 
 const STATUS_BADGES: Record<

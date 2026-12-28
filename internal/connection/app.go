@@ -87,7 +87,8 @@ const (
 	ProviderMCP    Provider = "mcp"
 	// ProviderModel is a model API. A connection holds its own key, or uses
 	// an app of the provider, a shared key.
-	ProviderModel Provider = "model"
+	ProviderModel      Provider = "model"
+	ProviderKubernetes Provider = "kubernetes"
 	// ProviderGitHub is a GitHub account that Dagu Cloud's GitHub App
 	// reaches. Dagu Cloud holds its connections.
 	ProviderGitHub Provider = "github"
@@ -142,6 +143,9 @@ const (
 func (a *App) Validate() error {
 	if a.Name == "" {
 		return invalidf("app name is required")
+	}
+	if a.Provider == ProviderKubernetes {
+		return invalidf("Kubernetes connections do not use apps")
 	}
 	if err := validateProvider(a.Provider); err != nil {
 		return err

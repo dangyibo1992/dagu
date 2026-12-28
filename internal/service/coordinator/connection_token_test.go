@@ -122,6 +122,7 @@ func newConnectionRun(t *testing.T) connectionRun {
 		Connections:    []ir.ConnectionRef{{Name: "work", Servers: []string{"mail"}}},
 		MCPConnections: []ir.ConnectionRef{{Name: "docs", Consumers: []string{connection.ConsumerMCPServers}}},
 		LocalDAGs: map[string]*ir.DAG{
+			"cluster-job": {Name: "cluster-job", Labels: ir.NewLabels([]string{"workspace=ops"}), Connections: []ir.ConnectionRef{{Name: "build", Consumers: []string{connection.KubernetesConsumer}}}},
 			"calendar": {
 				Name:        "calendar",
 				Labels:      ir.NewLabels([]string{"workspace=ops"}),
@@ -719,4 +720,30 @@ func TestClientResolveConnectionToken(t *testing.T) {
 
 	_, err = tokens.ResolveConnectionToken(context.Background(), serviceregistry.HostInfo{}, request("notify", "unlabeled"))
 	assert.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestResolveConnectionTokenKubernetes(t *testing.T) {
+	run := newConnectionRun(t)
+	c, err := run.conns.Create(t.Context(), &connection.Connection{Workspace: "ops", Name: "build", Provider: connection.ProviderKubernetes, Grant: connection.GrantNone})
+	require.NoError(t, err)
+	_, err = run.conns.UpdateTokenState(t.Context(), c, func(st *connection.TokenState) error {
+		st.Status = connection.TokenStatusConnected
+		st.Kubernetes = &connection.KubernetesCredential{Mode: "kubeconfig", Token: "cluster-secret", DefaultNamespace: "ci"}
+		return nil
+	})
+	require.NoError(t, err)
+	req := &coordinatorv1.ResolveConnectionTokenRequest{Connection: "build", DagName: "cluster-job", CheckOnly: true}
+	resp, err := run.resolve(req)
+	require.NoError(t, err)
+	require.Equal(t, "ci", resp.GetBinding().GetKubernetes().GetDefaultNamespace())
+	require.Empty(t, resp.GetAccessToken())
+	require.NotContains(t, resp.String(), "cluster-secret")
+	req.CheckOnly = false
+	_, err = run.resolve(req)
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	req.CheckOnly = true
+	_, err = run.conns.UpdateTokenState(t.Context(), c, func(st *connection.TokenState) error { st.Kubernetes.Disabled = true; return nil })
+	require.NoError(t, err)
+	_, err = run.resolve(req)
+	require.ErrorContains(t, err, "disabled")
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/executor/registry"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -40,6 +41,7 @@ const (
 // Config holds the configuration for creating a Kubernetes Job.
 type Config struct {
 	CloudTools *CloudToolsConfig `mapstructure:"cloudtools"`
+	Connection string            `mapstructure:"connection"`
 	// Kubeconfig is the path to the kubeconfig file.
 	// If empty, uses default discovery (KUBECONFIG env, ~/.kube/config, in-cluster).
 	Kubeconfig string `mapstructure:"kubeconfig"`
@@ -349,6 +351,25 @@ type VolumeMount struct {
 
 // LoadConfigFromMap decodes a config map into a Config struct and applies defaults.
 func LoadConfigFromMap(data map[string]any) (*Config, error) {
+	for key, raw := range data {
+		if !strings.EqualFold(key, "connection") {
+			continue
+		}
+		name, ok := raw.(string)
+		if key != "connection" || !ok || connection.ValidateName(name) != nil {
+			return nil, fmt.Errorf("connection must be a literal Kubernetes connection name")
+		}
+		for field, value := range data {
+			switch strings.ToLower(field) {
+			case "kubeconfig", "context":
+				return nil, fmt.Errorf("connection conflicts with kubeconfig or context")
+			case "namespace":
+				if _, ok := value.(string); !ok {
+					return nil, fmt.Errorf("namespace must be a string")
+				}
+			}
+		}
+	}
 	cfg := &Config{}
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		Result:           cfg,
@@ -381,7 +402,7 @@ func normalizeConfig(cfg *Config) {
 }
 
 func applyDefaults(cfg *Config) {
-	if cfg.Namespace == "" {
+	if cfg.Namespace == "" && cfg.Connection == "" {
 		cfg.Namespace = "default"
 	}
 	if cfg.CleanupPolicy == "" {
@@ -1482,6 +1503,7 @@ var kubernetesConfigProperties = map[string]*jsonschema.Schema{
 		"min_ttl_seconds": {Type: "integer", Minimum: new(float64(1))},
 	}, "tag", "key", "platform", "min_ttl_seconds"),
 	"image":                {Type: "string", Description: "Container image (required after DAG-level defaults are merged)"},
+	"connection":           {Type: "string", Pattern: "^[a-z0-9][a-z0-9-]{0,62}$", Description: "Kubernetes connection in this workspace"},
 	"namespace":            {Type: "string", Description: "Kubernetes namespace (default: default)"},
 	"kubeconfig":           {Type: "string", Description: "Path to kubeconfig file"},
 	"context":              {Type: "string", Description: "Kubeconfig context name"},

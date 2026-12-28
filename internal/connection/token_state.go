@@ -32,6 +32,7 @@ type TokenState struct {
 	ModelCredential *ModelCredential
 	// StaticCredential is set only for a static mcp connection.
 	StaticCredential *StaticCredential
+	Kubernetes       *KubernetesCredential `json:"-"`
 }
 
 // RefreshError tells the processes that waited on a refresh that it

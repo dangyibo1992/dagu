@@ -98,6 +98,7 @@ export function renderInspectorForm(
         'ui:submitButtonOptions': { norender: true },
       }}
       formContext={{
+        clusterFields: data,
         candidates: options.candidates ?? [],
         connections,
         revision,

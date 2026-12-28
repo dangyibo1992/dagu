@@ -876,7 +876,17 @@ message ResolveConnectionTokenResponse {
 // ConnectionBinding is what a worker needs to use a connection's token: the
 // hosts that may receive it, the services it serves, and whether a step may
 // receive it in its environment.
+message KubernetesBinding {
+  string connection_id = 1;
+  string mode = 2;
+  string context = 3;
+  string default_namespace = 4;
+  repeated string allowed_namespaces = 5;
+  bytes fingerprint = 6; // Bind the worker's own credential to the approved cluster.
+}
+
 message ConnectionBinding {
+  KubernetesBinding kubernetes = 9;
   string provider = 1;
   repeated ConnectionService services = 2;
   repeated string bound_hosts = 3; // Every host that may receive the token

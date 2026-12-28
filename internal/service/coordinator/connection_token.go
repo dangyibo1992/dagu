@@ -16,6 +16,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
+	"github.com/dagucloud/dagu/v2/internal/connection/kubeconfig"
 	"github.com/dagucloud/dagu/v2/internal/dispatch"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/project"
@@ -135,6 +136,16 @@ func (h *Handler) ResolveConnectionToken(ctx context.Context, req *coordinatorv1
 	conn, err := h.connectionStore.Get(ctx, key)
 	if err != nil {
 		return nil, connectionRPCError(fmt.Errorf("connection %q: %w", ref.Name, err), codes.Internal)
+	}
+	if conn.Provider == connection.ProviderKubernetes {
+		if !req.GetCheckOnly() || gatewayOnly || len(ref.Consumers) != 1 || ref.Consumers[0] != connection.KubernetesConsumer {
+			return nil, status.Error(codes.PermissionDenied, "Kubernetes credentials cannot be exported")
+		}
+		k, err := connection.LoadKubernetes(ctx, h.connectionStore, conn)
+		if err != nil {
+			return nil, connectionRPCError(err, codes.PermissionDenied)
+		}
+		return &coordinatorv1.ResolveConnectionTokenResponse{Binding: &coordinatorv1.ConnectionBinding{Provider: string(conn.Provider), Kubernetes: &coordinatorv1.KubernetesBinding{ConnectionId: conn.ID, Mode: k.Mode, Context: k.Context, DefaultNamespace: k.DefaultNamespace, AllowedNamespaces: k.AllowedNamespaces, Fingerprint: kubeconfig.Fingerprint(k)}}}, nil
 	}
 	if gatewayOnly {
 		if err := conn.AdmitOnWorker(); err != nil {

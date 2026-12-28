@@ -206,6 +206,7 @@ export function NewConnectionDialog({
   onClose,
   onCreated,
   onShared,
+  onKubernetes,
 }: {
   workspace: string;
   /** The names of the workspace's connections, which a new one cannot take. */
@@ -217,6 +218,7 @@ export function NewConnectionDialog({
    * first choice; every one by default.
    */
   mcpCredentials?: readonly MCPCredential[];
+  onKubernetes?: () => void;
   open: boolean;
   onClose: () => void;
   /** Called with the connection as the server created it, once closed. */
@@ -591,6 +593,7 @@ export function NewConnectionDialog({
           )}
           {step === 'gallery' && providers && (
             <Gallery
+              onKubernetes={onKubernetes}
               providers={providers.providers.filter((provider) =>
                 offers(provider.name)
               )}
@@ -768,9 +771,11 @@ export function NewConnectionDialog({
 
 /** One tile for each provider the server lists, in its order. */
 function Gallery({
+  onKubernetes,
   providers,
   onPick,
 }: {
+  onKubernetes?: () => void;
   providers: Provider[];
   onPick: (start: Step) => void;
 }): React.ReactElement {
@@ -791,6 +796,18 @@ function Gallery({
   };
   return (
     <div className="grid gap-2 sm:grid-cols-2">
+      {onKubernetes && (
+        <button
+          type="button"
+          onClick={onKubernetes}
+          className="rounded-md border border-border bg-card px-3 py-2 text-left transition-colors hover:border-border-strong hover:bg-muted"
+        >
+          <span className="block font-medium">Kubernetes</span>
+          <span className="block text-xs text-muted-foreground">
+            {ts('Run Jobs with a ServiceAccount or imported kubeconfig.')}
+          </span>
+        </button>
+      )}
       {providers.map(({ name: provider, available }) => {
         // An older server sends no flag and lists only what it connects.
         const start = available !== false ? WIZARD_STARTS[provider] : undefined;

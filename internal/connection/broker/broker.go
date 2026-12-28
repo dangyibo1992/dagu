@@ -281,6 +281,9 @@ func (b *Broker) token(ctx context.Context, conn *connection.Connection, resourc
 	if conn == nil {
 		return "", 0, connection.ErrNotFound
 	}
+	if conn.Provider == connection.ProviderKubernetes {
+		return "", 0, errors.New("Kubernetes credentials cannot be exported")
+	}
 	// A stored record may name a provider this build does not have. Its
 	// connection gets no token, and an admin can remove it.
 	if !conn.Provider.Known() {

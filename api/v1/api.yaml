@@ -16071,6 +16071,118 @@ paths:
         default:
           $ref: "#/components/responses/ConnectionError"
 
+  /connection-kubernetes/preview:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionWorkspace"
+      - $ref: "#/components/parameters/RemoteNode"
+    post:
+      operationId: "previewKubernetesConnection"
+      tags: ["connections"]
+      summary: "Preview Kubernetes Connection (administrator)"
+      parameters:
+        - $ref: "#/components/parameters/ProjectSelector"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KubernetesDraft"
+      responses:
+        "200":
+          description: "Result without credentials"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KubernetesSettings"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+  /connection-kubernetes/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionName"
+      - $ref: "#/components/parameters/ConnectionWorkspace"
+      - $ref: "#/components/parameters/RemoteNode"
+    put:
+      operationId: "saveKubernetesConnection"
+      tags: ["connections"]
+      summary: "Save Kubernetes Connection (administrator)"
+      parameters:
+        - $ref: "#/components/parameters/ProjectSelector"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KubernetesDraft"
+      responses:
+        "200":
+          description: "Result without credentials"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+    delete:
+      operationId: "deleteKubernetesConnection"
+      tags: ["connections"]
+      summary: "Delete Kubernetes Connection (administrator)"
+      parameters:
+        - $ref: "#/components/parameters/ProjectSelector"
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: "Removed"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+  /connection-kubernetes/{name}/test:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionName"
+      - $ref: "#/components/parameters/ConnectionWorkspace"
+      - $ref: "#/components/parameters/RemoteNode"
+    post:
+      operationId: "testKubernetesConnection"
+      tags: ["connections"]
+      summary: "Test Kubernetes Connection (administrator)"
+      parameters:
+        - $ref: "#/components/parameters/ProjectSelector"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KubernetesCheck"
+      responses:
+        "200":
+          description: "Result without credentials"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KubernetesResult"
+        default:
+          $ref: "#/components/responses/ConnectionError"
+  /connection-kubernetes/{name}/usage:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionName"
+      - $ref: "#/components/parameters/ConnectionWorkspace"
+      - $ref: "#/components/parameters/RemoteNode"
+    get:
+      operationId: "kubernetesConnectionUsage"
+      tags: ["connections"]
+      summary: "Kubernetes Connection Usage (administrator)"
+      parameters:
+        - $ref: "#/components/parameters/ProjectSelector"
+      responses:
+        "200":
+          description: "Result without credentials"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KubernetesUsage"
+        default:
+          $ref: "#/components/responses/ConnectionError"
   /connections:
     get:
       summary: "List connections"
@@ -27942,6 +28054,54 @@ components:
         total:
           type: integer
 
+    KubernetesDraft:
+      type: object
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [inCluster, kubeconfig] }
+        kubeconfig: { type: string, writeOnly: true, maxLength: 1048576 }
+        context: { type: string }
+        defaultNamespace: { type: string }
+        allowedNamespaces: { type: array, items: { type: string }, maxItems: 64 }
+        disabled: { type: boolean }
+        id: { type: string, description: "Required with generation to edit an existing connection." }
+        generation: { type: integer, format: int64 }
+
+    KubernetesSettings:
+      type: object
+      required: [mode, server, defaultNamespace, allowedNamespaces, disabled, context, contexts, id]
+      properties:
+        mode: { type: string }
+        server: { type: string }
+        defaultNamespace: { type: string }
+        allowedNamespaces: { type: array, items: { type: string } }
+        disabled: { type: boolean }
+        context: { type: string }
+        contexts: { type: array, items: { type: string } }
+        id: { type: string }
+
+    KubernetesCheck:
+      type: object
+      properties:
+        namespace: { type: string }
+        cloudTools: { type: boolean }
+
+    KubernetesResult:
+      type: object
+      required: [location, namespace, result, missing]
+      properties:
+        location: { type: string }
+        namespace: { type: string }
+        result: { type: string, enum: [ok, connectivity, tls, authentication, permissions, unsupported] }
+        missing: { type: array, items: { type: string } }
+
+    KubernetesUsage:
+      type: object
+      required: [workflows, incomplete]
+      properties:
+        workflows: { type: array, items: { type: string } }
+        incomplete: { type: boolean }
+
     ConnectionProviderName:
       type: string
       description: "github is a GitHub account that Dagu Cloud holds; git sync adds it to a project."
@@ -27951,6 +28111,7 @@ components:
         - mcp
         - model
         - github
+        - kubernetes
 
     OAuthClientType:
       type: string
@@ -28265,6 +28426,8 @@ components:
         - createdAt
         - updatedAt
       properties:
+        kubernetes:
+          $ref: "#/components/schemas/KubernetesSettings"
         name:
           type: string
         workspace:

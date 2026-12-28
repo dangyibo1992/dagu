@@ -133,6 +133,12 @@ func (c *Connection) Validate() error {
 	if c.CloudAccount != "" {
 		return invalidf("a cloud account is set only for a connection Dagu Cloud holds")
 	}
+	if c.Provider == ProviderKubernetes {
+		if c.Holder != HolderLocal || c.Grant != GrantNone || c.App != "" || c.Model != nil || c.Resource != "" || c.AllowTokenExport || len(c.BoundHosts)+len(c.Scopes)+len(c.Services) != 0 {
+			return invalidf("invalid Kubernetes connection settings")
+		}
+		return nil
+	}
 	switch {
 	case c.Provider.HoldsModelKey():
 		if err := c.validateModel(); err != nil {

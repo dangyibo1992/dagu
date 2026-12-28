@@ -114,3 +114,22 @@ func TestOAuthAppsReadByProjectManager(t *testing.T) {
 	server.Client().Get("/api/v1/oauth-apps").
 		WithBearerToken(viewer.Key).ExpectStatus(http.StatusForbidden).Send(t)
 }
+
+func TestKubernetesConnectionsInProjects(t *testing.T) {
+	t.Parallel()
+	server := setupProjectsAuthServerWith(t, func(cfg *config.Config) { cfg.ConnectionsEnabled = true }, "weather")
+	token := getAdminToken(t, server)
+	body := api.KubernetesDraft{Mode: "kubeconfig", Kubeconfig: new(clusterDoc)}
+	const path = "/api/v1/connection-kubernetes/cluster"
+	server.Client().Put(path+"?project=weather&workspace=ops", body).WithBearerToken(token).ExpectStatus(http.StatusBadRequest).Send(t)
+	resp := server.Client().Put(path+"?project=weather", body).WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
+	var created api.Connection
+	resp.Unmarshal(t, &created)
+	require.Equal(t, "global", created.Workspace)
+	require.NotNil(t, created.Kubernetes)
+	for _, route := range []string{"/api/v1/connections/cluster", path + "/usage"} {
+		server.Client().Get(route + "?project=default").WithBearerToken(token).ExpectStatus(http.StatusNotFound).Send(t)
+		server.Client().Get(route + "?project=weather").WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
+	}
+	server.Client().Post(path+"/test?project=default", api.KubernetesCheck{}).WithBearerToken(token).ExpectStatus(http.StatusNotFound).Send(t)
+}

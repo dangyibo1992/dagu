@@ -300,3 +300,18 @@ func mustSlice(t *testing.T, value any) []any {
 	require.True(t, ok, "expected []any, got %T", value)
 	return ret
 }
+
+func TestKubernetesConnectionInheritance(t *testing.T) {
+	for _, name := range []string{"k8s.run", "kubernetes.run"} {
+		src := "kubernetes:\n  connection: build\nsteps:\n  - name: build\n    action: " + name + "\n    with:\n      image: example\n"
+		dag, err := spec.LoadYAML(t.Context(), []byte(src))
+		require.NoError(t, err)
+		require.Len(t, dag.Connections, 1)
+		require.Equal(t, "build", dag.Connections[0].Name)
+		require.Contains(t, spec.ConnectionConsumers(dag), spec.ConnectionConsumerKubernetes)
+		for _, conflict := range []string{"context: other", "kubeconfig: /tmp/other", "connection: ${DYNAMIC}"} {
+			_, err := spec.LoadYAML(t.Context(), []byte(src+"      "+conflict+"\n"))
+			require.Error(t, err, conflict)
+		}
+	}
+}

@@ -5732,6 +5732,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/connection-kubernetes/preview": {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Kubernetes Connection (administrator) */
+        post: operations["previewKubernetesConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-kubernetes/{name}": {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Kubernetes Connection (administrator) */
+        put: operations["saveKubernetesConnection"];
+        post?: never;
+        /** Delete Kubernetes Connection (administrator) */
+        delete: operations["deleteKubernetesConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-kubernetes/{name}/test": {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Kubernetes Connection (administrator) */
+        post: operations["testKubernetesConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connection-kubernetes/{name}/usage": {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        /** Kubernetes Connection Usage (administrator) */
+        get: operations["kubernetesConnectionUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connections": {
         parameters: {
             query?: never;
@@ -11797,6 +11892,44 @@ export interface components {
             secrets: components["schemas"]["SecretResponse"][];
             total: number;
         };
+        KubernetesDraft: {
+            /** @enum {string} */
+            mode: KubernetesDraftMode;
+            kubeconfig?: string;
+            context?: string;
+            defaultNamespace?: string;
+            allowedNamespaces?: string[];
+            disabled?: boolean;
+            /** @description Required with generation to edit an existing connection. */
+            id?: string;
+            /** Format: int64 */
+            generation?: number;
+        };
+        KubernetesSettings: {
+            mode: string;
+            server: string;
+            defaultNamespace: string;
+            allowedNamespaces: string[];
+            disabled: boolean;
+            context: string;
+            contexts: string[];
+            id: string;
+        };
+        KubernetesCheck: {
+            namespace?: string;
+            cloudTools?: boolean;
+        };
+        KubernetesResult: {
+            location: string;
+            namespace: string;
+            /** @enum {string} */
+            result: KubernetesResultResult;
+            missing: string[];
+        };
+        KubernetesUsage: {
+            workflows: string[];
+            incomplete: boolean;
+        };
         /**
          * @description github is a GitHub account that Dagu Cloud holds; git sync adds it to a project.
          * @enum {string}
@@ -11955,6 +12088,7 @@ export interface components {
             missingScopes: string[];
         };
         Connection: {
+            kubernetes?: components["schemas"]["KubernetesSettings"];
             name: string;
             /** @description global for the connections of DAGs without a workspace label, otherwise the workspace name. While projects are on, global for every connection of the project. */
             workspace: string;
@@ -33276,6 +33410,165 @@ export interface operations {
             default: components["responses"]["ConnectionError"];
         };
     };
+    previewKubernetesConnection: {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KubernetesDraft"];
+            };
+        };
+        responses: {
+            /** @description Result without credentials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubernetesSettings"];
+                };
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    saveKubernetesConnection: {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KubernetesDraft"];
+            };
+        };
+        responses: {
+            /** @description Result without credentials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    deleteKubernetesConnection: {
+        parameters: {
+            query: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+                id: string;
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    testKubernetesConnection: {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KubernetesCheck"];
+            };
+        };
+        responses: {
+            /** @description Result without credentials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubernetesResult"];
+                };
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
+    kubernetesConnectionUsage: {
+        parameters: {
+            query?: {
+                /** @description The workspace that owns the connection: global, or omitted, for the connections of DAGs without a workspace label, or a lowercase workspace name. While projects are on, the connection belongs to the project the request addresses and takes no workspace: give global or omit it. */
+                workspace?: components["parameters"]["ConnectionWorkspace"];
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ConnectionName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result without credentials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubernetesUsage"];
+                };
+            };
+            default: components["responses"]["ConnectionError"];
+        };
+    };
     listConnections: {
         parameters: {
             query?: {
@@ -35427,12 +35720,25 @@ export enum SecretStatus {
 export enum CreateSecretRequestProviderType {
     dagu_managed = "dagu-managed"
 }
+export enum KubernetesDraftMode {
+    inCluster = "inCluster",
+    kubeconfig = "kubeconfig"
+}
+export enum KubernetesResultResult {
+    ok = "ok",
+    connectivity = "connectivity",
+    tls = "tls",
+    authentication = "authentication",
+    permissions = "permissions",
+    unsupported = "unsupported"
+}
 export enum ConnectionProviderName {
     google = "google",
     oauth2 = "oauth2",
     mcp = "mcp",
     model = "model",
-    github = "github"
+    github = "github",
+    kubernetes = "kubernetes"
 }
 export enum OAuthClientType {
     web = "web",

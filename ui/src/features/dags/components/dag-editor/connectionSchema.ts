@@ -82,7 +82,7 @@ export function listedConnections(
  * step or an `llm` block, or a field that sends the connection's token to
  * its bound hosts, such as http.request and mail.
  */
-export type ConnectionUse = 'mcp' | 'model' | 'token';
+export type ConnectionUse = 'kubernetes' | 'mcp' | 'model' | 'token';
 
 /** The property of a config that names its connection. */
 export const CONNECTION_PROPERTY = 'connection';
@@ -110,6 +110,7 @@ export function connectionFieldUse(
   if (properties?.[CONNECTION_PROPERTY]?.pattern !== pattern) {
     return null;
   }
+  if (properties.kubeconfig && properties.namespace) return 'kubernetes';
   if (properties[MCP_CALL_MARKER]) {
     return 'mcp';
   }
@@ -126,7 +127,11 @@ export function connectionFits(
   use: ConnectionUse,
   provider: ConnectionProviderName
 ): boolean {
+  if (provider === ConnectionProviderName.kubernetes)
+    return use === 'kubernetes';
   switch (use) {
+    case 'kubernetes':
+      return false;
     case 'model':
       return provider === ConnectionProviderName.model;
     case 'mcp':
@@ -236,7 +241,14 @@ export function applyConnectionCompletion(
       properties[CONNECTION_PROPERTY] = {
         ...properties[CONNECTION_PROPERTY],
         examples: connections
-          .filter((c) => connectionFits(use, c.provider))
+          .filter(
+            (c) =>
+              connectionFits(use, c.provider) &&
+              (use !== 'kubernetes' ||
+                (c.kubernetes &&
+                  !c.kubernetes.disabled &&
+                  c.status === 'connected'))
+          )
           .map((c) => c.name),
       };
       const rules =

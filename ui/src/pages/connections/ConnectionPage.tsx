@@ -13,6 +13,7 @@ import {
   NotFoundState,
   PageLoading,
 } from '@/components/PageStates';
+import { KubernetesConnection } from './KubernetesConnection';
 import { Button } from '@/components/ui/button';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import Title from '@/components/ui/title';
@@ -133,6 +134,15 @@ function ConnectionDetails(): React.ReactElement {
     );
   }
   if (!data) return <PageLoading />;
+  if (data.provider === ConnectionProviderName.kubernetes)
+    return (
+      <KubernetesConnection
+        key={`${project}/${workspace}/${name}/${data.generation}`}
+        workspace={workspace}
+        connection={data}
+        saved={(next) => void mutate(next, { revalidate: false })}
+      />
+    );
   return (
     <ConnectionView
       // Another connection's page starts afresh, so no dialog, field, or

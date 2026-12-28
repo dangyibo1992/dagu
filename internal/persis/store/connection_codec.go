@@ -126,6 +126,7 @@ type tokenStateRecord struct {
 	// StaticCredentialEnc is a staticCredentialRecord, encrypted as a
 	// whole: the resource past its host can hold a secret, as the values
 	// do.
+	KubernetesEnc       string `json:"kubernetes_enc,omitempty"`
 	StaticCredentialEnc string `json:"static_credential_enc,omitempty"`
 }
 
@@ -416,6 +417,16 @@ func (c connectionCodec) tokenStateToRecord(state *connection.TokenState) (*toke
 		ModelCredentialEnc:  credential,
 		StaticCredentialEnc: static,
 	}
+	if state.Kubernetes != nil {
+		plain, err := json.Marshal(state.Kubernetes)
+		if err != nil {
+			return nil, fmt.Errorf("encode Kubernetes credential")
+		}
+		rec.KubernetesEnc, err = c.encrypt(string(plain))
+		if err != nil {
+			return nil, err
+		}
+	}
 	for resource, e := range state.RefreshErrors {
 		if rec.RefreshErrors == nil {
 			rec.RefreshErrors = make(map[string]refreshErrorRecord, len(state.RefreshErrors))
@@ -468,6 +479,12 @@ func (c connectionCodec) tokenStateFromRecord(rec *tokenStateRecord) (*connectio
 		ImportHash:       rec.ImportHash,
 		ModelCredential:  credential,
 		StaticCredential: static,
+	}
+	if rec.KubernetesEnc != "" {
+		plain, err := c.decrypt(rec.KubernetesEnc)
+		if err != nil || json.Unmarshal([]byte(plain), &state.Kubernetes) != nil {
+			return nil, fmt.Errorf("invalid encrypted Kubernetes credential")
+		}
 	}
 	for resource, e := range rec.RefreshErrors {
 		if state.RefreshErrors == nil {

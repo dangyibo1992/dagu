@@ -160,6 +160,9 @@ func (a *API) CreateConnection(ctx context.Context, request api.CreateConnection
 	if body == nil {
 		return nil, badConnectionRequest("Request body is required")
 	}
+	if body.Provider != nil && string(*body.Provider) == "kubernetes" {
+		return nil, badConnectionRequest("use the Kubernetes connection endpoint")
+	}
 	if body.Grant != nil && *body.Grant == api.CreateConnectionRequestGrantStatic {
 		return a.createStatic(ctx, ws, body)
 	}
@@ -368,7 +371,7 @@ func (a *API) connectionApp(ctx context.Context, body *api.CreateConnectionReque
 
 // GetConnection returns one connection.
 func (a *API) GetConnection(ctx context.Context, request api.GetConnectionRequestObject) (api.GetConnectionResponseObject, error) {
-	conn, err := a.getConnection(ctx, request.Name, request.Params.Workspace, auth.Role.IsSet)
+	conn, err := a.readConnection(ctx, request.Name, request.Params.Workspace, auth.Role.IsSet)
 	if err != nil {
 		return nil, err
 	}
@@ -650,6 +653,14 @@ func (a *API) connectionWorkspace(ctx context.Context, raw *string, allowed func
 }
 
 func (a *API) getConnection(ctx context.Context, name string, rawWorkspace *string, allowed func(auth.Role) bool) (*connection.Connection, error) {
+	conn, err := a.readConnection(ctx, name, rawWorkspace, allowed)
+	if err == nil && conn.Provider == connection.ProviderKubernetes {
+		return nil, badConnectionRequest("use the Kubernetes connection endpoint")
+	}
+	return conn, err
+}
+
+func (a *API) readConnection(ctx context.Context, name string, rawWorkspace *string, allowed func(auth.Role) bool) (*connection.Connection, error) {
 	ws, err := a.connectionWorkspace(ctx, rawWorkspace, allowed)
 	if err != nil {
 		return nil, err
@@ -742,8 +753,16 @@ func toConnectionResponse(conn *connection.Connection, state *connection.TokenSt
 	}
 	setModelFields(&resp, conn, state)
 	setStaticFields(&resp, conn, state)
+	if conn.Provider == connection.ProviderKubernetes && (state == nil || state.Kubernetes == nil) {
+		// Keep the immutable ID so an admin can remove a broken connection.
+		resp.Kubernetes = kubernetesSettings(&connection.KubernetesCredential{Disabled: true}, conn.ID, nil)
+		return resp
+	}
 	if state == nil {
 		return resp
+	}
+	if conn.Provider == connection.ProviderKubernetes && state.Kubernetes != nil {
+		resp.Kubernetes = kubernetesSettings(state.Kubernetes, conn.ID, nil)
 	}
 	resp.Status = api.ConnectionStatus(state.Status)
 	resp.StatusReason = ptrOf(state.StatusReason)

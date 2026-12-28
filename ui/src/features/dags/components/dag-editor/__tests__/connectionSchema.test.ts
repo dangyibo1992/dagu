@@ -210,6 +210,7 @@ describe('resolveTool', () => {
 const CONNECTION_FIELDS: Record<string, ConnectionUse | null> = {
   '#.properties.smtp': 'token',
   httpExecutorConfig: 'token',
+  kubernetesCommonConfig: 'kubernetes',
   mailAccount: 'token',
   mcpCallActionConfig: 'mcp',
   llmConfig: 'model',

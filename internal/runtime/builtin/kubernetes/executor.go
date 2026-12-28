@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
+	"github.com/dagucloud/dagu/v2/internal/connection/kubeconfig"
 	"github.com/dagucloud/dagu/v2/internal/executor/registry"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
@@ -95,12 +96,6 @@ func (e *kubernetesExecutor) Kill(_ os.Signal) error {
 }
 
 func (e *kubernetesExecutor) Run(ctx context.Context) error {
-	logger.Info(ctx, "Kubernetes executor: starting",
-		slog.String("step", e.step.Name),
-		slog.String("image", e.cfg.Image),
-		slog.String("namespace", e.cfg.Namespace),
-	)
-
 	ctx, cancelFunc := context.WithCancel(ctx)
 	defer cancelFunc()
 	if !e.startExecution(cancelFunc) {
@@ -114,11 +109,28 @@ func (e *kubernetesExecutor) Run(ctx context.Context) error {
 	e.stderr = tw
 
 	// Initialize Kubernetes client
-	client, err := newJobClient(e.cfg)
+	var client jobClient
+	var err error
+	if e.cfg.Connection != "" {
+		resolved, resolveErr := kubeconfig.Resolve(ctx, env.Connections, e.cfg.Connection, e.cfg.Namespace)
+		if resolveErr != nil {
+			return fmt.Errorf("Kubernetes connection %q: %w", e.cfg.Connection, resolveErr)
+		}
+		e.cfg.Namespace = resolved.Namespace
+		client = &Client{clientset: resolved.Client, cfg: e.cfg, namespace: resolved.Namespace, clusterMasker: resolved.Masker}
+	} else {
+		client, err = newJobClient(e.cfg)
+	}
 	if err != nil {
 		logger.Error(ctx, "Kubernetes executor: failed to create client", slog.Any("error", err))
 		return fmt.Errorf("failed to create kubernetes client: %w", err)
 	}
+	logger.Info(ctx, "Kubernetes executor: starting",
+		slog.String("step", e.step.Name),
+		slog.String("image", e.cfg.Image),
+		slog.String("namespace", e.cfg.Namespace),
+	)
+
 	e.setClient(client)
 
 	// Build command from step

@@ -179,6 +179,17 @@ type storeConnections struct {
 
 var _ runtime.Connections = (*storeConnections)(nil)
 
+func (s *storeConnections) Kubernetes(ctx context.Context, name string) (*connection.KubernetesCredential, error) {
+	if err := s.checker.load(); err != nil {
+		return nil, err
+	}
+	conn, err := s.checker.store.Get(ctx, connection.Key{Workspace: s.workspace, Name: name})
+	if err != nil {
+		return nil, err
+	}
+	return connection.LoadKubernetes(ctx, s.checker.store, conn)
+}
+
 func (s *storeConnections) Connection(ctx context.Context, name string) (*connection.Connection, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

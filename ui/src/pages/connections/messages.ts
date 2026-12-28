@@ -6,6 +6,49 @@ import { defineMessages } from '@/features/workflow-workspace/messages/define';
 /** The static messages of the Connections pages. */
 export const connectionMessages = defineMessages({
   en: {
+    Namespace: 'Namespace',
+    'Run Jobs with a ServiceAccount or imported kubeconfig.':
+      'Run Jobs with a ServiceAccount or imported kubeconfig.',
+    'Cluster connection': 'Cluster connection',
+    'In-cluster ServiceAccount': 'In-cluster ServiceAccount',
+    'Import kubeconfig': 'Import kubeconfig',
+    'Use embedded credentials. Commands and local paths are blocked.':
+      'Use embedded credentials. Commands and local paths are blocked.',
+    'Preview cluster': 'Preview cluster',
+    'API server': 'API server',
+    'Cluster context': 'Cluster context',
+    'Default namespace': 'Default namespace',
+    'Additional namespaces (comma-separated)':
+      'Additional namespaces (comma-separated)',
+    'Disable connection': 'Disable connection',
+    'Connection disabled': 'Connection disabled',
+    'Keep the current credentials by leaving the file empty.':
+      'Keep the current credentials by leaving the file empty.',
+    'Worker mount filename': 'Worker mount filename',
+    'Check saved connection': 'Check saved connection',
+    'Checked on the Dagu server': 'Checked on the Dagu server',
+    'Include CloudTools permissions': 'Include CloudTools permissions',
+    'Identity and permissions verified': 'Identity and permissions verified',
+    'Cluster unreachable': 'Cluster unreachable',
+    'TLS verification failed': 'TLS verification failed',
+    'Cluster authentication failed': 'Cluster authentication failed',
+    'Missing permissions': 'Missing permissions',
+    'Self-review unavailable': 'Self-review unavailable',
+    'Affected workflows': 'Affected workflows',
+    'Some workflows could not be checked.':
+      'Some workflows could not be checked.',
+    'Confirm removal': 'Confirm removal',
+    'Check the cluster settings and your access, then retry.':
+      'Check the cluster settings and your access, then retry.',
+    'Connection changed. Reload before editing.':
+      'Connection changed. Reload before editing.',
+    'Runner configuration': 'Runner configuration',
+    'Remove kubeconfig and context before selecting a connection.':
+      'Remove kubeconfig and context before selecting a connection.',
+    'Namespace not permitted': 'Namespace not permitted',
+    'Cluster connection unavailable': 'Cluster connection unavailable',
+    'Kubeconfig must be 1 MiB or smaller.':
+      'Kubeconfig must be 1 MiB or smaller.',
     'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.':
       'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.',
     Account: 'Account',
@@ -482,6 +525,47 @@ export const connectionMessages = defineMessages({
       'Optional. Leave it empty to keep the URL of {host}.',
   },
   'zh-CN': {
+    Namespace: '命名空间',
+    'Run Jobs with a ServiceAccount or imported kubeconfig.':
+      '通过服务账号或导入的 kubeconfig 运行 Job。',
+    'Cluster connection': '集群连接',
+    'In-cluster ServiceAccount': '集群内服务账号',
+    'Import kubeconfig': '导入 kubeconfig',
+    'Use embedded credentials. Commands and local paths are blocked.':
+      '请使用内嵌凭据。禁止执行命令和读取本地路径。',
+    'Preview cluster': '预览集群',
+    'API server': 'API 服务器',
+    'Cluster context': '集群上下文',
+    'Default namespace': '默认命名空间',
+    'Additional namespaces (comma-separated)':
+      '可额外使用的命名空间（逗号分隔）',
+    'Disable connection': '禁用连接',
+    'Connection disabled': '已禁用连接',
+    'Keep the current credentials by leaving the file empty.':
+      '留空文件即可保留现有凭据。',
+    'Worker mount filename': 'Worker 挂载文件名',
+    'Check saved connection': '测试已保存的连接',
+    'Checked on the Dagu server': '检查位置为 Dagu 服务器',
+    'Include CloudTools permissions': '同时检查 CloudTools 权限',
+    'Identity and permissions verified': '身份与权限检查通过',
+    'Cluster unreachable': '无法连接到集群',
+    'TLS verification failed': 'TLS 验证失败',
+    'Cluster authentication failed': '集群身份认证失败',
+    'Missing permissions': '缺少权限',
+    'Self-review unavailable': '无法执行身份或权限自检',
+    'Affected workflows': '受影响的工作流',
+    'Some workflows could not be checked.': '部分工作流无法检查。',
+    'Confirm removal': '确认删除',
+    'Check the cluster settings and your access, then retry.':
+      '请检查集群配置和访问权限后重试。',
+    'Connection changed. Reload before editing.':
+      '连接已变更，请刷新后再编辑。',
+    'Runner configuration': '执行端配置',
+    'Remove kubeconfig and context before selecting a connection.':
+      '请先移除 kubeconfig 和 context，再选择连接。',
+    'Namespace not permitted': '命名空间未授权',
+    'Cluster connection unavailable': '集群连接不可用',
+    'Kubeconfig must be 1 MiB or smaller.': 'kubeconfig 不能超过 1 MiB。',
     'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.':
       '此工作区的 DAG 按名称使用的账号。Dagu 保存并刷新其令牌。',
     Account: '账号',
@@ -943,6 +1027,48 @@ export const connectionMessages = defineMessages({
       '可选。留空则保留 {host} 的 URL。',
   },
   ja: {
+    Namespace: '名前空間',
+    'Run Jobs with a ServiceAccount or imported kubeconfig.':
+      'サービスアカウントまたは kubeconfig で Job を実行します。',
+    'Cluster connection': 'クラスター接続',
+    'In-cluster ServiceAccount': 'クラスター内サービスアカウント',
+    'Import kubeconfig': 'kubeconfig をインポート',
+    'Use embedded credentials. Commands and local paths are blocked.':
+      '埋め込み認証情報を使用してください。コマンドとローカルパスは使用できません。',
+    'Preview cluster': 'クラスターを確認',
+    'API server': 'API サーバー',
+    'Cluster context': 'クラスターコンテキスト',
+    'Default namespace': '既定の名前空間',
+    'Additional namespaces (comma-separated)': '追加の名前空間（カンマ区切り）',
+    'Disable connection': '接続を無効にする',
+    'Connection disabled': '接続は無効です',
+    'Keep the current credentials by leaving the file empty.':
+      'ファイルを選ばなければ現在の認証情報を保持します。',
+    'Worker mount filename': 'ワーカーのマウントファイル名',
+    'Check saved connection': '保存済みの接続を確認',
+    'Checked on the Dagu server': 'Dagu サーバーで確認',
+    'Include CloudTools permissions': 'CloudTools 権限も確認',
+    'Identity and permissions verified': '認証と権限を確認しました',
+    'Cluster unreachable': 'クラスターに接続できません',
+    'TLS verification failed': 'TLS 検証に失敗しました',
+    'Cluster authentication failed': 'クラスター認証に失敗しました',
+    'Missing permissions': '権限が不足しています',
+    'Self-review unavailable': '自己レビューを利用できません',
+    'Affected workflows': '影響するワークフロー',
+    'Some workflows could not be checked.':
+      '確認できないワークフローがあります。',
+    'Confirm removal': '削除を確定',
+    'Check the cluster settings and your access, then retry.':
+      'クラスター設定とアクセス権を確認して再試行してください。',
+    'Connection changed. Reload before editing.':
+      '接続が変更されました。再読み込みしてください。',
+    'Runner configuration': '実行環境の設定',
+    'Remove kubeconfig and context before selecting a connection.':
+      '先に kubeconfig と context を削除してください。',
+    'Namespace not permitted': '許可されていない名前空間',
+    'Cluster connection unavailable': 'クラスター接続を利用できません',
+    'Kubeconfig must be 1 MiB or smaller.':
+      'kubeconfig は 1 MiB 以下にしてください。',
     'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.':
       'このワークスペースの DAG が名前で使うアカウントです。トークンは Dagu が保管し、更新します。',
     Account: 'アカウント',
@@ -1424,6 +1550,49 @@ export const connectionMessages = defineMessages({
       '任意。空欄のままにすると {host} の URL を維持します。',
   },
   de: {
+    Namespace: 'Namespace',
+    'Run Jobs with a ServiceAccount or imported kubeconfig.':
+      'Jobs mit ServiceAccount oder importierter kubeconfig ausführen.',
+    'Cluster connection': 'Clusterverbindung',
+    'In-cluster ServiceAccount': 'ServiceAccount im Cluster',
+    'Import kubeconfig': 'kubeconfig importieren',
+    'Use embedded credentials. Commands and local paths are blocked.':
+      'Nur eingebettete Zugangsdaten. Befehle und lokale Pfade sind gesperrt.',
+    'Preview cluster': 'Clustervorschau',
+    'API server': 'API-Server',
+    'Cluster context': 'Clusterkontext',
+    'Default namespace': 'Standard-Namespace',
+    'Additional namespaces (comma-separated)':
+      'Weitere Namespaces (kommagetrennt)',
+    'Disable connection': 'Verbindung deaktivieren',
+    'Connection disabled': 'Verbindung deaktiviert',
+    'Keep the current credentials by leaving the file empty.':
+      'Ohne neue Datei bleiben die Zugangsdaten erhalten.',
+    'Worker mount filename': 'Dateiname auf dem Worker',
+    'Check saved connection': 'Gespeicherte Verbindung prüfen',
+    'Checked on the Dagu server': 'Auf dem Dagu-Server geprüft',
+    'Include CloudTools permissions': 'CloudTools-Rechte prüfen',
+    'Identity and permissions verified': 'Identität und Rechte bestätigt',
+    'Cluster unreachable': 'Cluster nicht erreichbar',
+    'TLS verification failed': 'TLS-Prüfung fehlgeschlagen',
+    'Cluster authentication failed': 'Clusteranmeldung fehlgeschlagen',
+    'Missing permissions': 'Fehlende Rechte',
+    'Self-review unavailable': 'Selbstprüfung nicht verfügbar',
+    'Affected workflows': 'Betroffene Workflows',
+    'Some workflows could not be checked.':
+      'Einige Workflows konnten nicht geprüft werden.',
+    'Confirm removal': 'Entfernen bestätigen',
+    'Check the cluster settings and your access, then retry.':
+      'Clustereinstellungen und Zugriff prüfen und erneut versuchen.',
+    'Connection changed. Reload before editing.':
+      'Verbindung geändert. Vor dem Bearbeiten neu laden.',
+    'Runner configuration': 'Runner-Konfiguration',
+    'Remove kubeconfig and context before selecting a connection.':
+      'Vor der Auswahl kubeconfig und context entfernen.',
+    'Namespace not permitted': 'Namespace nicht erlaubt',
+    'Cluster connection unavailable': 'Clusterverbindung nicht verfügbar',
+    'Kubeconfig must be 1 MiB or smaller.':
+      'kubeconfig darf höchstens 1 MiB groß sein.',
     'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.':
       'Konten, die DAGs in diesem Arbeitsbereich per Namen nutzen. Dagu speichert und erneuert ihre Tokens.',
     Account: 'Konto',
@@ -1914,6 +2083,49 @@ export const connectionMessages = defineMessages({
       'Optional. Leer lassen, um die URL von {host} zu behalten.',
   },
   fr: {
+    Namespace: 'Espace de noms',
+    'Run Jobs with a ServiceAccount or imported kubeconfig.':
+      'Exécuter des Jobs avec un compte de service ou un kubeconfig importé.',
+    'Cluster connection': 'Connexion au cluster',
+    'In-cluster ServiceAccount': 'Compte de service du cluster',
+    'Import kubeconfig': 'Importer un kubeconfig',
+    'Use embedded credentials. Commands and local paths are blocked.':
+      'Utilisez des identifiants intégrés. Les commandes et chemins locaux sont bloqués.',
+    'Preview cluster': 'Aperçu du cluster',
+    'API server': 'Serveur API',
+    'Cluster context': 'Contexte du cluster',
+    'Default namespace': 'Espace de noms par défaut',
+    'Additional namespaces (comma-separated)':
+      'Espaces de noms supplémentaires (séparés par des virgules)',
+    'Disable connection': 'Désactiver la connexion',
+    'Connection disabled': 'Connexion désactivée',
+    'Keep the current credentials by leaving the file empty.':
+      'Sans nouveau fichier, les identifiants actuels sont conservés.',
+    'Worker mount filename': 'Nom du fichier monté sur le worker',
+    'Check saved connection': 'Tester la connexion enregistrée',
+    'Checked on the Dagu server': 'Vérifié sur le serveur Dagu',
+    'Include CloudTools permissions': 'Inclure les droits CloudTools',
+    'Identity and permissions verified': 'Identité et droits vérifiés',
+    'Cluster unreachable': 'Cluster inaccessible',
+    'TLS verification failed': 'Échec de la vérification TLS',
+    'Cluster authentication failed': 'Échec de l’authentification au cluster',
+    'Missing permissions': 'Droits manquants',
+    'Self-review unavailable': 'Autovérification indisponible',
+    'Affected workflows': 'Workflows concernés',
+    'Some workflows could not be checked.':
+      'Certains workflows n’ont pas pu être vérifiés.',
+    'Confirm removal': 'Confirmer la suppression',
+    'Check the cluster settings and your access, then retry.':
+      'Vérifiez les paramètres du cluster et vos droits, puis réessayez.',
+    'Connection changed. Reload before editing.':
+      'Connexion modifiée. Actualisez avant de modifier.',
+    'Runner configuration': 'Configuration de l’exécuteur',
+    'Remove kubeconfig and context before selecting a connection.':
+      'Supprimez kubeconfig et context avant de choisir une connexion.',
+    'Namespace not permitted': 'Espace de noms non autorisé',
+    'Cluster connection unavailable': 'Connexion au cluster indisponible',
+    'Kubeconfig must be 1 MiB or smaller.':
+      'Le kubeconfig ne doit pas dépasser 1 Mio.',
     'Accounts that DAGs in this workspace use by name. Dagu keeps and refreshes their tokens.':
       'Comptes que les DAG de cet espace de travail utilisent par leur nom. Dagu conserve et renouvelle leurs jetons.',
     Account: 'Compte',

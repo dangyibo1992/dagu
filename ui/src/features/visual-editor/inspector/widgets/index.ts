@@ -13,6 +13,7 @@ import type {
   ModelDefaults,
   ReferenceCandidate,
 } from '../../contracts';
+import { ClusterField } from './ClusterField';
 import { ConnectionField } from './ConnectionField';
 import { KeyValueField } from './KeyValueWidget';
 import { JsonValueField } from './JsonValueField';
@@ -45,6 +46,8 @@ export interface InspectorFormContext {
   candidates: ReferenceCandidate[];
   /** The connections that the connection fields offer. */
   connections: EditorConnections;
+  clusterFields?: Record<string, unknown>;
+  clusterDefaults?: Record<string, unknown>;
   /**
    * Counts the times that the data of the form was replaced with a value
    * other than the one that the form last sent (`formRevision`).
@@ -94,6 +97,7 @@ export const inspectorFields: RegistryFieldsType = {
   StringOrMap: StringOrMapField,
   SuggestedText: SuggestedTextField,
   Connection: ConnectionField,
+  Cluster: ClusterField,
   McpServer: McpServerField,
   McpTool: McpToolField,
   McpArguments: McpArgumentsField,

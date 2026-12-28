@@ -10,6 +10,7 @@
 
 - 分配项目权限后，用受限账号检查它在另一个项目看不到同名工作流的记录。切换项目或节点后重新确认页面上的项目名称。参见[项目权限](project-safeguards.md)。
 - 运维设置使用单一写入端，持久化 `DAGU_OPS_DIR`，把至少 32 字节的随机密钥通过 `DAGU_OPS_KEY_FILE` 只读挂载。密钥单独备份，丢失后已有配置无法解密。参见[加密配置](operations-settings.md)。
+- 使用 [Kubernetes 集群连接](kubernetes-connections.md)时，管理员先预览集群地址和命名空间，再授权工作流引用连接名。服务器自检只验证服务器身份。分布式 Worker 需自行挂载匹配的凭据，轮换后旧副本会被拒绝。
 - 在 [CloudTools](cloudtools.md)、[Vault AppRole](vault-approle.md) 等凭据源中按需授权。工作流只保存引用。不要把明文、令牌或包含凭据的 URL 写入日志、参数示例、阶段消息或截图。
 
 ## 2. 让每次执行有据可查

@@ -54,6 +54,7 @@ import {
   useConnectionWorkspace,
   workspaceForSelection,
 } from './shared';
+import { KubernetesDialog } from './KubernetesConnection';
 import { KeyState } from './ModelSettings';
 import { NewConnectionDialog } from './NewConnectionDialog';
 import { SharedKeyList } from './SharedKeys';
@@ -65,6 +66,7 @@ const COLUMN_COUNT = 4;
 // Keep the filter in sync with the warnings displayed in the rows.
 function needsAttention(connection: Connection, now: number): boolean {
   return (
+    !!connection.kubernetes?.disabled ||
     connection.status !== ConnectionStatus.connected ||
     (connection.grant === ConnectionGrant.static &&
       !!connection.catalog?.error) ||
@@ -121,6 +123,7 @@ function ConnectionList({
   });
   const connections = data?.connections ?? [];
   const { canTest, canManage } = useConnectionAccess(workspace);
+  const [cluster, setCluster] = useState(false);
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
@@ -134,6 +137,8 @@ function ConnectionList({
           connection.preset,
           connection.account,
           connection.host,
+          connection.kubernetes?.server,
+          connection.kubernetes?.defaultNamespace,
         ].some((value) => value?.toLowerCase().includes(query))
       )
     : connections;
@@ -241,8 +246,27 @@ function ConnectionList({
           )}
         </div>
       </div>
+      {canManage && isAdmin && cluster && (
+        <KubernetesDialog
+          workspace={workspace}
+          close={() => setCluster(false)}
+          saved={(c) => {
+            setCluster(false);
+            void mutate();
+            navigate(connectionPath(c.name, workspace));
+          }}
+        />
+      )}
       {canManage && (
         <NewConnectionDialog
+          onKubernetes={
+            isAdmin
+              ? () => {
+                  setAdding(false);
+                  setCluster(true);
+                }
+              : undefined
+          }
           workspace={workspace}
           existing={connections.map((connection) => connection.name)}
           open={adding}
@@ -401,7 +425,12 @@ function ConnectionList({
                     )}
                   </TableCell>
                   <TableCell className="text-xs @max-2xl:col-span-2">
-                    {connection.provider === ConnectionProviderName.model ? (
+                    {connection.kubernetes ? (
+                      <span className="break-all">
+                        {connection.kubernetes.server} ·{' '}
+                        {connection.kubernetes.defaultNamespace}
+                      </span>
+                    ) : connection.provider === ConnectionProviderName.model ? (
                       // A model connection has no account: its row shows
                       // when its key was set and what can use it.
                       <ModelSummary connection={connection} clis={clis} />
@@ -414,11 +443,20 @@ function ConnectionList({
                     )}
                   </TableCell>
                   <TableCell className="text-xs @max-2xl:col-start-2 @max-2xl:row-start-1 @max-2xl:max-w-40 @max-2xl:text-right [&_[data-slot=badge]]:h-auto [&_[data-slot=badge]]:max-w-full [&_[data-slot=badge]]:whitespace-normal">
-                    <ConnectionStatusBadge
-                      status={connection.status}
-                      provider={connection.provider}
-                      grant={connection.grant}
-                    />
+                    {connection.kubernetes && !connection.kubernetes.server ? (
+                      ts('Cluster connection unavailable')
+                    ) : connection.kubernetes &&
+                      !connection.kubernetes.disabled ? (
+                      ts('Configured')
+                    ) : connection.kubernetes?.disabled ? (
+                      ts('Connection disabled')
+                    ) : (
+                      <ConnectionStatusBadge
+                        status={connection.status}
+                        provider={connection.provider}
+                        grant={connection.grant}
+                      />
+                    )}
                     {/* As on the badge, only a connected sign-in counts
                         down; another status already says what to do. */}
                     {connection.status === ConnectionStatus.connected &&

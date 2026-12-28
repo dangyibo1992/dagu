@@ -245,6 +245,15 @@ export function buildUiSchema(
     }
   }
   const properties = Object.keys(withSchema.properties ?? {});
+  if (
+    connectionUse === 'kubernetes' ||
+    action === 'k8s.run' ||
+    action === 'kubernetes.run'
+  ) {
+    for (const field of ['connection', 'namespace', 'kubeconfig', 'context'])
+      if (properties.includes(field))
+        uiSchema[field] = { 'ui:field': 'Cluster' };
+  }
   if (connectionUse === 'mcp') {
     Object.assign(uiSchema, mcpCallUiSchema(properties));
   }

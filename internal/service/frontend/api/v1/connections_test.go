@@ -1083,6 +1083,26 @@ func TestConnectionEndpointRoles(t *testing.T) {
 			})
 			return err
 		}},
+		{"PreviewKubernetesConnection", auth.RoleAdmin, func(f *connectionsFixture, ctx context.Context) error {
+			_, err := f.api.PreviewKubernetesConnection(ctx, apigen.PreviewKubernetesConnectionRequestObject{Params: apigen.PreviewKubernetesConnectionParams{Workspace: ops}})
+			return err
+		}},
+		{"SaveKubernetesConnection", auth.RoleAdmin, func(f *connectionsFixture, ctx context.Context) error {
+			_, err := f.api.SaveKubernetesConnection(ctx, apigen.SaveKubernetesConnectionRequestObject{Name: missing, Params: apigen.SaveKubernetesConnectionParams{Workspace: ops}})
+			return err
+		}},
+		{"TestKubernetesConnection", auth.RoleAdmin, func(f *connectionsFixture, ctx context.Context) error {
+			_, err := f.api.TestKubernetesConnection(ctx, apigen.TestKubernetesConnectionRequestObject{Name: missing, Params: apigen.TestKubernetesConnectionParams{Workspace: ops}})
+			return err
+		}},
+		{"DeleteKubernetesConnection", auth.RoleAdmin, func(f *connectionsFixture, ctx context.Context) error {
+			_, err := f.api.DeleteKubernetesConnection(ctx, apigen.DeleteKubernetesConnectionRequestObject{Name: missing, Params: apigen.DeleteKubernetesConnectionParams{Workspace: ops}})
+			return err
+		}},
+		{"KubernetesConnectionUsage", auth.RoleAdmin, func(f *connectionsFixture, ctx context.Context) error {
+			_, err := f.api.KubernetesConnectionUsage(ctx, apigen.KubernetesConnectionUsageRequestObject{Name: missing, Params: apigen.KubernetesConnectionUsageParams{Workspace: ops}})
+			return err
+		}},
 		{"GetConnectionAttention", auth.RoleViewer, func(f *connectionsFixture, ctx context.Context) error {
 			_, err := f.api.GetConnectionAttention(ctx, apigen.GetConnectionAttentionRequestObject{})
 			return err

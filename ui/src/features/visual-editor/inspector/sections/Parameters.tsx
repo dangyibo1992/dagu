@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { parseDocumentAsServer } from '../../doc';
 import Form, { Templates } from '@rjsf/shadcn';
 import type { IChangeEvent } from '@rjsf/core';
 import type { FieldTemplateProps, RJSFSchema } from '@rjsf/utils';
@@ -687,6 +688,17 @@ export function ParametersSection({
     () => issuesToErrorSchema(fieldIssues),
     [fieldIssues]
   );
+  const clusterDefaults = useMemo(() => {
+    if (!docText || !['k8s.run', 'kubernetes.run'].includes(trimmedAction))
+      return undefined;
+    const doc = parseDocumentAsServer(docText);
+    return Object.fromEntries(
+      ['connection', 'namespace', 'context', 'kubeconfig'].flatMap((key) => {
+        const v = doc.getIn(['kubernetes', key]);
+        return v === undefined ? [] : [[key, v]];
+      })
+    );
+  }, [docText, trimmedAction]);
   const formContext: InspectorFormContext = useMemo(
     () => ({
       candidates,
@@ -696,6 +708,8 @@ export function ParametersSection({
       changesAt,
       editAtOnce,
       modelDefaults,
+      clusterFields: clusterDefaults ? { ...clusterDefaults, ...draft } : draft,
+      clusterDefaults,
     }),
     [
       candidates,
@@ -705,6 +719,8 @@ export function ParametersSection({
       changesAt,
       editAtOnce,
       modelDefaults,
+      draft,
+      clusterDefaults,
     ]
   );
   const routes = isPlainObject(step.value.with)
