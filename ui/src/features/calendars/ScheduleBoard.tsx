@@ -485,6 +485,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
   const title = (date: string) =>
     at(date, { month: 'short', day: 'numeric', weekday: 'short' });
   const start = dates[0]!;
+  const baseMonth = (week ? start : anchor).slice(0, 7);
   const dateFormat = new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: 'short',
@@ -648,7 +649,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
               </div>
             ))}
             {dates.map((d) => {
-              const outside = !week && d.slice(0, 7) !== anchor.slice(0, 7);
+              const outside = d.slice(0, 7) !== baseMonth;
               const boundary = d.endsWith('-01') || d === start;
               const rows = grouped.get(d) ?? [];
               const status = labels?.get(d)?.status;
@@ -659,8 +660,9 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                 <div
                   key={d}
                   className={cn(
-                    'min-w-0 bg-card transition-colors',
-                    today === d && 'bg-card ring-1 ring-inset ring-primary/70'
+                    'min-w-0 transition-colors',
+                    outside ? 'bg-muted/60' : 'bg-card',
+                    today === d && 'ring-1 ring-inset ring-primary/70'
                   )}
                 >
                   <button
