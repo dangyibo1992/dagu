@@ -660,7 +660,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
               const boundary = d.endsWith('-01') || d === start;
               const rows = grouped.get(d) ?? [];
               const status = labels?.get(d)?.status;
-              const red = status
+              const nonWorking = status
                 ? status === 'nonBusiness' || status === 'holiday'
                 : [0, 6].includes(dayjs.utc(d).day());
               return (
@@ -668,7 +668,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                   key={d}
                   className={cn(
                     'min-w-0 transition-colors',
-                    outside ? 'bg-muted/60' : 'bg-card',
+                    nonWorking ? 'bg-red-50 dark:bg-red-950/40' : 'bg-card',
                     today === d && 'ring-1 ring-inset ring-primary/70'
                   )}
                 >
@@ -703,7 +703,7 @@ function Board({ scope, view }: { scope: Scope; view: View }) {
                         <span
                           className={cn(
                             'grid size-6 shrink-0 place-items-center rounded-full text-sm font-medium',
-                            red && 'text-destructive',
+                            nonWorking && 'text-destructive',
                             today === d && 'bg-primary text-primary-foreground'
                           )}
                         >
