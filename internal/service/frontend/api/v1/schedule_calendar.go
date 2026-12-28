@@ -5,18 +5,25 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/backfill"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
+	"github.com/dagucloud/dagu/v2/internal/schedulerstate"
 	"github.com/dagucloud/dagu/v2/internal/service/scheduler"
 )
 
 type scheduleWindow struct {
 	from, until time.Time
 	remaining   int
+	// Share only within this authorized page. Future-only pages read no periods.
+	loadOnce sync.Once
+	ended    schedulerstate.EndedPeriods
+	loadErr  error
+	state    func() *schedulerstate.State
 }
 
 func newScheduleWindow(start, end *time.Time) (*scheduleWindow, error) {
@@ -26,7 +33,7 @@ func newScheduleWindow(start, end *time.Time) (*scheduleWindow, error) {
 	if start == nil || end == nil || !start.Before(*end) || end.Sub(*start) > 32*24*time.Hour {
 		return nil, &Error{HTTPStatus: http.StatusBadRequest, Code: api.ErrorCodeBadRequest, Message: "scheduleFrom and scheduleUntil must span at most 32 days in ascending order"}
 	}
-	return &scheduleWindow{*start, *end, 50000}, nil
+	return &scheduleWindow{from: *start, until: *end, remaining: 50000}, nil
 }
 
 // Only enrich the already authorized, paginated list. No history is inferred
@@ -47,11 +54,19 @@ func (a *API) projectStarts(ctx context.Context, w *scheduleWindow, out *api.DAG
 		return
 	}
 	if w.from.Before(now) && a.periodStore != nil && canMissSlots(dag) {
-		periods, e := undismissedPeriods(ctx, a.periodStore.Ended, item.ID)
+		w.loadOnce.Do(func() {
+			w.ended, w.loadErr = a.periodStore.EndedForDAGs(ctx)
+			w.state = sync.OnceValue(func() *schedulerstate.State { return a.missedSlotsState(ctx) })
+		})
+		var periods []schedulerstate.Period
+		e := w.loadErr
+		if e == nil {
+			periods, e = undismissedPeriods(ctx, w.ended, item.ID)
+		}
 		if e != nil {
 			out.ScheduleIncomplete = &incomplete
 		} else if len(periods) > 0 {
-			times := backfill.MissedFires(dag, sched, periods, scheduler.CatchupAfterOutage(dag, a.config.Queues.Enabled), a.dagFirstSeen(ctx, dag.Name), now)
+			times := backfill.MissedFires(dag, sched, periods, scheduler.CatchupAfterOutage(dag, a.config.Queues.Enabled), w.state().DAGs[dag.Name].FirstSeen, now)
 			var missed []int64
 			for _, at := range times {
 				if !at.Before(w.from) && at.Before(w.until) && at.Before(now) {

@@ -1086,6 +1086,7 @@ func (a *API) readHistoryData(_ context.Context, dag *ir.DAG, statusList []ir.DA
 }
 
 func (a *API) ListDAGs(ctx context.Context, request api.ListDAGsRequestObject) (api.ListDAGsResponseObject, error) {
+	ctx = persis.WithDAGLookupScope(ctx)
 	window, err := newScheduleWindow(request.Params.ScheduleFrom, request.Params.ScheduleUntil)
 	if err != nil {
 		return nil, err
