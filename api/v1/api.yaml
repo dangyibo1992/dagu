@@ -20909,6 +20909,10 @@ components:
           type: string
           format: date-time
           description: "Scheduler-aware next planned run time. Pending overdue one-offs remain visible until consumed."
+        calendarSkippedStarts:
+          description: Future cron times excluded by the bound business calendar, in Unix seconds.
+          type: array
+          items: {type: integer, format: int64}
         plannedStarts:
           description: Future schedule times within the requested window as Unix seconds.
           type: array

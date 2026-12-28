@@ -25,6 +25,17 @@ func TestScheduleCalendar(t *testing.T) {
 	rule.Calendar = "weekdays"
 	require.NoError(t, rule.BindCalendar(cal))
 	sched := backfill.SlotSchedule{Schedules: []ir.Schedule{rule}, Location: time.UTC}
+	skipped, truncated := calendarExclusions(sched, start, end, 10)
+	require.False(t, truncated)
+	require.Equal(t, []int64{start.AddDate(0, 0, 1).Unix(), start.AddDate(0, 0, 2).Unix()}, skipped)
+	saturday, err := ir.ParseScheduleValue("0 0 * * 6", ir.ScheduleParseOptions{})
+	require.NoError(t, err)
+	mixed := sched
+	mixed.Schedules = []ir.Schedule{rule, saturday}
+	skipped, truncated = calendarExclusions(mixed, start, end, 10)
+	require.False(t, truncated)
+	require.Equal(t, []int64{start.AddDate(0, 0, 2).Unix()}, skipped)
+	require.True(t, sched.Schedules[0].HasCalendar())
 	times, more := plannedTimes(sched, start, end, 3)
 	require.Equal(t, []int64{start.Unix(), start.AddDate(0, 0, 3).Unix()}, times)
 	require.False(t, more)

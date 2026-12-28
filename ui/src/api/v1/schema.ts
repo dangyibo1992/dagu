@@ -8056,6 +8056,8 @@ export interface components {
              * @description Scheduler-aware next planned run time. Pending overdue one-offs remain visible until consumed.
              */
             nextRun?: string;
+            /** @description Future cron times excluded by the bound business calendar, in Unix seconds. */
+            calendarSkippedStarts?: number[];
             /** @description Future schedule times within the requested window as Unix seconds. */
             plannedStarts?: number[];
             /** @description Undismissed schedule gaps reported by the scheduler within the requested window, in Unix seconds. */

@@ -75,6 +75,7 @@ func (a *API) projectStarts(ctx context.Context, w *scheduleWindow, out *api.DAG
 	if start.Before(now) {
 		start = now
 	}
+	projectionStart := start
 	if start.Before(*out.NextRun) {
 		start = *out.NextRun
 	}
@@ -84,6 +85,22 @@ func (a *API) projectStarts(ctx context.Context, w *scheduleWindow, out *api.DAG
 	}
 	w.remaining -= len(planned)
 	out.PlannedStarts = &planned
+	if !more && w.remaining > 0 {
+		skipped, truncated := calendarExclusions(sched, projectionStart, w.until, w.remaining+len(planned))
+		if truncated {
+			out.ScheduleIncomplete = &incomplete
+		}
+		if len(skipped) > w.remaining {
+			skipped = skipped[:w.remaining]
+			out.ScheduleIncomplete = &incomplete
+		}
+		if len(skipped) > 0 {
+			out.CalendarSkippedStarts = &skipped
+			w.remaining -= len(skipped)
+		}
+	} else if w.remaining == 0 {
+		out.ScheduleIncomplete = &incomplete
+	}
 }
 
 func plannedTimes(s backfill.SlotSchedule, start, until time.Time, limit int) ([]int64, bool) {
@@ -103,4 +120,38 @@ func plannedTimes(s backfill.SlotSchedule, start, until time.Time, limit int) ([
 	slices.Sort(result)
 	result = slices.Compact(result)
 	return result[:min(len(result), limit)], more || len(result) > limit
+}
+
+// Compare the union of active start rules with and without calendar filters.
+// A time allowed by any other rule is not an exclusion. Only project future
+// dates; current calendars cannot explain historical absences.
+func calendarExclusions(s backfill.SlotSchedule, start, until time.Time, limit int) ([]int64, bool) {
+	raw := s
+	raw.Schedules = slices.Clone(s.Schedules)
+	changed := false
+	for i := range raw.Schedules {
+		rule := &raw.Schedules[i]
+		if _, ok := rule.BoundCalendar(); !ok || rule.Profile != "" && rule.Profile != s.Profile {
+			continue
+		}
+		base, err := ir.ParseScheduleValue(rule.Expression, ir.ScheduleParseOptions{})
+		if err != nil {
+			return nil, true
+		}
+		base.Profile = rule.Profile
+		*rule = base
+		changed = true
+	}
+	if !changed {
+		return nil, false
+	}
+	candidates, more := plannedTimes(raw, start, until, limit)
+	if len(candidates) == 0 {
+		return nil, more
+	}
+	actual, truncated := plannedTimes(s, start, until, limit)
+	if truncated {
+		return nil, true
+	}
+	return slices.DeleteFunc(candidates, func(at int64) bool { _, ok := slices.BinarySearch(actual, at); return ok }), more
 }

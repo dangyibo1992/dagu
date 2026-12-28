@@ -42,11 +42,9 @@ describe('schedule calendar', () => {
       'America/New_York',
       true
     );
-    const GET = vi
-      .fn()
-      .mockResolvedValue({
-        data: { pagination: { hasNextPage: false }, dags: [], dagRuns: [] },
-      });
+    const GET = vi.fn().mockResolvedValue({
+      data: { pagination: { hasNextPage: false }, dags: [], dagRuns: [] },
+    });
     await loadSchedule(
       { GET } as unknown as Parameters<typeof loadSchedule>[0],
       { remoteNode: 'local', workspace: 'all' },
@@ -63,6 +61,33 @@ describe('schedule calendar', () => {
     expect(a.scheduleUntil).toBe(b.scheduleFrom);
     expect(Date.parse(a.scheduleFrom)).toBe(from * 1000);
     expect(Date.parse(b.scheduleUntil)).toBe(until * 1000);
+  });
+  it('keeps calendar exclusions distinct from real starts and missed slots across years', async () => {
+    const { from, until } = rangeOf('2099-12-31', true, 'Asia/Shanghai');
+    const GET = vi
+      .fn()
+      .mockResolvedValue({
+        data: {
+          pagination: { hasNextPage: false },
+          dags: [
+            {
+              fileName: 'job',
+              dag: { name: 'job' },
+              plannedStarts: [from],
+              calendarSkippedStarts: [until - 3600],
+            },
+          ],
+        },
+      });
+    const result = await loadSchedule(
+      { GET } as unknown as Parameters<typeof loadSchedule>[0],
+      { remoteNode: 'local', workspace: 'all' },
+      from,
+      until,
+      new AbortController().signal
+    );
+    expect(result.events.map((e) => e.state)).toEqual(['planned', 'excluded']);
+    expect(exception(result.events[1]!)).toBe(false);
   });
   it('distinguishes timed-out decisions from manual rejections', () => {
     const state = classify({
