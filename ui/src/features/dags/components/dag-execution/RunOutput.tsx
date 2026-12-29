@@ -17,6 +17,10 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { isActiveNodeStatus } from '@/lib/status-utils';
 import { cn } from '@/lib/utils';
 import StepLog from './StepLog';
+import {
+  RunTranscript,
+  hasChildren,
+} from '@/features/workflow-workspace/dock/RunTranscript';
 import { statusLabelText } from '@/lib/status-utils';
 
 type Node = components['schemas']['Node'];
@@ -50,7 +54,15 @@ export default function RunOutput(props: Props) {
     props.dagRun.name,
     props.dagRun.dagRunId,
   ]);
-  return <RunOutputPanel key={identity} {...props} />;
+  const original = <RunOutputPanel key={identity} {...props} />;
+  if (!props.dagRun.nodes?.some(hasChildren)) return original;
+  return (
+    <div className="h-[clamp(24rem,55vh,42rem)] min-w-0">
+      <RunTranscript key={identity} run={props.dagRun}>
+        {original}
+      </RunTranscript>
+    </div>
+  );
 }
 
 function RunOutputPanel({ dagRun, onInspect }: Props) {

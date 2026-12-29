@@ -39,6 +39,7 @@ import type {
   WorkspacePermissions,
   WorkspaceRunValue,
 } from '../../data/types';
+import { RunTranscript } from '../../dock/RunTranscript';
 import { StepRunView, type StepRunTarget } from '../StepRunView';
 
 type Node = components['schemas']['Node'];
@@ -72,7 +73,10 @@ vi.mock('@/hooks/api', () => ({
     if (init) {
       api.calls.push([path, init]);
       if (path === '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}') {
-        data = api.subRun;
+        data =
+          typeof api.subRun === 'function'
+            ? api.subRun(init.params.path.subDAGRunId)
+            : api.subRun;
       } else if (path.endsWith('/node-runs')) {
         data = api.nodeRuns;
       } else if (path.endsWith('/outputs')) {
@@ -960,26 +964,87 @@ describe('StepRunView logs', () => {
         details([parent]),
         <StepRunView target={{ step: 'build' }} variant="logs" />
       );
-      expect(screen.getByTestId('step-log-mount')).toHaveAttribute(
-        'data-step',
-        'scan'
-      );
-      fireEvent.change(screen.getByRole('combobox', { name: 'Step' }), {
-        target: { value: 'setup' },
+      expect(screen.getByText('setup')).toBeVisible();
+      expect(screen.getByText('scan')).toBeVisible();
+      expect(screen.queryByRole('combobox')).toBeNull();
+      fireEvent.change(screen.getByRole('searchbox'), {
+        target: { value: 'scan' },
       });
-      expect(screen.getByTestId('step-log-mount')).toHaveAttribute(
-        'data-step',
-        'setup'
-      );
-      fireEvent.change(screen.getByRole('combobox', { name: 'Run' }), {
-        target: { value: '' },
-      });
+      expect(screen.queryByText('setup')).toBeNull();
+      expect(screen.getByText('scan')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Raw' }));
       expect(screen.getByTestId('step-log-mount')).toHaveAttribute(
         'data-step',
         'build'
       );
     }
   );
+
+  it('shows both controllers without selecting either and keeps errors searchable', () => {
+    api.nodeRuns = {
+      items: ['east', 'west'].map((id) => ({
+        node: id,
+        runs: [{ step: 'deploy', dagRunId: id }],
+      })),
+    };
+    api.subRun = (id: string) => ({
+      dagRunDetails: details(
+        [
+          node(
+            'check-' + id,
+            id === 'west'
+              ? { status: NodeStatus.Failed, error: 'access denied' }
+              : {}
+          ),
+        ],
+        { dagRunId: id }
+      ),
+    });
+    api.log = { content: '' };
+    const run = details([
+      node('deploy', { nodeRuns: { total: 2 } as Node['nodeRuns'] }),
+    ]);
+    renderView(run, <RunTranscript run={run}>raw</RunTranscript>);
+    expect(screen.getByText('check-east')).toBeVisible();
+    expect(screen.getByText('check-west')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }));
+    expect(screen.queryByText('check-east')).toBeNull();
+    expect(screen.getByText('access denied')).toBeVisible();
+  });
+
+  it('shows child and parent output together on opening the run log', () => {
+    const parent = details([
+      node('dispatch', { subRuns: [{ dagName: 'child', dagRunId: 'sub-1' }] }),
+      node('summary'),
+    ]);
+    api.subRun = {
+      dagRunDetails: details(
+        [
+          node('scan'),
+          node('verify', {
+            status: NodeStatus.Failed,
+            error: 'verification failed',
+          }),
+        ],
+        { name: 'child', dagRunId: 'sub-1' }
+      ),
+    };
+    api.log = {
+      content: '::dagu::{"event":"progress"}\n192.0.2.5',
+      totalLines: 2,
+    };
+    renderView(
+      parent,
+      <RunTranscript run={parent}>scheduler output</RunTranscript>
+    );
+    expect(screen.getByText('summary')).toBeVisible();
+    expect(screen.getByText('scan')).toBeVisible();
+    expect(screen.getByText('verify')).toBeVisible();
+    expect(screen.queryByText(/::dagu::/)).toBeNull();
+    expect(screen.getAllByText('192.0.2.5').length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Raw' }));
+    expect(screen.getByText('scheduler output')).toBeVisible();
+  });
   it('reads the step of a sub run through the sub-run query', () => {
     api.subRun = {
       dagRunDetails: details([node('inner')], {

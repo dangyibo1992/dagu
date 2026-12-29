@@ -46,6 +46,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { Button } from '@/components/ui/button';
 import { PanelMessage } from '@/components/ui/panel-message';
 import { useDock } from '../DockContext';
+import { RunTranscript, hasChildren } from '../RunTranscript';
 import { CachedLogs, cachedSteps } from '../CachedLogs';
 import { useDockHidden } from '../FreezeWhenHidden';
 import { StepFailureBanner } from '../StepFailure';
@@ -689,7 +690,7 @@ function LogBody({ run, details, step, fileName, selectTab }: RunTabProps) {
       </div>
     );
   }
-  return (
+  const original = (
     <div className="flex h-full min-h-0 flex-col">
       {/* The padding keeps the first row clear of the panel edges; the log
           scrolls inside this box. The facts of the run are in the run
@@ -717,6 +718,13 @@ function LogBody({ run, details, step, fileName, selectTab }: RunTabProps) {
         />
       </div>
     </div>
+  );
+  return details.nodes?.some(hasChildren) ? (
+    <RunTranscript key={details.dagRunId} run={details}>
+      {original}
+    </RunTranscript>
+  ) : (
+    original
   );
 }
 

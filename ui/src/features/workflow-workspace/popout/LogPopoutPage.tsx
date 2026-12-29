@@ -8,6 +8,7 @@ import { PageLoading } from '@/components/PageStates';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import ExecutionLog from '@/features/dags/components/dag-execution/ExecutionLog';
+import { RunTranscript, hasChildren } from '../dock/RunTranscript';
 import StepLog from '@/features/dags/components/dag-execution/StepLog';
 import { DAGContext } from '@/features/dags/contexts/DAGContext';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -115,6 +116,21 @@ export function LogPopoutPage({
     );
   }
 
+  if (
+    !runLoading &&
+    run &&
+    (kind === 'run' ? run.nodes?.some(hasChildren) : node && hasChildren(node))
+  ) {
+    body = (
+      <RunTranscript
+        key={run.dagRunId + (step ?? '')}
+        run={run}
+        node={kind === 'step' ? node : undefined}
+      >
+        {body}
+      </RunTranscript>
+    );
+  }
   return (
     <div
       data-testid="ww-popout"
