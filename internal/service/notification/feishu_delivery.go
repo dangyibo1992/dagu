@@ -65,6 +65,9 @@ func (s *Service) sendFeishu(ctx context.Context, target notificationmodel.Targe
 		if err != nil {
 			return err
 		}
+		if rendered.skip {
+			continue
+		}
 		err = s.withRetry(ctx, func() error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -86,6 +89,7 @@ func (s *Service) sendFeishu(ctx context.Context, target notificationmodel.Targe
 }
 
 type feishuMessage struct {
+	skip    bool
 	kind    string
 	content json.RawMessage
 }

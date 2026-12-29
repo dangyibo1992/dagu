@@ -8,11 +8,12 @@ import (
 	"strings"
 )
 
-// CardNotification changes presentation only. It cannot create a subscription.
+// CardNotification customizes an existing subscription. It cannot create one.
 type CardNotification struct {
-	Channel  string       `yaml:"channel" json:"channel"`
-	Event    string       `yaml:"event" json:"event"`
-	Template CardTemplate `yaml:"template" json:"template"`
+	Channel    string       `yaml:"channel" json:"channel"`
+	Event      string       `yaml:"event" json:"event"`
+	WhenOutput string       `yaml:"when_output,omitempty" json:"whenOutput,omitempty"`
+	Template   CardTemplate `yaml:"template" json:"template"`
 }
 
 type CardTemplate struct {
@@ -34,8 +35,14 @@ func (d *DAG) ValidateCards() error {
 	for _, rule := range d.Notifications {
 		t := rule.Template
 		key := [2]string{rule.Channel, rule.Event}
-		if rule.Channel == "" || seen[key] || (rule.Event != "waiting" && rule.Event != "failed") {
-			return fmt.Errorf("notifications: expected a unique channel and waiting or failed event")
+		if rule.Channel == "" || seen[key] || (rule.Event != "waiting" && rule.Event != "failed" && rule.Event != "succeeded") {
+			return fmt.Errorf("notifications: expected a unique channel and waiting, failed or succeeded event")
+		}
+		if rule.WhenOutput != "" {
+			id, name, _ := strings.Cut(rule.WhenOutput, ".")
+			if rule.Event != "succeeded" || id == "" || !strings.HasPrefix(name, "notify_") || declaredOutput(d, DAGOutput{Step: id, Output: name}) == nil {
+				return fmt.Errorf("notifications: when_output requires a declared step.notify_* output on succeeded")
+			}
 		}
 		seen[key] = true
 		if t.Title == "" || len(t.Title) > 180 || len(t.Note) > 512 || len(t.Button) > 90 || len(t.Fields) > 12 || (t.Color != "orange" && t.Color != "red" && t.Color != "blue") {

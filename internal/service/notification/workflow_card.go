@@ -22,9 +22,12 @@ func WithCardRuns(r *persis.DAGRunRepository) Option {
 }
 
 func (s *Service) renderChannelMessage(ctx context.Context, target model.Target, event chatbridge.NotificationEvent, test bool) (feishuMessage, error) {
-	if !test && target.Feishu.Format == "card" && event.Connection == nil && (event.Type == eventstore.TypeDAGRunWaiting || event.Type == eventstore.TypeDAGRunFailed) {
-		if msg, ok := s.workflowMessage(ctx, target.Name, event); ok {
-			return msg, nil
+	if !test && target.Feishu.Format == "card" && event.Connection == nil {
+		switch event.Type {
+		case eventstore.TypeDAGRunWaiting, eventstore.TypeDAGRunFailed, eventstore.TypeDAGRunSucceeded, eventstore.TypeDAGRunPartiallySucceeded:
+			if msg, ok := s.workflowMessage(ctx, target.Name, event); ok {
+				return msg, nil
+			}
 		}
 	}
 	return renderFeishu(*target.Feishu, event, s.runLinks(), test)
@@ -44,17 +47,29 @@ func (s *Service) workflowMessage(ctx context.Context, channel string, event cha
 	if err != nil || dag == nil || dag.Name != st.Name || dag.ValidateCards() != nil {
 		return feishuMessage{}, false
 	}
+	kind := event.Type
+	if kind == eventstore.TypeDAGRunPartiallySucceeded {
+		kind = eventstore.TypeDAGRunSucceeded
+	}
 	for _, rule := range dag.Notifications {
-		if rule.Channel != channel || "dag.run."+rule.Event != string(event.Type) {
+		if rule.Channel != channel || "dag.run."+rule.Event != string(kind) {
 			continue
 		}
 		current, err := attempt.ReadStatus(ctx)
 		if err != nil || current == nil || current.AttemptID != st.AttemptID || current.DAGRunID != st.DAGRunID || current.Name != st.Name {
 			current = nil
 		}
-		return workflowCard(rule.Template, event, current, s.runLinks())
+		return renderRule(rule, event, current, s.runLinks())
 	}
 	return feishuMessage{}, false
+}
+
+func renderRule(rule ir.CardNotification, event chatbridge.NotificationEvent, current *ir.DAGRunStatus, links runLinks) (feishuMessage, bool) {
+	// A missing, masked or stale output must never trigger a conditional card.
+	if rule.WhenOutput != "" && cardOutput(current, rule.WhenOutput) != "true" {
+		return feishuMessage{skip: true}, true
+	}
+	return workflowCard(rule.Template, event, current, links)
 }
 
 // Only declared, unmasked notify_ strings can be interpolated. No log, env or error access.
