@@ -13,10 +13,38 @@ The server and local workers need the same mounted paths. Tasks run as the proce
 ## Sign-in
 
 1. Register an OIDC confidential client with authorization code flow and PKCE. Copy the displayed redirect URI into the provider. It must match the public HTTPS URL of this server followed by /personal-oidc/callback.
-2. Enter the issuer, client ID and client secret. Open **Administration → Role management** to create named roles with independently selectable permissions (view, execute, edit, delete and SSO user administration). Save the role before assigning it. On the OIDC tab, add a rule matching an exact group from the verified groups array or an individual subject (sub). Select a built-in or saved role. An individual rule overrides group grants. Custom group permissions combine. If built-in group roles also match, the highest built-in role takes precedence.
+2. Enter the issuer, client ID and client secret. Open **Administration → Role management** to create named roles with independently selectable permissions (view, execute, edit, delete, calendar management and SSO user administration). Save the role before assigning it. On the OIDC tab, add a rule matching an exact group from the verified groups array or an individual subject (sub). Select a built-in or saved role. An individual rule overrides group grants. Custom group permissions combine. If built-in group roles also match, the highest built-in role takes precedence.
 
    A matched identity receives a passwordless account keyed by issuer and subject. An unmatched identity cannot sign in or create an account. Saving OIDC settings or roles invalidates sessions issued by this UI policy. Custom roles are restricted to supported local REST operations. Enable View to browse DAGs. Editing or deleting still requires server write access. User management allows listing and enabling or disabling other non-admin SSO accounts under /users. It never grants credential, password, role or full administrator access. Disable the account for immediate denial. Explicit local bindings are optional and retain their local permissions. With rules configured, a built-in role must match the bound account. Use unbound identities for custom roles. Remove references before deleting a role.
-3. Test discovery. This checks issuer metadata only. Enable and save, then test sign-in from a private browser window. Keep the original password session open. Disabling takes effect for subsequent logins.
+3. Use **Access preview** with a sample subject (`sub`) and exact group names, one per line. You can preview unsaved rules and local bindings even with OIDC disabled or unconfigured. The preview uses saved custom roles and shows which rules contribute, their combined permissions, and any binding conflict. For example, if group `ops` grants Operator and subject `alice` grants Viewer, previewing `alice` in `ops` shows only Viewer. Enter the issuer to include checks for existing disabled SSO accounts. Project and server restrictions still apply.
+
+   Administrators can also use `POST /ops-settings/oidc/preview` with the current settings revision, draft issuer, grants and accounts, and sample subject and groups. The response identifies contributing rules by zero-based index. A custom assignment has the Viewer base role and a separate list of permissions. Preview never sends the client secret, contacts the issuer, creates an account, issues a token or saves the sample.
+4. Test discovery. This checks the issuer metadata and HTTPS endpoint URLs. Enable and save, then test sign-in from a private browser window. Keep the original password session open. Disabling takes effect for subsequent logins.
+
+### Custom role scope
+
+A custom role authorizes local REST operations. Project membership,
+workspace access, server write and execution settings, and repository
+read-only mode still apply. Grant View for normal navigation of workflows
+and their runs.
+
+| Permission | Supported actions |
+| --- | --- |
+| View | Browse workflows, calendars, saved views, missed schedules, backfills, run history, sub-runs and foreach items. Inspect outputs and download logs and artifacts. |
+| Execute | Start or enqueue an existing workflow, retry, stop or resume runs, manage backfills and pause or resume scheduling. |
+| Edit | Create, validate, edit, rename and pin or unpin workflow definitions. |
+| Delete | Delete workflow definitions. |
+| Calendars | List, preview and maintain business calendars. |
+| SSO users | List accounts and enable or disable non-admin SSO users within the delegated scope. |
+
+For example, assign View and Execute to an on-call group to let members
+investigate a run and retry it without granting definition edits. These
+permissions do not authorize arbitrary inline workflow execution, approval
+decisions, remote node access or administration of Git credentials.
+
+Group membership comes from the verified sign-in claims. Removing a group
+at the identity provider takes effect on the next sign-in. To cut off a
+current session immediately, disable that SSO account in Dagu.
 
 ## Task integration
 

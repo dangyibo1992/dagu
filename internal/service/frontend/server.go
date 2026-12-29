@@ -191,6 +191,7 @@ type Server struct {
 	notificationState    chatbridge.StateStore
 	newNotificationLease func() chatbridge.Lease
 	syncService          gitsync.Service
+	gitSources           *sourceSet
 	// projectSyncs runs the projects' git syncs while projects are on.
 	projectSyncs         *projectSyncs
 	listener             net.Listener
@@ -596,7 +597,28 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	if stores.Connections != nil && stores.ConnectionTokens != nil {
 		gitSyncTokens = gitsync.ConnectionTokens(stores.Connections, stores.ConnectionTokens, gitsync.DefaultConnectionOwner(cfg))
 	}
-	syncSvc := initSyncService(ctx, cfg, gitSync, stores.Inventory, projectGitSyncs, gitSyncTokens, dr)
+	var syncSvc gitsync.Service
+	sources := &sourceSet{
+		ctx:         ctx,
+		projectName: project.DefaultName,
+		dags:        cfg.Paths.DAGsDir,
+		state:       cfg.Paths.DataDir,
+		data:        cfg.Paths.DataDir,
+		open:        stores.DefaultGitSync,
+		projects:    projectGitSyncs,
+		tokens:      gitSyncTokens,
+		locks:       dr.WithFileLocks,
+		primary:     func() gitsync.Service { return syncSvc },
+		protected:   []string{cfg.Paths.ProjectsDir, cfg.Paths.WikiDir, cfg.Paths.CalendarsDir, cfg.Paths.A2ADir, cfg.Paths.DataDir},
+	}
+	if err := sources.load(gitSync, cfg.GitSync.Repositories); err != nil {
+		return nil, fmt.Errorf("load Git repositories: %w", err)
+	}
+	if projectGitSyncs != nil {
+		projectGitSyncs.sources = sources
+	}
+	syncSvc = initSyncService(ctx, cfg, gitSync, stores.Inventory, projectGitSyncs, gitSyncTokens, dr, sources)
+	apiOpts = append(apiOpts, apiv1.WithSyncSources(sourceResolver(func() (*sourceSet, error) { return sources, nil })))
 	switch {
 	case syncSvc != nil && projectGitSyncs != nil:
 		// A change of git_sync's settings must not conflict with a
@@ -604,7 +626,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		apiOpts = append(apiOpts, apiv1.WithSyncService(checkedGitSync{Service: syncSvc, projects: projectGitSyncs}))
 		projectGitSyncs.gitSyncService = syncSvc
 	case syncSvc != nil:
-		defaultGitSyncAPI = &gitSyncAPI{Service: syncSvc, ctx: ctx, dataDir: cfg.Paths.DataDir, open: stores.DefaultGitSync}
+		defaultGitSyncAPI = &gitSyncAPI{sources: sources, Service: syncSvc, ctx: ctx, dataDir: cfg.Paths.DataDir, open: stores.DefaultGitSync}
 		apiOpts = append(apiOpts, apiv1.WithSyncService(defaultGitSyncAPI))
 	}
 
@@ -936,6 +958,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		notificationState:    stores.NotificationState,
 		newNotificationLease: stores.NewNotificationLease,
 		syncService:          syncSvc,
+		gitSources:           sources,
 		projectSyncs:         projectGitSyncs,
 		metricsRegistry:      mr,
 		dagRepository:        dr,
@@ -1089,7 +1112,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 				opts = append(opts, libraryAPIOptions(runs)...)
 			} else {
 				pcfg.GitSync = projectGitSyncMode(ctx, p, stores)
-				opts = append(opts, apiv1.WithSyncService(projectSyncService{syncs: projectGitSyncs, project: p}))
+				opts = append(opts, apiv1.WithSyncService(projectSyncService{syncs: projectGitSyncs, project: p}), apiv1.WithSyncSources(projectGitSyncs.sourcesFor(p)))
 			}
 			return apiv1.New(dags, runs.DAGRunRepository, runs.QueueStore, runs.ProcRepository,
 				projectRunManager(pcfg, p, runs, library), pcfg, projectCoordinator(cc, p, library), sr, mr, rs, opts...), nil
@@ -1228,7 +1251,7 @@ func (s *setupChecker) IsSetupRequired(ctx context.Context) bool {
 // projects are on, projects is not nil: the service leaves out what they
 // sync, and they start it, also once a save turns it on. The service
 // writes DAG files under the write locks of dags.
-func initSyncService(ctx context.Context, cfg *config.Config, syncCfg *gitsync.Config, inventories gitsync.InventoryStore, projects *projectSyncs, tokens gitsync.TokenSource, dags *persis.DAGRepository) gitsync.Service {
+func initSyncService(ctx context.Context, cfg *config.Config, syncCfg *gitsync.Config, inventories gitsync.InventoryStore, projects *projectSyncs, tokens gitsync.TokenSource, dags *persis.DAGRepository, sets ...*sourceSet) gitsync.Service {
 	opts := []gitsync.ServiceOption{
 		gitsync.WithA2ADir(cfg.Paths.A2ADir),
 		gitsync.WithDAGFileLocks(dags.WithFileLocks),
@@ -1239,8 +1262,22 @@ func initSyncService(ctx context.Context, cfg *config.Config, syncCfg *gitsync.C
 	if tokens != nil {
 		opts = append(opts, gitsync.WithTokenSource(tokens))
 	}
-	if projects != nil {
-		opts = append(opts, gitsync.WithExcludedPaths(projects.excluded))
+	if projects != nil || len(sets) > 0 {
+		opts = append(opts, gitsync.WithExcludedPaths(func(c *gitsync.Config) ([]string, error) {
+			var paths []string
+			if projects != nil {
+				other, err := projects.excluded(c)
+				if err != nil {
+					return nil, err
+				}
+				paths = other
+			}
+			for _, s := range sets {
+				mounts, _ := s.excluded(c)
+				paths = append(paths, mounts...)
+			}
+			return paths, nil
+		}))
 	}
 	if cfg.Core.LocalCalendars {
 		opts = append(opts, gitsync.WithLocalCalendars())
@@ -1489,6 +1526,7 @@ func (srv *Server) Serve(ctx context.Context) error {
 		}
 	}
 
+	srv.gitSources.start()
 	if srv.projectSyncs != nil {
 		// The syncs start once the server listens, so a server that fails
 		// to start leaves no pull running after it unregisters.
@@ -2466,6 +2504,7 @@ func (srv *Server) shutdownActions(ctx context.Context) shutdownActions {
 
 	if srv.syncService != nil || srv.projectSyncs != nil {
 		actions.stopSync = func() error {
+			srv.gitSources.stop()
 			// The projects' syncs start and stop git_sync.
 			if srv.projectSyncs != nil {
 				srv.projectSyncs.stop()

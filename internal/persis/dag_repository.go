@@ -152,6 +152,11 @@ func (r *DAGRepository) Locate(ctx context.Context, id string) (string, error) {
 	return definition.EntryPath, nil
 }
 
+// GetDefinition returns the source and its file paths from the same lookup.
+func (r *DAGRepository) GetDefinition(ctx context.Context, id string) (DAGDefinition, error) {
+	return r.store.Get(ctx, id)
+}
+
 func (r *DAGRepository) GetSpec(ctx context.Context, id string) (string, error) {
 	definition, err := r.store.Get(ctx, id)
 	if err != nil {

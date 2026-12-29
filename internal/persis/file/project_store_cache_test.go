@@ -279,11 +279,15 @@ func TestProjectStoreCacheStoredGitSync(t *testing.T) {
 	require.NoError(t, err)
 	saved := &gitsync.Config{Enabled: true, Repository: "https://github.com/acme/dags.git", Branch: "main", Path: "ops"}
 	require.NoError(t, store.Save(ctx, saved))
+	secondary := &gitsync.Config{Enabled: true, Repository: "https://github.com/acme/tools.git", Branch: "stable"}
+	require.NoError(t, store.SaveSource(ctx, gitsync.Source{ID: "tools", Config: secondary}))
+	require.NoError(t, store.SaveSource(ctx, gitsync.Source{ID: "detached"}))
 
 	stored, err := cache.StoredGitSync(ctx)
 	require.NoError(t, err)
-	require.Len(t, stored, 1, "web has no settings")
+	require.Len(t, stored, 2, "web and detached mounts have no settings")
 	assert.Equal(t, "ops", stored["ops"].Path)
+	assert.Equal(t, secondary, stored["ops/tools"])
 
 	// Valid JSON of the wrong shape, whose error names no file.
 	webPaths, err := persisfile.ProjectStorePaths(cfg, "web")

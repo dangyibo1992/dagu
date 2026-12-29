@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
+	"github.com/dagucloud/dagu/v2/internal/cmn/gitmount"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/persis"
@@ -124,4 +125,48 @@ func TestRunVersionProjects(t *testing.T) {
 		require.Empty(t, saved.GitCommit)
 		require.Empty(t, saved.DefinitionHash)
 	}
+}
+
+func TestRunVersionSource(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	dags := filepath.Join(root, "dags")
+	lookup := gitsync.NewDefinitionLookup(dags, data)
+	const yaml = "steps: []\n"
+	pull := func(id, stateDir, localDir, file string, opts ...gitsync.ServiceOption) string {
+		t.Helper()
+		remote := filepath.Join(root, id+"-repo")
+		repo := initPullExternalTestRepo(t, remote)
+		head := commitPullExternalTestFile(t, repo, remote, "flows/"+file, yaml, id)
+		clonePullExternalTestRepo(ctx, t, stateDir, remote)
+		cfg := &gitsync.Config{Enabled: true, Repository: remote, Branch: "main", Path: "flows"}
+		_, err := gitsync.NewService(cfg, localDir, "", "", stateDir, opts...).Pull(ctx)
+		require.NoError(t, err)
+		return head.String()
+	}
+	// A pre-existing repos/<id> tree still belongs to the primary until a
+	// mount is registered. Its cached commit must never certify the mount.
+	primary := pull("default", data, dags, "repos/build/tasks/deploy.yaml")
+	mount := filepath.Join(dags, "repos", "build")
+	dag := &ir.DAG{SourceFile: filepath.Join(mount, "tasks", "deploy.yaml"), YamlData: []byte(yaml)}
+	check := func(expected string) {
+		t.Helper()
+		hash, commit := lookup(dag)
+		require.Equal(t, gitsync.ComputeContentHash(dag.YamlData), hash)
+		require.Equal(t, expected, commit)
+	}
+	check(primary)
+	require.NoError(t, gitmount.Set(data, "build", true))
+	check("")
+	require.NoError(t, os.Remove(dag.SourceFile))
+	head := pull("build", gitsync.SourceStateDir(data, "build"), mount, "tasks/deploy.yaml", gitsync.WithSourceMount(dags, "build"))
+	require.NotEqual(t, primary, head)
+	check(head)
+	dag.YamlData = []byte(yaml + "# edited\n")
+	check("")
+	dag.YamlData = []byte(yaml)
+	require.NoError(t, gitmount.Set(data, "build", false))
+	check("")
 }

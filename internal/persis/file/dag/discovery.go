@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
+	"github.com/dagucloud/dagu/v2/internal/cmn/gitmount"
 	"github.com/dagucloud/dagu/v2/internal/spec"
 	"github.com/dagucloud/dagu/v2/internal/workspace"
 )
@@ -31,8 +32,10 @@ type DiscoveredFile struct {
 
 // DiscoveryOptions controls which DAG definition files are discoverable.
 type DiscoveryOptions struct {
-	Recursive bool
-	Symlinks  bool
+	// SourceStateDir holds the Git source registrations for this root alone.
+	SourceStateDir string
+	Recursive      bool
+	Symlinks       bool
 	// SkipDirs names directories directly under root that recursive
 	// discovery omits, so child-DAG subtrees stay resolvable by path but out
 	// of the catalog and scheduler. A name deeper in the tree is not skipped.
@@ -57,9 +60,10 @@ type ResolvedFile struct {
 
 // DiscoveryResult contains discoverable files, directories, and non-fatal traversal errors.
 type DiscoveryResult struct {
-	Files  []DiscoveredFile
-	Dirs   []string
-	Errors []error
+	hasSources bool
+	Files      []DiscoveredFile
+	Dirs       []string
+	Errors     []error
 }
 
 // Discover enumerates DAG definitions beneath root.
@@ -71,7 +75,19 @@ func Discover(root string, opts DiscoveryOptions) (DiscoveryResult, error) {
 // rules Discover applies to DAG definitions.
 func discover(root string, opts DiscoveryOptions, match func(name string) bool) (DiscoveryResult, error) {
 	root = filepath.Clean(root)
-	if !opts.Recursive {
+	var mounts sourceMounts
+	mounts, err := gitmount.Read(opts.SourceStateDir)
+	if err != nil {
+		return DiscoveryResult{}, err
+	}
+	opts.SkipRoots = slices.Clip(opts.SkipRoots)
+	for id, active := range mounts {
+		if !active {
+			opts.SkipRoots = append(opts.SkipRoots, filepath.Join(root, "repos", id))
+		}
+	}
+	active := mounts.anyActive()
+	if !opts.Recursive && !active {
 		return scanRoot(root, opts, match)
 	}
 
@@ -92,7 +108,7 @@ func discover(root string, opts DiscoveryOptions, match func(name string) bool) 
 	if err != nil {
 		return DiscoveryResult{}, err
 	}
-	result := DiscoveryResult{Errors: skipErrs}
+	result := DiscoveryResult{Errors: skipErrs, hasSources: active}
 	err = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		relPath, err := filepath.Rel(walkRoot, path)
 		if err != nil {
@@ -111,18 +127,25 @@ func discover(root string, opts DiscoveryOptions, match func(name string) bool) 
 			return nil
 		}
 
+		if !mounts.include(relPath, entry.IsDir(), opts.Recursive) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if path != walkRoot && entry.Type()&os.ModeSymlink != 0 {
+			follow := opts.Symlinks || !opts.Recursive && !strings.Contains(relPath, "/")
 			if !match(entry.Name()) {
 				return nil
 			}
 			resolved, err := ResolveFile(root, relPath)
 			if err != nil {
-				if err := unresolvedLinkError(root, relPath, err, opts, opts.Symlinks); err != nil {
+				if err := unresolvedLinkError(root, relPath, err, opts, follow); err != nil {
 					result.Errors = append(result.Errors, err)
 				}
 				return nil
 			}
-			if !opts.Symlinks || resolved.ExternalSymlink && opts.ConfineSymlinks {
+			if !follow || resolved.ExternalSymlink && (!opts.Symlinks || opts.ConfineSymlinks) {
 				if resolved.ExternalSymlink {
 					result.Errors = append(result.Errors, externalSymlinkError(relPath, opts.ConfineSymlinks))
 				}

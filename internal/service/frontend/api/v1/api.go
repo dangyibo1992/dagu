@@ -111,6 +111,7 @@ type API struct {
 	eventService         *eventstore.Service
 	notificationService  NotificationService
 	syncService          SyncService
+	syncSources          SyncSources
 	tunnelService        *tunnel.Service
 	defaultExecMode      config.ExecutionMode
 	dagWritesDisabled    atomic.Bool // True when git sync read-only mode is active
@@ -206,7 +207,7 @@ type processRepository interface {
 
 // resourceMonitor serves the system resource samples the server collects.
 type resourceMonitor interface {
-	GetHistory(duration time.Duration) *resource.ResourceHistory
+	Query(resource.Window) *resource.ResourceHistory
 	DiskUsedPercent() (float64, bool)
 }
 

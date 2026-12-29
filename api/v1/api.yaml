@@ -7823,6 +7823,45 @@ paths:
           schema:
             type: string
             default: "1h"
+        - name: view
+          in: query
+          description: "trend preserves extrema, samples returns a raw page. Omit for legacy raw history."
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Inclusive Unix second, overrides duration
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: Inclusive Unix second for a fixed window
+          schema:
+            type: integer
+            format: int64
+        - name: since
+          in: query
+          description: Last trend sample received, including its unfinished bucket
+          schema:
+            type: integer
+            format: int64
+        - name: offset
+          in: query
+          description: Raw page offset counted from newest
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: Raw page size (1 to 500, default 12)
+          schema:
+            type: integer
+        - name: anchor
+          in: query
+          description: Locate the raw page containing this Unix second
+          schema:
+            type: integer
+            format: int64
       responses:
         "200":
           description: "A successful response"
@@ -10098,6 +10137,79 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /sync/sources:
+    get:
+      summary: "List additional Git sources of this project"
+      description: "Returns the additional repositories and their local mounts without credentials. The primary repository remains available through /sync/config."
+      operationId: "listSyncSources"
+      tags:
+        - "sync"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
+      responses:
+        "200":
+          description: "Additional Git sources"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncSourcesResponse"
+        default:
+          description: "Unexpected error"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: "Add a Git source to this project"
+      description: "Admins may attach an independent repository under repos/{id}. An existing ID or conflicting mount is refused."
+      operationId: "createSyncSource"
+      tags:
+        - "sync"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncSourceCreateRequest"
+      responses:
+        "201":
+          description: "Source attached"
+        default:
+          description: "Invalid settings, conflicting source or unexpected error"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /sync/sources/{sourceId}:
+    delete:
+      summary: "Detach an additional Git source"
+      description: "Only admins may detach a source. Local DAG files are retained. The primary repository and sources managed by server configuration cannot be detached."
+      operationId: "deleteSyncSource"
+      tags:
+        - "sync"
+      parameters:
+        - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/SyncSourceID"
+      responses:
+        "204":
+          description: "Source detached"
+        default:
+          description: "Unknown or managed source, or unexpected error"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /sync/status:
     get:
       summary: "Get Git sync status"
@@ -10108,6 +10220,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       responses:
         "200":
           description: "Sync status retrieved successfully"
@@ -10132,6 +10245,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       responses:
         "200":
           description: "Pull completed successfully"
@@ -10156,6 +10270,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       requestBody:
         required: true
         content:
@@ -10192,6 +10307,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       responses:
         "200":
           description: "Connection test result"
@@ -10216,6 +10332,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       responses:
         "200":
           description: "Configuration retrieved successfully"
@@ -10231,13 +10348,14 @@ paths:
                 $ref: "#/components/schemas/Error"
     put:
       summary: "Update Git sync configuration"
-      description: "Updates the Git sync configuration of the project the request addresses. Only an admin may. A project other than the default one keeps its settings with its other settings, its credentials encrypted with the server's key, and this server applies them at once; a change of repository or branch makes the project's clone again on its next pull. The default project's settings are kept and applied the same way, unless git_sync in the server's config.yaml or the DAGU_GITSYNC_* environment variables set them: then a change is refused with 409. A repository equal to the one GET returns keeps the stored URL with its credentials. Settings that would sync files another git sync syncs, or read an inventory file another project syncs, are refused with 400, and the error names the conflict. A project that takes over a path git_sync syncs takes its files: git_sync removes its copies there from the default project, and the save is refused with 409 while any of them has unpublished edits."
+      description: "Updates the Git sync configuration of the project the request addresses. Only an admin may. A project other than the default one keeps its settings with its other settings, its credentials encrypted with the server's key, and this server applies them at once; a change of repository or branch makes the project's clone again on its next pull. The default project's settings are kept and applied the same way, unless git_sync in the server's config.yaml or the DAGU_GITSYNC_* environment variables set them: then a change is refused with 409. A repository equal to the one GET returns keeps the stored URL with its credentials. If the protocol, host or port changes, replace or explicitly clear stored credentials in the same request. Settings that would sync files another git sync syncs, or read an inventory file another project syncs, are refused with 400, and the error names the conflict. A project that takes over a path git_sync syncs takes its files: git_sync removes its copies there from the default project, and the save is refused with 409 while any of them has unpublished edits."
       operationId: "updateSyncConfig"
       tags:
         - "sync"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       requestBody:
         required: true
         content:
@@ -10354,6 +10472,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
         - name: itemId
           in: path
           description: "The sync item identifier. Supporting file IDs include their extension."
@@ -10390,6 +10509,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
         - name: itemId
           in: path
           description: "The sync item identifier. Supporting file IDs include their extension."
@@ -10438,6 +10558,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
         - name: itemId
           in: path
           description: "The sync item identifier. Supporting file IDs include their extension."
@@ -10480,6 +10601,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
         - name: itemId
           in: path
           description: "The sync item identifier. Supporting file IDs include their extension."
@@ -10522,6 +10644,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
         - name: itemId
           in: path
           description: "The sync item identifier. Supporting file IDs include their extension."
@@ -10583,6 +10706,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
         - name: itemId
           in: path
           description: "The current sync item identifier. Supporting file IDs include their extension."
@@ -10649,6 +10773,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       requestBody:
         required: false
         content:
@@ -10707,6 +10832,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       requestBody:
         required: true
         content:
@@ -10767,6 +10893,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
         - $ref: "#/components/parameters/ProjectSelector"
+        - $ref: "#/components/parameters/SyncSourceSelector"
       responses:
         "200":
           description: "Cleanup completed successfully"
@@ -17340,6 +17467,15 @@ components:
       schema:
         type: string
 
+    SyncSourceSelector:
+      name: sourceId
+      in: query
+      description: "Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source."
+      required: false
+      schema:
+        type: string
+        maxLength: 48
+
     ProjectSelector:
       name: project
       in: query
@@ -21010,6 +21146,9 @@ components:
       type: object
       description: "DAG file with its status information"
       properties:
+        gitReadOnly:
+          type: boolean
+          description: "The Git repository that owns this workflow blocks local file changes."
         fileName:
           type: string
           description: "File ID of the DAG file"
@@ -21869,6 +22008,9 @@ components:
       type: object
       description: "Detailed DAG configuration information"
       properties:
+        gitReadOnly:
+          type: boolean
+          description: "The Git repository that owns this workflow blocks local file changes."
         type:
           $ref: "#/components/schemas/DAGType"
         tasks:
@@ -25970,6 +26112,28 @@ components:
     ResourceHistory:
       type: object
       properties:
+        bucketSeconds:
+          type: integer
+          description: Aligned trend bucket size, zero for unaggregated samples
+        sampleCount:
+          type: integer
+          description: Raw samples within the window
+        pageOffset:
+          type: integer
+          description: First row of this page counted from newest
+        keepFrom:
+          type: integer
+          format: int64
+          description: Keep cached points in [keepFrom, replaceFrom) and replace both ends
+        replaceFrom:
+          type: integer
+          format: int64
+        averages:
+          type: array
+          description: Raw means in CPU, memory, disk and load order
+          items:
+            type: number
+            format: double
         cpu:
           type: array
           items:
@@ -27130,6 +27294,54 @@ components:
             $ref: "#/components/schemas/SyncRepository"
       required:
         - repositories
+
+    SyncSourceID:
+      type: string
+      description: "Immutable project-local source identifier. The name default is reserved."
+      pattern: "^[a-z][a-z0-9-]{0,47}$"
+
+    SyncSource:
+      type: object
+      required: [id, mount, repository, branch, path, enabled, pushEnabled, managed]
+      properties:
+        id:
+          $ref: "#/components/schemas/SyncSourceID"
+        mount:
+          type: string
+          description: "Local directory relative to the project's DAG root"
+        repository:
+          type: string
+          description: "Repository URL with credentials removed"
+        branch:
+          type: string
+        path:
+          type: string
+          description: "Synced folder within this repository"
+        enabled:
+          type: boolean
+        pushEnabled:
+          type: boolean
+        managed:
+          type: boolean
+          description: "True when server configuration owns the settings"
+
+    SyncSourcesResponse:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncSource"
+
+    SyncSourceCreateRequest:
+      type: object
+      required: [id, config]
+      properties:
+        id:
+          $ref: "#/components/schemas/SyncSourceID"
+        config:
+          $ref: "#/components/schemas/SyncConfigUpdateRequest"
 
     SyncRepository:
       type: object

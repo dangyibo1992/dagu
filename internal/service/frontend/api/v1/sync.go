@@ -17,7 +17,6 @@ import (
 	"sync"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
-	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
@@ -110,14 +109,6 @@ func redactConfigCredentials(text string, cfg *gitsync.Config) string {
 	return text
 }
 
-// requireSyncService checks if the sync service is available.
-func (a *API) requireSyncService() error {
-	if a.syncService == nil {
-		return errSyncNotConfigured
-	}
-	return nil
-}
-
 // requireSyncRead allows reading git sync's status and settings: to anyone
 // with a role in the project a request addresses, and otherwise to a user
 // who can see every workspace.
@@ -181,19 +172,23 @@ func internalError(err error) *Error {
 }
 
 // GetSyncStatus returns the overall Git sync status.
-func (a *API) GetSyncStatus(ctx context.Context, _ api.GetSyncStatusRequestObject) (api.GetSyncStatusResponseObject, error) {
+func (a *API) GetSyncStatus(ctx context.Context, req api.GetSyncStatusRequestObject) (api.GetSyncStatusResponseObject, error) {
 	if err := a.requireSyncRead(ctx); err != nil {
 		return nil, err
 	}
-	if a.syncService == nil {
+	svc, err := a.syncFor(ctx, req.Params.SourceId)
+	if err != nil && err != errSyncNotConfigured {
+		return nil, err
+	}
+	if svc == nil {
 		return disabledSyncStatusResponse(), nil
 	}
 
-	status, err := a.syncService.GetStatus(ctx)
+	status, err := svc.GetStatus(ctx)
 	if err != nil {
 		return nil, internalError(err)
 	}
-	cfg, err := a.syncService.GetConfig(ctx)
+	cfg, err := svc.GetConfig(ctx)
 	if err != nil {
 		cfg = nil
 	}
@@ -340,20 +335,21 @@ func redactSyncError(err *string, repository string, cfg *gitsync.Config) *strin
 }
 
 // SyncPull pulls changes from the remote repository.
-func (a *API) SyncPull(ctx context.Context, _ api.SyncPullRequestObject) (api.SyncPullResponseObject, error) {
+func (a *API) SyncPull(ctx context.Context, req api.SyncPullRequestObject) (api.SyncPullResponseObject, error) {
 	if err := a.requireSyncPull(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncFor(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
-	result, err := a.syncService.Pull(ctx)
+	result, err := svc.Pull(ctx)
 	if err != nil {
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_pull", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_pull", map[string]any{
 		"synced":    result.Synced,
 		"deleted":   result.Deleted,
 		"modified":  result.Modified,
@@ -371,10 +367,8 @@ func syncWriteConflict(err error) bool {
 
 // SyncPublishAll publishes selected sync items.
 func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestObject) (api.SyncPublishAllResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
@@ -383,14 +377,14 @@ func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestO
 	message := valueOf(req.Body.Message)
 	var itemIDs []string
 	if req.Body.ItemIds == nil {
-		status, err := a.syncService.GetStatus(ctx)
+		status, err := svc.GetStatus(ctx)
 		if err != nil {
 			return nil, internalError(err)
 		}
 		if status != nil && status.Items == nil && status.LastError != nil {
 			// The current status could not be read. A saved error alongside
 			// a non-nil item map belongs to an earlier sync.
-			cfg, _ := a.syncService.GetConfig(ctx)
+			cfg, _ := svc.GetConfig(ctx)
 			message := redactSyncError(status.LastError, status.Repository, cfg)
 			return nil, internalError(errors.New(*message))
 		}
@@ -407,7 +401,7 @@ func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestO
 	}
 	sort.Strings(itemIDs)
 
-	result, err := a.syncService.PublishAll(ctx, message, itemIDs)
+	result, err := svc.PublishAll(ctx, message, itemIDs)
 	if err != nil {
 		if gitsync.IsNotEnabled(err) {
 			return nil, errSyncNotConfigured
@@ -426,7 +420,7 @@ func (a *API) SyncPublishAll(ctx context.Context, req api.SyncPublishAllRequestO
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_publish_all", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_publish_all", map[string]any{
 		"message":  message,
 		"item_ids": itemIDs,
 		"synced":   result.Synced,
@@ -453,18 +447,22 @@ func collectPublishableItemIDs(status *gitsync.OverallStatus) []string {
 }
 
 // SyncTestConnection tests the connection to the remote repository.
-func (a *API) SyncTestConnection(ctx context.Context, _ api.SyncTestConnectionRequestObject) (api.SyncTestConnectionResponseObject, error) {
+func (a *API) SyncTestConnection(ctx context.Context, req api.SyncTestConnectionRequestObject) (api.SyncTestConnectionResponseObject, error) {
 	if err := a.requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	if a.syncService == nil {
+	svc, err := a.syncFor(ctx, req.Params.SourceId)
+	if err != nil && err != errSyncNotConfigured {
+		return nil, err
+	}
+	if svc == nil {
 		return api.SyncTestConnection200JSONResponse{
 			Success: false,
 			Error:   ptrOf("Git sync is not configured"),
 		}, nil
 	}
 
-	result, err := a.syncService.TestConnection(ctx)
+	result, err := svc.TestConnection(ctx)
 	if err != nil {
 		return api.SyncTestConnection200JSONResponse{
 			Success: false,
@@ -485,16 +483,20 @@ func (a *API) SyncTestConnection(ctx context.Context, _ api.SyncTestConnectionRe
 }
 
 // GetSyncConfig returns the Git sync configuration.
-func (a *API) GetSyncConfig(ctx context.Context, _ api.GetSyncConfigRequestObject) (api.GetSyncConfigResponseObject, error) {
+func (a *API) GetSyncConfig(ctx context.Context, req api.GetSyncConfigRequestObject) (api.GetSyncConfigResponseObject, error) {
 	if err := a.requireSyncRead(ctx); err != nil {
 		return nil, err
 	}
-	if a.syncService == nil {
+	svc, err := a.syncFor(ctx, req.Params.SourceId)
+	if err != nil && err != errSyncNotConfigured {
+		return nil, err
+	}
+	if svc == nil {
 		// A server built without a sync service has only config.yaml's.
 		return api.GetSyncConfig200JSONResponse{Enabled: false, Source: api.SyncConfigResponseSourceConfig}, nil
 	}
 
-	cfg, err := a.syncService.GetConfig(ctx)
+	cfg, err := svc.GetConfig(ctx)
 	if err != nil {
 		return nil, internalError(err)
 	}
@@ -507,11 +509,12 @@ func (a *API) GetSyncItemDiff(ctx context.Context, req api.GetSyncItemDiffReques
 	if err := a.requireSyncRead(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncFor(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
-	diff, err := a.syncService.GetSyncItemDiff(ctx, req.ItemId)
+	diff, err := svc.GetSyncItemDiff(ctx, req.ItemId)
 	if err != nil {
 		if gitsync.IsDAGNotFound(err) {
 			return api.GetSyncItemDiff404JSONResponse{
@@ -585,8 +588,12 @@ func (a *API) UpdateSyncConfig(ctx context.Context, req api.UpdateSyncConfigRequ
 	if err := a.requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncFor(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
+	}
+	if req.Body == nil {
+		return nil, ErrInvalidRequestBody
 	}
 	if err := validateAutoSyncInterval(req.Body); err != nil {
 		return nil, err
@@ -594,26 +601,9 @@ func (a *API) UpdateSyncConfig(ctx context.Context, req api.UpdateSyncConfigRequ
 
 	syncConfigUpdates.Lock()
 	defer syncConfigUpdates.Unlock()
-	cfg, warnings, err := a.syncService.UpdateConfig(ctx, func(cfg *gitsync.Config) error {
-		applyConfigUpdates(cfg, req.Body)
-		if cfg.Enabled && !cfg.IsValid() {
-			return &Error{
-				Code:       api.ErrorCodeBadRequest,
-				Message:    "Git sync configuration is incomplete - repository and branch are required",
-				HTTPStatus: http.StatusBadRequest,
-			}
-		}
-		return a.checkGitSyncConnection(ctx, cfg)
-	})
+	cfg, warnings, err := svc.UpdateConfig(ctx, a.syncSettingsUpdate(ctx, req.Body))
 	if err != nil {
-		if _, ok := errors.AsType[*gitsync.ValidationError](err); ok {
-			return nil, &Error{
-				Code:       api.ErrorCodeBadRequest,
-				Message:    err.Error(),
-				HTTPStatus: http.StatusBadRequest,
-			}
-		}
-		return nil, internalError(err)
+		return nil, syncSettingsError(err)
 	}
 
 	details := map[string]any{
@@ -630,7 +620,7 @@ func (a *API) UpdateSyncConfig(ctx context.Context, req api.UpdateSyncConfigRequ
 	if changed := changedCredentials(req.Body); len(changed) > 0 {
 		details["credentials_changed"] = changed
 	}
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_config_update", details)
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_config_update", details)
 
 	response := toAPISyncConfig(cfg)
 	if len(warnings) > 0 {
@@ -641,21 +631,19 @@ func (a *API) UpdateSyncConfig(ctx context.Context, req api.UpdateSyncConfigRequ
 
 // PublishSyncItem publishes a single sync item.
 func (a *API) PublishSyncItem(ctx context.Context, req api.PublishSyncItemRequestObject) (api.PublishSyncItemResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
 	message, force := extractPublishOptions(req.Body)
 
-	result, err := a.syncService.Publish(ctx, req.ItemId, message, force)
+	result, err := svc.Publish(ctx, req.ItemId, message, force)
 	if err != nil {
 		return handlePublishError(req.ItemId, err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_publish", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_publish", map[string]any{
 		"item_id": req.ItemId,
 		"message": message,
 		"force":   force,
@@ -666,14 +654,12 @@ func (a *API) PublishSyncItem(ctx context.Context, req api.PublishSyncItemReques
 
 // DiscardSyncItemChanges discards local changes for a DAG.
 func (a *API) DiscardSyncItemChanges(ctx context.Context, req api.DiscardSyncItemChangesRequestObject) (api.DiscardSyncItemChangesResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
-	if err := a.syncService.Discard(ctx, req.ItemId); err != nil {
+	if err := svc.Discard(ctx, req.ItemId); err != nil {
 		if syncWriteConflict(err) {
 			return api.DiscardSyncItemChanges409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
 		}
@@ -686,7 +672,7 @@ func (a *API) DiscardSyncItemChanges(ctx context.Context, req api.DiscardSyncIte
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_discard", map[string]any{"item_id": req.ItemId})
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_discard", map[string]any{"item_id": req.ItemId})
 
 	return api.DiscardSyncItemChanges200JSONResponse{
 		Message: "Changes discarded successfully",
@@ -695,14 +681,12 @@ func (a *API) DiscardSyncItemChanges(ctx context.Context, req api.DiscardSyncIte
 
 // ForgetSyncItem removes a DAG's sync state entry.
 func (a *API) ForgetSyncItem(ctx context.Context, req api.ForgetSyncItemRequestObject) (api.ForgetSyncItemResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
-	forgotten, err := a.syncService.Forget(ctx, []string{req.ItemId})
+	forgotten, err := svc.Forget(ctx, []string{req.ItemId})
 	if err != nil {
 		if gitsync.IsDAGNotFound(err) {
 			return api.ForgetSyncItem404JSONResponse{
@@ -719,7 +703,7 @@ func (a *API) ForgetSyncItem(ctx context.Context, req api.ForgetSyncItemRequestO
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_forget", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_forget", map[string]any{
 		"item_id":   req.ItemId,
 		"forgotten": forgotten,
 	})
@@ -730,20 +714,18 @@ func (a *API) ForgetSyncItem(ctx context.Context, req api.ForgetSyncItemRequestO
 }
 
 // SyncCleanup removes all missing entries from sync state.
-func (a *API) SyncCleanup(ctx context.Context, _ api.SyncCleanupRequestObject) (api.SyncCleanupResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+func (a *API) SyncCleanup(ctx context.Context, req api.SyncCleanupRequestObject) (api.SyncCleanupResponseObject, error) {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
-	forgotten, err := a.syncService.Cleanup(ctx)
+	forgotten, err := svc.Cleanup(ctx)
 	if err != nil {
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_cleanup", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_cleanup", map[string]any{
 		"forgotten": forgotten,
 	})
 
@@ -756,10 +738,8 @@ func (a *API) SyncCleanup(ctx context.Context, _ api.SyncCleanupRequestObject) (
 
 // DeleteSyncItem deletes a sync item from remote, local, and state.
 func (a *API) DeleteSyncItem(ctx context.Context, req api.DeleteSyncItemRequestObject) (api.DeleteSyncItemResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
@@ -774,7 +754,7 @@ func (a *API) DeleteSyncItem(ctx context.Context, req api.DeleteSyncItemRequestO
 		}
 	}
 
-	if err := a.syncService.Delete(ctx, req.ItemId, message, force); err != nil {
+	if err := svc.Delete(ctx, req.ItemId, message, force); err != nil {
 		if syncWriteConflict(err) {
 			return api.DeleteSyncItem409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
 		}
@@ -799,7 +779,7 @@ func (a *API) DeleteSyncItem(ctx context.Context, req api.DeleteSyncItemRequestO
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_delete", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_delete", map[string]any{
 		"item_id": req.ItemId,
 		"force":   force,
 		"message": message,
@@ -812,10 +792,8 @@ func (a *API) DeleteSyncItem(ctx context.Context, req api.DeleteSyncItemRequestO
 
 // SyncDeleteMissing deletes all missing sync items from remote, local, and state.
 func (a *API) SyncDeleteMissing(ctx context.Context, req api.SyncDeleteMissingRequestObject) (api.SyncDeleteMissingResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
@@ -824,7 +802,7 @@ func (a *API) SyncDeleteMissing(ctx context.Context, req api.SyncDeleteMissingRe
 		message = *req.Body.Message
 	}
 
-	deleted, err := a.syncService.DeleteAllMissing(ctx, message)
+	deleted, err := svc.DeleteAllMissing(ctx, message)
 	if err != nil {
 		if syncWriteConflict(err) {
 			return api.SyncDeleteMissing409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
@@ -838,7 +816,7 @@ func (a *API) SyncDeleteMissing(ctx context.Context, req api.SyncDeleteMissingRe
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_delete_missing", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_delete_missing", map[string]any{
 		"deleted": deleted,
 	})
 
@@ -854,10 +832,8 @@ func (a *API) SyncDeleteMissing(ctx context.Context, req api.SyncDeleteMissingRe
 
 // SyncDeleteBatch deletes multiple sync items in a single commit.
 func (a *API) SyncDeleteBatch(ctx context.Context, req api.SyncDeleteBatchRequestObject) (api.SyncDeleteBatchResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 
@@ -877,7 +853,7 @@ func (a *API) SyncDeleteBatch(ctx context.Context, req api.SyncDeleteBatchReques
 		force = *req.Body.Force
 	}
 
-	deleted, err := a.syncService.DeleteBatch(ctx, req.Body.ItemIds, message, force)
+	deleted, err := svc.DeleteBatch(ctx, req.Body.ItemIds, message, force)
 	if err != nil {
 		if syncWriteConflict(err) {
 			return api.SyncDeleteBatch409JSONResponse{Code: api.ErrorCodeConflict, Message: err.Error()}, nil
@@ -909,7 +885,7 @@ func (a *API) SyncDeleteBatch(ctx context.Context, req api.SyncDeleteBatchReques
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_delete_batch", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_delete_batch", map[string]any{
 		"item_ids": req.Body.ItemIds,
 		"deleted":  deleted,
 		"force":    force,
@@ -928,10 +904,8 @@ func (a *API) SyncDeleteBatch(ctx context.Context, req api.SyncDeleteBatchReques
 
 // MoveSyncItem renames a tracked sync item.
 func (a *API) MoveSyncItem(ctx context.Context, req api.MoveSyncItemRequestObject) (api.MoveSyncItemResponseObject, error) {
-	if err := a.requireSyncWrite(ctx); err != nil {
-		return nil, err
-	}
-	if err := a.requireSyncService(); err != nil {
+	svc, err := a.syncForWrite(ctx, req.Params.SourceId)
+	if err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
@@ -947,7 +921,7 @@ func (a *API) MoveSyncItem(ctx context.Context, req api.MoveSyncItemRequestObjec
 		force = *req.Body.Force
 	}
 
-	if err := a.syncService.Move(ctx, req.ItemId, req.Body.NewItemId, message, force); err != nil {
+	if err := svc.Move(ctx, req.ItemId, req.Body.NewItemId, message, force); err != nil {
 		if gitsync.IsDAGNotFound(err) {
 			return api.MoveSyncItem404JSONResponse{
 				Code:    api.ErrorCodeNotFound,
@@ -987,7 +961,7 @@ func (a *API) MoveSyncItem(ctx context.Context, req api.MoveSyncItemRequestObjec
 		return nil, internalError(err)
 	}
 
-	a.logAudit(ctx, audit.CategoryGitSync, "sync_move", map[string]any{
+	a.logSyncAudit(ctx, req.Params.SourceId, "sync_move", map[string]any{
 		"old_item_id": req.ItemId,
 		"new_item_id": req.Body.NewItemId,
 		"force":       force,

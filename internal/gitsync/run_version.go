@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
+	"github.com/dagucloud/dagu/v2/internal/cmn/gitmount"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -18,10 +19,9 @@ import (
 // NewDefinitionLookup returns a project-local lookup for the YAML frozen at
 // attempt creation. Missing or unreadable Git metadata never prevents a run.
 func NewDefinitionLookup(dagsDir, dataDir string) func(*ir.DAG) (definitionHash, gitCommit string) {
-	manager := NewStateManager(dataDir)
-	// Long-lived coordinators and schedulers share one read-only state per
-	// project. Always verify the blob, even when state metadata is unchanged.
-	cache := fileutil.NewCache[*State]("run-git-state", 1, 0)
+	// Bound retained states per project, even if many sources come and go.
+	// Always verify the blob, even when state metadata is unchanged.
+	cache := fileutil.NewCache[*State]("run-git-state", 8, 0)
 	return func(dag *ir.DAG) (string, string) {
 		if len(dag.YamlData) == 0 {
 			return "", ""
@@ -38,14 +38,39 @@ func NewDefinitionLookup(dagsDir, dataDir string) func(*ir.DAG) (definitionHash,
 		if err != nil {
 			return hash, ""
 		}
-		if dataDir != "" {
-			state, err := cache.LoadLatest(manager.statePath, manager.Load)
-			if err == nil {
-				return hash, state.definitionCommit(dataDir, dagsDir, source, filepath.ToSlash(rel), hash, dag.YamlData)
-			}
+		stateDir, item := definitionSource(dataDir, filepath.ToSlash(rel))
+		if stateDir == "" {
+			return hash, ""
 		}
-		return hash, ""
+		manager := NewStateManager(stateDir)
+		state, err := cache.LoadLatest(manager.statePath, manager.Load)
+		if err != nil {
+			return hash, ""
+		}
+		return hash, state.definitionCommit(stateDir, dagsDir, source, item, hash, dag.YamlData)
 	}
+}
+
+// An unregistered repos/<id> path may be an ordinary primary file. Once
+// registered, even a detached source must never use the primary's clone.
+func definitionSource(dataDir, rel string) (string, string) {
+	top, rest, _ := strings.Cut(rel, "/")
+	id, item, nested := strings.Cut(rest, "/")
+	if !nested || !strings.EqualFold(top, "repos") {
+		return dataDir, rel
+	}
+	mounts, err := gitmount.Read(dataDir)
+	if err != nil {
+		return "", ""
+	}
+	active, registered := mounts[strings.ToLower(id)]
+	if !registered {
+		return dataDir, rel
+	}
+	if !active || top != "repos" || id != strings.ToLower(id) {
+		return "", ""
+	}
+	return SourceStateDir(dataDir, id), item
 }
 
 func (s *State) definitionCommit(dataDir, dagsDir, source, rel, hash string, yaml []byte) string {

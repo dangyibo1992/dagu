@@ -1926,6 +1926,13 @@
       "description": "Git synchronization configuration for DAG definitions.",
       "additionalProperties": false,
       "properties": {
+        "repositories": {
+          "type": "array",
+          "description": "Additional repositories of the default project, mounted at repos/<id>. Each entry uses independent credentials and sync settings.",
+          "items": {
+            "$ref": "#/definitions/GitSyncRepositoryDef"
+          }
+        },
         "enabled": {
           "type": "boolean",
           "description": "Enable Git sync. Default: false."
@@ -1955,6 +1962,47 @@
         "push_enabled": {
           "type": "boolean",
           "description": "Enable pushing changes back to the repository. Default: true."
+        },
+        "commit": {
+          "$ref": "#/definitions/GitSyncCommitDef"
+        }
+      }
+    },
+    "GitSyncRepositoryDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "repository"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique, stable repository ID. The default ID and Windows device names are reserved.",
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "not": { "pattern": "^(default|con|prn|aux|nul|com[1-9]|lpt[1-9])$" }
+        },
+        "enabled": {
+          "$ref": "#/definitions/GitSyncDef/properties/enabled"
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^?#]+$",
+          "description": "Git repository address without credentials, query or fragment."
+        },
+        "branch": {
+          "$ref": "#/definitions/GitSyncDef/properties/branch"
+        },
+        "path": {
+          "$ref": "#/definitions/GitSyncDef/properties/path"
+        },
+        "auth": {
+          "$ref": "#/definitions/GitSyncAuthDef"
+        },
+        "auto_sync": {
+          "$ref": "#/definitions/GitSyncAutoSyncDef"
+        },
+        "push_enabled": {
+          "type": "boolean",
+          "description": "Allow pushing changes from this repository's mount. Default: false."
         },
         "commit": {
           "$ref": "#/definitions/GitSyncCommitDef"
@@ -2010,6 +2058,7 @@
         },
         "interval": {
           "type": "integer",
+          "minimum": 0,
           "description": "Sync interval in seconds. Default: 300."
         }
       }

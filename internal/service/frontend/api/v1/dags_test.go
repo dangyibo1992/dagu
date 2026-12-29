@@ -22,6 +22,7 @@ import (
 	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
+	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/launcher"
 	"github.com/dagucloud/dagu/v2/internal/persis"
@@ -31,6 +32,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	"github.com/dagucloud/dagu/v2/internal/schedulerstate"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
+	"github.com/dagucloud/dagu/v2/internal/service/frontend"
 	localapi "github.com/dagucloud/dagu/v2/internal/service/frontend/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/service/scheduler"
 	"github.com/dagucloud/dagu/v2/internal/test"
@@ -205,6 +207,79 @@ func TestDAGWritesDisabledInReadOnlyMode(t *testing.T) {
 			NewFileName: "new_name",
 		}).ExpectStatus(http.StatusForbidden).Send(t)
 	})
+}
+
+type dagWriteSources struct {
+	localapi.SyncSources
+}
+
+func (dagWriteSources) ListSources(context.Context) ([]gitsync.Source, error) {
+	return []gitsync.Source{
+		{ID: "infra", Mount: "repos/infra", Config: &gitsync.Config{Enabled: true}},
+		{ID: "infra-dev", Mount: "repos/infra-dev", Config: &gitsync.Config{Enabled: true, PushEnabled: true}},
+	}, nil
+}
+
+func TestDAGWritesByRepository(t *testing.T) {
+	t.Parallel()
+	for _, primaryReadOnly := range []bool{true, false} {
+		t.Run(fmt.Sprintf("primaryReadOnly=%t", primaryReadOnly), func(t *testing.T) {
+			server := test.SetupServer(t, test.WithConfigMutator(func(cfg *config.Config) {
+				cfg.DAGDiscovery.Recursive = true
+				cfg.GitSync.Enabled = true
+				cfg.GitSync.PushEnabled = !primaryReadOnly
+			}), test.WithServerOptions(frontend.WithAPIOption(localapi.WithSyncSources(dagWriteSources{}))))
+			spec := "steps:\n  - run: echo original\n"
+			for _, tc := range []struct {
+				name, dir string
+				readOnly  bool
+			}{
+				{"default-test", "", primaryReadOnly},
+				{"infra-test", "repos/infra/nested", true},
+				{"infra-dev-test", "repos/infra-dev", false},
+			} {
+				dir := filepath.Join(server.Config.Paths.DAGsDir, tc.dir)
+				require.NoError(t, os.MkdirAll(dir, 0o750))
+				file := filepath.Join(dir, tc.name+".yaml")
+				require.NoError(t, os.WriteFile(file, []byte(spec), 0o600))
+				endpoint := "/api/v1/dags/" + tc.name
+				want := http.StatusOK
+				if tc.readOnly {
+					want = http.StatusForbidden
+				}
+				server.Client().Put(endpoint+"/spec", api.UpdateDAGSpecJSONRequestBody{
+					Spec: "steps:\n  - run: echo updated\n",
+				}).ExpectStatus(want).Send(t)
+				if tc.readOnly {
+					server.Client().Post(endpoint+"/rename", api.RenameDAGJSONRequestBody{NewFileName: "renamed"}).ExpectStatus(http.StatusForbidden).Send(t)
+					server.Client().Delete(endpoint).ExpectStatus(http.StatusForbidden).Send(t)
+					got, err := os.ReadFile(file)
+					require.NoError(t, err)
+					assert.Equal(t, spec, string(got))
+				}
+				for _, query := range []string{"", "&sort=status"} {
+					var list api.ListDAGs200JSONResponse
+					server.Client().Get("/api/v1/dags?name="+tc.name+query).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &list)
+					require.Len(t, list.Dags, 1)
+					assert.Equal(t, tc.readOnly, list.Dags[0].GitReadOnly != nil && *list.Dags[0].GitReadOnly)
+				}
+				var details api.GetDAGDetails200JSONResponse
+				server.Client().Get(endpoint).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &details)
+				require.NotNil(t, details.Dag)
+				assert.Equal(t, tc.readOnly, details.Dag.GitReadOnly != nil && *details.Dag.GitReadOnly)
+				var body api.GetDAGSpec200JSONResponse
+				server.Client().Get(endpoint+"/spec").ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &body)
+				require.NotNil(t, body.Dag)
+				assert.Equal(t, tc.readOnly, body.Dag.GitReadOnly != nil && *body.Dag.GitReadOnly)
+				if !tc.readOnly {
+					moved := tc.name + "-new"
+					server.Client().Post(endpoint+"/rename", api.RenameDAGJSONRequestBody{NewFileName: moved}).ExpectStatus(http.StatusOK).Send(t)
+					require.FileExists(t, filepath.Join(dir, moved+".yaml"))
+					server.Client().Delete("/api/v1/dags/" + moved).ExpectStatus(http.StatusNoContent).Send(t)
+				}
+			}
+		})
+	}
 }
 
 func TestDAGWritesAllowedWhenPushEnabled(t *testing.T) {

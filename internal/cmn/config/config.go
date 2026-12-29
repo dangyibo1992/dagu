@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -207,6 +208,24 @@ type GitSyncConfig struct {
 	// InventoryPath is the node inventory file, from the repository root
 	// (empty = none).
 	InventoryPath string
+
+	// Repositories holds independent sources mounted below repos/<id>.
+	Repositories []GitSyncRepository
+}
+
+// GitSyncRepository configures an additional repository in the default project.
+type GitSyncRepository struct {
+	ID string
+	GitSyncConfig
+}
+
+var gitSourceID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
+var reservedGitSourceID = regexp.MustCompile(`^(default|con|prn|aux|nul|com[1-9]|lpt[1-9])$`)
+
+// ValidGitSourceID reports whether id names a portable repository mount.
+// Reserve Windows device names even on hosts that accept them.
+func ValidGitSourceID(id string) bool {
+	return gitSourceID.MatchString(id) && !reservedGitSourceID.MatchString(id)
 }
 
 // IsSet reports whether git_sync sets the default project's git sync: it
@@ -1874,28 +1893,78 @@ func (c *Config) validateCloudRemoteAccess() error {
 
 // validateGitSync validates the Git sync configuration.
 func (c *Config) validateGitSync() error {
-	if !c.GitSync.Enabled {
-		return nil
+	if c.GitSync.Enabled {
+		if err := c.GitSync.validate(); err != nil {
+			return err
+		}
 	}
-	if c.GitSync.Repository == "" {
+	seen := make(map[string]bool, len(c.GitSync.Repositories))
+	for i, source := range c.GitSync.Repositories {
+		if !ValidGitSourceID(source.ID) {
+			return fmt.Errorf("git_sync.repositories[%d].id must be a portable lowercase source ID", i)
+		}
+		if seen[source.ID] {
+			return fmt.Errorf("git_sync.repositories[%d].id duplicates %q", i, source.ID)
+		}
+		seen[source.ID] = true
+		if source.InventoryPath != "" || len(source.Repositories) > 0 {
+			return fmt.Errorf("git_sync.repositories[%d] cannot contain inventory_path or repositories", i)
+		}
+		if !validGitSourceAddress(source.Repository) {
+			return fmt.Errorf("git_sync.repositories[%d].repository requires an address without credentials, query or fragment", i)
+		}
+		unsafeSegment := slices.ContainsFunc(strings.Split(source.Path, "/"), func(segment string) bool {
+			return segment == ".." || strings.EqualFold(segment, ".git")
+		})
+		if strings.HasPrefix(source.Path, "/") || strings.ContainsAny(source.Path, `\:`) || unsafeSegment {
+			return fmt.Errorf("git_sync.repositories[%d].path must stay inside the repository", i)
+		}
+		if err := source.GitSyncConfig.validate(); err != nil {
+			return fmt.Errorf("git_sync.repositories[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func validGitSourceAddress(repo string) bool {
+	if repo == "" || strings.TrimSpace(repo) != repo || strings.ContainsAny(repo, "?#") {
+		return false
+	}
+	if !strings.Contains(repo, "://") {
+		// The Git service distinguishes scp-like SSH addresses from HTTPS shorthand.
+		return true
+	}
+	u, err := url.Parse(repo)
+	if err != nil {
+		return false
+	}
+	if u.User != nil {
+		_, password := u.User.Password()
+		return !password && u.Scheme != "http" && u.Scheme != "https"
+	}
+	return true
+}
+
+func (c GitSyncConfig) validate() error {
+	if strings.TrimSpace(c.Repository) == "" {
 		return fmt.Errorf("git sync requires repository to be set (git_sync.repository)")
 	}
-	if c.GitSync.Branch == "" {
+	if c.Branch == "" {
 		return fmt.Errorf("git sync requires branch to be set (git_sync.branch)")
 	}
 
-	switch c.GitSync.Auth.Type {
+	switch c.Auth.Type {
 	case "", "token", "ssh":
 		// Valid (empty defaults to token)
 	default:
-		return fmt.Errorf("git sync auth type must be 'token' or 'ssh' (got: %q)", c.GitSync.Auth.Type)
+		return fmt.Errorf("git sync auth type must be 'token' or 'ssh' (got: %q)", c.Auth.Type)
 	}
 
-	if c.GitSync.Auth.Type == "ssh" && c.GitSync.Auth.SSHKeyPath == "" {
+	if c.Auth.Type == "ssh" && c.Auth.SSHKeyPath == "" {
 		return fmt.Errorf("git sync SSH auth requires ssh_key_path to be set")
 	}
-	if c.GitSync.AutoSync.Interval < 0 {
-		return fmt.Errorf("git sync auto_sync.interval must be non-negative (got: %d)", c.GitSync.AutoSync.Interval)
+	if c.AutoSync.Interval < 0 {
+		return fmt.Errorf("git sync auto_sync.interval must be non-negative (got: %d)", c.AutoSync.Interval)
 	}
 	return nil
 }

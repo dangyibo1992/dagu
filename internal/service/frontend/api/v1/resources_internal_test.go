@@ -57,3 +57,19 @@ func TestGetResourceHistoryDuration(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoryWindowValidation(t *testing.T) {
+	cfg := &config.Config{Monitoring: config.MonitoringConfig{Retention: 72 * time.Hour, Interval: time.Second}}
+	a := &API{config: cfg, resourceService: resource.NewService(cfg)}
+	for _, params := range []api.GetResourceHistoryParams{
+		{View: ptrOf("bogus")},
+		{View: ptrOf("trend"), Since: ptrOf(int64(-1))},
+		{View: ptrOf("samples"), Limit: ptrOf(501)},
+		{View: ptrOf("samples"), Offset: ptrOf(-2)},
+		{From: ptrOf(int64(100)), To: ptrOf(int64(90))},
+	} {
+		resp, err := a.GetResourceHistory(t.Context(), api.GetResourceHistoryRequestObject{Params: params})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusBadRequest, resp.(api.GetResourceHistorydefaultJSONResponse).StatusCode)
+	}
+}

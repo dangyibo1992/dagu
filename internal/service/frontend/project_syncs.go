@@ -45,8 +45,9 @@ import (
 // A project whose settings conflict with git_sync's does not run, and
 // git_sync does not leave its path out.
 type projectSyncs struct {
-	ctx context.Context
-	cfg *config.Config
+	sources *sourceSet
+	ctx     context.Context
+	cfg     *config.Config
 	// stores is the cache whose changes projectSyncs follows.
 	stores *persisfile.ProjectStoreCache
 	// defaultStore opens the default project's git sync settings, which a
@@ -123,8 +124,9 @@ type projectSyncs struct {
 // services never work on the clone at once. A write to svc, err, cancel,
 // or stopped of a sync in running holds ops and mu.
 type projectSync struct {
-	stores *persisfile.ProjectStores
-	ops    sync.RWMutex
+	sources *sourceSet
+	stores  *persisfile.ProjectStores
+	ops     sync.RWMutex
 	// svc is nil when the project's git sync does not run.
 	svc gitsync.Service
 	// err says why an enabled git sync does not run, or is nil.
@@ -287,6 +289,24 @@ func (p *projectSyncs) heard(projects []project.Project) {
 		// sync never runs with settings older than those saved.
 		p.saves.Lock()
 		settings, err := p.read(stores)
+		running := &projectSync{stores: stores, cancel: func() {}}
+		if err == nil || settings != nil {
+			running.sources = &sourceSet{
+				ctx:         p.ctx,
+				projects:    p,
+				projectName: proj.Name,
+				dags:        stores.Paths.DAGsDir,
+				state:       stores.Paths.StateDir,
+				data:        p.cfg.Paths.DataDir,
+				open:        stores.GitSyncStore,
+				tokens:      p.tokenSource(proj.Name),
+				locks:       stores.DAGRepository.WithFileLocks,
+				primary:     func() gitsync.Service { return running.svc },
+			}
+			if loadErr := running.sources.load(settings, nil); loadErr != nil {
+				settings, err = nil, loadErr
+			}
+		}
 		if err != nil {
 			logger.Warn(p.ctx, "Failed to read the git sync settings of a project",
 				slog.String("project", proj.Name), tag.Error(err))
@@ -309,9 +329,9 @@ func (p *projectSyncs) heard(projects []project.Project) {
 			continue
 		}
 		p.settings[id] = settings
-		running := &projectSync{stores: stores, cancel: func() {}}
 		p.running[id] = running
 		p.applyLocked(proj, running, settings, err, false)
+		running.sources.start()
 		p.mu.Unlock()
 		p.saves.Unlock()
 	}
@@ -427,6 +447,9 @@ func (p *projectSyncs) startLocked(proj project.Project, running *projectSync, s
 	// the files go to its DAG directory, whose wiki is its wiki/ folder.
 	paths := running.stores.Paths
 	opts = append(opts, gitsync.WithTokenSource(p.tokenSource(proj.Name)))
+	if running.sources != nil {
+		opts = append(opts, gitsync.WithExcludedPaths(running.sources.excluded))
+	}
 	running.svc = gitsync.NewService(settings, paths.DAGsDir, "", "", paths.StateDir, opts...)
 	ctx, cancel := context.WithCancel(p.ctx)
 	running.cancel = cancel
@@ -527,6 +550,7 @@ func (s *projectSync) stop() {
 	s.ops.Lock()
 	defer s.ops.Unlock()
 	s.stopped = true
+	s.sources.stop()
 	s.halt()
 }
 
@@ -672,6 +696,7 @@ func (p *projectSyncs) save(ctx context.Context, proj project.Project, update fu
 			return nil, nil, fmt.Errorf("the settings did not change: %w", err)
 		}
 	}
+	p.sources.addConfigs(stored, "")
 	if err := gitsync.CheckProjectSync(storedDefault, proj.Name, settings, stored); err != nil {
 		return nil, nil, err
 	}
@@ -811,7 +836,7 @@ func handoffPaths(cfg *config.Config, global, held, settings *gitsync.Config) []
 
 // settingsLockFile is the file in the data directory that servers sharing
 // it lock while one reads, checks, and saves a project's git sync settings.
-const settingsLockFile = "project-git-sync.lock"
+const settingsLockFile = gitsync.SettingsLockFile
 
 // lockSettings waits, until ctx ends, for the lock of settingsLockFile in
 // dataDir.
@@ -882,6 +907,9 @@ func (p *projectSyncs) saveGitSync(ctx context.Context, svc gitsync.Service, upd
 		return nil, errGitSyncFromConfig
 	}
 	saved, err := saveDefaultGitSync(ctx, svc, p.cfg.Paths.DataDir, p.defaultStore, update, func(settings *gitsync.Config) error {
+		if err := p.sources.checkPrimary(settings); err != nil {
+			return err
+		}
 		if settings.Enabled && !known {
 			return errSettingsNotKnown
 		}
@@ -895,6 +923,12 @@ func (p *projectSyncs) saveGitSync(ctx context.Context, svc gitsync.Service, upd
 		// stored, so both count.
 		for _, settingsOf := range []map[string]*gitsync.Config{projects, stored} {
 			for _, name := range slices.Sorted(maps.Keys(settingsOf)) {
+				if strings.Contains(name, "/") {
+					if err := gitsync.CheckProjectSync(nil, name, settingsOf[name], map[string]*gitsync.Config{project.DefaultName: settings}); err != nil {
+						return err
+					}
+					continue
+				}
 				if blocked[name] {
 					continue
 				}

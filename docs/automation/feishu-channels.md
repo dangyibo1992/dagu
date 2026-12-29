@@ -41,7 +41,7 @@ To roll back, disable the channel subscriptions, remove the associated allowlist
 
 ## Workflow-specific cards
 
-For a saved Feishu or Lark channel in **Card** format, add a matching entry to the workflow YAML. Keep the event subscription enabled in Dagu. YAML controls the content only. It cannot add recipients or enable delivery.
+For a saved Feishu or Lark channel in **Card** format, add a matching entry to the workflow YAML. Keep the event subscription enabled in Dagu. YAML controls the content and can suppress a success card. It cannot add recipients or enable delivery.
 
 ```yaml
 notifications:
@@ -70,6 +70,29 @@ steps:
     run: echo approved
 ```
 
-Match the saved channel name exactly. Each channel can have one template per event, either `waiting` or `failed`. Colors are `orange`, `red` and `blue`. Up to 12 plain-text fields can use a fixed string or a declared `step_id.notify_*` output. Publish only data intended for the chat. Keep credentials out of template text and published values. Missing, masked, multiline and failed-step outputs display as unavailable. Failure cards add the failed step's name. They omit command output and error text.
+Match the saved channel name exactly. Each channel can have one template per event. The supported events are `waiting`, `failed` and `succeeded`. A routed partial success also uses the `succeeded` template. Colors are `orange`, `red` and `blue`. Up to 12 plain-text fields can use a fixed string or a declared `step_id.notify_*` output. Publish only data intended for the chat. Keep credentials out of template text and published values. Missing, masked, multiline and failed-step outputs display as unavailable. Failure cards add the failed step's name. They omit command output and error text.
 
 Cards use the top-level run's saved definition and matching attempt. The optional button opens the run at Dagu's configured public URL. It cannot approve or reject a request. The footer uses Beijing time. Other events, unmatched channels, older definitions and channel tests keep the existing renderer.
+
+### Send only selected success cards
+
+Enable the success subscription for the **Operations** card channel. In this [example workflow](../../examples/feishu-conditional.yaml), change `notify_send=true` to `notify_send=false` to run the same workflow without sending a card.
+
+```yaml
+notifications:
+  - channel: Operations
+    event: succeeded
+    when_output: report.notify_send
+    template:
+      title: Report ready
+      color: blue
+steps:
+  - id: report
+    outputs:
+      - name: notify_send
+    run: echo 'notify_send=true' >> "$DAGU_OUTPUT_FILE"
+```
+
+Use `when_output` only with `succeeded`. The referenced step must succeed and publish the exact string `true` in a declared, unmasked `notify_*` output. Other values and missing outputs suppress delivery. Omit the key for unconditional delivery. Empty and null conditions are invalid.
+
+If a retry supersedes the attempt or Dagu cannot verify the saved run definition, Dagu skips that success card to avoid bypassing a possible condition. This also applies to unconditional success cards whose definition is unavailable. Waiting and failure alerts keep their default fallback.

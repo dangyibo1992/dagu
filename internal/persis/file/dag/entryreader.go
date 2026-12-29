@@ -46,6 +46,8 @@ type entryReaderImpl struct {
 	dagRepository          *persis.DAGRepository
 	dagSource              *dagFileSource
 	watcher                filenotify.FileWatcher
+	sourceStateDir         string
+	sourceSeen             os.FileInfo
 	recursive              bool
 	skipDirs               []string
 	skipRoots              []string
@@ -302,7 +304,8 @@ func (er *entryReaderImpl) Init(ctx context.Context) (err error) {
 	// Read the marker before loading so a change made while loading is seen by
 	// the next poll.
 	er.markerSeen, _ = er.marker.poll(ctx, nil)
-	if er.recursive || er.inPlace {
+	er.sourceSeen = sourceInfo(er.sourceStateDir)
+	if er.recursive || er.inPlace || er.sourceSeen != nil {
 		return er.initListed(ctx)
 	}
 
@@ -479,6 +482,13 @@ func (er *entryReaderImpl) watch(ctx context.Context) {
 				scheduleRefresh()
 			}
 		case <-markerPoll:
+			// A detached source must drop out of the schedule even when
+			// its files are kept and no file event arrives on this host.
+			if next := sourceInfo(er.sourceStateDir); !sameSources(er.sourceSeen, next) {
+				er.sourceSeen = next
+				scheduleRefresh()
+				continue
+			}
 			if !er.markerSignalsChange(ctx) || deferredMarkerRefresh != nil {
 				continue
 			}
@@ -520,7 +530,7 @@ func (er *entryReaderImpl) watch(ctx context.Context) {
 				scheduleRefresh()
 			case !pathWithin(event.Name, er.targetDir), pathWithin(event.Name, er.workspaceBaseConfigDir):
 				continue
-			case er.recursive || er.inPlace:
+			case er.recursive || er.inPlace || er.sourceSeen != nil || filepath.Dir(event.Name) != er.targetDir:
 				if needsRecursiveRefresh(event) {
 					scheduleRefresh()
 				}
@@ -809,7 +819,7 @@ func (er *entryReaderImpl) initListed(ctx context.Context) error {
 // discover lists the DAG files of the DAG directory. A reader of the files
 // that run in place finds none while the directory does not exist.
 func (er *entryReaderImpl) discover() (DiscoveryResult, error) {
-	scan, err := Discover(er.targetDir, DiscoveryOptions{Recursive: er.recursive, SkipDirs: er.skipDirs, SkipRoots: er.skipRoots})
+	scan, err := Discover(er.targetDir, DiscoveryOptions{SourceStateDir: er.sourceStateDir, Recursive: er.recursive, SkipDirs: er.skipDirs, SkipRoots: er.skipRoots})
 	if er.inPlace && errors.Is(err, fs.ErrNotExist) {
 		return DiscoveryResult{}, nil
 	}

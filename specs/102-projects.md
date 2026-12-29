@@ -408,7 +408,7 @@ when it is recreated.
 | Scope | Contents |
 | --- | --- |
 | Server | `config.yaml`, library DAG files, business calendars, the registry, the v2 webhook URLs that migration kept, users and their grants, API keys, OIDC and proxy authentication, the encryption key, license, upgrade check, the Dagu Cloud connection with its report and remote access state, remote nodes, coordinator and worker state (dispatch tasks, leases, active distributed runs, worker heartbeats, worker nodes), service registry, the scheduler lock, pause flag, and restart backoff, audit log, admin logs, notification channels and notification settings, incident providers, queues defined in `config.yaml` and the runs admitted to them |
-| Project | DAG files, base config, runs, logs, artifacts, run work directories, git sync settings and clone, process heartbeats, run events, DAG state, suspend flags, DAG settings, pins, views, scheduler state and checkpoints, watch state, slot index, backfills, materializations, agent session cleanups, secrets, profiles, notification routes, incident policies and incidents, wiki, skills, A2A publishing files, per-DAG webhooks and their public URLs, node inventories, trusted host keys, other queues |
+| Project | DAG files, base config, runs, logs, artifacts, run work directories, git sync settings and clones, process heartbeats, run events, DAG state, suspend flags, DAG settings, pins, views, scheduler state and checkpoints, watch state, slot index, backfills, materializations, agent session cleanups, secrets, profiles, notification routes, incident policies and incidents, wiki, skills, A2A publishing files, per-DAG webhooks and their public URLs, node inventories, trusted host keys, other queues |
 
 Rules:
 
@@ -1203,10 +1203,51 @@ Rules:
 
 ### Git Sync
 
-- The default project's git sync, `git_sync` below, syncs `<dags_dir>`,
-  the default project's DAG directory. Every other project may have a git
-  sync of its own, with the same pull, push, auto sync, and conflict
-  handling.
+- Each project may sync a primary repository and additional repositories.
+  The default project's primary sync, `git_sync` below, syncs
+  `<dags_dir>`. Additional sources work with projects on or off and
+  with the primary sync on or off.
+- `GET /sync/repositories` summarizes the primary sync of each visible
+  project. It takes no project selector. `GET /sync/sources` lists only
+  the additional repositories of the selected project. Each identifies
+  its ID, local mount, repository, branch, path, sync and push switches,
+  and whether server configuration owns its settings.
+- An admin adds a repository with `POST /sync/sources`, giving `id` and
+  `config`, the fields of a sync settings update. The ID is unique
+  within the project and immutable. It matches `^[a-z][a-z0-9-]{0,47}$`
+  and excludes `default`, `con`, `prn`, `aux`, `nul`, `com1` to `com9`
+  and `lpt1` to `lpt9`. A successful add returns `201`.
+- Each request for status, settings, a connection test, a pull, publish,
+  cleanup or item operation selects one repository by `sourceId`. An
+  omitted or empty selector and `default` select the primary repository,
+  preserving existing API behavior. Item IDs are relative to the source.
+  Every repository uses its project's access rules.
+- `dagu sync` accepts `--source <id>` to select a registered repository
+  in the default project. Omission selects its primary repository.
+- The mount is always `repos/<id>` under the project's DAG directory.
+  A new mount must be absent or empty, free of files tracked by the
+  primary sync, and outside protected directories. Sync refuses symlinks
+  along the mount. The primary sync skips every reserved mount.
+- Additional sources sync DAGs and supporting files. Only the primary
+  sync manages the wiki, calendars, skills, A2A files and inventories.
+  Each source owns a clone and state in the project's state area.
+  A run of a mounted DAG verifies its Git commit against that source's
+  sync state and Git blob. When verification fails the commit is absent.
+- The server records registered mounts outside the checkout. Discovery
+  and scheduling include registered subtrees even with recursive
+  discovery off. File identifiers and DAG names remain project-wide.
+  The catalog excludes both sides of a naming conflict. Turning off a
+  sync leaves the mount registered.
+- An admin detaches an additional repository with
+  `DELETE /sync/sources/{sourceId}`. The service stops, the mount leaves
+  discovery, and its local files remain excluded from primary sync. The
+  remote is unchanged. Success returns `204`.
+- `git_sync.repositories` sets additional sources of the default project.
+  `DAGU_GITSYNC_REPOSITORIES` replaces that list with a JSON array.
+  Entries default to disabled with push off and branch `main`.
+  Each takes its own `id` and Git settings. A managed entry keeps its
+  credentials in server configuration. The list alone leaves the primary
+  sync and other IDs configurable through the UI and API.
 - `git_sync` in `config.yaml`, or its environment variables, sets the
   default project's git sync when it turns it on or names a repository.
   The settings then say so, and a change of them through the API is
@@ -1251,9 +1292,10 @@ Rules:
   settings page that makes one. It links a GitHub account through
   `installUrl`, with a button when the workspace has none, and reads the
   accounts and the repositories again when the window regains focus.
-- A first setup publishes edits unless the admin turns that off, folds
-  the folder, commit author, auto-sync, and node inventory options, and
-  shows no switch that turns the sync off.
+- Initial setup of the primary repository publishes edits unless the
+  admin turns that off. Additional repositories start with push off.
+  The settings dialog folds the folder, commit author and auto-sync
+  options and offers node inventories only for the primary repository.
 - Settings set in the UI or API are kept with the project's settings. The
   credentials are encrypted with the server's key, and no response returns
   them. A server that cannot resolve its key still starts: it saves
@@ -1264,8 +1306,12 @@ Rules:
 - No response, audit entry, or log shows the credentials that the
   repository URL of `git_sync` may carry. An update that sends the URL
   back as shown keeps them.
+- An update changing protocol, host or port clears previous authentication
+  before applying the supplied credentials. If credentials were stored,
+  omitting the replacement token, SSH key or connection returns `400`.
+  This includes disabled repositories and the primary sync.
 - Users who may edit the project's DAGs pull and push its files.
-- API paths for git sync take `project`. Every user with a role in the
+- Project-scoped git sync paths take `project`. Every user with a role in the
   project reads its sync status and settings. The settings say whether
   each credential is set and never return its value, and whether
   `config.yaml` sets them.
@@ -1274,9 +1320,10 @@ Rules:
   An update changes only the fields it gives, on the settings as stored,
   so what another server sharing the data directory saved, such as a new
   token, is kept.
-  A change of repository or branch removes the project's clone, which the
-  next pull makes again. The project's DAG files and sync state stay.
-  A save that fails keeps the clone.
+  Changing a repository or branch through the API invalidates its clone,
+  which the next pull makes again. The project's DAG files stay.
+  An additional repository starts tracking the new target with fresh
+  state. A save that fails keeps the clone.
 - After a change of path in the repository, the next pull reads each file
   of the new path, as a pull reads a file the remote changed. A file that
   only the old path has is handled as one the remote deleted: removed
@@ -1292,11 +1339,10 @@ Rules:
   to retry once a pull finishes, and the sync status names the new path.
   A sync state written before it recorded the synced path counts as
   synced at the configured path.
-- A project whose git sync is on with push off is read-only, as `git_sync`
-  makes the default project: DAG edits in it are refused. `git_sync`'s
-  mode applies to the default project alone. A user who may edit the
-  project's DAGs still pulls its sync by hand, since a pull is how its
-  files change in that mode; publish, delete, and move are refused.
+- A repository with sync on and push off is read-only. DAG edits,
+  publish, delete and move are refused for its files. Users with edit
+  permission can still pull them by hand. Each additional source uses
+  its own push switch independently of the project's primary sync.
 - An audit entry records each change of git sync settings, with the
   repository, branch, path, and the names of the credentials that changed,
   never their values.
@@ -1399,10 +1445,11 @@ Rules:
 - The Library page lists the library DAGs. Every user can read them; only
   admins change them. A library DAG that sets a schedule carries the
   warning `dagu validate` gives: the schedule never starts a run.
-- The git sync page of every project, the default one included, sets up
-  and changes its git sync. When `git_sync` in `config.yaml` sets the
-  default project's, the page shows its settings without letting them
-  change, and names `config.yaml`.
+- The git sync page separates project selection from repository selection.
+  Choosing a repository keeps the active project and scopes status,
+  settings, file selection, diffs and actions to that repository. An admin
+  can add a repository, see its fixed local folder and confirm unlinking.
+  The page labels server-managed settings as read-only.
 
 ### Migration
 
@@ -1900,8 +1947,9 @@ needs attention:
   asks.
 - A page subscribes only to the live updates of the project it shows. Live
   update topics of DAGs with the same name in two projects never mix.
-- A project without git sync does no git work. A project with auto sync
-  fetches its repository once per interval.
+- A project without git sync does no git work. Each repository with
+  auto sync fetches once per configured interval. Run version lookup
+  checks only the source that owns the file and reads no remote.
 - Each project's caches keyed by DAG or run keep the bounds the default
   project's caches have.
 - The project ID adds 36 bytes to each dispatch task, lease, status report,
@@ -2037,8 +2085,12 @@ The error names the conflict and how to fix it.
   them. A last error saved with a repository URL that has since changed
   shows no credentials of that URL either. Neither shows the token, also
   where the server's error response repeats it.
-- A pull or push of a project whose git sync is off answers `503`, and the
-  error says that an admin turns it on in the project's settings.
+- A pull or push of a repository whose git sync is off answers `503`.
+- Adding an invalid or reserved source ID or setting an inventory path
+  on an additional source returns `400`. Adding a duplicate active ID
+  or changing or removing a server-managed source returns `409`.
+  A request naming an unknown source returns `404` and never targets
+  the primary repository.
 
 ### Startup
 

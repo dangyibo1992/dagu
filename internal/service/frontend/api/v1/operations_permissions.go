@@ -54,12 +54,37 @@ func enforceOperations(next api.StrictHandlerFunc, op string) api.StrictHandlerF
 			permission = "view"
 		case "CreateCalendar", "UpdateCalendar", "DeleteCalendar":
 			permission = "calendars"
-		case "ListDAGs", "GetDAGDetails", "GetDAGSpec", "SearchDAGs", "SearchDAGFeed", "SearchDagMatches", "GetAllDAGLabels", "GetAllDAGTags", "GetDAGRunActivity", "GetDAGListActivity", "GetDAGRunChanges", "GetDAGRunNotices", "ListDAGRuns", "ListDAGRunsByName", "GetDAGDAGRunHistory", "GetDAGDAGRunDetails", "GetDAGRunHistorySamples", "GetDAGRunHistoryEvents", "GetDAGRunHistoryAvailability", "GetDAGRunDetails", "GetDAGRunSpec", "GetDAGRunLog", "GetDAGRunOutputs", "GetDAGRunStepLog", "GetDAGRunStepOutputs", "GetSubDAGRuns", "GetSubDAGRunDetails", "GetSubDAGRunLog", "GetSubDAGRunStepLog", "GetSubDAGRunSpec", "GetDAGMissedSlots", "ListDAGSlots", "GetDAGSettings", "GetDAGRunNodeRuns", "GetDAGRunStepSamples", "GetDAGRunStepEvents", "GetDAGRunStepAvailability":
+			role = auth.RoleDeveloper
+		// Only the local DAG and run surfaces. Keep operation IDs explicit so
+		// additions to the generated API never inherit access by naming pattern.
+		case "ListDAGs", "ListServiceDAGs", "GetDAGDetails", "GetDAGSpec", "GetDAGReadme", "GetDAGSettings",
+			"SearchDAGs", "SearchDAGFeed", "SearchDagMatches", "GetAllDAGLabels", "GetAllDAGTags",
+			"GetDAGMissedSlots", "GetDAGListMissedSlots", "ListDAGSlots", "PreviewDAGSlot",
+			"ListBackfills", "GetBackfill", "ListBackfillSlots", "ListViews", "GetView",
+			"GetDAGRunActivity", "GetDAGListActivity", "GetDAGRunChanges", "GetDAGRunNotices",
+			"ListDAGRuns", "ListDAGRunsByName", "GetDAGDAGRunHistory", "GetDAGDAGRunDetails",
+			"GetDAGRunHistorySamples", "GetDAGRunHistoryEvents", "GetDAGRunHistoryAvailability",
+			"GetDAGRunStepSamples", "GetDAGRunStepEvents", "GetDAGRunStepAvailability",
+			"GetDAGRunDetails", "GetDAGRunSpec", "GetDAGRunOutputs", "GetDAGRunStepOutputs",
+			"GetSubDAGRuns", "GetSubDAGRunDetails", "GetSubDAGRunSpec",
+			"GetDAGRunNodeRuns", "GetSubDAGRunNodeRuns", "GetDAGRunStepMessages", "GetSubDAGRunStepMessages",
+			"GetDAGRunForeachItems", "GetDAGRunForeachItem", "GetSubDAGRunForeachItems", "GetSubDAGRunForeachItem",
+			"GetDAGRunLog", "GetDAGRunStepLog", "GetDAGRunForeachStepLog",
+			"GetSubDAGRunLog", "GetSubDAGRunStepLog", "GetSubDAGRunForeachStepLog",
+			"DownloadDAGRunLog", "DownloadDAGRunStepLog", "DownloadDAGRunForeachStepLog",
+			"DownloadSubDAGRunLog", "DownloadSubDAGRunStepLog", "DownloadSubDAGRunForeachStepLog",
+			"DownloadDAGRunStepLogs", "DownloadDAGRunStepLogsForm",
+			"DownloadSubDAGRunStepLogs", "DownloadSubDAGRunStepLogsForm",
+			"ListArtifacts", "GetDAGRunArtifacts", "GetDAGRunArtifactPreview", "DownloadDAGRunArtifact",
+			"GetSubDAGRunArtifacts", "GetSubDAGRunArtifactPreview", "DownloadSubDAGRunArtifact":
 			permission = "view"
-		case "ExecuteDAG", "PreviewExecuteDAG", "ExecuteDAGSync", "EnqueueDAGDAGRun", "StopAllDAGRuns", "DequeueDAGRun", "RetryDAGRun", "TerminateDAGRun", "ResumeDAGRun", "RescheduleDAGRun":
+		case "ExecuteDAG", "PreviewExecuteDAG", "ExecuteDAGSync", "EnqueueDAGDAGRun", "StopAllDAGRuns",
+			"DequeueDAGRun", "RetryDAGRun", "TerminateDAGRun", "ResumeDAGRun", "RescheduleDAGRun",
+			"UpdateDAGSuspensionState", "DismissDAGMissedSlots", "SubmitBackfill", "CancelBackfill",
+			"ResumeBackfill", "DismissBackfill":
 			permission = "execute"
 			role = auth.RoleOperator
-		case "CreateNewDAG", "UpdateDAGSpec", "ValidateDAGSpec", "RenameDAG":
+		case "CreateNewDAG", "UpdateDAGSpec", "ValidateDAGSpec", "RenameDAG", "PinDAG", "UnpinDAG":
 			permission = "edit"
 			role = auth.RoleDeveloper
 		case "DeleteDAG":
@@ -75,6 +100,17 @@ func enforceOperations(next api.StrictHandlerFunc, op string) api.StrictHandlerF
 		scoped := *user
 		scoped.Role = role
 		ctx = auth.WithUser(ctx, &scoped)
+		// Project dispatch resolved visibility before this operation was
+		// authorized. Recompute only the role for that same project. A user
+		// limited to project grants still has no server-wide role.
+		if scope, ok := projectScopeFrom(ctx); ok {
+			server := auth.ServerRole(scoped.Role, scoped.WorkspaceAccess)
+			scope.Role = auth.RoleInProject(server, scoped.ProjectGrants, scope.Project.ID)
+			if !scope.Role.IsSet() {
+				return nil, errInsufficientPermissions
+			}
+			ctx = withProjectScope(ctx, scope)
+		}
 		return next(ctx, w, r.WithContext(ctx), request)
 	}
 }

@@ -5,12 +5,18 @@ Use an existing project or workspace connection in either Kubernetes action. Thi
 ## Administrator setup
 
 1. Select the project or workspace, open **Connections → New connection → Kubernetes**, and choose a unique name. Administration requires a server administrator with management access to that scope.
-2. Choose an in-cluster ServiceAccount or import a kubeconfig. Use **Preview cluster** to inspect the API server, context and namespace. Preview parses configuration without contacting the target API. Changing the selected context reloads its namespace.
+2. Under **Authentication**, choose **Import kubeconfig**, **Reference a Dagu secret**, or **In-cluster ServiceAccount**. Use **Preview cluster** to inspect the API server, context and namespace. Preview parses configuration without contacting the target API. Changing the selected context reloads its namespace.
 3. Set the default namespace. Leave the additional names empty to lock execution to the default, or list exact additional namespaces. Wildcards are invalid. Save.
 4. Select a namespace and run **Check saved connection**. The result describes the Dagu server. The check uses Kubernetes [SelfSubjectReview](https://kubernetes.io/docs/reference/access-authn-authz/authentication/) and [SelfSubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/) without creating a Job, Pod or Secret. Review API unavailability, TLS, connectivity, authentication and denied operations are reported separately.
 5. Verify the selected runner using the example below in a disposable namespace. A successful server check cannot establish worker network access, worker ServiceAccount privileges, admission policy, image access or quota.
 
 The standard check requests create, get and delete on batch Jobs, list and get on Pods and get on pods/log. The optional CloudTools check also requests create on Secrets and patch on Jobs. Use least-privilege namespace roles. Restrict which service accounts, volumes and security contexts a Job author can use through Kubernetes admission policy. Treat workflow authors on a shared runner as trusted to execute code on that runner.
+
+## Referencing a kubeconfig
+
+Store a complete, self-contained kubeconfig in a Dagu-managed secret in the same project or workspace. In **Kubeconfig secret reference**, enter its reference (for example, `clusters/production`). Keep the file contents in the secret. Suggestions include enabled, populated Dagu-managed secrets. Typing searches additional pages as needed. You can also use **Load more** or enter the exact reference if suggestions are unavailable. Preview checks the selected secret's contents.
+
+For API clients, use `{"mode":"kubeconfig","secretRef":"clusters/production"}` in the preview request and include the same fields when saving. Omit the `kubeconfig` field. The connection retains the reference, approved API server, context and namespace policy. When rotating the secret, keep the approved endpoint and context unchanged. Repeat the saved connection check and verify the worker mounts described below.
 
 ## Workflow
 

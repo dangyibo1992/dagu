@@ -628,17 +628,29 @@ type SSEDef struct {
 
 // GitSyncDef configures Git synchronization.
 type GitSyncDef struct {
+	GitSyncSettingsDef `mapstructure:",squash"`
+	// InventoryPath is the node inventory file, from the repository root.
+	InventoryPath string `mapstructure:"inventory_path"`
+	// The loader decodes the list strictly, including its JSON environment form.
+	Repositories []GitSyncRepositoryDef `mapstructure:"-"`
+}
+
+// GitSyncRepositoryDef describes the settings of an additional Git repository.
+type GitSyncRepositoryDef struct {
+	ID                 string `mapstructure:"id"`
+	GitSyncSettingsDef `mapstructure:",squash"`
+}
+
+// GitSyncSettingsDef holds the fields shared by primary and additional repositories.
+type GitSyncSettingsDef struct {
 	Enabled     *bool               `mapstructure:"enabled"` // Default: false
 	Repository  string              `mapstructure:"repository"`
 	Branch      string              `mapstructure:"branch"` // Default: main
 	Path        string              `mapstructure:"path"`   // Subdirectory, empty for root
 	Auth        *GitSyncAuthDef     `mapstructure:"auth"`
 	AutoSync    *GitSyncAutoSyncDef `mapstructure:"auto_sync"`
-	PushEnabled *bool               `mapstructure:"push_enabled"` // Default: true
+	PushEnabled *bool               `mapstructure:"push_enabled"` // Default: true for primary only
 	Commit      *GitSyncCommitDef   `mapstructure:"commit"`
-
-	// InventoryPath is the node inventory file, from the repository root.
-	InventoryPath string `mapstructure:"inventory_path"`
 }
 
 // GitSyncAuthDef configures Git authentication.
@@ -655,7 +667,7 @@ type GitSyncAuthDef struct {
 type GitSyncAutoSyncDef struct {
 	Enabled   *bool `mapstructure:"enabled"`    // Default: false
 	OnStartup *bool `mapstructure:"on_startup"` // Default: true
-	Interval  int   `mapstructure:"interval"`   // Seconds, default: 300
+	Interval  *int  `mapstructure:"interval"`   // Seconds, default: 300
 }
 
 // GitSyncCommitDef configures Git commit metadata.

@@ -140,6 +140,18 @@ func (c *Context) dagFilesIn(dir string) ([]foundFile, error) {
 	// A project's Git sync writes publishing files to <dir>/a2a.
 	if owner.projectStores != nil && !strings.EqualFold(owner.project.Name, project.DefaultName) {
 		opts.SkipRoots = c.Config.DiscoverySkipRootsFor(owner.projectStores.Paths.DAGsDir)
+		opts.SourceStateDir = owner.projectStores.Paths.StateDir
+	}
+	baseDir := c.Config.Paths.DAGsDir
+	if owner.projectStores != nil {
+		baseDir = owner.projectStores.Paths.DAGsDir
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !sameFilePath(absDir, baseDir) {
+		opts.SourceStateDir = ""
 	}
 	scan, err := filedag.Discover(dir, opts)
 	if err != nil {
@@ -151,14 +163,10 @@ func (c *Context) dagFilesIn(dir string) ([]foundFile, error) {
 	if len(failures) > 0 {
 		return nil, fmt.Errorf("%s: %w", dir, errors.Join(failures...))
 	}
-	root, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err
-	}
 	files := make([]foundFile, 0, len(scan.Files))
 	for _, discovered := range scan.Files {
 		rel := filepath.FromSlash(discovered.RelPath)
-		file := foundFile{path: filepath.Join(dir, rel), abs: filepath.Join(root, rel), resolved: discovered.ResolvedPath}
+		file := foundFile{path: filepath.Join(dir, rel), abs: filepath.Join(absDir, rel), resolved: discovered.ResolvedPath}
 		baseConfig, err := c.isBaseConfig(file.abs)
 		if err != nil {
 			return nil, err

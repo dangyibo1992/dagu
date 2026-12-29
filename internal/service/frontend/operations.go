@@ -59,6 +59,7 @@ func (o *operations) routes(r chi.Router) {
 		r.Method(method, path, o)
 	}
 	r.Post(path+"/test", o.ServeHTTP)
+	r.Post(path+"/oidc/preview", o.previewOIDC)
 	r.Get(path+"/users", o.manageSSOUsers)
 	r.Put(path+"/users", o.manageSSOUsers)
 	r.Get(path+"/feishu/status", o.serveFeishuStatus)

@@ -268,7 +268,7 @@ func runStartAll(ctx *Context, _ []string) (err error) {
 	scheduler.SetAdmission(admission)
 
 	// Initialize resource monitoring service
-	resourceService := resource.NewService(ctx.Config)
+	resourceService := resource.NewServiceWithArchive(ctx.Config, resource.NewLocalArchive(ctx.Config.Paths.DataDir))
 
 	serverOpts := []frontend.ServerOption{
 		frontend.WithAPIOption(apiv1.WithOpenCodeHost(openCodeHost)),

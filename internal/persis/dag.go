@@ -41,6 +41,23 @@ func ValidateNewDAGName(name string) error {
 	return nil
 }
 
+type dagWriteCheckKey struct{}
+
+// WithDAGWriteCheck requires a file-backed mutation to recheck the entry
+// and resolved paths after taking their locks. A pull can move a name to
+// another repository between authorization and the write.
+func WithDAGWriteCheck(ctx context.Context, check func(entry, source string) error) context.Context {
+	return context.WithValue(ctx, dagWriteCheckKey{}, check)
+}
+
+// CheckDAGWrite applies the file check attached to ctx, if any.
+func CheckDAGWrite(ctx context.Context, entry, source string) error {
+	if check, ok := ctx.Value(dagWriteCheckKey{}).(func(string, string) error); ok {
+		return check(entry, source)
+	}
+	return nil
+}
+
 // DAGDefinition is a stored DAG specification.
 type DAGDefinition struct {
 	ID string

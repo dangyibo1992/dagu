@@ -76,6 +76,16 @@ func (d *manifestDecoder) Decode(input map[string]any) (*dag, error) {
 		return nil, err
 	}
 
+	// Only omission makes a card unconditional. Map decoding otherwise
+	// collapses both null and an empty condition to the same zero value.
+	rules, _ := input["notifications"].([]any)
+	for i, raw := range rules {
+		rule, _ := raw.(map[string]any)
+		if ref, present := rule["when_output"]; present && (ref == nil || ref == "") {
+			return nil, fmt.Errorf("notifications[%d].when_output requires a declared step.notify_* output", i)
+		}
+	}
+
 	decoded.handlerOnRaw = extractRawHandlerOn(input)
 	decoded.defaultsRaw = extractRawDefaults(input)
 	return decoded, nil

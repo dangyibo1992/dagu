@@ -144,15 +144,18 @@ func withInventory(cfg *gitsync.Config, inventoryPath string) *gitsync.Config {
 func TestDisplayURL(t *testing.T) {
 	t.Parallel()
 	for repo, want := range map[string]string{
-		"https://ci:s3cret@github.com/acme/dags.git": "https://github.com/acme/dags.git",
-		"http://s3cret@git.example.com/dags.git":     "http://git.example.com/dags.git",
-		"ssh://git:s3cret@github.com/acme/dags.git":  "ssh://git@github.com/acme/dags.git",
-		"ci:s3cret@github.com/acme/dags":             "github.com/acme/dags",
-		"git@github.com:acme/dags.git":               "git@github.com:acme/dags.git",
-		"deploy@git.example.com:acme/dags.git":       "deploy@git.example.com:acme/dags.git",
-		"s3cret@git.example.com:8443/acme/dags":      "git.example.com:8443/acme/dags",
-		"s3cret@git.example.com:/acme/dags":          "git.example.com:/acme/dags",
-		"github.com/acme/dags":                       "github.com/acme/dags",
+		"https://ci:s3cret@github.com/acme/dags.git":                    "https://github.com/acme/dags.git",
+		"http://s3cret@git.example.com/dags.git":                        "http://git.example.com/dags.git",
+		"ssh://git:s3cret@github.com/acme/dags.git":                     "ssh://git@github.com/acme/dags.git",
+		"ci:s3cret@github.com/acme/dags":                                "github.com/acme/dags",
+		"git@github.com:acme/dags.git":                                  "git@github.com:acme/dags.git",
+		"deploy@git.example.com:acme/dags.git":                          "deploy@git.example.com:acme/dags.git",
+		"s3cret@git.example.com:8443/acme/dags":                         "git.example.com:8443/acme/dags",
+		"s3cret@git.example.com:/acme/dags":                             "git.example.com:/acme/dags",
+		"github.com/acme/dags":                                          "github.com/acme/dags",
+		"https://ci:s3cret@github.com/acme/dags.git?token=s3cret#extra": "https://github.com/acme/dags.git",
+		"github.com/acme/dags#token=s3cret":                             "github.com/acme/dags",
+		"git@github.com:acme/dags.git?key=s3cret":                       "git@github.com:acme/dags.git",
 		// URLs that do not parse, with a password holding a slash.
 		"https://ci:s3/cret@github.com/acme/dags.git": "https://github.com/acme/dags.git",
 		"ssh://git:s3/cret@github.com/acme/dags.git":  "ssh://github.com/acme/dags.git",
@@ -175,6 +178,10 @@ func TestStatusHidesSavedURLCredentials(t *testing.T) {
 		repo:      malformed,
 		lastError: `network error during clone: parse "` + malformed + `": invalid port ":s3" after host`,
 		want:      "the repository URL is not a valid Git URL: https://github.com/acme/dags.git",
+	}, {
+		repo:      "github.com/acme/dags",
+		lastError: `network error during fetch: GET "https://github.com/acme/old.git?sig=s3cret#extra": 500`,
+		want:      `network error during fetch: GET "https://github.com/acme/old.git": 500`,
 	}, {
 		repo:      "git@github.com:acme/dags.git",
 		lastError: `network error during fetch: unexpected client error: GET "https://s3cret-token@github.com/acme/old.git/info/refs": 500`,

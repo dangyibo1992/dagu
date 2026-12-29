@@ -314,7 +314,8 @@ func (a *API) CreateNewDAG(ctx context.Context, request api.CreateNewDAGRequestO
 }
 
 func (a *API) DeleteDAG(ctx context.Context, request api.DeleteDAGRequestObject) (api.DeleteDAGResponseObject, error) {
-	if a.dagWritesDisabled.Load() {
+	access := a.gitFileAccess(ctx)
+	if access.primary && len(access.mounts) == 0 {
 		return nil, errDAGWritesDisabled
 	}
 	dag, err := a.dagRepository.GetDetails(ctx, request.FileName, persis.DAGLoadOptions{AllowBuildErrors: true})
@@ -325,10 +326,8 @@ func (a *API) DeleteDAG(ctx context.Context, request api.DeleteDAGRequestObject)
 			Message:    fmt.Sprintf("DAG %s not found", request.FileName),
 		}
 	}
-	if err := a.requireDAGWriteForWorkspace(ctx, dagWorkspaceName(dag)); err != nil {
-		return nil, err
-	}
-	if err := a.requireLibraryWrite(ctx, request.FileName, dag); err != nil {
+	ctx = a.guardDAGWrite(ctx, dag)
+	if err := a.requireDAGEditWithAccess(ctx, request.FileName, dag, access); err != nil {
 		return nil, err
 	}
 	if err := a.dagRepository.Delete(ctx, request.FileName); err != nil {
@@ -359,10 +358,11 @@ func (a *API) DeleteDAG(ctx context.Context, request api.DeleteDAGRequestObject)
 }
 
 func (a *API) GetDAGSpec(ctx context.Context, request api.GetDAGSpecRequestObject) (api.GetDAGSpecResponseObject, error) {
-	yamlSpec, err := a.dagRepository.GetSpec(ctx, request.FileName)
+	definition, err := a.dagRepository.GetDefinition(ctx, request.FileName)
 	if err != nil {
 		return nil, err
 	}
+	yamlSpec := string(definition.Source)
 
 	loadOpts := []spec.LoadOption{
 		spec.WithName(request.FileName),
@@ -409,6 +409,10 @@ func (a *API) GetDAGSpec(ctx context.Context, request api.GetDAGSpecRequestObjec
 	details := toDAGDetails(dag)
 	a.redactDAGEnvValues(ctx, details)
 	if details != nil {
+		access := a.gitFileAccess(ctx)
+		if access.readOnly(definition.SourcePath) || access.readOnly(definition.EntryPath) {
+			details.GitReadOnly = ptrOf(true)
+		}
 		projectionDAG := dag
 		if dag != nil {
 			projectionDAG = &ir.DAG{
@@ -457,14 +461,16 @@ func toAPIValueReferenceNotices(notices []cmnvalue.ValueReferenceNotice) []api.V
 }
 
 func (a *API) UpdateDAGSpec(ctx context.Context, request api.UpdateDAGSpecRequestObject) (api.UpdateDAGSpecResponseObject, error) {
-	if a.dagWritesDisabled.Load() {
+	access := a.gitFileAccess(ctx)
+	if access.primary && len(access.mounts) == 0 {
 		return nil, errDAGWritesDisabled
 	}
 	currentDAG, err := a.dagRepository.GetDetails(ctx, request.FileName, persis.DAGLoadOptions{AllowBuildErrors: true})
 	if err != nil {
 		return nil, err
 	}
-	if err := a.requireDAGEdit(ctx, request.FileName, currentDAG); err != nil {
+	ctx = a.guardDAGWrite(ctx, currentDAG)
+	if err := a.requireDAGEditWithAccess(ctx, request.FileName, currentDAG, access); err != nil {
 		return nil, err
 	}
 	expected := request.Body.ExpectedSha256
@@ -486,7 +492,7 @@ func (a *API) UpdateDAGSpec(ctx context.Context, request api.UpdateDAGSpecReques
 		return nil, err
 	}
 	if nextDAG != nil {
-		if err := a.requireDAGWriteForWorkspace(ctx, dagWorkspaceName(nextDAG)); err != nil {
+		if err := a.requireWorkspaceWrite(ctx, dagWorkspaceName(nextDAG)); err != nil {
 			return nil, err
 		}
 	}
@@ -539,8 +545,15 @@ func (a *API) UpdateDAGSpec(ctx context.Context, request api.UpdateDAGSpecReques
 // name: DAG write permission in its workspace, which a read-only Git sync
 // blocks, and an admin for a library DAG.
 func (a *API) requireDAGEdit(ctx context.Context, name string, dag *ir.DAG) error {
-	if err := a.requireDAGWriteForWorkspace(ctx, dagWorkspaceName(dag)); err != nil {
+	return a.requireDAGEditWithAccess(ctx, name, dag, a.gitFileAccess(ctx))
+}
+
+func (a *API) requireDAGEditWithAccess(ctx context.Context, name string, dag *ir.DAG, access gitFileAccess) error {
+	if err := a.requireWorkspaceWrite(ctx, dagWorkspaceName(dag)); err != nil {
 		return err
+	}
+	if dag != nil && access.readOnly(dag.Location) {
+		return errDAGWritesDisabled
 	}
 	return a.requireLibraryWrite(ctx, name, dag)
 }
@@ -560,7 +573,8 @@ func specSHA256(spec string) string {
 }
 
 func (a *API) RenameDAG(ctx context.Context, request api.RenameDAGRequestObject) (api.RenameDAGResponseObject, error) {
-	if a.dagWritesDisabled.Load() {
+	access := a.gitFileAccess(ctx)
+	if access.primary && len(access.mounts) == 0 {
 		return nil, errDAGWritesDisabled
 	}
 	if err := ir.ValidateDAGName(request.Body.NewFileName); err != nil {
@@ -587,10 +601,8 @@ func (a *API) RenameDAG(ctx context.Context, request api.RenameDAGRequestObject)
 			Message:    fmt.Sprintf("DAG %s not found", request.FileName),
 		}
 	}
-	if err := a.requireDAGWriteForWorkspace(ctx, dagWorkspaceName(dag)); err != nil {
-		return nil, err
-	}
-	if err := a.requireLibraryWrite(ctx, request.FileName, dag); err != nil {
+	ctx = a.guardDAGWrite(ctx, dag)
+	if err := a.requireDAGEditWithAccess(ctx, request.FileName, dag, access); err != nil {
 		return nil, err
 	}
 
@@ -756,6 +768,7 @@ func (a *API) getDAGDetailsData(ctx context.Context, fileName string) (api.GetDA
 	details := toDAGDetails(dag)
 	a.redactDAGEnvValues(ctx, details)
 	if details != nil {
+		details.GitReadOnly = a.gitFileAccess(ctx).flag(dag)
 		details.NextRun = a.projectNextRun(ctx, dag)
 		details.UpcomingRuns, details.ScheduleCoincidences = a.scheduleFires(ctx, fileName, dag)
 		details.UpcomingRunsHold = a.upcomingRunsHold(ctx, fileName, dag, details.UpcomingRuns)
@@ -2730,6 +2743,7 @@ func (a *API) listDAGsDataWithSearchPaths(ctx context.Context, listOpts persis.D
 	}
 
 	dagFiles := make([]api.DAGFile, 0, len(result.Items))
+	access := a.gitFileAccess(ctx)
 	for _, item := range result.Items {
 		dagStatus, statusErr := a.dagRunMgr.GetLatestStatus(ctx, item.DAG)
 		var nextRun time.Time
@@ -2743,6 +2757,7 @@ func (a *API) listDAGsDataWithSearchPaths(ctx context.Context, listOpts persis.D
 
 		_, pinned := pinnedIDs[item.ID]
 		dagFile := api.DAGFile{
+			GitReadOnly:  access.flag(item.DAG),
 			FileName:     item.ID,
 			LatestDAGRun: toDAGRunSummary(dagStatus),
 			Suspended:    item.Suspended,
@@ -2887,6 +2902,7 @@ func (a *API) listDAGsDataSortedByRun(ctx context.Context, listOpts persis.DAGLi
 		pageKeyed = keyed[start:end]
 	}
 	items := make([]persis.DAGListItem, 0, len(pageKeyed))
+	access := a.gitFileAccess(ctx)
 	for _, k := range pageKeyed {
 		items = append(items, k.item)
 	}
@@ -2905,6 +2921,7 @@ func (a *API) listDAGsDataSortedByRun(ctx context.Context, listOpts persis.DAGLi
 		}
 		_, pinned := pinnedIDs[item.ID]
 		dagFile := api.DAGFile{
+			GitReadOnly:  access.flag(item.DAG),
 			FileName:     item.ID,
 			LatestDAGRun: toDAGRunSummary(k.dagStatus),
 			Suspended:    item.Suspended,

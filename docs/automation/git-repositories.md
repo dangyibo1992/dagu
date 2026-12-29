@@ -1,12 +1,158 @@
 # Git repositories
 
-One Dagu server can sync workflow files from several Git repositories.
-Each project keeps its own repository, branch, folder inside the
-repository, and credentials. With projects off, Git sync runs the
-default repository alone, as before. Turning projects on does not
-rewrite `config.yaml` or migrate existing checkouts: the default
-project keeps its settings, and each other project starts with Git sync
-off until it is configured.
+A project can sync workflows from multiple repositories, even when
+projects are turned off. The existing repository is the **default
+repository** of that project. Additional repositories have a stable ID
+and their own folder, credentials, branch, schedule and sync state.
+The default repository can stay unconfigured.
+
+Use one project when the same team can access all the workflows. Use
+separate projects when teams need different access to workflows, runs
+or secrets. Adding a repository grants no new roles.
+
+## Add a repository
+
+For example, the `cloud` project already syncs `platform` and needs the
+workflows from a second repository, `infra`.
+
+1. Open **Git sync** in `cloud`. As an administrator, choose **Add
+   repository**.
+2. Enter `infra` as the **Repository ID**. Check the proposed local
+   folder, `repos/infra`. It must be empty or absent and free of files
+   tracked by the default repository.
+3. Choose the repository and credentials. Use branch `main` and set
+   **Folder in the repository** to `workflows`. Keep **Publish edits
+   made in Dagu to the repository** off for pull-only access.
+4. Choose **Connect**, select `infra` under **Project repository** and
+   pull. Check that `workflows/check-nodes.yaml` appears as
+   `repos/infra/check-nodes.yaml` under the project's DAG directory.
+
+| Selection | What changes |
+| --- | --- |
+| Project | The active project and its access rules. Each project row summarizes its default repository. |
+| Project repository | The file list, status, settings, test connection, pull and publish target within that project. |
+| Folder in the repository | The remote folder whose contents go under the fixed local folder. Leave it empty for the repository root. |
+
+The ID must start with a lowercase ASCII letter and use up to 48
+lowercase letters, digits or hyphens. `default` and Windows device names
+such as `con`, `nul` and `com1` are reserved. Choose a unique ID in the
+project. You can edit the repository settings later, but the ID and
+local folder stay fixed.
+
+## What gets synced
+
+- Each repository has a separate checkout outside the DAG directory.
+  Pulling or publishing one leaves the others alone. Publish applies to
+  the selected repository, including when publishing all changes.
+- Additional repositories supply DAGs and supporting files such as
+  scripts. Keep the wiki, calendars, skills, A2A publishing files and
+  node inventories in the default repository. Additional sources skip
+  `wiki/`, `docs/`, `calendars/`, `skills/`, `a2a/`, `inventory/`,
+  `inventories/`, `.git/` and `.dagu/` at the sync root. Other supporting
+  files, including JSON files, can be synced. Keep secrets out of them.
+- Registered folders participate in discovery and scheduling even with
+  `dag_discovery.recursive: false`. Keep DAG names and YAML file stems
+  unique across the project. For example, `repos/infra/deploy.yml` and
+  `repos/apps/deploy.yaml` both use `deploy` as the file identifier.
+  Discovery excludes both conflicting definitions until you rename one.
+- With sync on and publishing off, the source's DAGs are read-only.
+  Users with edit permission can still pull. A local edit that
+  conflicts with an incoming change is preserved for review.
+- Turning sync off keeps the binding and the workflows. Choose **Unlink
+  repository** to stop sync and remove its workflows from discovery.
+  Unlinking leaves the local files and the remote repository intact.
+  The default repository continues to skip that folder. Inspect any
+  remaining files before reusing the ID.
+
+## Configure the default project on the server
+
+Use `git_sync.repositories` in `config.yaml` when deployment settings
+should control additional repositories in the default project. The
+following example uses a mounted token file and pulls every five
+minutes. Replace the example URL and path with your own.
+
+```yaml
+git_sync:
+  repositories:
+    - id: infra
+      enabled: true
+      repository: https://github.com/example/infra.git
+      branch: main
+      path: workflows
+      push_enabled: false
+      auth:
+        type: token
+        token_file: /run/secrets/infra-token
+      auto_sync:
+        enabled: true
+        on_startup: true
+        interval: 300
+```
+
+Alternatively, set `DAGU_GITSYNC_REPOSITORIES` to a JSON array using the
+same keys. It replaces the YAML list. Both `enabled` and `push_enabled`
+default to false for each additional repository. See the
+[configuration reference](../reference.md) for Git settings.
+
+Server-managed entries are read-only in the UI and API. Edit their
+deployment settings and restart the server. You can still add other IDs
+in the UI. Setting only the list leaves the default repository editable.
+For other projects, use the UI or the project API.
+
+## Select a repository on the command line
+
+Start the server once to register the mount. The `sync` commands select
+repositories in the default project. Omit `--source` to target its primary
+repository.
+
+```sh
+dagu sync status --source infra
+dagu sync pull --source infra
+```
+
+## Project API
+
+API paths below are relative to `/api/v1`. Omit `project` when projects
+are off. For the example above, send `POST /sync/sources?project=cloud`
+with an existing project GitHub connection called `infra-reader`.
+
+```json
+{
+  "id": "infra",
+  "config": {
+    "enabled": true,
+    "repository": "https://github.com/example/infra",
+    "branch": "main",
+    "path": "workflows",
+    "pushEnabled": false,
+    "auth": { "type": "connection", "connection": "infra-reader" }
+  }
+}
+```
+
+| Request | Result |
+| --- | --- |
+| `GET /sync/sources?project=cloud` | Additional repositories in `sources`. Each has `id`, `mount`, `repository`, `branch`, `path`, `enabled`, `pushEnabled` and `managed`. |
+| `POST /sync/sources?project=cloud` | Attach a repository using the body above. Success returns `201`. |
+| `POST /sync/pull?project=cloud&sourceId=infra` | Pull only `infra`. |
+| `GET /sync/status?project=cloud&sourceId=infra` | Check this source's status and item IDs. Use these IDs in item operations without the local mount prefix. |
+| `PUT /sync/config?project=cloud&sourceId=infra` | Update this source, for example with `{"pushEnabled":true}` and credentials with write access. |
+| `DELETE /sync/sources/infra?project=cloud` | Unlink the repository. Success returns `204`. |
+
+Omitting `sourceId` or setting it to `default` selects the primary
+repository. An unknown source returns `404`. Administrators manage
+bindings and settings. Duplicate active IDs and attempts to change
+server-managed entries return `409`.
+
+UI and API credentials are encrypted with the server key. For a Git URL
+use a token or the SSH key itself (`auth.sshKey`). Keep credentials out
+of repository URLs. Only server configuration accepts an SSH key file.
+
+Changing a repository's protocol, host or port requires new
+authentication in the same update. Supply a token, the SSH key and
+any required passphrase, or a project connection. This also applies to
+disabled repositories. Changing only the branch or path on the same
+host keeps existing credentials.
 
 ## Trace the version used by a run
 
@@ -24,7 +170,9 @@ execution YAML, the file on disk, and the Git blob at the last completed
 sync. A local edit, conflict, missing clone or unavailable state leaves
 `gitCommit` absent. A [pinned release](git-publish.md) can instead
 verify the file against its release manifest. Neither check needs a
-remote connection. Each project uses its own source and sync state.
+remote connection. For a file under a registered `repos/<id>/`
+folder, verification uses that source's clone and state. A missing clone
+or a detached source cannot borrow a commit from the primary repository.
 
 Subsequent pulls leave recorded versions unchanged. Inspect the specific
 attempt when comparing retries. Older runs can lack these fields. If a
@@ -33,46 +181,23 @@ Git origin unknown. The hash covers the workflow YAML alone. Parameters,
 base configuration, credentials and supporting files can change the
 execution independently.
 
-## Repository picker
+## Workspace repository list
 
-Open the Git sync page to see the compact repository picker above the
-file list. It lists each project the signed-in user has a role in, with
-the project name, repository, branch, state, last sync time, and a
-short error when the last sync failed. The repository URL is shown
-without credentials, and error text is redacted before display.
-
-Selecting another repository switches the active project through the
-project context, so the status, settings, file list, pull, and publish
-actions below apply to that project. The current project is marked,
-and a project whose Git sync is off is shown as off rather than as an
-empty repository. When projects are off, or only one repository is
-visible, the picker shows a single-repository badge and does not offer
-switching. A failed repository list shows the redacted error with a
-retry action; it does not block the rest of the Git sync page.
-
-Settings are edited for the active project. The settings dialog still
-shows only the fields the caller may read or change, and saving
-refreshes the picker and the active project's status.
-
-## Repository list API
-
-`GET /sync/repositories` returns the Git sync of every project the
+`GET /sync/repositories` returns the primary Git sync of every project the
 caller has a role in, sorted by project name. It is a workspace-wide
-list, independent of the active project: passing the `project` query
-parameter is rejected with `400`. Each entry carries `project`,
-`displayName`, `enabled`, `summary`, and, when configured, `repository`,
-`branch`, `path`, `lastSyncAt`, `lastSyncStatus`, and `lastError`.
-Optional fields are omitted when unset.
+list independent of the active project. Passing `project` returns `400`.
+Each entry carries `project`, `displayName`, `enabled`, `summary`, and,
+when configured, `repository`, `branch`, `path`, `lastSyncAt`,
+`lastSyncStatus` and `lastError`. Optional fields are omitted when unset.
 
-A project that is disabled is still listed, with `enabled: false` and
-its state reported as off rather than as a failure; its repository and
-branch are empty. A project marked for deletion, whose stores have not
-opened yet, or whose Git sync cannot be read is left out, so the list
-still serves the remaining projects. While projects are off, the
-endpoint lists the default repository alone and requires the caller to
-be allowed to read Git sync of the workspace. While projects are on, an
-authenticated caller with no role in any project gets an empty list;
-unauthenticated callers and callers without the required access are
+A project with its primary sync off is still listed with `enabled: false`,
+even if an additional repository is active. A project marked for deletion,
+whose stores have not opened yet, or whose Git sync cannot be read is
+left out, so the list still serves the remaining projects. While projects
+are off, the endpoint lists the default repository alone and requires
+permission to read Git sync of the workspace. While projects are on,
+an authenticated caller with no role in any project gets an empty list.
+Unauthenticated callers and callers without the required access are
 refused.
 
 The response never includes credentials. Repository URLs have their
@@ -81,29 +206,16 @@ credentials, tokens, SSH material, URL userinfo, authorization headers,
 key/value secrets, and recognized token prefixes replaced with
 `REDACTED`. Safe error text is returned unchanged.
 
-## Isolation
+The list reads each visible project's primary status and settings once
+per request. Refresh the page after external changes. A failed list
+request can be retried independently of the selected repository.
 
-Each project with Git sync enabled has its own sync service, checkout,
-pull and publish operations, and state. A failed pull, retry, or
-publish in one project does not stop or overwrite another project's
-repository, and its error is reported only on its own entry and status.
-The default Git sync leaves out folders claimed by project syncs. If a
-project's repository or folder conflicts with the default Git sync or
-another project's sync, that project's sync does not run and reports
-the conflict as its error, so two syncs never write to the same folder.
+## Upgrade and rollback
 
-Project credentials are stored with the project's settings. Use an
-HTTPS token or an SSH private key (`auth.sshKey`) for a project's Git
-sync; `auth.sshKeyPath` is only read for `git_sync` in `config.yaml`.
-
-## Limits
-
-- This page and API are read-only views of repository state; they do
-  not clone, fetch, or modify repositories. Pull and publish remain
-  explicit actions with the caller's existing Git sync permissions.
-- The list reads each visible project's status and settings once per
-  request. It is not a live stream; use the page refresh action after
-  external changes.
-- The list is intended for the server's own projects. Remote nodes and
-  external authorization deployments keep their existing project
-  visibility and Git sync rules.
+A single-repository installation keeps its existing settings, checkout,
+local paths and API calls. No data migration is needed. Upgrade all
+servers that share a DAG directory before adding repositories. An
+older server can ignore `sourceId` and send an operation to its default
+repository. It also lacks the folder exclusions. Before rolling back,
+stop synchronization, back up the project, and move mounted files out
+of the DAG directory.

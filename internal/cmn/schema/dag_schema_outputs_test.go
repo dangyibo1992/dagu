@@ -6,11 +6,47 @@ package schema
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dagucloud/dagu/v2/internal/spec"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDAGSchemaCardNotifications(t *testing.T) {
+	t.Parallel()
+	resolved := mustResolveDAGSchema(t)
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "feishu-conditional.yaml"))
+	require.NoError(t, err)
+	src := string(data)
+	const condition = "when_output: report.notify_send"
+	for _, tc := range []struct {
+		name  string
+		yaml  string
+		valid bool
+	}{
+		{"conditional", src, true},
+		{"unconditional", strings.Replace(src, condition, "", 1), true},
+		{"waiting", strings.Replace(src, "succeeded", "waiting", 1), false},
+		{"failed", strings.Replace(src, "succeeded", "failed", 1), false},
+		{"nonPublic", strings.Replace(src, "report.notify_send", "report.other", 1), false},
+		{"missingID", strings.Replace(src, "report.notify_send", "notify_send", 1), false},
+		{"blank", strings.Replace(src, "report.notify_send", "''", 1), false},
+		{"null", strings.Replace(src, "report.notify_send", "null", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schemaErr := resolved.Validate(mustParseYAMLDocument(t, tc.yaml))
+			_, specErr := spec.LoadYAML(t.Context(), []byte(tc.yaml))
+			if tc.valid {
+				require.NoError(t, specErr)
+				require.NoError(t, schemaErr)
+			} else {
+				require.Error(t, specErr)
+				require.Error(t, schemaErr)
+			}
+		})
+	}
+}
 
 func TestDAGSchemaOutputs(t *testing.T) {
 	t.Parallel()

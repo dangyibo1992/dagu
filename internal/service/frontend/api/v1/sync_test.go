@@ -1252,6 +1252,52 @@ func TestSyncConfigHidesURLCredentials(t *testing.T) {
 	assert.Equal(t, "https://github.com/acme/ops.git", svc.cfg.Repository)
 }
 
+func TestSyncConfigCredentialOrigin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, from, to string
+		auth           gitsync.AuthConfig
+		reenter        bool
+	}{
+		{"same origin", "https://git.example.org/a", "git.example.org/b", gitsync.AuthConfig{Type: "token", Token: "keep"}, false},
+		{"new host", "https://one.example.org/a", "https://two.example.org/a", gitsync.AuthConfig{Type: "token", Token: "secret"}, true},
+		{"new port", "https://git.example.org/a", "https://git.example.org:8443/a", gitsync.AuthConfig{Type: "token", Token: "secret"}, true},
+		{"downgrade", "https://git.example.org/a", "http://git.example.org/a", gitsync.AuthConfig{Type: "token", Token: "secret"}, true},
+		{"ssh", "git@one.example.org:ops/a", "git@two.example.org:ops/a", gitsync.AuthConfig{Type: "ssh", SSHKey: "secret", SSHPassphrase: "old"}, true},
+		{"ssh spelling", "git@one.example.org:ops/a", "ssh://git@one.example.org:22/ops/b", gitsync.AuthConfig{Type: "ssh", SSHKey: "keep"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := gitsync.Config{Repository: tc.from, Branch: "main", Auth: tc.auth}
+			svc := &configSyncService{cfg: original}
+			a := newSyncAPIForTest(svc)
+			body := &apigen.SyncConfigUpdateRequest{Repository: &tc.to}
+			req := apigen.UpdateSyncConfigRequestObject{Body: body}
+			_, err := a.UpdateSyncConfig(t.Context(), req)
+			if !tc.reenter {
+				require.NoError(t, err)
+				assert.Equal(t, tc.auth, svc.cfg.Auth)
+				return
+			}
+			var refused *Error
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, http.StatusBadRequest, refused.HTTPStatus)
+			assert.NotContains(t, refused.Message, "secret")
+			assert.Equal(t, original, svc.cfg)
+			if tc.auth.SSHKey != "" {
+				body.Auth = &apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeSsh, SshKey: new("replacement")}
+				_, err = a.UpdateSyncConfig(t.Context(), req)
+				require.NoError(t, err)
+				assert.Equal(t, gitsync.AuthConfig{Type: "ssh", SSHKey: "replacement"}, svc.cfg.Auth)
+				return
+			}
+			body.Auth = &apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeToken, Token: new("new")}
+			_, err = a.UpdateSyncConfig(t.Context(), req)
+			require.NoError(t, err)
+			assert.Equal(t, gitsync.AuthConfig{Type: "token", Token: "new"}, svc.cfg.Auth)
+		})
+	}
+}
+
 // A status error never exposes credentials from the repository URL, the
 // service's settings, or an authorization header.
 func TestSyncStatusHidesErrorCredentials(t *testing.T) {

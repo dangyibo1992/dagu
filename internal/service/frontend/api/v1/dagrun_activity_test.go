@@ -553,7 +553,7 @@ func TestDAGRunActivityLoadsOnlyTheQueuedRecordsItCounts(t *testing.T) {
 // diskSample reports a fixed disk usage.
 type diskSample float64
 
-func (diskSample) GetHistory(time.Duration) *resource.ResourceHistory {
+func (diskSample) Query(resource.Window) *resource.ResourceHistory {
 	return &resource.ResourceHistory{}
 }
 

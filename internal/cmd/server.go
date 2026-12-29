@@ -239,7 +239,7 @@ func runServer(ctx *Context, _ []string, serverOpts ...frontend.ServerOption) er
 	// Initialize resource monitoring service, but don't start it yet.
 	// Resource monitoring must start AFTER server init to avoid race condition
 	// with auth provider initialization (gopsutil conflicts with net/http dial).
-	resourceService = resource.NewService(ctx.Config)
+	resourceService = resource.NewServiceWithArchive(ctx.Config, resource.NewLocalArchive(ctx.Config.Paths.DataDir))
 
 	serverOpts = append([]frontend.ServerOption(nil), serverOpts...)
 	if tunnelService != nil {

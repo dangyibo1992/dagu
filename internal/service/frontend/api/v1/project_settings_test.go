@@ -509,6 +509,69 @@ func TestProjectParam_GitSyncSettings(t *testing.T) {
 	}
 }
 
+// A source ID is resolved inside the selected project. Unknown IDs never
+// fall through to the primary repository, including for writes.
+func TestProjectParam_GitSyncSources(t *testing.T) {
+	t.Parallel()
+	server, admin := setupProjectDAGsServer(t)
+	developer := createAPIKey(t, server, admin, newProjectAPIKeyRequest("infra-sources",
+		api.ProjectGrant{Project: "infra", Role: api.UserRoleDeveloper})).Key
+	const (
+		sources  = "/api/v1/sync/sources?project=infra"
+		selected = "/api/v1/sync/config?project=infra&sourceId=patches"
+		detach   = "/api/v1/sync/sources/patches?project=infra"
+		token    = "test-secret-token"
+	)
+	req := api.SyncSourceCreateRequest{Id: "patches", Config: api.SyncConfigUpdateRequest{
+		Repository: new("https://git.example.com/infra/patches.git"),
+		Enabled:    new(true), Branch: new("main"), Path: new("workflows"),
+		Auth: &api.SyncAuthConfig{Type: api.SyncAuthConfigTypeToken, Token: new(token)},
+	}}
+	client := server.Client()
+	client.Post(sources, req).WithBearerToken(developer).ExpectStatus(http.StatusForbidden).Send(t)
+	invalid := req
+	invalid.Id = "default"
+	client.Post(sources, invalid).WithBearerToken(admin).ExpectStatus(http.StatusBadRequest).Send(t)
+	invalid = req
+	invalid.Config.AutoSync = &api.SyncAutoSyncConfig{Interval: -1}
+	client.Post(sources, invalid).WithBearerToken(admin).ExpectStatus(http.StatusBadRequest).Send(t)
+	client.Post(sources, req).WithBearerToken(admin).ExpectStatus(http.StatusCreated).Send(t)
+	list := client.Get(sources).WithBearerToken(developer).ExpectStatus(http.StatusOK).Send(t)
+	assert.NotContains(t, list.Body, token)
+	var entries api.SyncSourcesResponse
+	list.Unmarshal(t, &entries)
+	require.Equal(t, []api.SyncSource{{Id: "patches", Mount: "repos/patches", Enabled: true, Repository: *req.Config.Repository,
+		Branch: "main", Path: "workflows"}}, entries.Sources)
+	client.Get("/api/v1/sync/config?project=payments&sourceId=patches").WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+	client.Get("/api/v1/sync/sources?project=payments").WithBearerToken(developer).ExpectStatus(http.StatusNotFound).Send(t)
+	client.Post("/api/v1/sync/publish-all?project=infra&sourceId=patches", api.SyncPublishAllRequest{}).
+		WithBearerToken(developer).ExpectStatus(http.StatusForbidden).Send(t)
+	client.Put(selected, api.SyncConfigUpdateRequest{Repository: new("https://another.example.org/patches.git")}).
+		WithBearerToken(admin).ExpectStatus(http.StatusBadRequest).Send(t)
+	update := api.SyncConfigUpdateRequest{PushEnabled: new(true)}
+	client.Put(selected, update).WithBearerToken(developer).ExpectStatus(http.StatusForbidden).Send(t)
+	result := client.Put(selected, update).WithBearerToken(admin).ExpectStatus(http.StatusOK).Send(t)
+	assert.NotContains(t, result.Body, token)
+	var cfg api.SyncConfigResponse
+	result = client.Get(selected).WithBearerToken(developer).ExpectStatus(http.StatusOK).Send(t)
+	assert.NotContains(t, result.Body, token)
+	result.Unmarshal(t, &cfg)
+	require.NotNil(t, cfg.Auth)
+	require.Equal(t, new(true), cfg.Auth.TokenSet)
+	require.Equal(t, new(true), cfg.PushEnabled)
+	client.Delete(detach).WithBearerToken(developer).ExpectStatus(http.StatusForbidden).Send(t)
+	client.Delete(detach).WithBearerToken(admin).ExpectStatus(http.StatusNoContent).Send(t)
+	client.Get(selected).WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+	client.Put(selected, req.Config).WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+	var primary api.SyncConfigResponse
+	client.Get("/api/v1/sync/config?project=infra&sourceId=default").WithBearerToken(admin).
+		ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &primary)
+	assert.False(t, primary.Enabled)
+	assert.Nil(t, primary.Auth)
+	client.Get(sources).WithBearerToken(admin).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &entries)
+	assert.Equal(t, []api.SyncSource{}, entries.Sources)
+}
+
 // A project sync that neither pushes nor syncs on a schedule still imports:
 // a member who may edit the project's DAGs pulls by hand, while read-only
 // mode keeps refusing publishing (Spec 102 "Git Sync").

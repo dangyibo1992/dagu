@@ -369,6 +369,8 @@ func libraryAPIOptions(runs *persisfile.ProjectStores) []apiv1.APIOption {
 	return []apiv1.APIOption{
 		apiv1.WithRunDirs(runs.Paths.LogDir, runs.Paths.ArtifactDir),
 		apiv1.WithArtifactRepository(runs.ArtifactRepository),
+		apiv1.WithSyncService(nil),
+		apiv1.WithSyncSources(nil),
 		apiv1.WithBackfillStore(nil),
 		apiv1.WithPeriodStore(nil),
 		apiv1.WithSchedulerStateStore(nil),

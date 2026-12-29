@@ -217,6 +217,7 @@ func normalizeDAGFileExtension(extension string) string {
 
 // serviceImpl implements the Service interface.
 type serviceImpl struct {
+	mount        *sourceMount
 	cfg          *Config
 	dagsDir      string
 	wikiDir      string
@@ -330,6 +331,9 @@ func WithExcludedPaths(excluded func(cfg *Config) ([]string, error)) ServiceOpti
 // Config.Path, lies under a path that the service leaves out. The caller
 // holds mu and the paths.
 func (s *serviceImpl) isExcluded(relPath string) bool {
+	if s.mount != nil && sourceReserved(relPath) {
+		return true
+	}
 	return s.isRepoPathExcluded(path.Join(cleanRepoPath(s.cfg.Path), relPath))
 }
 
@@ -341,6 +345,18 @@ func (s *serviceImpl) isRepoPathExcluded(repoPath string) bool {
 		return true
 	}
 	return repoPathUnder(repoPath, s.excludedNow)
+}
+
+// A regular file must not prevent the creation of an excluded directory,
+// even if the other repository has not written its first local file yet.
+func (s *serviceImpl) blocksExcludedPath(repoPath string) bool {
+	for _, excluded := range s.excludedNow {
+		if len(excluded) > len(repoPath) && excluded[len(repoPath)] == '/' &&
+			strings.EqualFold(excluded[:len(repoPath)], repoPath) {
+			return true
+		}
+	}
+	return false
 }
 
 // repoPathUnderAsSpelled reports whether repoPath, a path relative to the
@@ -369,10 +385,10 @@ func repoPathUnder(repoPath string, dirs []string) bool {
 	return false
 }
 
-// checkWritable returns an error when the service may not write the file
+// checkItemPath returns an error when the service may not access the file
 // at relPath, relative to Config.Path: it lies under an excluded path, or
 // the excluded paths are unknown. The caller holds mu and the paths.
-func (s *serviceImpl) checkWritable(relPath string) error {
+func (s *serviceImpl) checkItemPath(relPath string) error {
 	if s.excludedErr != nil {
 		return s.excludedErr
 	}
@@ -439,12 +455,11 @@ func WithTokenSource(tokens TokenSource) ServiceOption {
 
 // Pull fetches and merges changes from the remote repository.
 func (s *serviceImpl) Pull(ctx context.Context) (*SyncResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	result := &SyncResult{Timestamp: time.Now()}
@@ -883,7 +898,7 @@ func (s *serviceImpl) repoFileItem(file TrackedFile) (repoSyncItem, bool) {
 		prefix := strings.TrimSuffix(filepath.ToSlash(path.Clean(s.cfg.Path)), "/") + "/"
 		relPath = strings.TrimPrefix(repoPath, prefix)
 	}
-	if relPath == "" || relPath == "." || s.isInventoryFile(repoPath) || s.isExcluded(relPath) {
+	if relPath == "" || relPath == "." || s.isInventoryFile(repoPath) || s.isExcluded(relPath) || s.blocksExcludedPath(repoPath) {
 		return repoSyncItem{}, false
 	}
 
@@ -1197,7 +1212,7 @@ func (s *serviceImpl) scanLocalItems(state *State) error {
 			continue
 		}
 		checkedAt := time.Now()
-		content, err := safeReadFileWithinBase(s.dagsDir, filePath)
+		content, err := safeReadFileWithinBase(s.fileRoot(SyncItemKindDAG), filePath)
 		if err != nil {
 			continue
 		}
@@ -1216,12 +1231,14 @@ func (s *serviceImpl) scanLocalItems(state *State) error {
 		state.Items[dagID] = ds
 	}
 
-	s.scanWikiPageFiles(state)
-	if s.stateManager == nil || !s.stateManager.localCalendars {
-		s.scanCalendarFiles(state)
+	if s.mount == nil {
+		s.scanWikiPageFiles(state)
+		if s.stateManager == nil || !s.stateManager.localCalendars {
+			s.scanCalendarFiles(state)
+		}
+		s.scanSkillFiles(state)
+		s.scanKindFiles(state, s.a2aDir, a2aDir, SyncItemKindA2APublishing, a2aFileExtension, isA2AItemID)
 	}
-	s.scanSkillFiles(state)
-	s.scanKindFiles(state, s.a2aDir, a2aDir, SyncItemKindA2APublishing, a2aFileExtension, isA2AItemID)
 
 	// Local files under an excluded path belong to another sync.
 	for itemID, itemState := range state.Items {
@@ -1622,12 +1639,11 @@ func (s *serviceImpl) reconcile(ctx context.Context, state *State) bool {
 
 // Publish commits and pushes a single sync item to the remote.
 func (s *serviceImpl) Publish(ctx context.Context, dagID, message string, force bool) (*SyncResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validatePushEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	result := &SyncResult{Timestamp: time.Now()}
@@ -1731,12 +1747,11 @@ func (s *serviceImpl) Publish(ctx context.Context, dagID, message string, force 
 
 // PublishAll commits and pushes the specified sync items.
 func (s *serviceImpl) PublishAll(ctx context.Context, message string, dagIDs []string) (*SyncResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validatePushEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	result := &SyncResult{Timestamp: time.Now()}
@@ -1850,12 +1865,11 @@ func (s *serviceImpl) PublishAll(ctx context.Context, message string, dagIDs []s
 
 // Discard discards local changes for a sync item.
 func (s *serviceImpl) Discard(ctx context.Context, dagID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validateEnabled(); err != nil {
 		return err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -1868,7 +1882,7 @@ func (s *serviceImpl) Discard(ctx context.Context, dagID string) error {
 		return &DAGNotFoundError{DAGID: dagID}
 	}
 
-	if err := s.checkWritable(dagID + s.syncItemFileExtension(dagID, dagState)); err != nil {
+	if err := s.checkItemPath(dagID + s.syncItemFileExtension(dagID, dagState)); err != nil {
 		return err
 	}
 
@@ -1934,12 +1948,11 @@ func (s *serviceImpl) Discard(ctx context.Context, dagID string) error {
 // Forget removes state entries for missing, untracked, or conflicting items.
 // Items in synced or modified status are rejected.
 func (s *serviceImpl) Forget(_ context.Context, itemIDs []string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -1955,6 +1968,9 @@ func (s *serviceImpl) Forget(_ context.Context, itemIDs []string) ([]string, err
 			return nil, &DAGNotFoundError{DAGID: itemID}
 		}
 
+		if err := s.checkItemPath(itemID + normalizeItemExtension(dagState.Kind, dagState.FileExtension)); err != nil {
+			return nil, err
+		}
 		switch dagState.Status {
 		case StatusSynced, StatusModified:
 			return nil, fmt.Errorf("%w: %q is %s — only missing, untracked, or conflicting sync items can be forgotten",
@@ -1982,12 +1998,11 @@ func (s *serviceImpl) Forget(_ context.Context, itemIDs []string) ([]string, err
 
 // Cleanup removes all missing entries from state.
 func (s *serviceImpl) Cleanup(_ context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -1997,7 +2012,7 @@ func (s *serviceImpl) Cleanup(_ context.Context) ([]string, error) {
 
 	var forgotten []string
 	for dagID, dagState := range state.Items {
-		if dagState.Status == StatusMissing {
+		if dagState.Status == StatusMissing && s.checkItemPath(dagID+normalizeItemExtension(dagState.Kind, dagState.FileExtension)) == nil {
 			delete(state.Items, dagID)
 			forgotten = append(forgotten, dagID)
 		}
@@ -2015,12 +2030,11 @@ func (s *serviceImpl) Cleanup(_ context.Context) ([]string, error) {
 
 // Delete removes a sync item from remote, local storage, and state.
 func (s *serviceImpl) Delete(ctx context.Context, itemID, message string, force bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validatePushEnabled(); err != nil {
 		return err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -2143,12 +2157,11 @@ func (s *serviceImpl) removeDeletedItemFile(ctx context.Context, itemID string, 
 
 // DeleteBatch removes multiple items from remote, local disk, and state in a single commit.
 func (s *serviceImpl) DeleteBatch(ctx context.Context, itemIDs []string, message string, force bool) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validatePushEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -2307,12 +2320,11 @@ func (s *serviceImpl) DeleteBatch(ctx context.Context, itemIDs []string, message
 
 // DeleteAllMissing removes all missing items from remote, local storage, and state.
 func (s *serviceImpl) DeleteAllMissing(ctx context.Context, message string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validatePushEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -2368,12 +2380,11 @@ func (s *serviceImpl) DeleteAllMissing(ctx context.Context, message string) ([]s
 
 // Move renames a tracked item.
 func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, force bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validatePushEnabled(); err != nil {
 		return err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -2581,6 +2592,8 @@ func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, fo
 
 // GetStatus returns the overall sync status.
 func (s *serviceImpl) GetStatus(ctx context.Context) (*OverallStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	status := &OverallStatus{
 		Enabled: s.cfg.Enabled,
 	}
@@ -2589,8 +2602,9 @@ func (s *serviceImpl) GetStatus(ctx context.Context) (*OverallStatus, error) {
 		return status, nil
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.validateMount(s.cfg); err != nil {
+		return nil, err
+	}
 	defer s.holdExcluded()()
 
 	status.Repository = s.cfg.Repository
@@ -2676,12 +2690,11 @@ func (s *serviceImpl) GetStatus(ctx context.Context) (*OverallStatus, error) {
 
 // GetSyncItemStatus returns the sync status for a specific item.
 func (s *serviceImpl) GetSyncItemStatus(_ context.Context, itemID string) (*SyncItemState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.holdExcluded()()
 
 	state, err := s.stateManager.GetState()
@@ -2692,6 +2705,9 @@ func (s *serviceImpl) GetSyncItemStatus(_ context.Context, itemID string) (*Sync
 	itemState := state.Items[itemID]
 	if itemState == nil {
 		return nil, &DAGNotFoundError{DAGID: itemID}
+	}
+	if err := s.checkItemPath(itemID + normalizeItemExtension(itemState.Kind, itemState.FileExtension)); err != nil {
+		return nil, err
 	}
 
 	previousExtension := itemState.FileExtension
@@ -2706,11 +2722,11 @@ func (s *serviceImpl) GetSyncItemStatus(_ context.Context, itemID string) (*Sync
 
 // GetSyncItemDiff returns the diff between local and remote versions of an item.
 func (s *serviceImpl) GetSyncItemDiff(ctx context.Context, itemID string) (*SyncItemDiff, error) {
+	s.mu.Lock()
 	if err := s.validateEnabled(); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
-
-	s.mu.Lock()
 	client := s.gitClient
 	diff, err := s.itemDiffLocked(ctx, itemID)
 	s.mu.Unlock()
@@ -2732,6 +2748,9 @@ func (s *serviceImpl) itemDiffLocked(ctx context.Context, itemID string) (*SyncI
 	itemState := state.Items[itemID]
 	if itemState == nil {
 		return nil, &DAGNotFoundError{DAGID: itemID}
+	}
+	if err := s.checkItemPath(itemID + normalizeItemExtension(itemState.Kind, itemState.FileExtension)); err != nil {
+		return nil, err
 	}
 
 	diff := &SyncItemDiff{
@@ -2939,6 +2958,9 @@ func (s *serviceImpl) GetConfig(_ context.Context) (*Config, error) {
 // repository or branch removes the clone, which the next pull makes again.
 // The auto sync stops, for the caller to start again with the new settings.
 func (s *serviceImpl) UpdateConfig(ctx context.Context, cfg *Config) error {
+	if err := s.validateMount(cfg); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	previous := s.cfg
 	var aside string
@@ -3132,7 +3154,7 @@ func (s *serviceImpl) removeItemFileRetrying(itemID string, itemState *SyncItemS
 	if err != nil {
 		return err
 	}
-	baseDir := s.itemBaseDir(itemState.Kind)
+	baseDir := s.fileRoot(itemState.Kind)
 	relPath, err := relativePathWithinBase(baseDir, filePath)
 	if err != nil {
 		return err
@@ -3222,6 +3244,8 @@ func (s *serviceImpl) requirePulledPath(state *State) error {
 
 // TestConnection tests the connection to the remote repository.
 func (s *serviceImpl) TestConnection(ctx context.Context) (*ConnectionResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.cfg.Enabled {
 		return &ConnectionResult{
 			Success: false,
@@ -4011,21 +4035,21 @@ func (s *serviceImpl) writeItemFile(itemID string, kind SyncItemKind, filePath s
 	if isFileKind(kind) && executable {
 		perm = 0700
 	}
-	return safeWriteFileWithinBase(s.itemBaseDir(kind), filePath, content, perm)
+	return safeWriteFileWithinBase(s.fileRoot(kind), filePath, content, perm)
 }
 
 func (s *serviceImpl) readItemFile(itemID string, kind SyncItemKind, filePath string) ([]byte, error) {
 	if _, err := normalizeItemID(itemID, kind); err != nil {
 		return nil, err
 	}
-	return safeReadFileWithinBase(s.itemBaseDir(kind), filePath)
+	return safeReadFileWithinBase(s.fileRoot(kind), filePath)
 }
 
 func (s *serviceImpl) readItemFileInfo(itemID string, kind SyncItemKind, filePath string) ([]byte, os.FileInfo, error) {
 	if _, err := normalizeItemID(itemID, kind); err != nil {
 		return nil, nil, err
 	}
-	return safeReadFileInfoWithinBase(s.itemBaseDir(kind), filePath)
+	return safeReadFileInfoWithinBase(s.fileRoot(kind), filePath)
 }
 
 func (s *serviceImpl) inspectItemFile(
@@ -4037,21 +4061,21 @@ func (s *serviceImpl) inspectItemFile(
 	if _, err := normalizeItemID(itemID, kind); err != nil {
 		return nil, false, err
 	}
-	return safeInspectFileWithinBase(s.itemBaseDir(kind), filePath, detectBinary)
+	return safeInspectFileWithinBase(s.fileRoot(kind), filePath, detectBinary)
 }
 
 func (s *serviceImpl) hashItemFile(itemID string, kind SyncItemKind, filePath string) (string, error) {
 	if _, err := normalizeItemID(itemID, kind); err != nil {
 		return "", err
 	}
-	return safeHashFileWithinBase(s.itemBaseDir(kind), filePath)
+	return safeHashFileWithinBase(s.fileRoot(kind), filePath)
 }
 
 func (s *serviceImpl) hashItemFileInfo(itemID string, kind SyncItemKind, filePath string) (string, os.FileInfo, error) {
 	if _, err := normalizeItemID(itemID, kind); err != nil {
 		return "", nil, err
 	}
-	return safeHashFileInfoWithinBase(s.itemBaseDir(kind), filePath)
+	return safeHashFileInfoWithinBase(s.fileRoot(kind), filePath)
 }
 
 func (s *serviceImpl) copyRepoItemFile(itemID string, kind SyncItemKind, repoPath, filePath string, executable bool) error {
@@ -4062,7 +4086,7 @@ func (s *serviceImpl) copyRepoItemFile(itemID string, kind SyncItemKind, repoPat
 	if isFileKind(kind) && executable {
 		perm = 0700
 	}
-	return safeCopyFileWithinBases(s.gitClient.repoPath, repoPath, s.itemBaseDir(kind), filePath, perm)
+	return safeCopyFileWithinBases(s.gitClient.repoPath, repoPath, s.fileRoot(kind), filePath, perm)
 }
 
 func (s *serviceImpl) removeItemFile(itemID string, itemState *SyncItemState) error {
@@ -4070,7 +4094,7 @@ func (s *serviceImpl) removeItemFile(itemID string, itemState *SyncItemState) er
 	if err != nil {
 		return err
 	}
-	return safeRemoveFileWithinBase(s.itemBaseDir(itemState.Kind), filePath)
+	return safeRemoveFileWithinBase(s.fileRoot(itemState.Kind), filePath)
 }
 
 func (s *serviceImpl) renameItemFile(oldID, newID string, kind SyncItemKind, oldPath, newPath string) error {
@@ -4080,7 +4104,7 @@ func (s *serviceImpl) renameItemFile(oldID, newID string, kind SyncItemKind, old
 	if _, err := normalizeItemID(newID, kind); err != nil {
 		return err
 	}
-	return safeRenameFileWithinBase(s.itemBaseDir(kind), oldPath, newPath)
+	return safeRenameFileWithinBase(s.fileRoot(kind), oldPath, newPath)
 }
 
 func (s *serviceImpl) safeItemFilePath(itemID string, kind SyncItemKind, extension string) (string, error) {
@@ -4090,6 +4114,9 @@ func (s *serviceImpl) safeItemFilePath(itemID string, kind SyncItemKind, extensi
 	normalized, err := normalizeItemID(itemID, kind)
 	if err != nil {
 		return "", err
+	}
+	if s.mount != nil && !mountAllows(normalized, kind, extension) {
+		return "", &InvalidDAGIDError{DAGID: itemID, Reason: "project resources belong to the primary repository"}
 	}
 	baseDir := s.itemBaseDir(kind)
 	localID := normalized
@@ -4122,7 +4149,7 @@ func (s *serviceImpl) safeItemRepoPath(itemID string, kind SyncItemKind, extensi
 	if s.excludedErr != nil {
 		return "", s.excludedErr
 	}
-	if s.isRepoPathExcluded(repoPath) {
+	if (s.mount != nil && !mountAllows(itemID, kind, extension)) || s.isRepoPathExcluded(repoPath) || s.blocksExcludedPath(repoPath) {
 		return "", &InvalidDAGIDError{DAGID: itemID, Reason: "lies in a path this git sync leaves out"}
 	}
 	return repoPath, nil
@@ -4234,6 +4261,9 @@ func (s *serviceImpl) itemBaseDir(kind SyncItemKind) string {
 }
 
 func (s *serviceImpl) localBaseDir(itemID string) string {
+	if s.mount != nil {
+		return s.mount.root
+	}
 	if isWikiPageFile(itemID) || isWikiPageAssetFile(itemID) {
 		return s.localWikiDir()
 	}
@@ -4451,8 +4481,8 @@ func (s *serviceImpl) migrateLocalDAGExtension(dagID, oldExtension, newExtension
 	if err := s.writeDAGFile(dagID, newPath, content); err != nil {
 		return fmt.Errorf("failed to write DAG %q with its remote file extension: %w", dagID, err)
 	}
-	if err := os.Remove(oldPath); err != nil {
-		if rollbackErr := os.Remove(newPath); rollbackErr != nil {
+	if err := safeRemoveFileWithinBase(s.localBaseDir(dagID), oldPath); err != nil {
+		if rollbackErr := safeRemoveFileWithinBase(s.localBaseDir(dagID), newPath); rollbackErr != nil {
 			return fmt.Errorf("failed to remove old DAG file: %w (destination rollback failed: %v)", err, rollbackErr)
 		}
 		return fmt.Errorf("failed to remove old DAG file: %w", err)
@@ -4469,7 +4499,7 @@ func (s *serviceImpl) validateEnabled() error {
 	if !s.cfg.IsValid() {
 		return ErrNotConfigured
 	}
-	return nil
+	return s.validateMount(s.cfg)
 }
 
 // validatePushEnabled checks if push operations are allowed.

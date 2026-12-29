@@ -171,11 +171,12 @@ func repositoryHostKey(repo string) string {
 	return strings.ToLower(host + "/" + strings.TrimSuffix(strings.Trim(ep.Path, "/"), ".git"))
 }
 
-// DisplayURL returns the repository URL repo as it may be shown: without
-// the user information of an HTTP or HTTPS URL, which may be a token,
-// without the password of any other URL, and, for a URL that does not
-// parse, without all that may be user information.
+// DisplayURL removes queries, fragments, HTTP(S) user information, and
+// other URL passwords. A malformed URL loses all possible user information.
 func DisplayURL(repo string) string {
+	if i := strings.IndexAny(repo, "?#"); i >= 0 {
+		repo = repo[:i]
+	}
 	if IsSCPLike(repo) {
 		// An scp-like URL names an SSH user and no password.
 		return repo
@@ -246,6 +247,9 @@ var urlUserinfo = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*)://([^\s"'<>]*)
 // parse, which may repeat parts of its user information.
 var urlParseError = regexp.MustCompile(`parse "([^"]*@[^"]*)"`)
 
+// A saved error may contain an older repository URL with a signed query.
+var urlSuffix = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>?#]*)[?#][^\s"'<>]*`)
+
 // redactCredentialText returns text without the credentials of cfg. Those
 // its repository URL carries: the password, or the user name of an HTTP or
 // HTTPS URL with an empty password or none, which may be a token, in each
@@ -261,6 +265,9 @@ func redactCredentialText(text string, cfg *Config) string {
 	text = redactToken(text, tokenAuthUser, cfg.Auth.Token)
 	if m := urlParseError.FindStringSubmatch(text); m != nil {
 		return "the repository URL is not a valid Git URL: " + DisplayURL(m[1])
+	}
+	if strings.ContainsAny(text, "?#") {
+		text = urlSuffix.ReplaceAllString(text, "$1")
 	}
 	return urlUserinfo.ReplaceAllStringFunc(text, func(match string) string {
 		parts := urlUserinfo.FindStringSubmatch(match)

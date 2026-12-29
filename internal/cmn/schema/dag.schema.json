@@ -33,9 +33,20 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["channel", "event", "template"],
+        "if": { "required": ["when_output"] },
+        "then": { "properties": { "event": { "const": "succeeded" } } },
         "properties": {
-          "channel": { "type": "string", "minLength": 1 },
-          "event": { "enum": ["waiting", "failed"] },
+          "channel": { "type": "string", "minLength": 1, "description": "Exact name of a subscribed Feishu or Lark channel in Card format." },
+          "event": {
+            "enum": ["waiting", "failed", "succeeded"],
+            "description": "One template per channel and event. Subscribed partial successes also use the succeeded template."
+          },
+          "when_output": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*[.]notify_[A-Za-z0-9_]*$",
+            "description": "For succeeded only. Send the card only when a successful step publishes the exact string 'true' in this declared, unmasked step_id.notify_* output.",
+            "examples": ["report.notify_send"]
+          },
           "template": {
             "type": "object",
             "additionalProperties": false,
@@ -56,7 +67,7 @@
                   "properties": {
                     "label": { "type": "string", "minLength": 1 },
                     "value": { "type": "string", "minLength": 1 },
-                    "output": { "type": "string", "pattern": "^[^.]+[.]notify_[a-zA-Z0-9_]+$" }
+                    "output": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*[.]notify_[A-Za-z0-9_]*$" }
                   }
                 }
               }

@@ -20,12 +20,15 @@ import (
 
 // Service collects system resource metrics at regular intervals.
 type Service struct {
-	config *config.Config
-	store  Store
-	cancel context.CancelFunc
-	done   chan struct{}
-	mu     sync.Mutex
-	latest atomic.Pointer[Sample]
+	config    *config.Config
+	store     *MemoryStore
+	archive   Archive
+	pending   []Reading
+	lastPrune time.Time
+	cancel    context.CancelFunc
+	done      chan struct{}
+	mu        sync.Mutex
+	latest    atomic.Pointer[Sample]
 	// cgroup reads the limits of the process's container, if it has any.
 	cgroup cgroup
 	// prevCPU is the cgroup's CPU time at the previous sample, which the
@@ -98,7 +101,7 @@ type LoadAverage struct {
 	Load15 float64
 }
 
-const defaultMonitoringInterval = 10 * time.Second
+const defaultMonitoringInterval = time.Second
 
 // NewService creates a new resource Service configured with cfg.
 // It panics if cfg is nil. If cfg.Monitoring.Interval is not greater than zero,
@@ -118,8 +121,16 @@ func NewService(cfg *config.Config) *Service {
 		store:      NewMemoryStore(cfg.Monitoring.Retention, cfg.Monitoring.Interval),
 		done:       make(chan struct{}),
 		cgroup:     cgroup{root: "/"},
-		cpuHistory: NewRingBuffer[cpuPoint](int(cpuWindow/cfg.Monitoring.Interval) + 1),
+		cpuHistory: NewRingBuffer[cpuPoint](int(cpuWindow/max(time.Second, cfg.Monitoring.Interval)) + 1),
 	}
+}
+
+// NewServiceWithArchive adds persistent history for the server. Standalone
+// workers must not write to the server's history, even on a shared data path.
+func NewServiceWithArchive(cfg *config.Config, archive Archive) *Service {
+	s := NewService(cfg)
+	s.archive = archive
+	return s
 }
 
 // Start begins collecting metrics. Safe to call multiple times.
@@ -130,6 +141,15 @@ func (s *Service) Start(ctx context.Context) error {
 		return nil // Already started
 	}
 
+	if s.archive != nil {
+		cutoff := time.Now().Add(-s.config.Monitoring.Retention)
+		if err := s.archive.Open(ctx, cutoff, s.store.restore); err != nil {
+			logger.Warn(ctx, "Resource history unavailable, collecting in memory only", tag.Error(err))
+			s.archive = nil
+		} else {
+			s.prune(ctx)
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 
@@ -213,6 +233,18 @@ func (s *Service) DiskUsedPercent() (float64, bool) {
 
 func (s *Service) loop(ctx context.Context) {
 	defer close(s.done)
+	var flush <-chan time.Time
+	if s.archive != nil {
+		timer := time.NewTicker(5 * time.Second)
+		defer timer.Stop()
+		flush = timer.C
+		defer func() {
+			s.flush(context.WithoutCancel(ctx))
+			if err := s.archive.Close(); err != nil {
+				logger.Warn(ctx, "Closing resource history", tag.Error(err))
+			}
+		}()
+	}
 
 	ticker := time.NewTicker(s.config.Monitoring.Interval)
 	defer ticker.Stop()
@@ -224,6 +256,8 @@ func (s *Service) loop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-flush:
+			s.flush(ctx)
 		case <-ticker.C:
 			s.collect(ctx)
 		}
@@ -289,7 +323,14 @@ func (s *Service) collect(ctx context.Context) {
 		sample.Load = &LoadAverage{Load1: loadStat.Load1, Load5: loadStat.Load5, Load15: loadStat.Load15}
 	}
 
-	s.store.Add(cpuVal, memVal, diskVal, loadVal, memTotal, memUsed, diskTotal, diskUsed)
+	p := Reading{sample.At.Unix(), cpuVal, memVal, diskVal, loadVal}
+	s.store.record(p, memTotal, memUsed, diskTotal, diskUsed, true)
+	if s.archive != nil {
+		for len(s.pending) > 0 && s.pending[len(s.pending)-1].Timestamp >= p.Timestamp {
+			s.pending = s.pending[:len(s.pending)-1]
+		}
+		s.pending = append(s.pending, p)
+	}
 	s.latest.Store(&sample)
 }
 
@@ -340,4 +381,30 @@ func percentOf(used, total uint64) float64 {
 		return 0
 	}
 	return float64(used) / float64(total) * 100
+}
+
+func (s *Service) prune(ctx context.Context) {
+	now := time.Now()
+	if err := s.archive.Prune(ctx, now.Add(-s.config.Monitoring.Retention)); err != nil {
+		logger.Warn(ctx, "Pruning resource history", tag.Error(err))
+	}
+	s.lastPrune = now
+}
+
+func (s *Service) flush(ctx context.Context) {
+	if time.Since(s.lastPrune) >= time.Minute {
+		s.prune(ctx)
+	}
+	if len(s.pending) == 0 {
+		return
+	}
+	if err := s.archive.Append(ctx, s.pending); err != nil {
+		logger.Warn(ctx, "Writing resource history", tag.Error(err))
+		// Bound retries on a full or unavailable disk.
+		if n := len(s.pending); n > 300 {
+			s.pending = s.pending[n-300:]
+		}
+		return
+	}
+	s.pending = s.pending[:0]
 }

@@ -83,6 +83,33 @@ experimental_connections: false
 	}
 }
 
+func TestConfigSchemaGitRepositories(t *testing.T) {
+	t.Parallel()
+	resolved := mustResolveConfigSchema(t)
+	require.NoError(t, resolved.Validate(mustParseYAMLDocument(t, `
+git_sync:
+  repositories:
+    - id: cloud-1
+      enabled: true
+      repository: github.com/example/cloud-1
+      branch: release
+      path: workflows
+      auth: {token_file: /run/secrets/cloud-1}
+      auto_sync: {enabled: true, interval: 0}
+      push_enabled: false
+`)))
+	for _, item := range []string{
+		"{repository: github.com/example/dags}",
+		"{id: default, repository: github.com/example/dags}",
+		"{id: com1, repository: github.com/example/dags}",
+		"{id: bad/path, repository: github.com/example/dags}",
+		"{id: no-url}",
+		"{id: infra, repository: github.com/example/dags, inventory_path: nodes.json}",
+	} {
+		require.Error(t, resolved.Validate(mustParseYAMLDocument(t, "git_sync:\n  repositories:\n    - "+item+"\n")), item)
+	}
+}
+
 func TestConfigSchemaIPAccess(t *testing.T) {
 	t.Parallel()
 

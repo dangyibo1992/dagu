@@ -5,14 +5,11 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"net/http"
 	"time"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
-	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
-	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/service/resource"
 )
 
@@ -31,25 +28,64 @@ func (a *API) GetResourceHistory(ctx context.Context, request api.GetResourceHis
 		}, nil
 	}
 
-	// Default to 1 hour, capped at retention period
-	maxDuration := a.config.Monitoring.Retention
-	duration := time.Hour
-	if request.Params.Duration != nil {
-		d, err := time.ParseDuration(*request.Params.Duration)
-		if err != nil || d <= 0 {
-			logger.Warn(ctx, "Invalid duration parameter", tag.String("duration", *request.Params.Duration))
-			return api.GetResourceHistorydefaultJSONResponse{
-				Body: api.Error{
-					Code:    api.ErrorCodeBadRequest,
-					Message: fmt.Sprintf("invalid duration parameter: %s", *request.Params.Duration),
-				},
-				StatusCode: http.StatusBadRequest,
-			}, nil
-		}
-		duration = min(d, maxDuration)
+	p := request.Params
+	bad := func(message string) (api.GetResourceHistoryResponseObject, error) {
+		return api.GetResourceHistorydefaultJSONResponse{Body: api.Error{Code: api.ErrorCodeBadRequest, Message: message}, StatusCode: http.StatusBadRequest}, nil
 	}
-
-	history := a.resourceService.GetHistory(duration)
+	now := time.Now()
+	cutoff := now.Add(-a.config.Monitoring.Retention).Unix()
+	// Keep the original one-hour default for existing API clients.
+	duration := time.Hour
+	if p.Duration != nil {
+		d, err := time.ParseDuration(*p.Duration)
+		if err != nil || d <= 0 {
+			return bad("Invalid duration, expected a positive Go duration")
+		}
+		duration = d
+	}
+	w := resource.Window{To: now.Unix()}
+	if p.To != nil {
+		w.To = min(w.To, *p.To)
+	}
+	w.From = time.Unix(w.To, 0).Add(-duration).Unix()
+	if p.From != nil {
+		if *p.From < 0 || *p.From > w.To {
+			return bad("Invalid resource history range")
+		}
+		w.From = *p.From
+	}
+	w.From = max(w.From, cutoff)
+	if w.To < 0 {
+		return bad("Invalid end time")
+	}
+	view := ""
+	if p.View != nil {
+		view = *p.View
+	}
+	switch view {
+	case "trend":
+		w.Trend = true
+		w.Since = p.Since
+		if p.Since != nil && *p.Since < 0 {
+			return bad("Invalid cursor")
+		}
+	case "samples":
+		w.Limit = 12
+		w.Anchor = p.Anchor
+		if p.Offset != nil {
+			w.Offset = *p.Offset
+		}
+		if p.Limit != nil {
+			w.Limit = *p.Limit
+		}
+		if w.Limit < 1 || w.Limit > 500 || w.Offset < 0 || (p.Anchor != nil && *p.Anchor < 0) {
+			return bad("Invalid sample page")
+		}
+	case "":
+	default:
+		return bad("Invalid history view")
+	}
+	history := a.resourceService.Query(w)
 
 	cpu := convertMetrics(history.CPU)
 	mem := convertMetrics(history.Memory)
@@ -61,7 +97,7 @@ func (a *API) GetResourceHistory(ctx context.Context, request api.GetResourceHis
 	diskTotalBytes := safeUint64ToInt64(history.DiskTotalBytes)
 	diskUsedBytes := safeUint64ToInt64(history.DiskUsedBytes)
 
-	return api.GetResourceHistory200JSONResponse{
+	resp := api.GetResourceHistory200JSONResponse{
 		Cpu:              &cpu,
 		Memory:           &mem,
 		Disk:             &disk,
@@ -70,7 +106,24 @@ func (a *API) GetResourceHistory(ctx context.Context, request api.GetResourceHis
 		MemoryUsedBytes:  &memoryUsedBytes,
 		DiskTotalBytes:   &diskTotalBytes,
 		DiskUsedBytes:    &diskUsedBytes,
-	}, nil
+	}
+	if view != "" {
+		resp.SampleCount = &history.Count
+		resp.BucketSeconds = &history.BucketSeconds
+		if w.Trend {
+			if history.BucketSeconds != 0 {
+				averages := history.Averages[:]
+				resp.Averages = &averages
+			}
+			if history.ReplaceFrom != 0 {
+				resp.KeepFrom = &history.KeepFrom
+				resp.ReplaceFrom = &history.ReplaceFrom
+			}
+		} else {
+			resp.PageOffset = &history.Offset
+		}
+	}
+	return resp, nil
 }
 
 func safeUint64ToInt64(v uint64) int64 {

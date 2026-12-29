@@ -78,22 +78,30 @@ func NewPersonalLogin(data []byte, base string, svc personalSessions) (*Personal
 	if u.RequestURI() != pathutil.BuildPublicEndpointPath(base, "personal-oidc/callback") {
 		return nil, errors.New("personal OIDC redirect URI must match the callback path")
 	}
-	seen := make(map[[2]string]bool)
-	for _, g := range cfg.Grants {
-		key := [2]string{g.Kind, g.Name}
-		if (g.Kind != "user" && g.Kind != "group") || g.Name == "" || g.Name != strings.TrimSpace(g.Name) || !g.Role.Valid() || seen[key] {
-			return nil, errors.New("invalid or duplicate OIDC grant")
-		}
-		seen[key] = true
-	}
-	for subject, id := range cfg.Accounts {
-		if strings.TrimSpace(subject) == "" || strings.TrimSpace(id) == "" {
-			return nil, errors.New("empty personal OIDC account binding")
-		}
+	if err := ValidatePersonalPolicy(cfg.Grants, cfg.Accounts); err != nil {
+		return nil, err
 	}
 	return &PersonalLogin{cfg: cfg, sessions: svc, loginPath: pathutil.BuildPublicEndpointPath(base, "login"),
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
+}
+
+// ValidatePersonalPolicy checks rule syntax independently of provider credentials.
+func ValidatePersonalPolicy(grants []PersonalGrant, accounts map[string]string) error {
+	seen := make(map[[2]string]bool)
+	for _, g := range grants {
+		key := [2]string{g.Kind, g.Name}
+		if (g.Kind != "user" && g.Kind != "group") || g.Name == "" || g.Name != strings.TrimSpace(g.Name) || !g.Role.Valid() || seen[key] {
+			return errors.New("invalid or duplicate OIDC grant")
+		}
+		seen[key] = true
+	}
+	for subject, id := range accounts {
+		if strings.TrimSpace(subject) == "" || strings.TrimSpace(id) == "" {
+			return errors.New("empty personal OIDC account binding")
+		}
+	}
+	return nil
 }
 
 // Discover lazily so an unavailable provider cannot block local password login.
@@ -197,22 +205,19 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	if strings.TrimSpace(id.Subject) == "" {
 		return ""
 	}
-	grant := p.roleFor(id)
-	role := grant.Role
 	var user *model.User
 	if uid, bound := p.cfg.Accounts[id.Subject]; bound {
 		user, err = p.sessions.GetUser(ctx, uid)
-		if err != nil || user == nil || user.ID != uid || user.IsDisabled || !user.CanUsePassword() || !user.Role.Valid() {
+		if err != nil {
 			return ""
 		}
-		// A legacy binding cannot bypass an active role policy or elevate the grant.
-		if len(grant.Permissions) > 0 || len(p.cfg.Grants) > 0 && user.Role != role {
-			return ""
-		}
-	} else {
-		if !role.Valid() {
-			return ""
-		}
+	}
+	decision := EvaluatePersonalPolicy(p.cfg.Grants, p.cfg.Accounts, id.Subject, personalGroups(id), user)
+	role := decision.Role
+	if !role.Valid() {
+		return ""
+	}
+	if !decision.Bound {
 		var profile struct {
 			Username string `json:"preferred_username"`
 		}
@@ -225,7 +230,7 @@ func (p *PersonalLogin) session(r *http.Request) string {
 		}
 	}
 	copyUser := *user
-	copyUser.OpsPermissions = grant.Permissions
+	copyUser.OpsPermissions = decision.Permissions
 	copyUser.OpsRevision = p.AccessRevision
 	result, err := p.sessions.GenerateToken(&copyUser)
 	if err != nil {
@@ -256,24 +261,58 @@ func (p *PersonalLogin) CheckDiscovery(ctx context.Context) error {
 	return err
 }
 
+// PersonalDecision identifies the contributing rule indexes, even for a
+// conflicting binding. Only a valid Role authorizes sign-in.
+type PersonalDecision struct {
+	Bound       bool       `json:"bound"`
+	Rules       []int      `json:"rules,omitempty"`
+	Role        model.Role `json:"role,omitempty"`
+	Permissions []string   `json:"permissions,omitempty"`
+	Denial      string     `json:"denial,omitempty"`
+}
+
+// EvaluatePersonalPolicy is shared by verified sign-in and read-only draft
+// preview. local must be the current user for an explicit binding, if any.
+func EvaluatePersonalPolicy(grants []PersonalGrant, accounts map[string]string, subject string, groups []string, local *model.User) PersonalDecision {
+	grant, rules := personalGrantFor(grants, subject, groups)
+	uid, bound := accounts[subject]
+	d := PersonalDecision{Bound: bound, Rules: rules}
+	switch {
+	case bound && (local == nil || local.ID != uid || local.IsDisabled || !local.CanUsePassword() || !local.Role.Valid()):
+		d.Denial = "invalidBinding"
+	case bound && len(grants) == 0:
+		d.Role = local.Role
+	case !grant.Role.Valid():
+		d.Denial = "unmatched"
+	// A local binding cannot bypass an active role policy or elevate the grant.
+	case bound && (len(grant.Permissions) > 0 || local.Role != grant.Role):
+		d.Denial = "bindingConflict"
+	default:
+		d.Role, d.Permissions = grant.Role, grant.Permissions
+	}
+	return d
+}
+
 // A direct subject rule replaces group grants. Multiple custom group roles
 // contribute their union. A matching built-in role grants its native access.
-func (p *PersonalLogin) roleFor(id *oidc.IDToken) PersonalGrant {
-	groups := personalGroups(id)
+func personalGrantFor(grants []PersonalGrant, subject string, groups []string) (PersonalGrant, []int) {
 	var best PersonalGrant
+	var bestIndex int
+	var custom []int
 	var permissions []string
-	for _, g := range p.cfg.Grants {
-		if g.Kind == "user" && id.Subject == g.Name {
-			return g
+	for i, g := range grants {
+		if g.Kind == "user" && subject == g.Name {
+			return g, []int{i}
 		}
 		if g.Kind != "group" || !slices.Contains(groups, g.Name) {
 			continue
 		}
 		if len(g.Permissions) == 0 {
 			if g.Role.Outranks(best.Role) {
-				best = g
+				best, bestIndex = g, i
 			}
 		} else {
+			custom = append(custom, i)
 			for _, perm := range g.Permissions {
 				if !slices.Contains(permissions, perm) {
 					permissions = append(permissions, perm)
@@ -281,8 +320,11 @@ func (p *PersonalLogin) roleFor(id *oidc.IDToken) PersonalGrant {
 			}
 		}
 	}
-	if best.Role.Valid() || len(permissions) == 0 {
-		return best
+	if best.Role.Valid() {
+		return best, []int{bestIndex}
 	}
-	return PersonalGrant{Role: model.RoleViewer, Permissions: permissions}
+	if len(permissions) == 0 {
+		return PersonalGrant{}, nil
+	}
+	return PersonalGrant{Role: model.RoleViewer, Permissions: permissions}, custom
 }

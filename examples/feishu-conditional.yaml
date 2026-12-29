@@ -1,0 +1,14 @@
+# Subscribe the Operations card channel to success events first.
+# Change the published value to false to suppress the card.
+notifications:
+  - channel: Operations
+    event: succeeded
+    when_output: report.notify_send
+    template:
+      title: Report ready
+      color: blue
+steps:
+  - id: report
+    outputs:
+      - name: notify_send
+    run: echo 'notify_send=true' >> "$DAGU_OUTPUT_FILE"

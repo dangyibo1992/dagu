@@ -275,7 +275,8 @@ func (c *ProjectStoreCache) Projects() ([]project.Project, bool) {
 // sync settings stored for each project it lists other than the default
 // one, as every process sharing the data directory saved them, whether or
 // not the cache has heard of the project yet. It leaves the cache as it
-// is. Settings whose credentials do not decrypt are returned without them.
+// is. Additional repositories use the key "<project>/<source>". Primary
+// settings whose credentials do not decrypt are returned without them.
 func (c *ProjectStoreCache) StoredGitSync(ctx context.Context) (map[string]*gitsync.Config, error) {
 	projects, err := c.registry.List(ctx)
 	if err != nil {
@@ -290,8 +291,7 @@ func (c *ProjectStoreCache) StoredGitSync(ctx context.Context) (map[string]*gits
 		if err != nil {
 			return nil, fmt.Errorf("read the git sync settings of project %s: %w", p.Name, err)
 		}
-		// The directory holds the one file of the settings, which an
-		// admin repairs or removes.
+		// Name the settings directory so an admin can repair invalid records.
 		dir := projectCollectionSpecs(settings.Paths)[persis.CollectionGitSync].dir
 		store, err := settings.GitSyncStore()
 		if err != nil {
@@ -303,6 +303,15 @@ func (c *ProjectStoreCache) StoredGitSync(ctx context.Context) (map[string]*gits
 		}
 		if cfg != nil {
 			stored[p.Name] = cfg
+		}
+		sources, err := store.Sources(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read the git sync sources of project %s in %s: %w", p.Name, dir, err)
+		}
+		for _, source := range sources {
+			if source.Config != nil {
+				stored[p.Name+"/"+source.ID] = source.Config
+			}
 		}
 	}
 	return stored, nil

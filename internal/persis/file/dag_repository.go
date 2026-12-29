@@ -6,6 +6,7 @@ package file
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
@@ -129,7 +130,14 @@ func newDAGRepository(cfg *config.Config, src dagSource, opts ...DAGRepositoryOp
 	if src.project != "" {
 		skipRoots = cfg.DiscoverySkipRootsFor(src.paths.DAGsDir)
 	}
+	sourceState := cfg.Paths.DataDir
+	if src.loadDir != "" { // The shared library has no Git sources.
+		sourceState = ""
+	} else if src.project != "" && !strings.EqualFold(src.project, project.DefaultName) {
+		sourceState = src.paths.StateDir
+	}
 	storeOpts := []filedag.Option{
+		filedag.WithSourceMounts(sourceState),
 		filedag.WithFlagsBaseDir(src.paths.SuspendFlagsDir),
 		filedag.WithLegacyFlagsBaseDir(src.paths.LegacySuspendFlagsDir),
 		filedag.WithIndexDir(dagIndexDir(src.paths.OtherStateDir)),

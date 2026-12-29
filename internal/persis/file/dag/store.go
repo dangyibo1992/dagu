@@ -21,6 +21,7 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/dirlock"
 	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
+	"github.com/dagucloud/dagu/v2/internal/cmn/gitmount"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/ir"
@@ -53,6 +54,7 @@ type Options struct {
 	WorkspaceBaseConfigDir string                   // Optional directory containing workspace base configs
 	Calendars              *spec.CalendarSource     // Optional source of the calendar files schedules name
 	SkipExamples           bool                     // Skip creating example DAGs
+	sourceStateDir         string                   // Project state holding Git source registrations
 	Recursive              bool                     // Discover DAG definitions in subdirectories
 	Symlinks               bool                     // Include recursive file symlinks and external targets
 	SkipDirs               []string                 // Root-level directories recursive discovery omits
@@ -260,6 +262,7 @@ func NewStore(baseDir string, opts ...Option) *Store {
 		calendars:              options.Calendars,
 		skipExamples:           options.SkipExamples,
 		recursive:              options.Recursive,
+		sourceStateDir:         options.sourceStateDir,
 		symlinks:               options.Symlinks,
 		skipDirs:               options.SkipDirs,
 		skipRoots:              options.SkipRoots,
@@ -288,6 +291,7 @@ type Store struct {
 	indexBaseConfigState   string                   // Empty until first index check so indexes from previous processes are invalidated
 	calendarsState         string                   // Calendar files as of the last index check
 	skipExamples           bool                     // Skip creating example DAGs
+	sourceStateDir         string                   // Project state holding Git source registrations
 	recursive              bool                     // Discover DAG definitions in subdirectories
 	symlinks               bool                     // Include recursive file symlinks and external targets
 	skipDirs               []string                 // Root-level directories recursive discovery omits
@@ -419,15 +423,26 @@ func (store *Store) savedCatalog() (*catalog, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if current, ok := store.savedIndex.get(info); ok {
+	mountFile := sourceInfo(store.sourceStateDir)
+	if current, ok := store.savedIndex.get(info, mountFile); ok {
 		return current, true
 	}
 	entries, ok := dagindex.ReadEntries(store.indexPath)
 	if !ok {
 		return nil, false
 	}
-	current := newCatalog(entries, nil, store.recursive)
-	store.savedIndex.put(info, current)
+	var mounts sourceMounts
+	mounts, err = gitmount.Read(store.sourceStateDir)
+	if err != nil {
+		return nil, false
+	}
+	if len(mounts) != 0 {
+		entries = slices.DeleteFunc(entries, func(entry *indexv1.DAGIndexEntry) bool {
+			return !mounts.include(filepath.ToSlash(entry.FilePath), false, true)
+		})
+	}
+	current := newCatalog(entries, nil, store.recursive || mounts.anyActive())
+	store.savedIndex.put(info, mountFile, current)
 	return current, true
 }
 
@@ -444,27 +459,27 @@ func serviceDAGNamesOf(current *catalog) []string {
 // savedIndexCache holds the catalog of the last saved index read. Readers
 // share the catalog and do not change it.
 type savedIndexCache struct {
-	mu      sync.Mutex
-	index   os.FileInfo
-	catalog *catalog
+	mu            sync.Mutex
+	index, mounts os.FileInfo
+	catalog       *catalog
 }
 
-func (c *savedIndexCache) get(info os.FileInfo) (*catalog, bool) {
+func (c *savedIndexCache) get(info, mounts os.FileInfo) (*catalog, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.index == nil || !sameIndexFile(c.index, info) {
+	if c.index == nil || !sameIndexFile(c.index, info) || !sameSources(c.mounts, mounts) {
 		return nil, false
 	}
 	return c.catalog, true
 }
 
-func (c *savedIndexCache) put(info os.FileInfo, current *catalog) {
+func (c *savedIndexCache) put(info, mounts os.FileInfo, current *catalog) {
 	// Windows reads the identity of a file at its first comparison, so read it
 	// now, while the path still names the file the catalog came from.
 	_ = os.SameFile(info, info)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.index, c.catalog = info, current
+	c.index, c.mounts, c.catalog = info, mounts, current
 }
 
 // sameIndexFile reports whether two stats describe one unchanged index file.
@@ -742,7 +757,7 @@ func (store *Store) Initialize() error {
 // ids, not of DAGs; a recursive store finds them in one catalog read.
 func (store *Store) MetadataByIDs(ctx context.Context, ids []string) (map[string]*ir.DAG, error) {
 	dags := make(map[string]*ir.DAG, len(ids))
-	if store.recursive {
+	if store.usesCatalog() {
 		catalog, err := store.loadCatalog(ctx, false)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read DAGs directory %s: %w", store.baseDir, err)
@@ -913,6 +928,10 @@ func (store *Store) locateLocked(
 			return ResolvedFile{}, nil, err
 		}
 		if current.EntryPath == resolved.EntryPath && current.ResolvedPath == resolved.ResolvedPath {
+			if err := persis.CheckDAGWrite(ctx, current.EntryPath, current.ResolvedPath); err != nil {
+				unlock()
+				return ResolvedFile{}, nil, err
+			}
 			return current, unlock, nil
 		}
 		unlock()
@@ -1019,7 +1038,7 @@ func (store *Store) Create(ctx context.Context, name string, spec []byte) error 
 		return err
 	}
 	defer unlock()
-	if fileExists(filePath) || store.recursive && store.stemExists(name, "") {
+	if fileExists(filePath) || store.usesCatalog() && store.stemExists(name, "") {
 		return persis.ErrDAGAlreadyExists
 	}
 	if err := fileutil.WriteFileAtomic(filePath, spec, defaultPerm); err != nil {
@@ -1196,7 +1215,7 @@ func (store *Store) Rename(ctx context.Context, oldID, newID string) error {
 	}
 	defer unlock()
 	newFilePath, exceptPath := store.renameTarget(resolved, newID)
-	if fileExists(newFilePath) || store.recursive && store.stemExists(newID, exceptPath) {
+	if fileExists(newFilePath) || store.usesCatalog() && store.stemExists(newID, exceptPath) {
 		return persis.ErrDAGAlreadyExists
 	}
 	if err := fileutil.Rename(resolved.EntryPath, newFilePath); err != nil {
@@ -1212,7 +1231,7 @@ func (store *Store) Rename(ctx context.Context, oldID, newID string) error {
 // file to, and the file's path below the base directory, which a lookup of
 // newID among the store's DAGs leaves out, or "" when it is not below it.
 func (store *Store) renameTarget(located ResolvedFile, newID string) (newFilePath, exceptPath string) {
-	if store.recursive {
+	if store.usesCatalog() {
 		if relPath, ok := relativeToBase(store.baseDir, located.EntryPath); ok {
 			return fileutil.EnsureYAMLExtension(filepath.Join(filepath.Dir(located.EntryPath), filepath.Base(newID))), relPath
 		}
@@ -1294,7 +1313,7 @@ func (store *Store) locateDAG(ctx context.Context, nameOrPath string) (ResolvedF
 // discovery is recursive and dirs starts with the base directory, a name is
 // looked up there in the catalog.
 func (store *Store) locateInDirs(ctx context.Context, nameOrPath string, dirs []string) (ResolvedFile, error) {
-	if store.recursive && !isExplicitPath(nameOrPath) && len(dirs) > 0 && dirs[0] == store.baseDir {
+	if !isExplicitPath(nameOrPath) && len(dirs) > 0 && dirs[0] == store.baseDir && store.usesCatalog() {
 		saved, _ := ctx.Value(savedIndexLookupKey{}).(bool)
 		current, err := store.lookupCatalog(ctx, saved)
 		if err != nil {
@@ -1336,9 +1355,14 @@ func (store *Store) followsExternalSymlinks() bool {
 
 // discoveryOptions returns the options of a discovery that lists what the
 // store's lookups find.
-func (store *Store) discoveryOptions(recursive bool) DiscoveryOptions {
+func (store *Store) discoveryOptions(primary bool) DiscoveryOptions {
+	var state string
+	if primary {
+		state = store.sourceStateDir
+	}
 	return DiscoveryOptions{
-		Recursive:       recursive,
+		SourceStateDir:  state,
+		Recursive:       store.recursive,
 		Symlinks:        store.symlinks,
 		SkipDirs:        store.skipDirs,
 		SkipRoots:       store.skipRoots,

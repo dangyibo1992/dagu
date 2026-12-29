@@ -357,9 +357,12 @@ var externalOperations = map[string][]externalCheck{
 	"UpdateWorkspaceBaseConfig": {{extauthz.ActionBaseConfigWrite, scopeProject}},
 
 	"GetSyncStatus":   {{extauthz.ActionSyncRead, scopeProject}},
+	"ListSyncSources": {{extauthz.ActionSyncRead, scopeProject}},
 	"GetSyncConfig":   {{extauthz.ActionSyncRead, scopeProject}},
 	"GetSyncItemDiff": {{extauthz.ActionSyncRead, scopeProject}},
 
+	"CreateSyncSource":       {{extauthz.ActionSyncWrite, scopeProject}},
+	"DeleteSyncSource":       {{extauthz.ActionSyncWrite, scopeProject}},
 	"UpdateSyncConfig":       {{extauthz.ActionSyncWrite, scopeProject}},
 	"SyncPull":               {{extauthz.ActionSyncWrite, scopeProject}},
 	"SyncPublishAll":         {{extauthz.ActionSyncWrite, scopeProject}},

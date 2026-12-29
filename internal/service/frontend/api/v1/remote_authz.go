@@ -134,6 +134,7 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"DownloadSkills":                  remoteNodeAccessRead,
 	"GetSchedulerPauseState":          remoteNodeAccessRead,
 	"GetWorkspaceBaseConfig":          remoteNodeAccessRead,
+	"ListSyncSources":                 remoteNodeAccessRead,
 	"GetSyncConfig":                   remoteNodeAccessRead,
 	"GetSyncItemDiff":                 remoteNodeAccessRead,
 	"GetSyncStatus":                   remoteNodeAccessRead,

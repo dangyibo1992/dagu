@@ -19,10 +19,11 @@ func warnTestNamedDAGs(ctx *Context) {
 // the DAG files of a DAG directory.
 func dagDiscoveryOptions(cfg *config.Config) filedag.DiscoveryOptions {
 	return filedag.DiscoveryOptions{
-		Recursive: cfg.DAGDiscovery.Recursive,
-		Symlinks:  cfg.DAGDiscovery.Symlinks,
-		SkipDirs:  cfg.DAGDiscovery.SkipDirs,
-		SkipRoots: cfg.DiscoverySkipRoots(),
+		SourceStateDir: cfg.Paths.DataDir,
+		Recursive:      cfg.DAGDiscovery.Recursive,
+		Symlinks:       cfg.DAGDiscovery.Symlinks,
+		SkipDirs:       cfg.DAGDiscovery.SkipDirs,
+		SkipRoots:      cfg.DiscoverySkipRoots(),
 		// A project never follows a symbolic link out of its DAG directory.
 		ConfineSymlinks: cfg.ProjectsEnabled,
 	}

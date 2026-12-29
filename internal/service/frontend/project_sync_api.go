@@ -23,6 +23,7 @@ import (
 // default one to the project's API. Each call reaches the sync the project
 // runs at that moment, which a save of its settings replaces.
 type projectSyncService struct {
+	source  *sourceBinding
 	syncs   *projectSyncs
 	project project.Project
 }
@@ -32,6 +33,9 @@ var _ apiv1.SyncService = projectSyncService{}
 // use calls fn with the project's service while no save or stop replaces
 // it, or returns why the project's git sync does not run.
 func (s projectSyncService) use(fn func(gitsync.Service) error) error {
+	if s.source != nil {
+		return s.source.use(fn)
+	}
 	running, err := s.syncs.lookup(s.project)
 	if err != nil {
 		return err
@@ -80,6 +84,9 @@ func call[T any](s projectSyncService, fn func(gitsync.Service) (T, error)) (T, 
 // GetStatus returns the status of the project's git sync. A sync that is
 // on but does not run reports why as its error.
 func (s projectSyncService) GetStatus(ctx context.Context) (*gitsync.OverallStatus, error) {
+	if s.source != nil {
+		return call(s, func(svc gitsync.Service) (*gitsync.OverallStatus, error) { return svc.GetStatus(ctx) })
+	}
 	running, err := s.syncs.lookup(s.project)
 	if err != nil {
 		return nil, err
@@ -107,7 +114,10 @@ func (s projectSyncService) GetStatus(ctx context.Context) (*gitsync.OverallStat
 
 // GetConfig returns the project's git sync settings, empty when it has
 // none.
-func (s projectSyncService) GetConfig(context.Context) (*gitsync.Config, error) {
+func (s projectSyncService) GetConfig(ctx context.Context) (*gitsync.Config, error) {
+	if s.source != nil {
+		return call(s, func(svc gitsync.Service) (*gitsync.Config, error) { return svc.GetConfig(ctx) })
+	}
 	if _, err := s.syncs.lookup(s.project); err != nil {
 		return nil, err
 	}
@@ -117,6 +127,10 @@ func (s projectSyncService) GetConfig(context.Context) (*gitsync.Config, error) 
 // UpdateConfig applies update to the project's stored git sync settings,
 // saves the result, and applies it at once.
 func (s projectSyncService) UpdateConfig(ctx context.Context, update func(*gitsync.Config) error) (*gitsync.Config, []string, error) {
+	if s.source != nil {
+		cfg, err := s.source.owner.change(ctx, s.source.ID, s.source, update)
+		return cfg, nil, err
+	}
 	return s.syncs.save(ctx, s.project, storedUpdate(update))
 }
 
@@ -147,6 +161,9 @@ func storedUpdate(update func(*gitsync.Config) error) func(*gitsync.Config) erro
 // TestConnection tests the project's repository with its settings, also
 // while its git sync does not run.
 func (s projectSyncService) TestConnection(ctx context.Context) (*gitsync.ConnectionResult, error) {
+	if s.source != nil {
+		return call(s, func(svc gitsync.Service) (*gitsync.ConnectionResult, error) { return svc.TestConnection(ctx) })
+	}
 	running, err := s.syncs.lookup(s.project)
 	if err != nil {
 		return nil, err
@@ -234,6 +251,7 @@ func (g checkedGitSync) UpdateConfig(ctx context.Context, update func(*gitsync.C
 // settings, as while projects are on, and is refused while git_sync in
 // config.yaml sets them.
 type gitSyncAPI struct {
+	sources *sourceSet
 	gitsync.Service
 	// ctx is the server's, in which the auto sync runs.
 	ctx context.Context
@@ -258,7 +276,7 @@ func (g *gitSyncAPI) UpdateConfig(ctx context.Context, update func(*gitsync.Conf
 	if previous.FromConfigFile {
 		return nil, nil, errGitSyncFromConfig
 	}
-	saved, err := saveDefaultGitSync(ctx, g.Service, g.dataDir, g.open, storedUpdate(update), nil)
+	saved, err := saveDefaultGitSync(ctx, g.Service, g.dataDir, g.open, storedUpdate(update), g.sources.checkPrimary)
 	g.startAutoSync()
 	if err != nil {
 		return nil, nil, err

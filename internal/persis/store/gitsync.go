@@ -10,12 +10,16 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/crypto"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 )
 
-const gitSyncRecordID = "config"
+const (
+	gitSyncRecordID = "config"
+	gitSourcePrefix = "sources/"
+)
 
 var (
 	errGitSyncNoEncryptor = errors.New("git sync store: the server's encryption key is unavailable")
@@ -32,6 +36,13 @@ var (
 type GitSyncStore struct {
 	rec *SingleRecord[gitSyncRecord]
 	enc *crypto.Encryptor
+}
+
+// A marker reserves the mount after detaching it or removing its YAML entry.
+type gitSourceRecord struct {
+	Managed  bool           `json:"managed,omitempty"`
+	Detached bool           `json:"detached,omitempty"`
+	Config   *gitSyncRecord `json:"config,omitempty"`
 }
 
 // gitSyncRecord is the stored form of a gitsync.Config.
@@ -76,6 +87,10 @@ func (s *GitSyncStore) Get(ctx context.Context) (*gitsync.Config, error) {
 	if !found {
 		return nil, nil
 	}
+	return s.decode(&rec)
+}
+
+func (s *GitSyncStore) decode(rec *gitSyncRecord) (*gitsync.Config, error) {
 	cfg := &gitsync.Config{
 		Enabled:       rec.Enabled,
 		Repository:    rec.Repository,
@@ -100,6 +115,7 @@ func (s *GitSyncStore) Get(ctx context.Context) (*gitsync.Config, error) {
 		{rec.SSHKeyEnc, &cfg.Auth.SSHKey},
 		{rec.SSHPassphraseEnc, &cfg.Auth.SSHPassphrase},
 	} {
+		var err error
 		if *field.dst, err = s.decrypt(field.enc); err != nil {
 			errs = append(errs, err)
 		}
@@ -116,6 +132,96 @@ func (s *GitSyncStore) Get(ctx context.Context) (*gitsync.Config, error) {
 // stored in plain text: user information in an HTTP or HTTPS URL, which
 // may be a token, or a password in any other URL.
 func (s *GitSyncStore) Save(ctx context.Context, cfg *gitsync.Config) error {
+	rec, err := s.encode(cfg)
+	if err != nil {
+		return err
+	}
+	if s.enc == nil {
+		// A save without the key must not erase unreadable credentials.
+		var stored gitSyncRecord
+		found, err := s.rec.Load(ctx, &stored)
+		if err != nil {
+			return fmt.Errorf("git sync store: load: %w", err)
+		}
+		if found && stored.hasCredentials() {
+			return errGitSyncNoEncryptor
+		}
+	}
+	if err := s.rec.Save(ctx, rec); err != nil {
+		return fmt.Errorf("git sync store: save: %w", err)
+	}
+	return nil
+}
+
+func (rec *gitSyncRecord) hasCredentials() bool {
+	return rec != nil && (rec.TokenEnc != "" || rec.SSHKeyEnc != "" || rec.SSHPassphraseEnc != "")
+}
+
+// Sources returns all additional repositories and reservations. A failed
+// read must never leave the primary sync with a partial list of exclusions.
+func (s *GitSyncStore) Sources(ctx context.Context) ([]gitsync.Source, error) {
+	records, err := listAllStrict(ctx, s.rec.col, persis.ListQuery{Prefix: gitSourcePrefix})
+	if err != nil {
+		return nil, fmt.Errorf("git sync store: list sources: %w", err)
+	}
+	sources := make([]gitsync.Source, 0, len(records))
+	for _, record := range records {
+		id := strings.TrimPrefix(record.ID, gitSourcePrefix)
+		var rec gitSourceRecord
+		if !config.ValidGitSourceID(id) || persis.Decode(record, &rec) != nil ||
+			(rec.Managed && rec.Detached) || ((rec.Managed || rec.Detached) != (rec.Config == nil)) {
+			return nil, fmt.Errorf("git sync store: source %q: %w", id, ErrCorrupt)
+		}
+		source := gitsync.Source{ID: id, Mount: "repos/" + id, Managed: rec.Managed}
+		if rec.Config != nil {
+			source.Config, err = s.decode(rec.Config)
+			if err != nil {
+				return nil, fmt.Errorf("git sync store: source %q: %w", id, err)
+			}
+		}
+		sources = append(sources, source)
+	}
+	return sources, nil
+}
+
+// SaveSource replaces one additional repository. YAML-managed sources and
+// detached mounts (nil Config) store only the reservation, never credentials.
+func (s *GitSyncStore) SaveSource(ctx context.Context, source gitsync.Source) error {
+	if !config.ValidGitSourceID(source.ID) {
+		return &gitsync.ValidationError{Field: "id", Message: "invalid source ID"}
+	}
+	if source.Mount != "" && source.Mount != "repos/"+source.ID {
+		return &gitsync.ValidationError{Field: "mount", Message: "mount must match the source ID"}
+	}
+	target := NewSingleRecord[gitSourceRecord](s.rec.col, gitSourcePrefix+source.ID)
+	if s.enc == nil {
+		var stored gitSourceRecord
+		found, err := target.Load(ctx, &stored)
+		if err != nil {
+			return fmt.Errorf("git sync store: load source: %w", err)
+		}
+		if found && stored.Config.hasCredentials() {
+			return errGitSyncNoEncryptor
+		}
+	}
+	rec := gitSourceRecord{Managed: source.Managed, Detached: !source.Managed && source.Config == nil}
+	if !source.Managed && source.Config != nil {
+		if strings.ContainsAny(source.Config.Repository, "?#") {
+			return &gitsync.ValidationError{Field: "repository", Message: "remove the query and fragment from the repository URL"}
+		}
+		var err error
+		rec.Config, err = s.encode(source.Config)
+		if err != nil {
+			return err
+		}
+	}
+	if err := target.Save(ctx, &rec); err != nil {
+		return fmt.Errorf("git sync store: save source: %w", err)
+	}
+	return nil
+}
+
+func (s *GitSyncStore) encode(cfg *gitsync.Config) (*gitSyncRecord, error) {
 	repo := cfg.Repository
 	scpLike := gitsync.IsSCPLike(repo)
 	if !strings.Contains(repo, "://") && !scpLike {
@@ -131,17 +237,17 @@ func (s *GitSyncStore) Save(ctx context.Context, cfg *gitsync.Config) error {
 		// Credentials need an @; a URL that does not parse, such as a
 		// local Windows path taken as one, carries none without it.
 		if strings.Contains(repo, "@") {
-			return errGitSyncURLCredentials
+			return nil, errGitSyncURLCredentials
 		}
 	case u.User == nil:
 	case isHTTP:
-		return errGitSyncURLCredentials
+		return nil, errGitSyncURLCredentials
 	default:
 		if _, ok := u.User.Password(); ok {
-			return errGitSyncURLCredentials
+			return nil, errGitSyncURLCredentials
 		}
 	}
-	rec := gitSyncRecord{
+	rec := &gitSyncRecord{
 		Enabled:           cfg.Enabled,
 		Repository:        cfg.Repository,
 		Branch:            cfg.Branch,
@@ -156,18 +262,6 @@ func (s *GitSyncStore) Save(ctx context.Context, cfg *gitsync.Config) error {
 		AuthorName:        cfg.Commit.AuthorName,
 		AuthorEmail:       cfg.Commit.AuthorEmail,
 	}
-	if s.enc == nil {
-		// Without the key, the stored credentials cannot be read, so a
-		// save would lose them, also one that leaves them alone.
-		var stored gitSyncRecord
-		found, err := s.rec.Load(ctx, &stored)
-		if err != nil {
-			return fmt.Errorf("git sync store: load: %w", err)
-		}
-		if found && (stored.TokenEnc != "" || stored.SSHKeyEnc != "" || stored.SSHPassphraseEnc != "") {
-			return errGitSyncNoEncryptor
-		}
-	}
 	var err error
 	for _, field := range []struct {
 		plain string
@@ -178,13 +272,10 @@ func (s *GitSyncStore) Save(ctx context.Context, cfg *gitsync.Config) error {
 		{cfg.Auth.SSHPassphrase, &rec.SSHPassphraseEnc},
 	} {
 		if *field.dst, err = s.encrypt(field.plain); err != nil {
-			return fmt.Errorf("git sync store: encrypt credentials: %w", err)
+			return nil, fmt.Errorf("git sync store: encrypt credentials: %w", err)
 		}
 	}
-	if err := s.rec.Save(ctx, &rec); err != nil {
-		return fmt.Errorf("git sync store: save: %w", err)
-	}
-	return nil
+	return rec, nil
 }
 
 func (s *GitSyncStore) encrypt(value string) (string, error) {

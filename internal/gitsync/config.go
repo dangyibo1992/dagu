@@ -244,6 +244,29 @@ func resolvedPath(dir string) string {
 	}
 }
 
+// SameCredentialOrigin reports whether a repository change stays on the
+// same Git protocol, host and port. Parse addresses as a clone would.
+func SameCredentialOrigin(from, to string) bool {
+	if from == to {
+		return true
+	}
+	endpoint := func(repo string) *transport.Endpoint {
+		if !(&GitClient{}).isFullURL(repo) {
+			repo = "https://" + repo
+		}
+		ep, err := transport.NewEndpoint(repo)
+		if err != nil || ep.Host == "" || defaultPorts[ep.Protocol] == 0 {
+			return nil
+		}
+		if ep.Port == 0 {
+			ep.Port = defaultPorts[ep.Protocol]
+		}
+		return ep
+	}
+	a, b := endpoint(from), endpoint(to)
+	return a != nil && b != nil && a.Protocol == b.Protocol && a.Port == b.Port && strings.EqualFold(a.Host, b.Host)
+}
+
 // repositoryKey returns repo spelled so that the spellings of one
 // repository's URL compare equal.
 func repositoryKey(repo string) string {

@@ -3789,6 +3789,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List additional Git sources of this project
+         * @description Returns the additional repositories and their local mounts without credentials. The primary repository remains available through /sync/config.
+         */
+        get: operations["listSyncSources"];
+        put?: never;
+        /**
+         * Add a Git source to this project
+         * @description Admins may attach an independent repository under repos/{id}. An existing ID or conflicting mount is refused.
+         */
+        post: operations["createSyncSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/sources/{sourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Detach an additional Git source
+         * @description Only admins may detach a source. Local DAG files are retained. The primary repository and sources managed by server configuration cannot be detached.
+         */
+        delete: operations["deleteSyncSource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/status": {
         parameters: {
             query?: never;
@@ -3883,7 +3927,7 @@ export interface paths {
         get: operations["getSyncConfig"];
         /**
          * Update Git sync configuration
-         * @description Updates the Git sync configuration of the project the request addresses. Only an admin may. A project other than the default one keeps its settings with its other settings, its credentials encrypted with the server's key, and this server applies them at once; a change of repository or branch makes the project's clone again on its next pull. The default project's settings are kept and applied the same way, unless git_sync in the server's config.yaml or the DAGU_GITSYNC_* environment variables set them: then a change is refused with 409. A repository equal to the one GET returns keeps the stored URL with its credentials. Settings that would sync files another git sync syncs, or read an inventory file another project syncs, are refused with 400, and the error names the conflict. A project that takes over a path git_sync syncs takes its files: git_sync removes its copies there from the default project, and the save is refused with 409 while any of them has unpublished edits.
+         * @description Updates the Git sync configuration of the project the request addresses. Only an admin may. A project other than the default one keeps its settings with its other settings, its credentials encrypted with the server's key, and this server applies them at once; a change of repository or branch makes the project's clone again on its next pull. The default project's settings are kept and applied the same way, unless git_sync in the server's config.yaml or the DAGU_GITSYNC_* environment variables set them: then a change is refused with 409. A repository equal to the one GET returns keeps the stored URL with its credentials. If the protocol, host or port changes, replace or explicitly clear stored credentials in the same request. Settings that would sync files another git sync syncs, or read an inventory file another project syncs, are refused with 400, and the error names the conflict. A project that takes over a path git_sync syncs takes its files: git_sync removes its copies there from the default project, and the save is refused with 409 while any of them has unpublished edits.
          */
         put: operations["updateSyncConfig"];
         post?: never;
@@ -8142,6 +8186,8 @@ export interface components {
         };
         /** @description DAG file with its status information */
         DAGFile: {
+            /** @description The Git repository that owns this workflow blocks local file changes. */
+            gitReadOnly?: boolean;
             /** @description File ID of the DAG file */
             fileName: string;
             dag: components["schemas"]["DAG"];
@@ -8614,6 +8660,8 @@ export interface components {
         DAGType: DAGType;
         /** @description Detailed DAG configuration information */
         DAGDetails: {
+            /** @description The Git repository that owns this workflow blocks local file changes. */
+            gitReadOnly?: boolean;
             type?: components["schemas"]["DAGType"];
             /** @description Goals an agent DAG must satisfy. Present only for type agent. */
             tasks?: components["schemas"]["AgentTask"][];
@@ -10803,6 +10851,21 @@ export interface components {
             utilizationPercentage: number;
         };
         ResourceHistory: {
+            /** @description Aligned trend bucket size, zero for unaggregated samples */
+            bucketSeconds?: number;
+            /** @description Raw samples within the window */
+            sampleCount?: number;
+            /** @description First row of this page counted from newest */
+            pageOffset?: number;
+            /**
+             * Format: int64
+             * @description Keep cached points in [keepFrom, replaceFrom) and replace both ends
+             */
+            keepFrom?: number;
+            /** Format: int64 */
+            replaceFrom?: number;
+            /** @description Raw means in CPU, memory, disk and load order */
+            averages?: number[];
             cpu?: components["schemas"]["MetricPoint"][];
             memory?: components["schemas"]["MetricPoint"][];
             disk?: components["schemas"]["MetricPoint"][];
@@ -11446,6 +11509,29 @@ export interface components {
         SyncRepositoriesResponse: {
             /** @description One entry per visible project, ordered by project name. */
             repositories: components["schemas"]["SyncRepository"][];
+        };
+        /** @description Immutable project-local source identifier. The name default is reserved. */
+        SyncSourceID: string;
+        SyncSource: {
+            id: components["schemas"]["SyncSourceID"];
+            /** @description Local directory relative to the project's DAG root */
+            mount: string;
+            /** @description Repository URL with credentials removed */
+            repository: string;
+            branch: string;
+            /** @description Synced folder within this repository */
+            path: string;
+            enabled: boolean;
+            pushEnabled: boolean;
+            /** @description True when server configuration owns the settings */
+            managed: boolean;
+        };
+        SyncSourcesResponse: {
+            sources: components["schemas"]["SyncSource"][];
+        };
+        SyncSourceCreateRequest: {
+            id: components["schemas"]["SyncSourceID"];
+            config: components["schemas"]["SyncConfigUpdateRequest"];
         };
         /** @description The Git sync of one project the caller can see. */
         SyncRepository: {
@@ -13237,6 +13323,8 @@ export interface components {
         ProjectSearchSelector: string;
         /** @description A GitHub account's numeric ID, as listSyncGitHubAccounts returns it */
         GitHubAccountID: string;
+        /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+        SyncSourceSelector: string;
         /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
         ProjectSelector: string;
         /** @description Leave out every run of the service DAGs, the DAGs that set a restart policy, whoever started it. Their state is read from the service DAG list instead. The service DAGs come from the DAG index, so a DAG file edited outside Dagu counts after the next DAG listing. */
@@ -22902,6 +22990,20 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Duration of history to retrieve (e.g., 30m, 1h) */
                 duration?: string;
+                /** @description trend preserves extrema, samples returns a raw page. Omit for legacy raw history. */
+                view?: string;
+                /** @description Inclusive Unix second, overrides duration */
+                from?: number;
+                /** @description Inclusive Unix second for a fixed window */
+                to?: number;
+                /** @description Last trend sample received, including its unfinished bucket */
+                since?: number;
+                /** @description Raw page offset counted from newest */
+                offset?: number;
+                /** @description Raw page size (1 to 500, default 12) */
+                limit?: number;
+                /** @description Locate the raw page containing this Unix second */
+                anchor?: number;
             };
             header?: never;
             path?: never;
@@ -25764,6 +25866,110 @@ export interface operations {
             };
         };
     };
+    listSyncSources: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Additional Git sources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncSourcesResponse"];
+                };
+            };
+            /** @description Unexpected error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createSyncSource: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncSourceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Source attached */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid settings, conflicting source or unexpected error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteSyncSource: {
+        parameters: {
+            query?: {
+                /** @description name of the remote node */
+                remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
+                project?: components["parameters"]["ProjectSelector"];
+            };
+            header?: never;
+            path: {
+                sourceId: components["schemas"]["SyncSourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Source detached */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown or managed source, or unexpected error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getSyncStatus: {
         parameters: {
             query?: {
@@ -25771,6 +25977,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -25805,6 +26013,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -25839,6 +26049,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -25886,6 +26098,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -25920,6 +26134,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -25954,6 +26170,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -26113,6 +26331,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path: {
@@ -26159,6 +26379,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path: {
@@ -26218,6 +26440,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path: {
@@ -26273,6 +26497,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path: {
@@ -26328,6 +26554,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path: {
@@ -26401,6 +26629,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path: {
@@ -26476,6 +26706,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -26540,6 +26772,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;
@@ -26610,6 +26844,8 @@ export interface operations {
                 remoteNode?: components["parameters"]["RemoteNode"];
                 /** @description Name of the project the request addresses, matched without regard to case. Omitted means the default project. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does. */
                 project?: components["parameters"]["ProjectSelector"];
+                /** @description Git source in the selected project. Omit, leave empty or use default for the primary repository. An unknown additional source returns 404. Item IDs are relative to the selected source. */
+                sourceId?: components["parameters"]["SyncSourceSelector"];
             };
             header?: never;
             path?: never;

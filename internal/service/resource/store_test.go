@@ -123,9 +123,9 @@ func TestNewMemoryStore_Capacity(t *testing.T) {
 	store := NewMemoryStore(time.Hour, 10*time.Second)
 	assert.Equal(t, 370, len(store.buffer.buffer))
 
-	// Invalid interval defaults to 10s
+	// Invalid interval defaults to 1s
 	store2 := NewMemoryStore(time.Hour, 0)
-	assert.Equal(t, 370, len(store2.buffer.buffer))
+	assert.Equal(t, 3610, len(store2.buffer.buffer))
 
 	// 1 hour retention with 5s interval = 720 points + 10 buffer = 730
 	store3 := NewMemoryStore(time.Hour, 5*time.Second)

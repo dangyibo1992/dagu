@@ -36,20 +36,32 @@ func (s *Service) renderChannelMessage(ctx context.Context, target model.Target,
 // Use the run's own definition, never the current file or another attempt's outputs.
 func (s *Service) workflowMessage(ctx context.Context, channel string, event chatbridge.NotificationEvent) (feishuMessage, bool) {
 	st := event.Status
-	if s.cardRuns == nil || st == nil || st.AttemptID == "" || !st.Parent.Zero() {
-		return feishuMessage{}, false
-	}
-	attempt, err := s.cardRuns.FindAttempt(ctx, ir.NewDAGRunRef(st.Name, st.DAGRunID))
-	if err != nil || attempt.ID() != st.AttemptID {
-		return feishuMessage{}, false
-	}
-	dag, err := attempt.ReadDAG(ctx)
-	if err != nil || dag == nil || dag.Name != st.Name || dag.ValidateCards() != nil {
+	if s.cardRuns == nil || st == nil || !st.Parent.Zero() {
 		return feishuMessage{}, false
 	}
 	kind := event.Type
 	if kind == eventstore.TypeDAGRunPartiallySucceeded {
 		kind = eventstore.TypeDAGRunSucceeded
+	}
+	// A default success card would bypass when_output if the attempt has
+	// been superseded or its rules cannot be verified. Waiting and failure
+	// cards have no conditions and keep the default renderer.
+	unverified := func() (feishuMessage, bool) {
+		if kind == eventstore.TypeDAGRunSucceeded {
+			return feishuMessage{skip: true}, true
+		}
+		return feishuMessage{}, false
+	}
+	if st.AttemptID == "" {
+		return unverified()
+	}
+	attempt, err := s.cardRuns.FindAttempt(ctx, ir.NewDAGRunRef(st.Name, st.DAGRunID))
+	if err != nil || attempt.ID() != st.AttemptID {
+		return unverified()
+	}
+	dag, err := attempt.ReadDAG(ctx)
+	if err != nil || dag == nil || dag.Name != st.Name || dag.ValidateCards() != nil {
+		return unverified()
 	}
 	for _, rule := range dag.Notifications {
 		if rule.Channel != channel || "dag.run."+rule.Event != string(kind) {

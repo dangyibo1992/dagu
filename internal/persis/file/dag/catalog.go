@@ -58,7 +58,7 @@ func (store *Store) scanCatalog(ctx context.Context, includeSearchPaths bool) (*
 		return nil, err
 	}
 	inPlace, inPlaceErrors := store.filesInPlace(recorded)
-	scan, err := Discover(store.baseDir, store.discoveryOptions(store.recursive))
+	scan, err := Discover(store.baseDir, store.discoveryOptions(true))
 	// A project's DAG directory may not exist: migration leaves a project
 	// whose files run in place without one, and a missing project has lost
 	// its own. Such a project has only its files that run in place, and no
@@ -86,7 +86,7 @@ func (store *Store) scanCatalog(ctx context.Context, includeSearchPaths bool) (*
 			return nil, err
 		}
 		for _, searchPath := range store.searchPaths[1:] {
-			altScan, err := Discover(searchPath, store.discoveryOptions(store.recursive))
+			altScan, err := Discover(searchPath, store.discoveryOptions(false))
 			// A search directory that does not exist, such as a library
 			// directory never created, holds no DAGs.
 			if errors.Is(err, fs.ErrNotExist) {
@@ -115,7 +115,7 @@ func (store *Store) scanCatalog(ctx context.Context, includeSearchPaths bool) (*
 		}
 	}
 
-	return newCatalog(entries, allErrors, store.recursive), nil
+	return newCatalog(entries, allErrors, store.recursive || scan.hasSources), nil
 }
 
 // recordedInPlace returns the paths of the files that run in place as the

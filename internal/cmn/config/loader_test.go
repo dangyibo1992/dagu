@@ -462,8 +462,8 @@ func TestLoad_Env(t *testing.T) {
 			BackfillMaxSlots:        500,
 		},
 		Monitoring: MonitoringConfig{
-			Retention: 24 * time.Hour,
-			Interval:  5 * time.Second,
+			Retention: 72 * time.Hour,
+			Interval:  time.Second,
 		},
 		Cloud: CloudConfig{AuditDrainTimeout: 25 * time.Second},
 		Tunnel: TunnelConfig{
@@ -1451,8 +1451,8 @@ scheduler:
 			BackfillMaxSlots:        10000,
 		},
 		Monitoring: MonitoringConfig{
-			Retention: 24 * time.Hour,
-			Interval:  5 * time.Second,
+			Retention: 72 * time.Hour,
+			Interval:  time.Second,
 		},
 		Cloud:           CloudConfig{AuditDrainTimeout: 25 * time.Second},
 		DefaultExecMode: ExecutionModeLocal,
@@ -2116,6 +2116,121 @@ func defaultAgentTools(t *testing.T) AgentToolsConfig {
 	return cfg
 }
 
+func TestLoadGitRepositories(t *testing.T) {
+	t.Setenv("DAGU_GITSYNC_REPOSITORIES", "")
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("infra-token\r\n"), 0600))
+	cfg := loadFromYAML(t, fmt.Sprintf(`
+git_sync:
+  repositories:
+    - id: infra
+      enabled: true
+      repository: github.com/example/infra
+      branch: release
+      path: pipelines
+      auth:
+        token_file: %q
+      auto_sync:
+        enabled: true
+        interval: 0
+      commit:
+        author_name: Infra Bot
+    - id: app-2
+      repository: github.com/example/app
+      push_enabled: true
+      auth:
+        type: ssh
+        ssh_key_path: /keys/app
+      auto_sync:
+        enabled: true
+        on_startup: false
+`, tokenFile))
+	assert.False(t, cfg.GitSync.IsSet())
+	require.Len(t, cfg.GitSync.Repositories, 2)
+	infra, app := cfg.GitSync.Repositories[0], cfg.GitSync.Repositories[1]
+	assert.Equal(t, "infra", infra.ID)
+	assert.True(t, infra.Enabled)
+	assert.False(t, infra.PushEnabled)
+	assert.Equal(t, "release", infra.Branch)
+	assert.Equal(t, "pipelines", infra.Path)
+	assert.Equal(t, "token", infra.Auth.Type)
+	assert.Equal(t, "infra-token", infra.Auth.Token)
+	assert.Equal(t, "Infra Bot", infra.Commit.AuthorName)
+	assert.Equal(t, GitSyncAutoSyncConfig{Enabled: true, OnStartup: true}, infra.AutoSync)
+	assert.False(t, app.Enabled)
+	assert.True(t, app.PushEnabled)
+	assert.Equal(t, "main", app.Branch)
+	assert.Empty(t, app.Auth.Token)
+	assert.Equal(t, "/keys/app", app.Auth.SSHKeyPath)
+	assert.Equal(t, GitSyncAutoSyncConfig{Enabled: true, Interval: 300}, app.AutoSync)
+}
+
+func TestLoadGitRepositoriesEnv(t *testing.T) {
+	const key = "DAGU_GITSYNC_REPOSITORIES"
+	t.Setenv(key, `[{"id":"env","repository":"github.com/example/env","enabled":true,"auth":{"token":"private-token"},"auto_sync":{"interval":42}}]`)
+	const file = `
+git_sync:
+  enabled: true
+  repository: github.com/example/primary
+  auth:
+    token: primary-token
+  repositories:
+    - id: file
+      repository: github.com/example/file
+`
+	cfg := loadFromYAML(t, file)
+	assert.True(t, cfg.GitSync.IsSet())
+	assert.True(t, cfg.GitSync.PushEnabled)
+	assert.Equal(t, "primary-token", cfg.GitSync.Auth.Token)
+	require.Len(t, cfg.GitSync.Repositories, 1)
+	repo := cfg.GitSync.Repositories[0]
+	assert.Equal(t, "env", repo.ID)
+	assert.Equal(t, 42, repo.AutoSync.Interval)
+	assert.Equal(t, "private-token", repo.Auth.Token)
+	assert.True(t, IsCredentialEnv(key))
+	assert.Equal(t, MaskedValue, loadSettings(t, file)["git_sync.repositories"].Value)
+	t.Setenv(key, `[{"auth":{"token":"private-token"}}`)
+	err := testLoadWithError(t)
+	require.ErrorContains(t, err, "git_sync.repositories")
+	assert.NotContains(t, err.Error(), "private-token")
+}
+
+func TestGitRepositoryAddress(t *testing.T) {
+	t.Setenv("DAGU_GITSYNC_REPOSITORIES", "")
+	for _, address := range []string{
+		"https://host.example/dags?token=private-token",
+		"host.example/dags#private-token",
+		"git@host.example:dags.git?token=private-token",
+		"https://private-token@host.example/dags",
+		"ssh://user:private-token@host.example/dags",
+	} {
+		err := loadWithErrorFromYAML(t, fmt.Sprintf("git_sync:\n  repositories:\n    - id: apps\n      repository: %q\n", address))
+		require.ErrorContains(t, err, "git_sync.repositories[0].repository")
+		assert.NotContains(t, err.Error(), "private-token")
+	}
+}
+
+func TestLoadGitRepositoriesInvalid(t *testing.T) {
+	t.Setenv("DAGU_GITSYNC_REPOSITORIES", "")
+	for _, input := range []string{
+		"[{id: default, repository: example.org/dags}]",
+		"[{id: con, repository: example.org/dags}]",
+		"[{id: ../bad, repository: example.org/dags}]",
+		"[{id: dup, repository: example.org/a}, {id: dup, repository: example.org/b}]",
+		"[{id: blank}]",
+		"[{id: invalid, repository: example.org/dags, inventory_path: file}]",
+		"[{id: unsafe, repository: example.org/dags, path: ../src}]",
+		"[{id: unsafe, repository: example.org/dags, path: src/.GiT/objects}]",
+		"[{id: ssh, repository: example.org/dags, auth: {type: ssh}}]",
+		"[{id: bad, repository: example.org/dags, auto_sync: {interval: -1}}]",
+		"[{id: bad, repository: example.org/dags, auth: {token: inline, token_file: file}}]",
+		"[{id: typo, repository: example.org/dags, push_enabld: true}]",
+	} {
+		err := loadWithErrorFromYAML(t, "git_sync:\n  repositories: "+input+"\n")
+		require.ErrorContains(t, err, "git_sync.repositories", input)
+	}
+}
+
 // defaultAI is the block ai of a file without one.
 func defaultAI() AIConfig {
 	return AIConfig{ModelsRefresh: 24 * time.Hour, ModelsTimeout: 20 * time.Second}
@@ -2436,8 +2551,8 @@ monitoring:
 
 	t.Run("Default", func(t *testing.T) {
 		cfg := loadFromYAML(t, "")
-		assert.Equal(t, 24*time.Hour, cfg.Monitoring.Retention)
-		assert.Equal(t, 5*time.Second, cfg.Monitoring.Interval)
+		assert.Equal(t, 72*time.Hour, cfg.Monitoring.Retention)
+		assert.Equal(t, time.Second, cfg.Monitoring.Interval)
 	})
 }
 

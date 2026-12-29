@@ -627,6 +627,71 @@ See the [Artifacts documentation](https://docs.dagu.sh/writing-workflows/artifac
 - **Preconditions**: Gate DAG or step execution on shell command results
 - **High availability**: Scheduler lock with stale detection for failover
 
+## Resource monitoring
+
+The server and `start-all` collect CPU, memory, disk usage and one-minute
+load average. The default system status view shows the last 15 minutes and
+refreshes every five seconds. An explicit time range stays fixed. The server
+samples independently of open browser tabs.
+
+```yaml
+monitoring:
+  interval: 1s
+  retention: 72h
+```
+
+Set `DAGU_MONITORING_INTERVAL` and `DAGU_MONITORING_RETENTION` to override
+these Go durations. Restart the server after a change. History uses Unix
+seconds, so the minimum sampling interval is one second. A longer interval
+does not cause the UI to invent intermediate measurements.
+
+### Storage and recovery
+
+Keep the server data directory on a persistent volume. One writer owns
+`monitoring/resources/v1/` under that directory. Files are partitioned by UTC
+hour. Each 44-byte record contains a timestamp, four readings and a checksum.
+At one reading per second, 72 hours use about 10.9 MiB on disk plus the
+partially expired hour. The server batches writes every five seconds and
+flushes on orderly shutdown. An abrupt stop can lose unflushed samples.
+Startup restores unexpired readings, skips damaged records and ignores an
+incomplete tail. Queries enforce the cutoff immediately. Cleanup removes
+fully expired files on the next maintenance pass. If the archive cannot be
+opened, the server logs a warning and continues with in-memory readings.
+Standalone workers do not write the server's archive. The archive interface
+allows future storage adapters. No external storage service is required.
+
+### Resolution and inspection
+
+| Selected span | Bucket width |
+| --- | --- |
+| Up to and including 1 hour | All samples |
+| Over 1 hour through 90 minutes | 3 seconds |
+| Over 90 minutes through 2 hours | 5 seconds |
+| Over 2 through 3 hours | 10 seconds |
+| Over 3 through 6 hours | 20 seconds |
+| Over 6 through 12 hours | 30 seconds |
+| Over 12 through 24 hours | 60 seconds |
+| Over 24 through 48 hours | 120 seconds |
+| Over 48 through 72 hours | 180 seconds |
+
+Longer custom windows use up to approximately 1,440 buckets. Each bucket
+keeps its first and last reading and the low and high of each metric.
+The four charts share the union of these timestamps. The mean uses every
+original sample. Drag to zoom, or open **Sample details** to inspect raw
+readings. A raw row omitted from the overview opens a detailed window
+around its timestamp. Times in the UI are local.
+
+For `GET /api/v1/services/resources/history`, use `view=trend` and a
+`duration`, or inclusive Unix seconds `from` and `to`. Send the latest
+sample time as `since` on subsequent requests for the same rolling range.
+When the response includes both `keepFrom` and `replaceFrom`, keep cached
+timestamps in `[keepFrom, replaceFrom)` and merge the returned ends in
+time order. Otherwise replace the whole result. Request a fresh trend if
+the bucket width changes. Use `view=samples` with a fixed range for raw
+pages. The offset counts from newest, the limit defaults to 12 and cannot
+exceed 500. An optional `anchor` selects the page containing that timestamp.
+Omitting `view` preserves the original raw endpoint and its one-hour default.
+
 ## Distributed Execution
 
 Operational detail for the [distributed workers](#how-you-run-dagu) topology:
@@ -897,20 +962,56 @@ Each file holds one complete key, such as the output of `echo "dagu_$(openssl ra
 
 ### Git Sync
 
-These variables configure the default repository. For additional projects see [Git repositories](automation/git-repositories.md).
+These variables configure Git sync for the default project. For UI-managed repositories in any project, see [Git repositories](automation/git-repositories.md).
 
 Git Sync copies Git-tracked supporting files into the DAGs directory. Workflow and Wiki files retain their existing handling, and each `calendars/<name>.yaml` file syncs with `paths.calendars_dir` as a calendar, including one synced as a DAG before (deeper paths and other extensions keep their handling), and each `a2a/<agent-id>.yaml` file syncs with `paths.a2a_dir` as an A2A publishing file, never as a DAG, whatever `paths.a2a_dir` is set to, so a DAG kept directly in the repository's `a2a/` folder, as `.yaml` or `.yml`, must be renamed there before upgrading; supporting file IDs include their extension and preserve the executable bit. On Windows, Git Sync retains the repository mode when publishing because local execute-bit changes cannot be detected.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DAGU_GITSYNC_ENABLED` | `false` | Enable Git sync |
-| `DAGU_GITSYNC_REPOSITORY` | - | Repository URL |
+| `DAGU_GITSYNC_REPOSITORY` | - | Primary repository URL |
+| `DAGU_GITSYNC_REPOSITORIES` | - | JSON array replacing the additional repositories declared in `git_sync.repositories` |
 | `DAGU_GITSYNC_BRANCH` | `main` | Branch to sync |
 | `DAGU_GITSYNC_AUTH_TYPE` | `token` | `token` or `ssh` |
 | `DAGU_GITSYNC_AUTH_TOKEN` | - | Personal access token for HTTPS auth |
 | `DAGU_GITSYNC_AUTH_SSH_KEY_PATH` | - | Path to the SSH private key |
 | `DAGU_GITSYNC_AUTOSYNC_ENABLED` | `false` | Enable periodic auto-pull |
 | `DAGU_GITSYNC_AUTOSYNC_INTERVAL` | `300` | Sync interval in seconds |
+
+To manage additional repositories in `config.yaml`, give each one a unique ID.
+The example mounts two repositories at `repos/infra` and `repos/apps` under
+the default project's DAG directory. You can still configure the primary
+repository in the UI when the file only declares additional repositories.
+
+```yaml
+git_sync:
+  repositories:
+    - id: infra
+      enabled: true
+      repository: github.com/example/infra
+      path: workflows
+      auth:
+        token_file: /run/secrets/infra-git-token
+      auto_sync:
+        enabled: true
+        interval: 300
+    - id: apps
+      enabled: true
+      repository: github.com/example/apps
+      branch: release
+      push_enabled: true
+      auth:
+        token_file: /run/secrets/apps-git-token
+```
+
+Each additional repository starts with `enabled: false` and `push_enabled: false`.
+Omit the entire `auth` block for an additional repository that allows anonymous
+access, such as a public Git repository. For private repositories, keep credentials
+in `auth` and omit query strings and fragments from repository URLs.
+Credentials, branch (`main` by default), remote path, auto-sync and commit
+metadata are independent of the primary repository. Only the primary repository
+can set `inventory_path`. Configuration-managed repositories are read-only in
+the settings UI. Restart the server after changing the file or environment.
 
 Use the configuration schema and command help from the same checkout when checking defaults.
 

@@ -14,9 +14,101 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/crypto"
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
+	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/persis/file"
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
 )
+
+func TestGitSyncSources(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	col := file.NewCollection(t.TempDir())
+	key := newTestEncryptor(t)
+	s := store.NewGitSyncStore(col, key)
+	main := &gitsync.Config{Repository: "github.com/acme/main", Branch: "master"}
+	require.NoError(t, s.Save(ctx, main))
+	got, err := s.Sources(ctx)
+	require.NoError(t, err)
+	require.Empty(t, got)
+
+	ops := gitsync.Source{
+		ID: "ops", Mount: "repos/ops",
+		Config: &gitsync.Config{
+			Enabled: true, Repository: "github.com/acme/ops", Branch: "main", Path: "dags",
+			Auth: gitsync.AuthConfig{
+				Type: gitsync.AuthTypeSSH, Token: "ops-token", SSHKey: "ops-private-key", SSHPassphrase: "ops-pass",
+			},
+			AutoSync: gitsync.AutoSyncConfig{Enabled: true, OnStartup: true, Interval: 600},
+		},
+	}
+	managed := gitsync.Source{ID: "cloud", Mount: "repos/cloud", Managed: true,
+		Config: &gitsync.Config{Repository: "github.com/acme/yaml", Auth: gitsync.AuthConfig{Token: "yaml-token"}}}
+	require.NoError(t, s.SaveSource(ctx, ops))
+	require.NoError(t, s.SaveSource(ctx, managed))
+	managed.Config = nil
+	s = store.NewGitSyncStore(col, key)
+	got, err = s.Sources(ctx)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []gitsync.Source{ops, managed}, got)
+
+	page, err := col.List(ctx, persis.ListQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Records, 3)
+	for _, rec := range page.Records {
+		for _, secret := range []string{"ops-token", "ops-private-key", "ops-pass", "github.com/acme/yaml", "yaml-token"} {
+			assert.NotContains(t, string(rec.Data), secret)
+		}
+	}
+
+	ops.Config = nil
+	locked := store.NewGitSyncStore(col, nil)
+	require.Error(t, locked.SaveSource(ctx, ops))
+	got, err = locked.Sources(ctx)
+	require.Error(t, err)
+	require.Empty(t, got)
+	require.NoError(t, s.SaveSource(ctx, ops))
+	got, err = locked.Sources(ctx)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []gitsync.Source{ops, managed}, got)
+	primary, err := s.Get(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, main, primary)
+}
+
+func TestGitSyncSourceValidation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	col := file.NewCollection(t.TempDir())
+	s := store.NewGitSyncStore(col, newTestEncryptor(t))
+	for _, source := range []gitsync.Source{
+		{ID: "default"},
+		{ID: "../config"},
+		{ID: "foo", Mount: "repos/bar"},
+		{ID: "foo", Config: &gitsync.Config{Repository: "https://secret@github.com/acme/ops"}},
+		{ID: "foo", Config: &gitsync.Config{Repository: "https://github.com/acme/ops?access_token=secret"}},
+		{ID: "foo", Config: &gitsync.Config{Repository: "github.com/acme/ops#token=secret"}},
+	} {
+		err := s.SaveSource(ctx, source)
+		var validation *gitsync.ValidationError
+		require.ErrorAs(t, err, &validation)
+		require.NotContains(t, err.Error(), "secret")
+	}
+	records, err := col.List(ctx, persis.ListQuery{})
+	require.NoError(t, err)
+	require.Empty(t, records.Records)
+}
+
+func TestGitSyncSourceCorruption(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	col := file.NewCollection(t.TempDir())
+	s := store.NewGitSyncStore(col, newTestEncryptor(t))
+	require.NoError(t, s.SaveSource(ctx, gitsync.Source{ID: "ops"}))
+	require.NoError(t, col.Put(ctx, &persis.Record{ID: "sources/cloud", Data: []byte(`{"config":false}`)}))
+	got, err := s.Sources(ctx)
+	require.ErrorIs(t, err, store.ErrCorrupt)
+	require.Empty(t, got)
+}
 
 func TestGitSyncStore(t *testing.T) {
 	t.Parallel()

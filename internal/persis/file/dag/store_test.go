@@ -1274,6 +1274,32 @@ func TestWritesWaitForFileLocks(t *testing.T) {
 	}
 }
 
+func TestWriteChecksMovedFile(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := t.TempDir()
+	store := NewStore(dir, WithSkipExamples(true), WithRecursiveDiscovery(true))
+	initial := []byte("steps:\n  - run: echo initial\n")
+	require.NoError(t, store.Create(ctx, "dag", initial))
+	oldPath := filepath.Join(dir, "dag.yaml")
+	newPath := filepath.Join(dir, "repos", "infra", "dag.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(newPath), 0o750))
+	ctx = persis.WithDAGWriteCheck(ctx, func(entry, source string) error {
+		if entry != oldPath || source != oldPath {
+			return persis.ErrDAGReadOnly
+		}
+		return nil
+	})
+	release := holdFileLocks(t, store, oldPath, newPath)
+	done := startBlockedWrite(t, func() error { return store.Update(ctx, "dag", []byte("steps:\n  - run: echo changed\n")) })
+	require.NoError(t, fileutil.Rename(oldPath, newPath))
+	release()
+	require.ErrorIs(t, <-done, persis.ErrDAGReadOnly)
+	current, err := fileutil.ReadFile(newPath)
+	require.NoError(t, err)
+	assert.Equal(t, initial, current)
+}
+
 // A file that moves while a write waits for its lock, as a Git sync pull
 // moves a DAG to the extension the remote has, is written where it is now,
 // and the file it left is not made again.

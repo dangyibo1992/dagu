@@ -6,12 +6,18 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/dagucloud/dagu/v2/internal/cloudconn"
+	"github.com/dagucloud/dagu/v2/internal/cmn/config"
+	"github.com/dagucloud/dagu/v2/internal/cmn/fileutil"
+	"github.com/dagucloud/dagu/v2/internal/cmn/gitmount"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v2/internal/connection"
@@ -24,6 +30,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const defaultSyncSource = "default"
+
 // Sync returns the sync command with subcommands for Git sync operations.
 func Sync() *cobra.Command {
 	cmd := &cobra.Command{
@@ -33,7 +41,9 @@ func Sync() *cobra.Command {
 
 Git sync synchronizes workflows, Wiki content, calendars, and supporting files with a remote Git repository.
 This enables version control, collaboration, and backup of your workflow definitions.
-The CLI manages the default project. For another project, use its Git sync page.
+The CLI manages the default project. Select an additional repository with
+--source <id>. Item IDs are relative to that repository's mount.
+For another project, use its Git sync page.
 
 Available Commands:
   status    Show the current sync status
@@ -42,6 +52,7 @@ Available Commands:
   discard   Discard local changes for a sync item`,
 	}
 
+	cmd.PersistentFlags().String("source", defaultSyncSource, "Git source ID in the default project")
 	cmd.AddCommand(syncStatus())
 	cmd.AddCommand(syncPull())
 	cmd.AddCommand(syncPublish())
@@ -54,9 +65,22 @@ Available Commands:
 	return cmd
 }
 
+// Keep the selection and mount exclusions stable while a command runs.
+// A concurrent edit or removal in the UI must wait for the command to finish.
+func newSyncCommand(cmd *cobra.Command, run func(*Context, []string) error) *cobra.Command {
+	return NewCommand(cmd, nil, func(ctx *Context, args []string) error {
+		lock, err := fileutil.TryLockFile(ctx, filepath.Join(ctx.Config.Paths.DataDir, gitsync.SettingsLockFile), 0o600)
+		if err != nil {
+			return fmt.Errorf("lock Git sync settings: %w", err)
+		}
+		defer func() { _ = lock.Unlock() }()
+		return run(ctx, args)
+	})
+}
+
 // syncStatus shows the current Git sync status.
 func syncStatus() *cobra.Command {
-	return NewCommand(
+	return newSyncCommand(
 		&cobra.Command{
 			Use:   "status",
 			Short: "Show Git sync status",
@@ -72,7 +96,6 @@ Example:
   dagu sync status`,
 			Args: cobra.NoArgs,
 		},
-		nil,
 		runSyncStatus,
 	)
 }
@@ -161,7 +184,7 @@ func runSyncStatus(ctx *Context, _ []string) error {
 
 // syncPull pulls changes from the remote repository.
 func syncPull() *cobra.Command {
-	return NewCommand(
+	return newSyncCommand(
 		&cobra.Command{
 			Use:   "pull",
 			Short: "Pull changes from remote",
@@ -173,7 +196,6 @@ Example:
   dagu sync pull`,
 			Args: cobra.NoArgs,
 		},
-		nil,
 		runSyncPull,
 	)
 }
@@ -242,7 +264,7 @@ Examples:
 	cmd.Flags().Bool("all", false, "Publish all modified sync items")
 	cmd.Flags().BoolP("force", "f", false, "Force publish even with conflicts")
 
-	return NewCommand(cmd, nil, runSyncPublish)
+	return newSyncCommand(cmd, runSyncPublish)
 }
 
 func runSyncPublish(ctx *Context, args []string) error {
@@ -334,7 +356,7 @@ Example:
 
 	cmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 
-	return NewCommand(cmd, nil, runSyncDiscard)
+	return newSyncCommand(cmd, runSyncDiscard)
 }
 
 func runSyncDiscard(ctx *Context, args []string) error {
@@ -383,7 +405,7 @@ Example:
 
 	cmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 
-	return NewCommand(cmd, nil, runSyncForget)
+	return newSyncCommand(cmd, runSyncForget)
 }
 
 func runSyncForget(ctx *Context, args []string) error {
@@ -430,7 +452,7 @@ Example:
 	cmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 	cmd.Flags().Bool("dry-run", false, "Show what would be cleaned up without making changes")
 
-	return NewCommand(cmd, nil, runSyncCleanup)
+	return newSyncCommand(cmd, runSyncCleanup)
 }
 
 func runSyncCleanup(ctx *Context, _ []string) error {
@@ -518,7 +540,7 @@ Examples:
 	cmd.Flags().Bool("all-missing", false, "Delete all missing sync items")
 	cmd.Flags().Bool("dry-run", false, "Show what would be deleted without making changes")
 
-	return NewCommand(cmd, nil, runSyncDelete)
+	return newSyncCommand(cmd, runSyncDelete)
 }
 
 func runSyncDelete(ctx *Context, args []string) error {
@@ -634,7 +656,7 @@ Examples:
 	cmd.Flags().Bool("force", false, "Force move even with conflicts")
 	cmd.Flags().Bool("dry-run", false, "Show what would be moved without making changes")
 
-	return NewCommand(cmd, nil, runSyncMove)
+	return newSyncCommand(cmd, runSyncMove)
 }
 
 func runSyncMove(ctx *Context, args []string) error {
@@ -686,14 +708,17 @@ func runSyncMove(ctx *Context, args []string) error {
 	return nil
 }
 
-// projectSyncExclusions returns the paths that git_sync, whose settings are
-// global, leaves out by the git sync settings each project has stored.
-func projectSyncExclusions(ctx *Context, global *gitsync.Config) ([]string, error) {
+// otherProjectSyncs reads all repositories outside the default project so
+// CLI operations enforce the same remote path ownership as the server.
+func otherProjectSyncs(ctx *Context) (map[string]*gitsync.Config, error) {
+	syncs := make(map[string]*gitsync.Config)
+	if !ctx.Config.ProjectsEnabled {
+		return syncs, nil
+	}
 	projects, err := projectregistry.New(ctx.Config.Paths.DataDir).List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the project registry: %w", err)
 	}
-	var syncs []*gitsync.Config
 	for _, p := range projects {
 		// A project marked deleting keeps its path out until it is gone.
 		if strings.EqualFold(p.Name, project.DefaultName) {
@@ -718,9 +743,16 @@ func projectSyncExclusions(ctx *Context, global *gitsync.Config) ([]string, erro
 		if p.Deleting && projectSync == nil {
 			return nil, fmt.Errorf("project %q is being deleted; run the command again once the delete has ended", p.Name)
 		}
-		syncs = append(syncs, projectSync)
+		syncs[p.Name] = projectSync
+		sources, err := store.Sources(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("project %q: %w", p.Name, err)
+		}
+		for _, source := range sources {
+			syncs[p.Name+"/"+source.ID] = source.Config
+		}
 	}
-	return gitsync.ExcludedPaths(ctx.Config, global, syncs), nil
+	return syncs, nil
 }
 
 // gitSyncSettings returns git_sync's settings: those of config.yaml, or
@@ -780,28 +812,142 @@ func syncConnectionTokens(ctx *Context) (gitsync.TokenSource, error) {
 	return gitsync.ConnectionTokens(conns, tokens, gitsync.DefaultConnectionOwner(ctx.Config)), nil
 }
 
+// syncReservations combines the persisted reservations and discovery registry.
+// A detached or not-yet-registered mount stays out of the primary repository.
+// Only the server can take ownership of a new directory.
+func syncReservations(ctx *Context) (map[string]gitsync.Source, map[string]bool, error) {
+	mounts, err := gitmount.Read(ctx.Config.Paths.DataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	settings, err := file.NewProjectSettings(ctx.Config, ctx.serverStores, project.DefaultName)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := settings.GitSyncStore()
+	if err != nil {
+		return nil, nil, err
+	}
+	sources, err := store.Sources(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	reserved := make(map[string]gitsync.Source, len(sources))
+	for key := range mounts {
+		reserved[key] = gitsync.Source{ID: key}
+	}
+	for _, source := range sources {
+		reserved[source.ID] = source
+	}
+	for _, entry := range ctx.Config.GitSync.Repositories {
+		source := reserved[entry.ID]
+		if source.Config != nil {
+			return nil, nil, fmt.Errorf("Git source %q is set in both config.yaml and project settings", entry.ID)
+		}
+		if source.Managed {
+			source.Config = gitsync.NewConfigFromGlobal(entry.GitSyncConfig)
+		}
+		reserved[entry.ID] = source
+	}
+	return reserved, mounts, nil
+}
+
+func selectSyncSource(ctx *Context, id string) (*gitsync.Config, []string, error) {
+	if id != defaultSyncSource && !config.ValidGitSourceID(id) {
+		return nil, nil, errors.New("invalid Git source ID")
+	}
+	reserved, mounts, err := syncReservations(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if id != defaultSyncSource {
+		source, ok := reserved[id]
+		if !ok {
+			return nil, nil, fmt.Errorf("unknown Git source %q in the default project", id)
+		}
+		if !mounts[id] || source.Config == nil {
+			return nil, nil, fmt.Errorf("Git source %q is not active: start the server to register it or check its Git sync settings", id)
+		}
+	}
+	primary, err := gitSyncSettings(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Recheck remote ownership because config.yaml can change after startup.
+	siblings := make(map[string]*gitsync.Config)
+	for key, source := range reserved {
+		if key != id && source.Config != nil {
+			siblings[project.DefaultName+"/"+key] = source.Config
+		}
+	}
+	if id != defaultSyncSource {
+		others, err := otherProjectSyncs(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		others[project.DefaultName] = primary
+		maps.Copy(others, siblings)
+		source := reserved[id]
+		if err := gitsync.CheckSource(source, others); err != nil {
+			return nil, nil, err
+		}
+		return source.Config, nil, nil
+	}
+	if len(siblings) > 0 {
+		if err := gitsync.CheckProjectSync(nil, project.DefaultName, primary, siblings); err != nil {
+			return nil, nil, err
+		}
+	}
+	excluded := make([]string, 0, len(reserved))
+	for key := range reserved {
+		excluded = append(excluded, path.Join(primary.Path, "repos", key))
+	}
+	return primary, excluded, nil
+}
+
 // newSyncService creates a new GitSync service from the context configuration.
 func newSyncService(ctx *Context) (gitsync.Service, error) {
-	// The CLI opens the global clone and settings. Never use them for a
-	// project selected by a flag, the environment or the working directory.
+	// All CLI clones and settings belong to the default project. Never use
+	// them for another project selected by a flag, the environment or cwd.
 	if ctx.Config.ProjectsEnabled && !strings.EqualFold(ctx.project.Name, project.DefaultName) {
 		return nil, fmt.Errorf("dagu sync only manages the default project. For project %q, use its Git sync page", ctx.project.Name)
 	}
-	syncCfg, err := gitSyncSettings(ctx)
+	id := defaultSyncSource
+	if ctx.Command != nil {
+		if flag := ctx.Command.Flag("source"); flag != nil {
+			id = flag.Value.String()
+		}
+	}
+	syncCfg, excluded, err := selectSyncSource(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if !syncCfg.Enabled {
+		if id != defaultSyncSource {
+			return nil, fmt.Errorf("Git source %q is disabled", id)
+		}
 		if !syncCfg.FromConfigFile {
 			return nil, errors.New("git sync is off for the default project: set it up on its Git sync page, or in git_sync of config.yaml")
 		}
 		return nil, fmt.Errorf("git sync is not enabled, set gitSync.enabled=true in your config")
 	}
 	opts := []gitsync.ServiceOption{
-		gitsync.WithA2ADir(ctx.Config.Paths.A2ADir),
 		// The locks of DAG files are the same in every project's store.
 		gitsync.WithDAGFileLocks(ctx.Persistence.DAGRepository.WithFileLocks),
 	}
+	if syncCfg.Auth.Type == gitsync.AuthTypeConnection {
+		tokens, err := syncConnectionTokens(ctx)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, gitsync.WithTokenSource(tokens))
+	}
+	if id != defaultSyncSource {
+		paths := ctx.Config.Paths
+		opts = append(opts, gitsync.WithSourceMount(paths.DAGsDir, id))
+		return gitsync.NewService(syncCfg, filepath.Join(paths.DAGsDir, "repos", id), "", "", gitsync.SourceStateDir(paths.DataDir, id), opts...), nil
+	}
+	opts = append(opts, gitsync.WithA2ADir(ctx.Config.Paths.A2ADir))
 	if syncCfg.InventoryPath != "" {
 		settings, err := file.NewProjectSettings(ctx.Config, ctx.serverStores, project.DefaultName)
 		if err != nil {
@@ -813,18 +959,14 @@ func newSyncService(ctx *Context) (gitsync.Service, error) {
 		}
 		opts = append(opts, gitsync.WithInventories(inventories))
 	}
-	if syncCfg.Auth.Type == gitsync.AuthTypeConnection {
-		tokens, err := syncConnectionTokens(ctx)
-		if err != nil {
-			return nil, err
-		}
-		opts = append(opts, gitsync.WithTokenSource(tokens))
-	}
 	if ctx.Config.ProjectsEnabled {
-		excluded, err := projectSyncExclusions(ctx, syncCfg)
+		others, err := otherProjectSyncs(ctx)
 		if err != nil {
 			return nil, err
 		}
+		excluded = append(excluded, gitsync.ExcludedPaths(ctx.Config, syncCfg, slices.Collect(maps.Values(others)))...)
+	}
+	if len(excluded) > 0 {
 		opts = append(opts, gitsync.WithExcludedPaths(func(*gitsync.Config) ([]string, error) { return excluded, nil }))
 	}
 	if ctx.Config.Core.LocalCalendars {

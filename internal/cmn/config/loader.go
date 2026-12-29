@@ -303,12 +303,20 @@ func (l *ConfigLoader) loadSecretFiles(def *Definition) error {
 			)
 		}
 	}
-	if l.requires(SectionGitSync) && def.GitSync != nil && def.GitSync.Auth != nil {
-		auth := def.GitSync.Auth
-		secrets = append(secrets,
-			newSecretFile("git_sync.auth.token", auth.TokenFile, &auth.Token),
-			newSecretFile("git_sync.auth.ssh_passphrase", auth.SSHPassphraseFile, &auth.SSHPassphrase),
-		)
+	if l.requires(SectionGitSync) && def.GitSync != nil {
+		addAuthFiles := func(key string, auth *GitSyncAuthDef) {
+			if auth == nil {
+				return
+			}
+			secrets = append(secrets,
+				newSecretFile(key+".token", auth.TokenFile, &auth.Token),
+				newSecretFile(key+".ssh_passphrase", auth.SSHPassphraseFile, &auth.SSHPassphrase),
+			)
+		}
+		addAuthFiles("git_sync.auth", def.GitSync.Auth)
+		for i, source := range def.GitSync.Repositories {
+			addAuthFiles(fmt.Sprintf("git_sync.repositories[%d].auth", i), source.Auth)
+		}
 	}
 	for _, secret := range secrets {
 		if err := l.readSecretFile(secret); err != nil {
@@ -519,6 +527,11 @@ func (l *ConfigLoader) Load() (*Config, error) {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 	l.applyTrustedProxyMappings(&def)
+	if l.requires(SectionGitSync) {
+		if err := l.loadGitRepositories(&def); err != nil {
+			return nil, err
+		}
+	}
 
 	cfg, err := l.buildConfig(def)
 	if err != nil {
@@ -2189,11 +2202,42 @@ func (l *ConfigLoader) loadMonitoringConfig(cfg *Config, def Definition) {
 	}
 
 	if cfg.Monitoring.Retention <= 0 {
-		cfg.Monitoring.Retention = 24 * time.Hour
+		cfg.Monitoring.Retention = 72 * time.Hour
 	}
-	if cfg.Monitoring.Interval <= 0 {
-		cfg.Monitoring.Interval = 5 * time.Second
+	if cfg.Monitoring.Interval < time.Second {
+		// Resource history timestamps have one-second precision.
+		cfg.Monitoring.Interval = time.Second
 	}
+}
+
+func (l *ConfigLoader) loadGitRepositories(def *Definition) error {
+	raw := l.v.Get("git_sync.repositories")
+	if raw == nil {
+		return nil
+	}
+	if value, ok := raw.(string); ok {
+		var list []map[string]any
+		if err := json.Unmarshal([]byte(value), &list); err != nil || list == nil {
+			return errors.New("git_sync.repositories requires a JSON array of repositories")
+		}
+		raw = list
+	}
+	if def.GitSync == nil {
+		def.GitSync = &GitSyncDef{}
+	}
+	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
+		Result:      &def.GitSync.Repositories,
+		ErrorUnused: true,
+		TagName:     "mapstructure",
+	})
+	if err != nil {
+		return fmt.Errorf("configure git_sync.repositories decoder: %w", err)
+	}
+	if err := decoder.Decode(raw); err != nil {
+		// Decoder errors can include the input values, including credentials.
+		return errors.New("invalid git_sync.repositories: check repository fields and types")
+	}
+	return nil
 }
 
 func (l *ConfigLoader) loadGitSyncConfig(cfg *Config, def Definition) {
@@ -2203,54 +2247,61 @@ func (l *ConfigLoader) loadGitSyncConfig(cfg *Config, def Definition) {
 
 	// A git_sync turned off still sets the git sync when it names a
 	// repository, so its other fields are kept too.
-	cfg.GitSync.Enabled = def.GitSync.Enabled != nil && *def.GitSync.Enabled
-	l.setGitSyncDefaults(cfg)
-	l.applyGitSyncDefinition(cfg, def.GitSync)
+	cfg.GitSync = gitSyncSettings(def.GitSync.GitSyncSettingsDef, true)
+	cfg.GitSync.InventoryPath = def.GitSync.InventoryPath
+	for _, source := range def.GitSync.Repositories {
+		cfg.GitSync.Repositories = append(cfg.GitSync.Repositories, GitSyncRepository{
+			ID:            source.ID,
+			GitSyncConfig: gitSyncSettings(source.GitSyncSettingsDef, false),
+		})
+	}
 }
 
-func (l *ConfigLoader) setGitSyncDefaults(cfg *Config) {
-	cfg.GitSync.Branch = "main"
-	cfg.GitSync.PushEnabled = true
-	cfg.GitSync.Auth.Type = "token"
-	cfg.GitSync.AutoSync.OnStartup = true
-	cfg.GitSync.AutoSync.Interval = 300
-	cfg.GitSync.Commit.AuthorName = "Dagu"
-	cfg.GitSync.Commit.AuthorEmail = "dagu@localhost"
-}
-
-func (l *ConfigLoader) applyGitSyncDefinition(cfg *Config, def *GitSyncDef) {
-	setIfNotEmpty(&cfg.GitSync.Repository, def.Repository)
-	setIfNotEmpty(&cfg.GitSync.Branch, def.Branch)
-	setIfNotEmpty(&cfg.GitSync.Path, def.Path)
-	setIfNotEmpty(&cfg.GitSync.InventoryPath, def.InventoryPath)
+func gitSyncSettings(def GitSyncSettingsDef, primary bool) GitSyncConfig {
+	cfg := GitSyncConfig{
+		Enabled:     def.Enabled != nil && *def.Enabled,
+		Repository:  def.Repository,
+		Branch:      "main",
+		Path:        def.Path,
+		PushEnabled: primary,
+		AutoSync:    GitSyncAutoSyncConfig{OnStartup: true, Interval: 300},
+		Commit:      GitSyncCommitConfig{AuthorName: "Dagu", AuthorEmail: "dagu@localhost"},
+	}
+	setIfNotEmpty(&cfg.Branch, def.Branch)
+	// Keep the primary's token default. An additional source without
+	// an auth block can clone a public or local repository anonymously.
+	if primary || def.Auth != nil {
+		cfg.Auth.Type = "token"
+	}
 
 	if def.PushEnabled != nil {
-		cfg.GitSync.PushEnabled = *def.PushEnabled
+		cfg.PushEnabled = *def.PushEnabled
 	}
 
 	if def.Auth != nil {
-		setIfNotEmpty(&cfg.GitSync.Auth.Type, def.Auth.Type)
-		setIfNotEmpty(&cfg.GitSync.Auth.Token, def.Auth.Token)
-		setIfNotEmpty(&cfg.GitSync.Auth.SSHKeyPath, def.Auth.SSHKeyPath)
-		setIfNotEmpty(&cfg.GitSync.Auth.SSHPassphrase, def.Auth.SSHPassphrase)
+		setIfNotEmpty(&cfg.Auth.Type, def.Auth.Type)
+		setIfNotEmpty(&cfg.Auth.Token, def.Auth.Token)
+		setIfNotEmpty(&cfg.Auth.SSHKeyPath, def.Auth.SSHKeyPath)
+		setIfNotEmpty(&cfg.Auth.SSHPassphrase, def.Auth.SSHPassphrase)
 	}
 
 	if def.AutoSync != nil {
 		if def.AutoSync.Enabled != nil {
-			cfg.GitSync.AutoSync.Enabled = *def.AutoSync.Enabled
+			cfg.AutoSync.Enabled = *def.AutoSync.Enabled
 		}
 		if def.AutoSync.OnStartup != nil {
-			cfg.GitSync.AutoSync.OnStartup = *def.AutoSync.OnStartup
+			cfg.AutoSync.OnStartup = *def.AutoSync.OnStartup
 		}
-		if l.v.IsSet("git_sync.auto_sync.interval") {
-			cfg.GitSync.AutoSync.Interval = def.AutoSync.Interval
+		if def.AutoSync.Interval != nil {
+			cfg.AutoSync.Interval = *def.AutoSync.Interval
 		}
 	}
 
 	if def.Commit != nil {
-		setIfNotEmpty(&cfg.GitSync.Commit.AuthorName, def.Commit.AuthorName)
-		setIfNotEmpty(&cfg.GitSync.Commit.AuthorEmail, def.Commit.AuthorEmail)
+		setIfNotEmpty(&cfg.Commit.AuthorName, def.Commit.AuthorName)
+		setIfNotEmpty(&cfg.Commit.AuthorEmail, def.Commit.AuthorEmail)
 	}
+	return cfg
 }
 
 func setIfNotEmpty(target *string, value string) {
@@ -2841,8 +2892,8 @@ func (l *ConfigLoader) setViperDefaultValues(paths Paths) {
 	l.v.SetDefault("sse.slow_client_timeout", "30s")
 
 	// Monitoring
-	l.v.SetDefault("monitoring.retention", "24h")
-	l.v.SetDefault("monitoring.interval", "5s")
+	l.v.SetDefault("monitoring.retention", "72h")
+	l.v.SetDefault("monitoring.interval", "1s")
 }
 
 type envBinding struct {
@@ -3124,6 +3175,7 @@ var envBindings = []envBinding{
 
 	// GitSync
 	{key: "git_sync.enabled", env: "GITSYNC_ENABLED"},
+	{key: "git_sync.repositories", env: "GITSYNC_REPOSITORIES", secret: true, requires: SectionGitSync},
 	{key: "git_sync.repository", env: "GITSYNC_REPOSITORY"},
 	{key: "git_sync.branch", env: "GITSYNC_BRANCH"},
 	{key: "git_sync.path", env: "GITSYNC_PATH"},
