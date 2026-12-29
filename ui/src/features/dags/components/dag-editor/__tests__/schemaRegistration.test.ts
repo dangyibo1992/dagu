@@ -1,7 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { JSONSchema } from '@/lib/schema-utils';
+import { rawSchema } from '@/features/visual-editor/inspector/__tests__/realSchema';
+import { getSchemaAtPath, type JSONSchema } from '@/lib/schema-utils';
 import { describe, expect, it } from 'vitest';
 import { buildAugmentedDAGSchema } from '../customActionSchema';
 import {
@@ -74,6 +75,23 @@ function registrationForOwner(
 }
 
 describe('schemaRegistration', () => {
+  it.skipIf(!rawSchema)(
+    'offers conditional success cards in the YAML editor',
+    () => {
+      const owner = registrationFor(buildAugmentedDAGSchema(rawSchema!, []));
+      const registered = owner.registration.schema as JSONSchema;
+      const rule = ['notifications', '0'];
+      expect(getSchemaAtPath(registered, [...rule, 'event'])?.enum).toEqual([
+        'waiting',
+        'failed',
+        'succeeded',
+      ]);
+      const condition = getSchemaAtPath(registered, [...rule, 'when_output']);
+      expect(condition?.examples).toContain('report.notify_send');
+      expect(condition?.description).toContain('succeeded');
+    }
+  );
+
   it('keeps semantically identical schema content on the same fingerprint', () => {
     const first = registrationFor({
       type: 'object',

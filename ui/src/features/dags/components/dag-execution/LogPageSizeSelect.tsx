@@ -8,8 +8,8 @@
  * @module features/dags/components/dag-execution
  */
 import { useState } from 'react';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
-import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
 
 /**
@@ -56,12 +56,18 @@ function LogPageSizeSelect({ pageSize, onPageSizeChange, disabled }: Props) {
 
   return (
     <>
-      <select
+      <FieldSelect
         aria-label={ts('Lines per page')}
-        className="h-7 flex-shrink-0 rounded-md border border-border bg-surface px-2 text-xs text-foreground focus:border-ring focus:outline-none"
+        className="h-7 w-auto shrink-0 px-2 text-xs"
         value={selectValue}
-        onChange={(e) => {
-          const value = e.target.value;
+        options={[
+          ...LOG_PAGE_SIZE_OPTIONS.map((size) => ({
+            value: size,
+            label: ts(`${size} lines`),
+          })),
+          { value: CUSTOM_OPTION, label: ts('Custom...') },
+        ]}
+        onValueChange={(value) => {
           if (value === CUSTOM_OPTION) {
             setCustomSelected(true);
             setCustomValue(String(pageSize));
@@ -74,16 +80,7 @@ function LogPageSizeSelect({ pageSize, onPageSizeChange, disabled }: Props) {
           }
         }}
         disabled={disabled}
-      >
-        {LOG_PAGE_SIZE_OPTIONS.map((size) => (
-          <option key={size} value={String(size)}>
-            <I18nText text={`${size} lines`} />
-          </option>
-        ))}
-        <option value={CUSTOM_OPTION}>
-          <I18nText text={'Custom...'} />
-        </option>
-      </select>
+      />
       {customSelected && (
         <Input
           aria-label={ts('Custom lines per page')}

@@ -1031,16 +1031,20 @@ steps:
     expect(await slots()).toBe(before);
     // A custom range in the past holds no run, and says so.
     await chooseRuns(page, 'Custom range');
-    await page
-      .getByTestId('ww-run-timeline-range-from')
-      .fill('2001-01-01T00:00');
+    const from = page.getByTestId('ww-run-timeline-range-from');
+    await from.fill('2001-01-01T00:00');
     await page.getByTestId('ww-run-timeline-range-to').fill('2001-01-02T00:00');
     await expect(page.getByTestId('ww-run-timeline-empty')).toContainText(
       'No runs in this time range'
     );
-    await page
-      .getByTestId('ww-run-timeline-range-from')
-      .fill('2001-01-03T00:00');
+    // Dismissing the nested picker keeps the range open and unchanged.
+    await from.press('Alt+ArrowDown');
+    const picker = page.getByRole('dialog', { name: 'Open date picker' });
+    await expect(picker).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    await expect(from).toHaveValue('2001-01-01T00:00');
+    await from.fill('2001-01-03T00:00');
     await expect(page.getByTestId('ww-run-timeline-range-error')).toBeVisible();
     await chooseRuns(page, 'Last 30 runs');
     await expect.poll(() => timelineRuns(page)).toEqual([full, reuse]);

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { components, NodeStatus } from '@/api/v1/schema';
+import { FieldSelect } from '@/components/ui/field-select';
 import { isActiveNodeStatus } from '@/lib/status-utils';
 import { Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { StepMessagesTable } from './StepMessagesTable';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -28,6 +29,7 @@ interface ChatHistoryTabProps {
 
 export function ChatHistoryTab({ dagRun, stepName }: ChatHistoryTabProps) {
   const { ts } = useI18n();
+  const selectorId = useId();
   // Find all LLM-backed steps that persist message history.
   const historySteps = useMemo(() => {
     return dagRun.nodes?.filter(hasChatHistory) || [];
@@ -123,24 +125,22 @@ export function ChatHistoryTab({ dagRun, stepName }: ChatHistoryTabProps) {
     <div className="space-y-2">
       {/* Step selector dropdown */}
       <div className="flex items-center gap-2 text-xs">
-        <label htmlFor="chat-step-select" className="text-muted-foreground">
+        <label htmlFor={selectorId} className="text-muted-foreground">
           <I18nText text={'Step:'} />
         </label>
-        <select
-          id="chat-step-select"
+        <FieldSelect
+          id={selectorId}
           value={resolvedStep || ''}
-          onChange={(e) => {
+          onValueChange={(step) => {
             setUserSelectedStep(true);
-            setSelectedStep(e.target.value);
+            setSelectedStep(step);
           }}
-          className="h-6 px-2 text-xs border rounded bg-card focus:outline-none"
-        >
-          {historySteps.map((node) => (
-            <option key={node.step.name} value={node.step.name}>
-              {node.step.name} ({ts(statusLabelText(node.statusLabel))})
-            </option>
-          ))}
-        </select>
+          className="h-7 w-auto min-w-0 px-2 text-xs"
+          options={historySteps.map((node) => ({
+            value: node.step.name,
+            label: `${node.step.name} (${ts(statusLabelText(node.statusLabel))})`,
+          }))}
+        />
         {isSelectedActive && (
           <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
         )}

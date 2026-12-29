@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -826,7 +827,7 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('link', { name: 'etl' })).not.toBeInTheDocument();
   });
 
-  it('locates active runs by ID or queue without hiding independent queues', () => {
+  it('locates active runs by ID or queue without hiding independent queues', async () => {
     const active = [
       { name: 'sync', dagRunId: 'unknown', status: Status.Queued },
       {
@@ -863,9 +864,7 @@ describe('DashboardPage', () => {
     const rows = () => panel.getAllByTestId('live-run-row');
     expect(rows()[0]).toHaveTextContent('first');
     expect(rows()[2]).toHaveTextContent('Queue time unknown');
-    fireEvent.change(panel.getByTestId('live-run-order'), {
-      target: { value: 'newest' },
-    });
+    await chooseOption(panel.getByTestId('live-run-order'), 'Newest first');
     expect(rows()[0]).toHaveTextContent('second');
     expect(rows()[2]).toHaveTextContent('unknown');
     const search = panel.getByTestId('live-run-search');
@@ -1075,7 +1074,7 @@ describe('DashboardPage', () => {
     expect(review.getAttribute('href')).toContain('run=a-1&dock=actions');
   });
 
-  it('sorts attention by the event time, with missing times always last', () => {
+  it('sorts attention by the event time, with missing times always last', async () => {
     mockActivity({
       activity: makeActivity({
         attention: [{ ...billingFailure, finishedAt: NOW - 30 }],
@@ -1099,9 +1098,9 @@ describe('DashboardPage', () => {
       panel
         .getAllByRole('listitem')
         .map((item) => within(item).getAllByRole('link')[0]!.textContent);
-    fireEvent.change(order, { target: { value: 'oldest' } });
+    await chooseOption(order, 'Oldest first');
     expect(names()).toEqual(['check', 'billing', 'approve']);
-    fireEvent.change(order, { target: { value: 'newest' } });
+    await chooseOption(order, 'Newest first');
     expect(names()).toEqual(['billing', 'check', 'approve']);
   });
 

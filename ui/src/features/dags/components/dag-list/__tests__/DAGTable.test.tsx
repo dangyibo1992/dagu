@@ -478,6 +478,34 @@ describe('DAGTable', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('excludes pull-only files from edit and bulk delete', () => {
+    renderTable('', {
+      dags: ['infra', 'dev'].map(
+        (name) =>
+          ({
+            fileName: name + '.yaml',
+            dag: { name },
+            latestDAGRun: { status: Status.Success, statusLabel: 'Success' },
+            suspended: false,
+            gitReadOnly: name === 'infra',
+            errors: [],
+          }) as never
+      ),
+    });
+    const table = within(screen.getByRole('table'));
+    expect(
+      table.queryByRole('link', { name: 'Edit workflow infra' })
+    ).toBeNull();
+    expect(
+      table.queryByRole('checkbox', { name: 'Select workflow infra' })
+    ).toBeNull();
+    fireEvent.click(
+      table.getByRole('checkbox', { name: 'Select all loaded workflows' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete (1)' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('dev');
+  });
+
   it('selects only workflows visible through the client-side filter', async () => {
     renderTable('alpha', {
       dags: [

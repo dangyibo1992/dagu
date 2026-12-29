@@ -84,6 +84,7 @@ export function SyncItemPanel({
   row,
   openPath,
   remoteNode,
+  sourceId,
   actions,
   refreshKey,
   onClose,
@@ -91,6 +92,7 @@ export function SyncItemPanel({
   row: SyncRow;
   openPath?: (path: string) => void;
   remoteNode: string;
+  sourceId?: string;
   actions: SyncItemActions;
   /** Changes when the reader asks for fresh data. */
   refreshKey: number;
@@ -107,7 +109,7 @@ export function SyncItemPanel({
   // file follows the status poll to show edits made since.
   const { data, error, mutate } = useQuery(
     '/sync/items/{itemId}/diff',
-    { params: { path: { itemId }, query: { remoteNode } } },
+    { params: { path: { itemId }, query: { remoteNode, sourceId } } },
     { refreshInterval: STATUS_POLL_MS }
   );
 

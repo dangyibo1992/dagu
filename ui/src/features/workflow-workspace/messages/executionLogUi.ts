@@ -5,6 +5,7 @@ import { defineMessages } from './define';
 
 export default defineMessages({
   en: {
+    'Workflow event': 'Workflow event',
     'Full run': 'Full run',
     'By step': 'By step',
     'Only recent lines are shown and searched. Download the full log for earlier output.':
@@ -16,6 +17,7 @@ export default defineMessages({
     'Could not request download': 'Could not request download',
   },
   'zh-CN': {
+    'Workflow event': '工作流事件',
     'Full run': '全流程',
     'By step': '按步骤',
     'Only recent lines are shown and searched. Download the full log for earlier output.':
@@ -27,6 +29,7 @@ export default defineMessages({
     'Could not request download': '无法发起下载',
   },
   ja: {
+    'Workflow event': 'ワークフローイベント',
     'Full run': '実行全体',
     'By step': 'ステップ別',
     'Only recent lines are shown and searched. Download the full log for earlier output.':
@@ -38,6 +41,7 @@ export default defineMessages({
     'Could not request download': 'ダウンロードを要求できませんでした',
   },
   de: {
+    'Workflow event': 'Workflow-Ereignis',
     'Full run': 'Gesamter Lauf',
     'By step': 'Nach Schritt',
     'Only recent lines are shown and searched. Download the full log for earlier output.':
@@ -49,6 +53,7 @@ export default defineMessages({
     'Could not request download': 'Download konnte nicht angefordert werden',
   },
   fr: {
+    'Workflow event': 'Événement du workflow',
     'Full run': 'Exécution complète',
     'By step': 'Par étape',
     'Only recent lines are shown and searched. Download the full log for earlier output.':

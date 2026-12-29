@@ -4,6 +4,8 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { components, NodeStatus, Status, Stream } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -320,6 +322,7 @@ export function ApprovalCenter({
   const wide = useMediaQuery(LAPTOP_QUERY);
   const [filter, setFilter] = React.useState<ViewFilter>('pending');
   const [search, setSearch] = React.useState('');
+  const fieldId = React.useId();
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
   const [selected, select] = React.useState<Entry>();
@@ -413,21 +416,22 @@ export function ApprovalCenter({
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {!wide && active === 'processed' && (
-          <select
-            className="h-7 max-w-full rounded-md border bg-background px-2 text-xs text-foreground"
+          <FieldSelect
+            className="h-7 max-w-full px-2 text-xs"
             aria-label={t('review.decision')}
             value={filter}
-            onChange={(e) => setFilter(e.target.value as ViewFilter)}
-          >
-            <option value="processed">
-              {t('review.all')} ({counts.processed})
-            </option>
-            {decisions.map((id) => (
-              <option key={id} value={id}>
-                {t(`review.${id}`)} ({counts[id]})
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => setFilter(value as ViewFilter)}
+            options={[
+              {
+                value: 'processed',
+                label: `${t('review.all')} (${counts.processed})`,
+              },
+              ...decisions.map((id) => ({
+                value: id,
+                label: `${t(`review.${id}`)} (${counts[id]})`,
+              })),
+            ]}
+          />
         )}
         <Input
           className="h-7 min-w-0 basis-full text-xs sm:min-w-44 sm:flex-1"
@@ -437,26 +441,39 @@ export function ApprovalCenter({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <label className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-none sm:flex-row sm:items-center sm:gap-2">
-          {t('review.from')}
-          <Input
-            className="h-7 w-full min-w-0 px-1.5 text-xs sm:w-auto"
-            type="date"
+        <div
+          role="group"
+          aria-label={t('review.date')}
+          className="flex w-full min-w-0 items-center gap-2 sm:w-auto"
+        >
+          <span aria-hidden className="hidden sm:inline">
+            {t('review.date')}
+          </span>
+          <DateTimeField
+            id={`${fieldId}-from`}
+            aria-label={t('review.from')}
+            placeholder={t('review.start')}
+            wrapperClassName="flex-1 sm:w-32 sm:flex-none"
+            className="h-7 px-1.5 text-xs"
+            mode="date"
             value={from}
             max={to}
-            onChange={(e) => setFrom(e.target.value)}
+            onChange={setFrom}
           />
-        </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-none sm:flex-row sm:items-center sm:gap-2">
-          {t('review.to')}
-          <Input
-            className="h-7 w-full min-w-0 px-1.5 text-xs sm:w-auto"
-            type="date"
+          <span aria-hidden>–</span>
+          <DateTimeField
+            id={`${fieldId}-to`}
+            aria-label={t('review.to')}
+            placeholder={t('review.end')}
+            align="end"
+            wrapperClassName="flex-1 sm:w-32 sm:flex-none"
+            className="h-7 px-1.5 text-xs"
+            mode="date"
             value={to}
             min={from}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={setTo}
           />
-        </label>
+        </div>
         {(from || to || search || (!wide && specific)) && (
           <Button
             size="sm"

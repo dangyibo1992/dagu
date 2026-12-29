@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { DAGSlotStatus } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { useQuery } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatAbsoluteTime } from '@/lib/dagRunTiming';
@@ -202,26 +202,20 @@ export function BackfillRangePicker({
       )}
       {choice === 'custom' && (
         <div className="flex flex-wrap items-center gap-2 pl-6">
-          <Input
-            type="datetime-local"
+          <DateTimeField
             aria-label={ts('First fire time')}
-            className="w-52"
+            wrapperClassName="w-52"
             value={inputValue(from, offset)}
-            onChange={(event) =>
-              typed(inOffset(event.target.value, offset), to)
-            }
+            onChange={(value) => typed(inOffset(value, offset), to)}
           />
           <span aria-hidden="true" className="text-muted-foreground">
             –
           </span>
-          <Input
-            type="datetime-local"
+          <DateTimeField
             aria-label={ts('Last fire time')}
-            className="w-52"
+            wrapperClassName="w-52"
             value={inputValue(to, offset)}
-            onChange={(event) =>
-              typed(from, inOffset(event.target.value, offset))
-            }
+            onChange={(value) => typed(from, inOffset(value, offset))}
           />
           {offset && (
             <span className="text-xs text-muted-foreground">

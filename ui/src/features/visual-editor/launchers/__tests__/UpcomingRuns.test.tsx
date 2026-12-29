@@ -4,6 +4,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
 import { ScheduleKind, UpcomingRunsHold } from '@/api/v1/schema';
 import { UpcomingRuns } from '../UpcomingRuns';
 
@@ -268,7 +269,7 @@ describe('UpcomingRuns', () => {
     );
     expect(screen.getByText('· mode: b')).toBeInTheDocument();
   });
-  it('filters by original index even for identical expressions and shows empty preview coverage', () => {
+  it('filters by original index even for identical expressions and shows empty preview coverage', async () => {
     const schedules = [0, 1, 2].map((index) => ({
       expression: '0 9 * * *',
       paramOverrides: { mode: String(index) },
@@ -285,15 +286,15 @@ describe('UpcomingRuns', () => {
     const filter = screen.getByRole('combobox', {
       name: 'Filter upcoming runs by schedule',
     });
-    fireEvent.change(filter, { target: { value: '0' } });
+    await chooseOption(filter, /^Schedule 1/);
     expect(screen.getByRole('listitem')).toHaveTextContent('mode: 0');
     expect(screen.getByRole('listitem')).toHaveTextContent('Next run');
-    fireEvent.change(filter, { target: { value: '2' } });
+    await chooseOption(filter, /^Schedule 3/);
     expect(screen.getByRole('status')).toHaveTextContent(
       'No times for this schedule in the current preview.'
     );
     expect(screen.queryByRole('listitem')).toBeNull();
-    fireEvent.change(filter, { target: { value: '' } });
+    await chooseOption(filter, 'All schedules');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
   });
   it('compares the two offsets of a repeated hour in UTC without replacing the scheduled times', () => {

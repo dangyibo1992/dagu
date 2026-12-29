@@ -130,6 +130,7 @@ import systemViewUi from './systemViewUi';
 import runVitalsUi from './runVitalsUi';
 import liveRunUi from './liveRunUi';
 import resourceChartUi from './resourceChartUi';
+import dateTimePickerUi from './dateTimePickerUi';
 import serviceHealthUi from './serviceHealthUi';
 import workerAdminUi from './workerAdminUi';
 import workerFleetUi from './workerFleetUi';
@@ -308,6 +309,7 @@ export const workspaceModules = {
   runVitalsUi,
   liveRunUi,
   resourceChartUi,
+  dateTimePickerUi,
   serviceHealthUi,
   workerAdminUi,
   workerFleetUi,
@@ -488,6 +490,7 @@ export const workspaceMessages = {
     ...runVitalsUi.en,
     ...liveRunUi.en,
     ...resourceChartUi.en,
+    ...dateTimePickerUi.en,
     ...serviceHealthUi.en,
     ...workerAdminUi.en,
     ...workerFleetUi.en,
@@ -666,6 +669,7 @@ export const workspaceMessages = {
     ...runVitalsUi['zh-CN'],
     ...liveRunUi['zh-CN'],
     ...resourceChartUi['zh-CN'],
+    ...dateTimePickerUi['zh-CN'],
     ...serviceHealthUi['zh-CN'],
     ...workerAdminUi['zh-CN'],
     ...workerFleetUi['zh-CN'],
@@ -844,6 +848,7 @@ export const workspaceMessages = {
     ...runVitalsUi.ja,
     ...liveRunUi.ja,
     ...resourceChartUi.ja,
+    ...dateTimePickerUi.ja,
     ...serviceHealthUi.ja,
     ...workerAdminUi.ja,
     ...workerFleetUi.ja,
@@ -1022,6 +1027,7 @@ export const workspaceMessages = {
     ...runVitalsUi.de,
     ...liveRunUi.de,
     ...resourceChartUi.de,
+    ...dateTimePickerUi.de,
     ...serviceHealthUi.de,
     ...workerAdminUi.de,
     ...workerFleetUi.de,
@@ -1200,6 +1206,7 @@ export const workspaceMessages = {
     ...runVitalsUi.fr,
     ...liveRunUi.fr,
     ...resourceChartUi.fr,
+    ...dateTimePickerUi.fr,
     ...serviceHealthUi.fr,
     ...workerAdminUi.fr,
     ...workerFleetUi.fr,

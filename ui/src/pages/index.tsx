@@ -4,6 +4,7 @@
 import { ServiceDAGState } from '@/api/v1/schema';
 import { PageLoading } from '@/components/PageStates';
 import { Button } from '@/components/ui/button';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
@@ -594,12 +595,12 @@ function Dashboard(): React.ReactElement {
             </Button>
           )}
         </div>
-        <Input
-          type="date"
+        <DateTimeField
+          mode="date"
           aria-label={ts('Date')}
           value={dayValue}
-          onChange={(event) => selectDay(event.target.value)}
-          className="h-9 w-[150px]"
+          onChange={selectDay}
+          wrapperClassName="w-[150px]"
         />
         {live && !paused ? (
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

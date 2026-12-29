@@ -15,6 +15,8 @@
   const coordinator = element('coordinator');
   const openLinks = element('open-links');
   const client = element('mcp-client');
+  const showClients = desktopPicker(client);
+  const showRoles = desktopPicker(element('mcp-role'));
   let savedPort = '';
   // The profile that Switch Profile switches to.
   let switchTarget;
@@ -109,18 +111,14 @@
     element('cli-section').hidden = !view.commandLineTool;
 
     const clients = view.mcpClients ?? [];
-    if (
-      clients.length !== client.options.length ||
-      clients.some(({ id, name }, i) =>
-        client.options[i].value !== id || client.options[i].text !== name
-      )
-    ) {
-      const chosen = client.value;
-      client.replaceChildren(
-        ...clients.map(({ id, name }) => new Option(name, id)),
-      );
-      if (clients.some(({ id }) => id === chosen)) client.value = chosen;
-    }
+    showClients(clients);
+    showRoles([
+      { id: 'viewer', name: t('settings.roleViewer') },
+      { id: 'operator', name: t('settings.roleOperator') },
+      { id: 'developer', name: t('settings.roleDeveloper') },
+      { id: 'manager', name: t('settings.roleManager') },
+      { id: 'admin', name: t('settings.roleAdmin') },
+    ]);
     element('client-count').textContent = t('settings.detected', { count: clients.length });
     element('mcp-form').hidden = clients.length === 0;
     element('tools').hidden = !view.commandLineTool && clients.length === 0;

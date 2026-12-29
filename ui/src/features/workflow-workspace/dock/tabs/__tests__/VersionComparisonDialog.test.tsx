@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@/test/userEvent';
 import { describe, it, expect, vi } from 'vitest';
@@ -73,9 +74,13 @@ describe('VersionComparisonDialog', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(
       'team / west / demo.yaml'
     );
-    expect(screen.queryByText(/other-project|other-workflow/)).toBeNull();
     const b = screen.getByRole('combobox', { name: 'Version B' });
-    await user.selectOptions(b, 'first');
+    await user.click(b);
+    const first = await screen.findByRole('option', { name: 'first' });
+    expect(
+      screen.queryByRole('option', { name: /other-project|other-workflow/ })
+    ).toBeNull();
+    await user.click(first);
     expect(state.requested).toHaveBeenCalledWith(
       '/dag-runs/{name}/{dagRunId}/spec',
       {
@@ -87,7 +92,7 @@ describe('VersionComparisonDialog', () => {
     );
     expect(screen.getByText('first', { selector: 'bdi' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Swap versions' }));
-    expect(b).toHaveValue('current');
+    expect(b).toHaveTextContent('current');
     await user.click(screen.getByRole('button', { name: 'YAML' }));
     expect(await screen.findByTestId('projected')).toHaveTextContent('first');
     expect(screen.getByRole('dialog')).not.toHaveTextContent('private-script');
@@ -97,8 +102,8 @@ describe('VersionComparisonDialog', () => {
     expect(close).toHaveBeenCalledOnce();
   });
   it('does not use stale data, a server message or the saved definition as a replacement', async () => {
-    const { user } = show();
-    await user.selectOptions(
+    show();
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Version B' }),
       'gone'
     );

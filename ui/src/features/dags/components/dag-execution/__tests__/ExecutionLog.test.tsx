@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
 import { ActivityLine } from '../ActivityLine';
 import StepLog from '../StepLog';
 import ExecutionLog from '../ExecutionLog';
@@ -474,7 +475,7 @@ describe('StepLog', () => {
     expect(await screen.findByText('latest output')).toBeVisible();
   });
 
-  it('loads the requested tail size while reading older output', () => {
+  it('loads the requested tail size while reading older output', async () => {
     const props = { dagName: 'example', dagRunId: 'run', stepName: 'build' };
     const view = render(<StepLog {...props} />, {
       wrapper: UserPreferencesProvider,
@@ -482,9 +483,7 @@ describe('StepLog', () => {
     fireEvent.focus(screen.getByPlaceholderText('Search in loaded lines...'));
     logs.data = { ...logs.data, content: 'requested tail' };
     view.rerender(<StepLog {...props} />);
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: '100' },
-    });
+    await chooseOption(screen.getByLabelText('Lines per page'), '100 lines');
     expect(screen.getByText('requested tail')).toBeVisible();
   });
 
@@ -998,28 +997,24 @@ describe('log pagination controls', () => {
     hasMore: true,
   };
 
-  it('requests a custom page size for the run log', () => {
+  it('requests a custom page size for the run log', async () => {
     logs.data = { ...pagedData };
     render(<ExecutionLog name="example" dagRunId="run" />, {
       wrapper: UserPreferencesProvider,
     });
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: 'custom' },
-    });
+    await chooseOption(screen.getByLabelText('Lines per page'), 'Custom...');
     const input = screen.getByLabelText('Custom lines per page');
     fireEvent.change(input, { target: { value: '2345' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(logs.queries[logs.queries.length - 1]).toMatchObject({ tail: 2345 });
   });
 
-  it('clamps a custom page size to the bounded maximum', () => {
+  it('clamps a custom page size to the bounded maximum', async () => {
     logs.data = { ...pagedData };
     render(<ExecutionLog name="example" dagRunId="run" />, {
       wrapper: UserPreferencesProvider,
     });
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: 'custom' },
-    });
+    await chooseOption(screen.getByLabelText('Lines per page'), 'Custom...');
     const input = screen.getByLabelText('Custom lines per page');
     fireEvent.change(input, { target: { value: '500000' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -1029,14 +1024,12 @@ describe('log pagination controls', () => {
     expect(input).toHaveValue(10000);
   });
 
-  it('requests the maximum preset size', () => {
+  it('requests the maximum preset size', async () => {
     logs.data = { ...pagedData };
     render(<ExecutionLog name="example" dagRunId="run" />, {
       wrapper: UserPreferencesProvider,
     });
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: '10000' },
-    });
+    await chooseOption(screen.getByLabelText('Lines per page'), '10000 lines');
     expect(logs.queries[logs.queries.length - 1]).toMatchObject({
       tail: 10000,
     });
@@ -1092,14 +1085,12 @@ describe('log pagination controls', () => {
     }
   );
 
-  it('requests a custom page size for the step log', () => {
+  it('requests a custom page size for the step log', async () => {
     logs.data = { ...pagedData };
     render(<StepLog dagName="example" dagRunId="run" stepName="build" />, {
       wrapper: UserPreferencesProvider,
     });
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: 'custom' },
-    });
+    await chooseOption(screen.getByLabelText('Lines per page'), 'Custom...');
     const input = screen.getByLabelText('Custom lines per page');
     fireEvent.change(input, { target: { value: '2345' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -1171,7 +1162,7 @@ describe('log pagination controls', () => {
     });
   });
 
-  it('restores the custom size when step log options reopen', () => {
+  it('restores the custom size when step log options reopen', async () => {
     logs.data = { ...pagedData };
     render(
       <StepLog
@@ -1184,9 +1175,7 @@ describe('log pagination controls', () => {
     );
     const options = screen.getByRole('button', { name: 'Log options' });
     fireEvent.click(options);
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: 'custom' },
-    });
+    await chooseOption(screen.getByLabelText('Lines per page'), 'Custom...');
     const input = screen.getByLabelText('Custom lines per page');
     fireEvent.change(input, { target: { value: '1234' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -1194,20 +1183,20 @@ describe('log pagination controls', () => {
     fireEvent.click(options);
 
     expect(logs.queries[logs.queries.length - 1]).toMatchObject({ tail: 1234 });
-    expect(screen.getByLabelText('Lines per page')).toHaveValue('custom');
+    expect(screen.getByLabelText('Lines per page')).toHaveTextContent(
+      'Custom...'
+    );
     expect(screen.getByLabelText('Custom lines per page')).toHaveValue(1234);
   });
 
-  it('keeps the page when an unchanged custom size loses focus', () => {
+  it('keeps the page when an unchanged custom size loses focus', async () => {
+    logs.data = { ...pagedData };
+    render(<StepLog dagName="example" dagRunId="run" stepName="build" />, {
+      wrapper: UserPreferencesProvider,
+    });
+    await chooseOption(screen.getByLabelText('Lines per page'), 'Custom...');
     vi.useFakeTimers();
     try {
-      logs.data = { ...pagedData };
-      render(<StepLog dagName="example" dagRunId="run" stepName="build" />, {
-        wrapper: UserPreferencesProvider,
-      });
-      fireEvent.change(screen.getByLabelText('Lines per page'), {
-        target: { value: 'custom' },
-      });
       const sizeInput = screen.getByLabelText('Custom lines per page');
       fireEvent.change(sizeInput, { target: { value: '1234' } });
       fireEvent.keyDown(sizeInput, { key: 'Enter' });
@@ -1233,21 +1222,25 @@ describe('log pagination controls', () => {
   it.each([
     { entered: '-5', applied: 1 },
     { entered: '1234.8', applied: 1234 },
-  ])('normalizes custom input $entered to $applied', ({ entered, applied }) => {
-    const onPageSizeChange = vi.fn();
-    render(
-      <LogPageSizeSelect pageSize={1000} onPageSizeChange={onPageSizeChange} />
-    );
-    fireEvent.change(screen.getByLabelText('Lines per page'), {
-      target: { value: 'custom' },
-    });
-    const input = screen.getByLabelText('Custom lines per page');
-    fireEvent.change(input, { target: { value: entered } });
-    fireEvent.blur(input);
+  ])(
+    'normalizes custom input $entered to $applied',
+    async ({ entered, applied }) => {
+      const onPageSizeChange = vi.fn();
+      render(
+        <LogPageSizeSelect
+          pageSize={1000}
+          onPageSizeChange={onPageSizeChange}
+        />
+      );
+      await chooseOption(screen.getByLabelText('Lines per page'), 'Custom...');
+      const input = screen.getByLabelText('Custom lines per page');
+      fireEvent.change(input, { target: { value: entered } });
+      fireEvent.blur(input);
 
-    expect(onPageSizeChange).toHaveBeenCalledWith(applied);
-    expect(input).toHaveValue(applied);
-  });
+      expect(onPageSizeChange).toHaveBeenCalledWith(applied);
+      expect(input).toHaveValue(applied);
+    }
+  );
 });
 
 describe('ExecutionLog download feedback', () => {

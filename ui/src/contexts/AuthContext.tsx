@@ -1,4 +1,3 @@
-import { opsPermissions } from '@/lib/authSession';
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -22,6 +21,7 @@ import {
   addAuthSessionListener,
   clearAuthSession,
   getAuthToken,
+  opsPermissions,
   scheduleAuthSessionExpiry,
   setAuthSession,
 } from '@/lib/authSession';
@@ -241,6 +241,7 @@ export function useIsAdmin(): boolean {
 export function useCanManageAPIKeys(): boolean {
   const isAdmin = useIsAdmin();
   const { enabled, projects } = useProjects();
+  if (opsPermissions()?.length) return false;
   return (
     isAdmin ||
     (enabled && projects.some((project) => project.role === UserRole.manager))
@@ -254,6 +255,7 @@ export function useCanManageAPIKeys(): boolean {
 function useScopedRole(): UserRole | null {
   const { user } = useAuth();
   const projectRole = useProjectRole();
+  if (opsPermissions()?.length) return null;
   return projectRole !== undefined ? projectRole : (user?.role ?? null);
 }
 
@@ -287,14 +289,28 @@ export function useCanTrustNodeHostKeys(): boolean {
  */
 function useWorkspaceRole(): (
   user: User | null,
-  workspace: string
+  workspace: string,
+  operation?: 'execute' | 'edit' | 'delete'
 ) => UserRole | null {
   const projectRole = useProjectRole();
   return useCallback(
-    (user: User | null, workspace: string) =>
-      projectRole !== undefined
-        ? projectRole
-        : effectiveWorkspaceRole(user, workspace),
+    (user, workspace, operation) => {
+      const role =
+        projectRole !== undefined
+          ? projectRole
+          : effectiveWorkspaceRole(user, workspace);
+      const permissions = opsPermissions();
+      if (!permissions?.length || !role || !user) return role;
+      // Mirror the single-operation role used by the local REST handler.
+      // A restricted account still needs its project or workspace grant.
+      if (!operation || !permissions.includes(operation)) return null;
+      if (
+        !normalizeAccess(user.workspaceAccess).all &&
+        (projectRole !== undefined || workspace)
+      )
+        return role;
+      return operation === 'execute' ? UserRole.operator : UserRole.developer;
+    },
     [projectRole]
   );
 }
@@ -308,10 +324,7 @@ export function useCanWrite(): boolean {
   if (!config.permissions.writeDags) return false;
   if (config.authMode !== 'builtin') return true;
   if (!user) return false;
-  return (
-    opsPermissions()?.includes('edit') ??
-    roleAtLeast(roleIn(user, workspace), UserRole.developer)
-  );
+  return roleAtLeast(roleIn(user, workspace, 'edit'), UserRole.developer);
 }
 
 /**
@@ -330,6 +343,9 @@ export function useCanWriteCalendars(): boolean {
   }
   if (!config.permissions.writeDags) return false;
   if (config.authMode !== 'builtin') return true;
+  if (!user) return false;
+  const permissions = opsPermissions();
+  if (permissions?.length) return permissions.includes('calendars');
   return roleAtLeast(user?.role ?? null, UserRole.developer);
 }
 
@@ -357,9 +373,9 @@ export function useWorkspaceWriteCheck(
       if (!writeDags) return false;
       if (authMode !== 'builtin') return true;
       if (!user) return false;
-      return (
-        opsPermissions()?.includes(operation) ??
-        roleAtLeast(roleIn(user, workspace ?? ''), UserRole.developer)
+      return roleAtLeast(
+        roleIn(user, workspace ?? '', operation),
+        UserRole.developer
       );
     },
     [authMode, roleIn, user, writeDags, operation]
@@ -394,7 +410,7 @@ export function useCanManageViews(workspace?: string | null): boolean {
   const roleIn = useWorkspaceRole();
   const { project } = useProjects();
   if (config.authMode !== 'builtin') return config.permissions.writeDags;
-  if (!user) return false;
+  if (!user || opsPermissions()?.length) return false;
   const role =
     workspace && project === DEFAULT_PROJECT_NAME
       ? effectiveWorkspaceRole(user, workspace)
@@ -411,7 +427,7 @@ export function useCanAccessGitSync(): boolean {
   const config = useConfig();
   const projectRole = useProjectRole();
   if (config.authMode !== 'builtin') return true;
-  if (!user) return false;
+  if (!user || opsPermissions()?.length) return false;
   if (projectRole !== undefined) return projectRole !== null;
   return normalizeAccess(user.workspaceAccess).all;
 }
@@ -427,7 +443,7 @@ export function useCanWriteGitSync(): boolean {
   const projectRole = useProjectRole();
   if (!config.permissions.writeDags) return false;
   if (config.authMode !== 'builtin') return true;
-  if (!user) return false;
+  if (!user || opsPermissions()?.length) return false;
   if (projectRole !== undefined) {
     return roleAtLeast(projectRole, UserRole.developer);
   }
@@ -446,10 +462,7 @@ export function useCanExecute(): boolean {
   if (!config.permissions.runDags) return false;
   if (config.authMode !== 'builtin') return true;
   if (!user) return false;
-  return (
-    opsPermissions()?.includes('execute') ??
-    roleAtLeast(roleIn(user, workspace), UserRole.operator)
-  );
+  return roleAtLeast(roleIn(user, workspace, 'execute'), UserRole.operator);
 }
 
 export function useCanExecuteForWorkspace(workspace?: string | null): boolean {
@@ -473,9 +486,9 @@ export function useWorkspaceExecuteCheck(): (
       if (!runDags) return false;
       if (authMode !== 'builtin') return true;
       if (!user) return false;
-      return (
-        opsPermissions()?.includes('execute') ??
-        roleAtLeast(roleIn(user, workspace ?? ''), UserRole.operator)
+      return roleAtLeast(
+        roleIn(user, workspace ?? '', 'execute'),
+        UserRole.operator
       );
     },
     [authMode, roleIn, runDags, user]

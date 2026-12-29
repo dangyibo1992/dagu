@@ -10,6 +10,7 @@ import { whenEnabled } from '@/hooks/queryUtils';
 import { useSSE } from '@/hooks/useSSE';
 import { sseFallbackOptions, useSSECacheSync } from '@/hooks/useSSECacheSync';
 import { DEFAULT_PROJECT_NAME, findProject } from '@/lib/project';
+import { opsPermissions } from '@/lib/authSession';
 import { useEffect, useRef } from 'react';
 
 type ConnectionAttention = components['schemas']['ConnectionAttention'];
@@ -46,6 +47,7 @@ export function useConnectionAttention(): ConnectionAttention {
   // does not wait.
   const enabled =
     useConfig().connectionsEnabled === true &&
+    !opsPermissions()?.length &&
     (!streamLocal ||
       !projects.enabled ||
       findProject(projects.projects, projects.project) !== undefined);

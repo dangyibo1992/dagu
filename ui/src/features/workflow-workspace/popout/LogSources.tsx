@@ -4,6 +4,7 @@
 import { AlertTriangle, ScrollText, SquareTerminal } from 'lucide-react';
 import { NodeStatus } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { useI18n } from '@/i18n/I18nProvider';
 import { nodeStatusText } from '@/lib/status-utils';
 import type { ApiDAGRunDetails, ApiNode } from '../contracts';
@@ -71,26 +72,22 @@ export function LogSources({
         <ScrollText aria-hidden="true" />
         {ts('Scheduler log')}
       </Button>
-      <select
+      <FieldSelect
         aria-label={ts('Select step log')}
-        className="h-7 min-w-0 max-w-full truncate rounded-md border border-border bg-card px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-80"
+        className="h-7 w-auto min-w-0 max-w-full bg-card text-xs sm:max-w-80"
         value={current?.step.name ?? ''}
-        onChange={(event) => {
-          const target = nodes.find(
-            (n) => n.step.name === event.currentTarget.value
-          );
+        onValueChange={(name) => {
+          const target = nodes.find((n) => n.step.name === name);
           if (target) choose(target);
         }}
-      >
-        <option disabled value="">
-          {ts('Select step log')}
-        </option>
-        {nodes.map((n) => (
-          <option value={n.step.name} key={n.step.name}>
-            {n.step.name} · {ts(nodeStatusText(n.status))}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: '', label: ts('Select step log'), disabled: true },
+          ...nodes.map((n) => ({
+            value: n.step.name,
+            label: `${n.step.name} · ${ts(nodeStatusText(n.status))}`,
+          })),
+        ]}
+      />
       {code != null && (
         <span className="rounded bg-muted px-2 py-1 font-mono tabular-nums">
           {ts('Exit code {code}', { code })}

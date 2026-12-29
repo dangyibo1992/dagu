@@ -3,6 +3,8 @@
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
+import userEvent from '@/test/userEvent';
 import type { StepView } from '../../contracts';
 import { RunEditor } from '../sections/RunEditor';
 import { runStep } from './fixtures';
@@ -191,17 +193,38 @@ describe('RunEditor', () => {
   });
 
   // The server refuses a top-level `shell` next to `run`.
-  it('sets and removes the shell in with', () => {
+  it('sets the shell in with', async () => {
     const onEdit = setup(oneLine);
     const select = screen.getByRole('combobox');
-    fireEvent.change(select, { target: { value: 'bash' } });
+    await chooseOption(select, 'bash');
     expect(onEdit).toHaveBeenLastCalledWith({
       kind: 'setStepField',
       step: 'steps[2]',
       path: ['with', 'shell'],
       value: 'bash',
     });
-    fireEvent.change(select, { target: { value: '' } });
+  });
+
+  it('keeps the shell and focus when dismissing the list by keyboard', async () => {
+    const user = userEvent.setup();
+    const onEdit = setup(oneLine);
+    const shell = screen.getByRole('combobox', { name: 'Shell' });
+    shell.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByRole('listbox')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(shell).toHaveFocus();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('removes an explicit shell in with', async () => {
+    const onEdit = setup({
+      ...oneLine,
+      value: { ...oneLine.value, with: { shell: 'bash' } },
+    });
+    const select = screen.getByRole('combobox', { name: 'Shell' });
+    await chooseOption(select, '(default)');
     expect(onEdit).toHaveBeenLastCalledWith({
       kind: 'setStepField',
       step: 'steps[2]',
@@ -210,14 +233,14 @@ describe('RunEditor', () => {
     });
   });
 
-  it('sets the top-level shell of a step that uses `command`', () => {
+  it('sets the top-level shell of a step that uses `command`', async () => {
     const onEdit = setup({
       ...oneLine,
       value: { command: 'sleep 90', shell: 'sh' },
     });
     const select = screen.getByRole('combobox');
-    expect(select).toHaveValue('sh');
-    fireEvent.change(select, { target: { value: 'bash' } });
+    expect(select).toHaveTextContent('sh');
+    await chooseOption(select, 'bash');
     expect(onEdit).toHaveBeenLastCalledWith({
       kind: 'setStepField',
       step: 'steps[2]',
@@ -228,7 +251,7 @@ describe('RunEditor', () => {
 
   it('offers a custom shell of the step', () => {
     setup({ ...oneLine, value: { run: 'x', with: { shell: 'fish' } } });
-    expect(screen.getByRole('combobox')).toHaveValue('fish');
+    expect(screen.getByRole('combobox')).toHaveTextContent('fish');
   });
 
   it('shows a list of commands read-only', () => {

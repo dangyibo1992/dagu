@@ -3,6 +3,7 @@
 
 import { type FieldProps } from '@rjsf/utils';
 import { ConnectionProviderName } from '@/api/v1/schema';
+import { FieldSelect } from '@/components/ui/field-select';
 import { useI18n } from '@/i18n/I18nProvider';
 import { contextConnections } from './ConnectionField';
 import type { InspectorFormContext } from './index';
@@ -39,31 +40,39 @@ export function ClusterField(props: FieldProps) {
   const label = 'grid min-w-0 gap-1.5 text-xs font-medium';
   if (field === 'connection') {
     return (
-      <label className={label}>
-        {ts('Cluster connection')}
-        <select
+      <div className={label}>
+        <label htmlFor={fieldPathId.$id}>{ts('Cluster connection')}</label>
+        <FieldSelect
           id={fieldPathId.$id}
           className={select}
           disabled={locked || (conflict && !value)}
           value={value}
-          onChange={(e) => send(e.target.value)}
-        >
-          <option value="">
-            {String(
-              ctx.clusterDefaults?.connection ?? ts('Runner configuration')
-            )}
-          </option>
-          {value && !selected && (
-            <option disabled value={value}>
-              {value} · {ts('Cluster connection unavailable')}
-            </option>
-          )}
-          {clusters.map((c) => (
-            <option key={c.name} disabled={conflict} value={c.name}>
-              {c.name} · {c.kubernetes?.defaultNamespace}
-            </option>
-          ))}
-        </select>
+          onValueChange={send}
+          options={[
+            {
+              value: '',
+              label: String(
+                ctx.clusterDefaults?.connection ?? ts('Runner configuration')
+              ),
+            },
+            ...(value && !selected
+              ? [
+                  {
+                    value,
+                    disabled: true,
+                    label: `${value} · ${ts('Cluster connection unavailable')}`,
+                  },
+                ]
+              : []),
+            ...clusters.map((c) => ({
+              value: c.name,
+              disabled: conflict,
+              label: c.kubernetes?.defaultNamespace
+                ? `${c.name} · ${c.kubernetes.defaultNamespace}`
+                : c.name,
+            })),
+          ]}
+        />
         {conflict && (
           <span className="text-muted-foreground">
             {ts('Remove kubeconfig and context before selecting a connection.')}
@@ -77,7 +86,7 @@ export function ClusterField(props: FieldProps) {
             {selected.server}
           </code>
         )}
-      </label>
+      </div>
     );
   }
   if (field === 'namespace' && fields.connection) {
@@ -91,9 +100,9 @@ export function ClusterField(props: FieldProps) {
     );
     const invalid = !!effective && !choices.includes(effective);
     return (
-      <label className={label}>
-        {ts('Namespace')}
-        <select
+      <div className={label}>
+        <label htmlFor={fieldPathId.$id}>{ts('Namespace')}</label>
+        <FieldSelect
           id={fieldPathId.$id}
           className={select}
           value={value}
@@ -104,35 +113,33 @@ export function ClusterField(props: FieldProps) {
               !selected.allowedNamespaces.length &&
               !ctx.clusterDefaults?.namespace)
           }
-          onChange={(e) => send(e.target.value)}
-        >
-          <option value="">
-            {String(
-              ctx.clusterDefaults?.namespace ||
-                selected?.defaultNamespace ||
-                '—'
-            )}
-          </option>
-          {value && invalid && (
-            <option disabled value={value}>
-              {value}
-            </option>
-          )}
-          {choices
-            .filter(
-              (ns) =>
-                ns !== selected?.defaultNamespace ||
-                value === ns ||
-                ctx.clusterDefaults?.namespace
-            )
-            .map((ns) => (
-              <option key={ns}>{ns}</option>
-            ))}
-        </select>
+          onValueChange={send}
+          options={[
+            {
+              value: '',
+              label: String(
+                ctx.clusterDefaults?.namespace ||
+                  selected?.defaultNamespace ||
+                  '—'
+              ),
+            },
+            ...(value && invalid
+              ? [{ value, disabled: true, label: value }]
+              : []),
+            ...choices
+              .filter(
+                (ns) =>
+                  ns !== selected?.defaultNamespace ||
+                  value === ns ||
+                  ctx.clusterDefaults?.namespace
+              )
+              .map((ns) => ({ value: ns, label: ns })),
+          ]}
+        />
         {invalid && selected && (
           <span role="alert">{ts('Namespace not permitted')}</span>
         )}
-      </label>
+      </div>
     );
   }
   // Keep the legacy reference picker. Hide unused conflicting fields,

@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { components, NodeStatus, Status } from '@/api/v1/schema';
+import { chooseOption } from '@/test/chooseOption';
 import RunOutput from '../RunOutput';
 
 vi.mock('../StepLog', () => ({
@@ -181,6 +182,24 @@ describe('RunOutput', () => {
       <RunOutput dagRun={run([NodeStatus.Running])} onInspect={inspect} />
     );
     expect(screen.getByText('step-1 stdout output')).toBeVisible();
+  });
+
+  it('keeps the compact step selector in sync with the tabs and output', async () => {
+    render(
+      <RunOutput
+        dagRun={run([NodeStatus.Running, NodeStatus.Running])}
+        onInspect={inspect}
+      />
+    );
+    const selector = screen.getByRole('combobox', { name: 'Step' });
+    await chooseOption(selector, 'step-2 · Running');
+    expect(screen.getByRole('tab', { name: /step-2/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getByText('step-2 stdout output')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /step-1/ }));
+    expect(selector).toHaveTextContent('step-1 · Running');
   });
 
   it('resets selection when opening a different run', () => {

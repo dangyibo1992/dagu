@@ -19,7 +19,7 @@ import {
 import { useErrorModal } from '@/components/ui/error-modal';
 import { IconButton } from '@/components/ui/icon-button';
 import { ToggleGroup, ToggleButton } from '@/components/ui/toggle-group';
-import { getQueryErrorMessage } from '@/lib/queryErrors';
+import { getQueryErrorMessage, isNotFoundQueryError } from '@/lib/queryErrors';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RelativeTime } from '@/components/ui/relative-time';
@@ -86,6 +86,7 @@ import {
   SyncItemPanel,
   type SyncItemActions,
 } from './SyncItemPanel';
+import { SourcePicker, type SyncSource } from './SourcePicker';
 import { SyncSettingsDialog } from './SyncSettingsDialog';
 import {
   createSyncKindCounts,
@@ -146,9 +147,98 @@ function defaultCommitMessage(
 }
 
 export default function GitSyncPage() {
+  const { ts } = useI18n();
+  const { project } = useProjects();
+  const { selectedRemoteNode, setTitle } = useContext(AppBarContext);
+  const remoteNode = selectedRemoteNode || 'local';
+  const [params, setParams] = useSearchParams();
+  const sourceId = params.get('sourceId') || 'default';
+  const isAdmin = useIsAdmin();
+  const { data, error, mutate } = useQuery('/sync/sources', {
+    params: { query: { remoteNode } },
+  });
+  const source = data?.sources?.find((entry) => entry.id === sourceId);
+  useEffect(() => {
+    setTitle(ts('Git Sync'));
+  }, [setTitle, ts]);
+
+  const selectSource = (id: string) => {
+    const next = new URLSearchParams(params);
+    if (project) next.set('project', project);
+    next.delete('item');
+    next.delete('type');
+    if (id === 'default') next.delete('sourceId');
+    else next.set('sourceId', id);
+    setParams(next, { replace: true });
+  };
+
+  // An old server ignores sourceId and would write to the default repository.
+  // Resolve the binding before mounting any controls that can change files.
+  if (sourceId !== 'default' && (!source || error)) {
+    if (!data && !error) return <PageLoading />;
+    return (
+      <EmptyState
+        icon={<FolderGit2 />}
+        title={ts('Repository unavailable')}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => void mutate()}>
+              {ts('Retry')}
+            </Button>
+            <Button size="sm" onClick={() => selectSource('default')}>
+              {ts('Default repository')}
+            </Button>
+          </div>
+        }
+      />
+    );
+  }
+
+  const sourceBar =
+    error && !isNotFoundQueryError(error) ? (
+      <Banner tone="error" icon={CircleAlert}>
+        {ts("Couldn't load repositories")}{' '}
+        <Button size="xs" variant="link" onClick={() => void mutate()}>
+          {ts('Retry')}
+        </Button>
+      </Banner>
+    ) : (
+      data?.sources && (
+        <SourcePicker
+          source={source}
+          sources={data.sources}
+          remoteNode={remoteNode}
+          canManage={isAdmin}
+          onSelect={selectSource}
+          reload={mutate}
+        />
+      )
+    );
+  // Recreate the entire working set, including open dialogs and file selection.
+  return (
+    <RepositoryView
+      key={JSON.stringify([remoteNode, project, sourceId])}
+      remoteNode={remoteNode}
+      source={source}
+      sourceBar={sourceBar}
+      refreshSources={mutate}
+    />
+  );
+}
+
+function RepositoryView({
+  remoteNode,
+  source,
+  sourceBar,
+  refreshSources,
+}: {
+  remoteNode: string;
+  source?: SyncSource;
+  sourceBar: React.ReactNode;
+  refreshSources: () => void;
+}) {
+  const sourceId = source?.id;
   const { ts, locale } = useI18n();
-  const appBarContext = useContext(AppBarContext);
-  const { setTitle } = appBarContext;
   const client = useClient();
   const canWrite = useCanWriteGitSync();
   const isAdmin = useIsAdmin();
@@ -199,11 +289,14 @@ export default function GitSyncPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // A late move or delete from an inactive view must not change the URL.
+  const mounted = useRef(true);
   useEffect(() => {
-    setTitle(ts('Git Sync'));
-  }, [setTitle, ts]);
-
-  const remoteNode = appBarContext.selectedRemoteNode || 'local';
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Fetch sync status
   const {
@@ -214,7 +307,7 @@ export default function GitSyncPage() {
     '/sync/status',
     {
       params: {
-        query: { remoteNode },
+        query: { remoteNode, sourceId },
       },
     },
     { refreshInterval: STATUS_POLL_MS }
@@ -227,7 +320,7 @@ export default function GitSyncPage() {
     mutate: mutateConfig,
   } = useQuery('/sync/config', {
     params: {
-      query: { remoteNode },
+      query: { remoteNode, sourceId },
     },
   });
 
@@ -243,7 +336,16 @@ export default function GitSyncPage() {
 
   // Admins change the git sync settings here, unless git_sync in
   // config.yaml sets the default project's.
-  const { enabled: projectsOn, project, projects } = useProjects();
+  const {
+    enabled: projectsOn,
+    project,
+    projects,
+    selectProject,
+  } = useProjects();
+  const changeProject = (name: string) => {
+    selectProject(name);
+    setSearchParams({ project: name }, { replace: true });
+  };
   const projectLabel =
     projects.find((p) => p.name === project)?.displayName || project;
 
@@ -253,17 +355,25 @@ export default function GitSyncPage() {
     // A remote node older than source keeps a change of the default
     // project's settings only until it restarts, so they stay read-only.
     const defaultProject = !projectsOn || project === DEFAULT_PROJECT_NAME;
+    if (source) {
+      return response && source.managed
+        ? { ...response, source: SyncConfigResponseSource.config }
+        : response;
+    }
     if (!response || response.source || !defaultProject) {
       return response;
     }
     return { ...response, source: SyncConfigResponseSource.config };
-  }, [configData, projectsOn, project]);
+  }, [configData, projectsOn, project, source]);
   const settingsFromConfig = config?.source === SyncConfigResponseSource.config;
   const pushEnabled = !!config?.pushEnabled;
   const canPublish = canWrite && pushEnabled;
+  // Pull-only mounts refuse local discard, forget and cleanup as well.
+  const canEditItems = source ? canPublish : canWrite;
 
   const reconcile = useSyncReconcile({
     remoteNode,
+    sourceId,
     onSuccess: () => mutateStatus(),
   });
 
@@ -272,6 +382,7 @@ export default function GitSyncPage() {
 
   const updateParams = useCallback(
     (change: (params: URLSearchParams) => void) => {
+      if (!mounted.current) return;
       setSearchParams(
         (prev) => {
           const params = new URLSearchParams(prev);
@@ -601,7 +712,7 @@ export default function GitSyncPage() {
     setIsPulling(true);
     try {
       const response = await client.POST('/sync/pull', {
-        params: { query: { remoteNode } },
+        params: { query: { remoteNode, sourceId } },
       });
       if (response.error) {
         reportError(response.error, 'Pull failed');
@@ -639,7 +750,12 @@ export default function GitSyncPage() {
     setIsRefreshing(true);
     setRefreshKey((key) => key + 1);
     try {
-      await Promise.all([mutateStatus(), mutateRepositories()]);
+      await Promise.all([
+        mutateStatus(),
+        mutateConfig(),
+        mutateRepositories(),
+        refreshSources(),
+      ]);
     } finally {
       setIsRefreshing(false);
     }
@@ -659,7 +775,7 @@ export default function GitSyncPage() {
     setIsPublishing(true);
     try {
       const response = await client.POST('/sync/items/{itemId}/publish', {
-        params: { path: { itemId }, query: { remoteNode } },
+        params: { path: { itemId }, query: { remoteNode, sourceId } },
         body: {
           message: itemMessage.trim() || ts('Update {item}', { item: itemId }),
           force,
@@ -686,7 +802,7 @@ export default function GitSyncPage() {
     const draft = commitMessage;
     try {
       const response = await client.POST('/sync/publish-all', {
-        params: { query: { remoteNode } },
+        params: { query: { remoteNode, sourceId } },
         body: {
           message: draft.trim() || batchMessage,
           itemIds: publishableSelectedIds,
@@ -730,7 +846,7 @@ export default function GitSyncPage() {
   const handleDiscard = async (itemId: string) => {
     try {
       const response = await client.POST('/sync/items/{itemId}/discard', {
-        params: { path: { itemId }, query: { remoteNode } },
+        params: { path: { itemId }, query: { remoteNode, sourceId } },
       });
       if (response.error) {
         reportError(response.error, 'Discard failed');
@@ -749,6 +865,7 @@ export default function GitSyncPage() {
     setEditingSettings(false);
     void mutateStatus();
     void mutateRepositories();
+    if (source) refreshSources();
     if (saved.warnings?.length) {
       showError(
         saved.warnings.map(redactGitText).join('\n'),
@@ -761,7 +878,7 @@ export default function GitSyncPage() {
   };
 
   const itemActions: SyncItemActions = {
-    canWrite,
+    canWrite: canEditItems,
     pushEnabled,
     onPublish: (itemId, remoteDeleted) => {
       setItemMessage('');
@@ -785,23 +902,45 @@ export default function GitSyncPage() {
       configError={configError}
       onRetry={() => void mutateConfig()}
       remoteNode={remoteNode}
+      sourceId={sourceId}
       projectName={projectLabel}
       onClose={() => setEditingSettings(false)}
       onSaved={handleSettingsSaved}
     />
   );
 
+  const entries = repositoriesData?.repositories;
+  const showPicker =
+    !!repositoriesError ||
+    !entries ||
+    entries.length > 1 ||
+    (projectsOn && entries[0]?.project !== project);
+  const projectPicker = showPicker && (
+    <RepositoryPicker
+      repositories={entries}
+      onChangeProject={changeProject}
+      error={repositoriesError}
+      onRetry={() => void mutateRepositories()}
+    />
+  );
+
   if (!status) {
     return statusError ? (
-      <LoadErrorState
-        title={ts("Couldn't load Git sync status")}
-        error={{
-          message: redactGitText(
-            getQueryErrorMessage(statusError, ts('The server did not respond.'))
-          ),
-        }}
-        onRetry={() => void mutateStatus()}
-      />
+      <>
+        {sourceBar}
+        <LoadErrorState
+          title={ts("Couldn't load Git sync status")}
+          error={{
+            message: redactGitText(
+              getQueryErrorMessage(
+                statusError,
+                ts('The server did not respond.')
+              )
+            ),
+          }}
+          onRetry={() => void mutateStatus()}
+        />
+      </>
     ) : (
       <PageLoading />
     );
@@ -811,17 +950,16 @@ export default function GitSyncPage() {
   if (!status.enabled) {
     return (
       <>
-        <RepositoryPicker
-          repositories={repositoriesData?.repositories}
-          error={repositoriesError}
-          onRetry={() => void mutateRepositories()}
-        />
+        {sourceBar}
+        {projectPicker}
         <EmptyState
           headingLevel={1}
           icon={<GitBranch />}
           title={
-            projectsOn
-              ? ts('Git sync is off for {project}', { project: projectLabel })
+            source || projectsOn
+              ? ts('Git sync is off for {project}', {
+                  project: source?.id || projectLabel,
+                })
               : ts('Git sync is off')
           }
           description={
@@ -834,6 +972,10 @@ export default function GitSyncPage() {
                   variables: <code className="text-xs">DAGU_GITSYNC_*</code>,
                 }}
               />
+            ) : source ? (
+              ts(
+                'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.'
+              )
             ) : isAdmin ? (
               ts(
                 'Sync DAGs and Wiki pages with a Git repository, to pull changes from it and publish edits made here.'
@@ -866,12 +1008,6 @@ export default function GitSyncPage() {
       ? repository.href
       : undefined;
   const branch = redactGitText(status.branch ?? '');
-  const entries = repositoriesData?.repositories;
-  const showPicker =
-    !!repositoriesError ||
-    !entries ||
-    entries.length > 1 ||
-    (projectsOn && entries[0]?.project !== project);
   const lastSyncFailed =
     status.lastSyncStatus === 'error' || status.summary === SyncSummary.error;
   const kindsShown = syncKindFilters.filter(
@@ -879,7 +1015,7 @@ export default function GitSyncPage() {
   );
 
   const sectionActions = (section: SyncStatus) =>
-    section === SyncStatus.missing && canWrite ? (
+    section === SyncStatus.missing && canEditItems ? (
       <div className="flex shrink-0 items-center">
         <IconButton
           size="sm"
@@ -907,9 +1043,11 @@ export default function GitSyncPage() {
             {ts('No files to sync yet')}
           </p>
           <p>
-            {ts(
-              'DAGs and Wiki pages made here, and files pulled from the repository, show here.'
-            )}
+            {source
+              ? ts('Local folder: {mount}', { mount: source.mount })
+              : ts(
+                  'DAGs and Wiki pages made here, and files pulled from the repository, show here.'
+                )}
           </p>
         </>
       ) : fileFilter !== 'all' ? (
@@ -1032,13 +1170,8 @@ export default function GitSyncPage() {
         </div>
       </header>
 
-      {showPicker && (
-        <RepositoryPicker
-          repositories={entries}
-          error={repositoriesError}
-          onRetry={() => void mutateRepositories()}
-        />
-      )}
+      {sourceBar}
+      {projectPicker}
       {!!statusError && (
         <Banner tone="info" icon={Info}>
           {ts('Sync status may be outdated. Refresh to try again.')}
@@ -1257,7 +1390,7 @@ export default function GitSyncPage() {
           {canWrite && !pushEnabled && (
             <div className="shrink-0 border-t bg-surface-variant/50 px-3 py-2.5 text-xs text-muted-foreground">
               {ts(
-                'Publishing is off: this server pulls from the repository and changes nothing in it.'
+                'Publishing is off for this repository. You can still pull changes.'
               )}
               {isAdmin && !settingsFromConfig && (
                 <Button
@@ -1284,6 +1417,7 @@ export default function GitSyncPage() {
                 key={activeRow.itemId}
                 row={activeRow}
                 remoteNode={remoteNode}
+                sourceId={sourceId}
                 actions={itemActions}
                 refreshKey={refreshKey}
               />
@@ -1316,6 +1450,7 @@ export default function GitSyncPage() {
               openPath={openPath}
               row={dialogRow}
               remoteNode={remoteNode}
+              sourceId={sourceId}
               actions={itemActions}
               refreshKey={refreshKey}
               onClose={() => setActiveItem(null)}

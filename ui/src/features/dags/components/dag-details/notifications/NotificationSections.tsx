@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -1804,6 +1805,8 @@ export function DAGSubscriptionsSection({
   onDelete,
   onTest,
 }: DAGSubscriptionsSectionProps) {
+  const { ts } = useI18n();
+  const sectionId = useId();
   const [expandedEventRows, setExpandedEventRows] = useState<Set<string>>(
     () => new Set()
   );
@@ -1876,6 +1879,14 @@ export function DAGSubscriptionsSection({
           {draft.subscriptions.map((subscription, index) => {
             const channel = channelsById.get(subscription.channelId);
             const approval = isApprovalChannel(channel);
+            const approvalStep = subscription.approvalStep ?? '';
+            const approvalStepId = `${sectionId}-approval-step-${index}`;
+            const updateApprovalStep = (step: string) =>
+              onUpdate(index, (current) => ({
+                ...current,
+                approvalStep: step,
+                events: [NotificationEventType.dag_run_waiting],
+              }));
             const Icon = providerIcon(channel?.type);
             const lockReason =
               channel?.type === NotificationProviderType.command
@@ -2015,57 +2026,44 @@ export function DAGSubscriptionsSection({
                     </Select>
 
                     {approval ? (
-                      <label className="space-y-2 text-sm">
-                        <span className="font-medium">
+                      <div className="space-y-2 text-sm">
+                        <Label htmlFor={approvalStepId}>
                           <I18nText text={'Approval step'} />
-                        </span>
+                        </Label>
                         {approvalSteps ? (
-                          <select
-                            className="h-9 w-full rounded-md border border-input bg-background px-3"
-                            value={subscription.approvalStep || ''}
+                          <FieldSelect
+                            className="h-9 w-full px-3 text-sm"
+                            id={approvalStepId}
+                            value={approvalStep}
                             required
-                            onChange={(e) =>
-                              onUpdate(index, (current) => ({
-                                ...current,
-                                approvalStep: e.target.value,
-                                events: [NotificationEventType.dag_run_waiting],
-                              }))
-                            }
-                          >
-                            <option value="">
-                              <I18nText text={'Select a waiting step'} />
-                            </option>
-                            {approvalSteps.map((step) => (
-                              <option key={step} value={step}>
-                                {step}
-                              </option>
-                            ))}
-                            {subscription.approvalStep &&
-                              !approvalSteps.includes(
-                                subscription.approvalStep
-                              ) && (
-                                <option
-                                  disabled
-                                  value={subscription.approvalStep}
-                                >
-                                  {subscription.approvalStep}
-                                </option>
-                              )}
-                          </select>
+                            onValueChange={updateApprovalStep}
+                            options={[
+                              { value: '', label: ts('Select a waiting step') },
+                              ...approvalSteps.map((step) => ({
+                                value: step,
+                                label: step,
+                              })),
+                              ...(approvalStep &&
+                              !approvalSteps.includes(approvalStep)
+                                ? [
+                                    {
+                                      value: approvalStep,
+                                      label: approvalStep,
+                                      disabled: true,
+                                    },
+                                  ]
+                                : []),
+                            ]}
+                          />
                         ) : (
                           <Input
+                            id={approvalStepId}
                             required
-                            value={subscription.approvalStep ?? ''}
-                            onChange={(e) =>
-                              onUpdate(index, (current) => ({
-                                ...current,
-                                approvalStep: e.target.value,
-                                events: [NotificationEventType.dag_run_waiting],
-                              }))
-                            }
+                            value={approvalStep}
+                            onChange={(e) => updateApprovalStep(e.target.value)}
                           />
                         )}
-                      </label>
+                      </div>
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
                         <span className="text-muted-foreground">

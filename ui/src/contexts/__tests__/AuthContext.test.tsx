@@ -18,6 +18,7 @@ import {
   useCanManageWebhooks,
   useCanTestNodes,
   useCanWrite,
+  useCanWriteCalendars,
   useCanWriteForWorkspace,
   useCanWriteGitSync,
   useCanWriteWorkspaceSettings,
@@ -158,9 +159,17 @@ describe('project-scoped permission hooks', () => {
     user: Record<string, unknown>,
     projectRole: UserRole,
     hooks: () => T,
-    projectName = 'ops'
+    projectName = 'ops',
+    permissions?: string[]
   ) {
-    localStorage.setItem(TOKEN_KEY, 'token');
+    localStorage.setItem(
+      TOKEN_KEY,
+      permissions
+        ? 'test.' +
+            btoa(JSON.stringify({ ops_permissions: permissions })) +
+            '.sig'
+        : 'token'
+    );
     vi.stubGlobal(
       'fetch',
       vi
@@ -203,6 +212,56 @@ describe('project-scoped permission hooks', () => {
       wrapper,
     });
   }
+
+  it.each([
+    { all: true, projectRole: UserRole.viewer, write: true, run: true },
+    { all: false, projectRole: UserRole.viewer, write: false, run: false },
+    { all: false, projectRole: UserRole.operator, write: false, run: true },
+    { all: false, projectRole: UserRole.manager, write: true, run: true },
+  ])(
+    'keeps custom actions within project grants (all=$all, role=$projectRole)',
+    async ({ all, projectRole, write, run }) => {
+      const { result } = renderInProject(
+        {
+          id: 'sso',
+          role: UserRole.viewer,
+          workspaceAccess: { all, grants: [] },
+        },
+        projectRole,
+        () => ({
+          write: useCanWrite(),
+          run: useCanExecute(),
+          edit: useCanWriteForWorkspace('jobs'),
+          execute: useCanExecuteForWorkspace('jobs'),
+          remove: useCanWriteForWorkspace('jobs', 'delete'),
+          calendars: useCanWriteCalendars(),
+          sync: useCanAccessGitSync(),
+          syncWrite: useCanWriteGitSync(),
+          keys: useCanManageAPIKeys(),
+          webhooks: useCanManageWebhooks(),
+          views: useCanManageViews(),
+          settings: useCanWriteWorkspaceSettings('jobs'),
+        }),
+        'ops',
+        ['edit', 'execute', 'calendars']
+      );
+      await waitFor(() => expect(result.current.user).not.toBeNull());
+      expect(result.current).toMatchObject({
+        write,
+        run,
+        edit: write,
+        execute: run,
+        remove: false,
+        calendars: true,
+        sync: false,
+        syncWrite: false,
+        keys: false,
+        webhooks: false,
+        views: false,
+        settings: false,
+      });
+    }
+  );
 
   it('read the role in the selected project', async () => {
     const { result } = renderInProject(

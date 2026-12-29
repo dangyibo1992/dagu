@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { components, NodeStatus, Status, Stream } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import { isActiveNodeStatus } from '@/lib/status-utils';
@@ -265,21 +266,21 @@ function RunOutputPanel({ dagRun, onInspect }: Props) {
         <div className="min-w-0 p-3">
           <div className="mb-3 text-xs text-muted-foreground @3xl:hidden">
             <label htmlFor={`${id}-select`}>{ts('Step')}</label>
-            <select
+            <FieldSelect
               id={`${id}-select`}
-              className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
-              value={selectedName || ''}
-              onChange={(event) => selectStep(event.target.value)}
-            >
-              {!selected && (
-                <option value="">{ts('Waiting for execution...')}</option>
-              )}
-              {nodes.map((node) => (
-                <option key={node.step.name} value={node.step.name}>
-                  {node.step.name} · {ts(statusLabelText(node.statusLabel))}
-                </option>
-              ))}
-            </select>
+              className="mt-1 h-9 w-full text-sm text-foreground"
+              value={selected?.step.name ?? ''}
+              onValueChange={selectStep}
+              options={[
+                ...(!selected
+                  ? [{ value: '', label: ts('Waiting for execution...') }]
+                  : []),
+                ...nodes.map((node) => ({
+                  value: node.step.name,
+                  label: `${node.step.name} · ${ts(statusLabelText(node.statusLabel))}`,
+                })),
+              ]}
+            />
           </div>
 
           <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-2">

@@ -3,6 +3,7 @@
 
 import { screen, fireEvent } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
 import { ConnectionProviderName, ConnectionStatus } from '@/api/v1/schema';
 import { connectionHint } from '@/features/dags/components/dag-editor/__tests__/connectionHint';
 import { buildUiSchema } from '../widgets';
@@ -40,7 +41,7 @@ const cluster = (name: string, disabled = false) =>
 
 it.each(['k8s.run', 'kubernetes.run'])(
   'restricts %s to usable connections and permitted namespaces',
-  (action) => {
+  async (action) => {
     const data = { image: 'alpine:3.22', connection: 'ci' };
     const form = renderInspectorForm(schema, data, {
       uiSchema: buildUiSchema(schema, pattern, action),
@@ -52,10 +53,16 @@ it.each(['k8s.run', 'kubernetes.run'])(
         readTools: vi.fn(),
       },
     });
+    const connection = screen.getByRole('combobox', {
+      name: 'Cluster connection',
+    });
+    fireEvent.click(connection);
+    const active = await screen.findByRole('option', { name: /^ci/ });
     expect(screen.queryByRole('option', { name: /disabled/ })).toBeNull();
+    fireEvent.click(active);
     expect(screen.getByText('https://cluster.example')).toBeInTheDocument();
-    const ns = screen.getAllByRole('combobox')[1]!;
-    fireEvent.change(ns, { target: { value: 'qa' } });
+    const ns = screen.getByRole('combobox', { name: 'Namespace' });
+    await chooseOption(ns, 'qa');
     expect(form.onChange).toHaveBeenLastCalledWith({
       ...data,
       namespace: 'qa',

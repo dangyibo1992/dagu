@@ -1,5 +1,6 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { chooseOption } from '@/test/chooseOption';
 import {
   act,
   fireEvent,
@@ -105,13 +106,15 @@ it('separates a patch decision from a failed execution and searches by actor', a
     'true'
   );
   fireEvent.click(screen.getByRole('button', { name: 'Processed' }));
-  fireEvent.change(screen.getByRole('combobox', { name: 'Decision' }), {
-    target: { value: 'approved' },
-  });
+  await chooseOption(
+    screen.getByRole('combobox', { name: 'Decision' }),
+    /^Approved /
+  );
   expect(await screen.findByText('Alex')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Decision' }), {
-    target: { value: 'rejected' },
-  });
+  await chooseOption(
+    screen.getByRole('combobox', { name: 'Decision' }),
+    /^Rejected /
+  );
   expect(screen.queryByText('Alex')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'All' }));
   expect(screen.queryByRole('combobox', { name: 'Decision' })).toBeNull();
@@ -138,9 +141,9 @@ it('lets desktop users open individual decisions directly and keeps the filter o
     expect(screen.queryByRole('combobox', { name: 'Decision' })).toBeNull();
     wide = false;
     act(() => change());
-    expect(screen.getByRole('combobox', { name: 'Decision' })).toHaveValue(
-      'approved'
-    );
+    expect(
+      screen.getByRole('combobox', { name: 'Decision' })
+    ).toHaveTextContent('Approved (1)');
     expect(screen.getByText('Alex')).toBeInTheDocument();
   } finally {
     vi.unstubAllGlobals();

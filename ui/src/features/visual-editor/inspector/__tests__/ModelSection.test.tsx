@@ -363,10 +363,11 @@ describe.skipIf(!realSchema)('Model section', () => {
     await picker('Model');
 
     const effort = screen.getByRole('combobox', { name: 'Effort' });
-    const levels = [...effort.querySelectorAll('option')].map(
-      (option) => option.value
+    fireEvent.click(effort);
+    const levels = (await screen.findAllByRole('option')).map(
+      (option) => option.textContent
     );
-    expect(levels).toEqual(['', 'low', 'medium', 'high']);
+    expect(levels).toEqual(['Not set', 'low', 'medium', 'high']);
   });
 
   // The CLI accepts fewer levels on the protocol of the connection than on
@@ -390,10 +391,11 @@ describe.skipIf(!realSchema)('Model section', () => {
     await picker('Model');
 
     const effort = screen.getByRole('combobox', { name: 'Effort' });
-    const levels = [...effort.querySelectorAll('option')].map(
-      (option) => option.value
+    fireEvent.click(effort);
+    const levels = (await screen.findAllByRole('option')).map(
+      (option) => option.textContent
     );
-    expect(levels).toEqual(['', 'low', 'medium']);
+    expect(levels).toEqual(['Not set', 'low', 'medium']);
   });
 
   describe('warnings', () => {

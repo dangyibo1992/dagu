@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -114,22 +115,20 @@ export function Roles({
                 }}
               />
             </label>
-            <select
-              className="h-8 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs tabular-nums"
+            <FieldSelect
+              className="h-8 min-w-0 max-w-full px-2 text-xs tabular-nums"
               aria-label={ts('Filter by assignment')}
               value={scope}
-              onChange={(e) => setScope(e.target.value)}
-            >
-              <option value="all">
-                {ts('All')} ({rows.length})
-              </option>
-              <option value="used">
-                {ts('Assigned')} ({assigned})
-              </option>
-              <option value="free">
-                {ts('Unassigned')} ({rows.length - assigned})
-              </option>
-            </select>
+              onValueChange={setScope}
+              options={[
+                { value: 'all', label: `${ts('All')} (${rows.length})` },
+                { value: 'used', label: `${ts('Assigned')} (${assigned})` },
+                {
+                  value: 'free',
+                  label: `${ts('Unassigned')} (${rows.length - assigned})`,
+                },
+              ]}
+            />
           </>
         )}
         <Button type="button" size="sm" onClick={add}>

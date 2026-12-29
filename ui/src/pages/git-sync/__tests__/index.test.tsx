@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import {
   SyncConfigResponseSource,
   SyncItemKind,
@@ -19,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   isAdmin: false,
+  remove: vi.fn(),
   mutateConfig: vi.fn(),
   mutateRepositories: vi.fn(),
   mutateStatus: vi.fn(),
@@ -30,7 +32,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/hooks/api', () => ({
-  useClient: () => ({ GET: vi.fn(), POST: mocks.post, PUT: mocks.put }),
+  useClient: () => ({
+    GET: vi.fn(),
+    POST: mocks.post,
+    PUT: mocks.put,
+    DELETE: mocks.remove,
+  }),
   useQuery: mocks.useQuery,
 }));
 
@@ -197,7 +204,207 @@ beforeEach(() => {
   });
 });
 
+const EXTRA = {
+  id: 'infra',
+  mount: 'repos/infra',
+  repository: 'https://alice:secret@git.example.org/acme/infra.git',
+  enabled: true,
+  branch: 'release',
+  path: 'jobs',
+  pushEnabled: false,
+  managed: false,
+};
+
+function withSources(sources: (typeof EXTRA)[]) {
+  const base = mocks.useQuery.getMockImplementation()!;
+  const mutate = vi.fn().mockResolvedValue({ sources });
+  mocks.useQuery.mockImplementation((path: string) =>
+    path === '/sync/sources' ? { data: { sources }, mutate } : base(path)
+  );
+  return mutate;
+}
+
 describe('GitSyncPage', () => {
+  it('routes a repository selection, pull and settings without switching projects', async () => {
+    mocks.isAdmin = true;
+    withSources([EXTRA]);
+    const user = userEvent.setup();
+    renderPage('', WEATHER);
+    await chooseOption(
+      screen.getByLabelText('Project repository'),
+      /^infra · /
+    );
+    expect(WEATHER.selectProject).not.toHaveBeenCalled();
+    expect(screen.getByText('repos/infra')).toBeVisible();
+    expect(document.body.innerHTML).not.toContain('alice:secret');
+    const query = { remoteNode: 'local', sourceId: 'infra' };
+    expect(mocks.useQuery).toHaveBeenCalledWith('/sync/config', {
+      params: { query },
+    });
+    expect(mocks.useQuery).toHaveBeenCalledWith(
+      '/sync/status',
+      { params: { query } },
+      expect.anything()
+    );
+    await user.click(screen.getByRole('button', { name: 'Pull' }));
+    expect(mocks.post).toHaveBeenCalledWith('/sync/pull', {
+      params: { query },
+    });
+    await user.click(screen.getByRole('button', { name: 'Git sync settings' }));
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    expect(
+      screen.queryByLabelText('Node inventory file')
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(mocks.post).toHaveBeenCalledWith('/sync/test-connection', {
+      params: { query },
+    });
+    mocks.put.mockResolvedValueOnce({ data: { enabled: true } });
+    await user.type(screen.getByLabelText('Token'), 'replacement');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mocks.put).toHaveBeenCalledWith('/sync/config', {
+      params: { query },
+      body: expect.objectContaining({
+        auth: expect.objectContaining({ token: 'replacement' }),
+      }),
+    });
+    expect(mocks.put.mock.calls[0]![1].body).not.toHaveProperty(
+      'inventoryPath'
+    );
+  });
+
+  it('keeps a linked file diff and publish scoped to the selected repository', async () => {
+    withSources([{ ...EXTRA, pushEnabled: true }]);
+    const user = userEvent.setup();
+    renderPage('?sourceId=infra&item=' + encodeURIComponent(itemID));
+    const params = {
+      path: { itemId: itemID },
+      query: { remoteNode: 'local', sourceId: 'infra' },
+    };
+    expect(mocks.useQuery).toHaveBeenCalledWith(
+      '/sync/items/{itemId}/diff',
+      { params },
+      expect.anything()
+    );
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Commit message' }),
+      'Only infra{Enter}'
+    );
+    expect(mocks.post).toHaveBeenCalledWith('/sync/items/{itemId}/publish', {
+      params,
+      body: { message: 'Only infra', force: false },
+    });
+  });
+
+  it('drops draft commit messages and filters on repository changes', async () => {
+    withSources([{ ...EXTRA, pushEnabled: true }]);
+    const user = userEvent.setup();
+    renderPage('');
+    const message = () =>
+      screen.getByRole('textbox', { name: 'Commit message' });
+    const filter = () => screen.getByRole('textbox', { name: 'Filter files' });
+    await user.type(message(), 'default only');
+    await user.type(filter(), 'scripts');
+    await chooseOption(
+      screen.getByLabelText('Project repository'),
+      /^infra · /
+    );
+    expect(message()).toHaveValue('');
+    expect(filter()).toHaveValue('');
+    expect(
+      screen.queryByRole('button', { name: 'Add repository' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Unlink repository' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides file writes when publishing is disabled on a mounted repository', () => {
+    withSources([EXTRA]);
+    mocks.useQuery('/sync/config').data.pushEnabled = false;
+    renderPage('?sourceId=infra&item=' + encodeURIComponent(itemID));
+    expect(screen.getByRole('dialog', { name: itemID })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Discard changes' })
+    ).toBeNull();
+  });
+
+  it('never falls back to the default repository for a missing source', () => {
+    withSources([]);
+    renderPage('?sourceId=gone');
+    expect(
+      screen.queryByRole('button', { name: 'Pull' })
+    ).not.toBeInTheDocument();
+    expect(
+      mocks.useQuery.mock.calls.some(([key]) => key === '/sync/status')
+    ).toBe(false);
+  });
+
+  it('only lets an admin unlink a UI-managed repository and keeps the files', async () => {
+    mocks.isAdmin = true;
+    mocks.remove.mockResolvedValue({});
+    const reload = withSources([EXTRA]);
+    const user = userEvent.setup();
+    renderPage('?sourceId=infra');
+    await user.click(screen.getByRole('button', { name: 'Unlink repository' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('repos/infra');
+    expect(mocks.remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Unlink' }));
+    expect(mocks.remove).toHaveBeenCalledWith('/sync/sources/{sourceId}', {
+      params: { path: { sourceId: 'infra' }, query: { remoteNode: 'local' } },
+    });
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('keeps configuration-managed repositories read only', async () => {
+    mocks.isAdmin = true;
+    withSources([{ ...EXTRA, managed: true }]);
+    const user = userEvent.setup();
+    renderPage('?sourceId=infra');
+    expect(
+      screen.queryByRole('button', { name: 'Unlink repository' })
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Git sync settings' }));
+    expect(screen.getByLabelText('Repository URL')).toBeDisabled();
+  });
+
+  it('creates a pull-only repository from a fresh form while the default is disabled', async () => {
+    mocks.isAdmin = true;
+    withoutSync();
+    const reload = withSources([]);
+    const user = userEvent.setup();
+    renderPage('');
+    await user.click(screen.getByRole('button', { name: 'Add repository' }));
+    const id = screen.getByLabelText('Repository ID');
+    await user.type(id, 'default');
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(id).toHaveFocus();
+    expect(mocks.post).not.toHaveBeenCalled();
+    await user.clear(id);
+    await user.type(id, 'infra');
+    await user.type(
+      screen.getByLabelText('Repository URL'),
+      'https://example.org/dags.git'
+    );
+    await user.type(screen.getByLabelText('Token'), 'sample');
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(mocks.post).toHaveBeenCalledWith('/sync/sources', {
+      params: { query: { remoteNode: 'local' } },
+      body: {
+        id: 'infra',
+        config: expect.objectContaining({
+          repository: 'https://example.org/dags.git',
+          pushEnabled: false,
+          branch: 'main',
+          auth: expect.objectContaining({ token: 'sample' }),
+        }),
+      },
+    });
+    expect(reload).toHaveBeenCalled();
+  });
+
   it.each([
     ['Accept deletion', 'Delete local file'],
     ['Publish mine', 'Restore and publish'],

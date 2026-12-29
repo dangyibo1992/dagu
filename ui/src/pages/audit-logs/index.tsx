@@ -5,6 +5,7 @@ import { components } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
+import { PeriodField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -319,17 +320,6 @@ export default function AuditLogsPage() {
     },
     [config.tzOffsetInSec]
   );
-
-  const getInputTypeForPeriod = (period: 'date' | 'month' | 'year'): string => {
-    switch (period) {
-      case 'date':
-        return 'date';
-      case 'month':
-        return 'month';
-      case 'year':
-        return 'number';
-    }
-  };
 
   // Format timezone offset for display
   const formatTimezoneOffset = (): string => {
@@ -783,13 +773,10 @@ export default function AuditLogsPage() {
                 </SelectItem>
               </SelectContent>
             </Select>
-            <Input
-              type={getInputTypeForPeriod(specificPeriod)}
+            <PeriodField
+              period={specificPeriod}
               value={specificValue}
-              onChange={(e) => handleSpecificPeriodChange(e.target.value)}
-              placeholder={specificPeriod === 'year' ? 'YYYY' : undefined}
-              min={specificPeriod === 'year' ? '2000' : undefined}
-              max={specificPeriod === 'year' ? '2100' : undefined}
+              onChange={handleSpecificPeriodChange}
               className="w-[140px] h-8"
             />
           </>
@@ -801,8 +788,8 @@ export default function AuditLogsPage() {
               onFromDateChange={setFromDate}
               onToDateChange={setToDate}
               onEnterPress={handleCustomDateSearch}
-              fromLabel={`From ${tzLabel}`}
-              toLabel={`To ${tzLabel}`}
+              fromLabel={`${ts('From')} ${tzLabel}`}
+              toLabel={`${ts('To')} ${tzLabel}`}
               className="w-full md:w-auto"
             />
             <Button onClick={handleCustomDateSearch} size="sm" className="h-8">

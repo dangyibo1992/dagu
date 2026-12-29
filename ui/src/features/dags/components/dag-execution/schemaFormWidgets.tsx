@@ -1,3 +1,4 @@
+import { SchemaExamples } from '@rjsf/core';
 import SelectWidget from '@rjsf/shadcn/lib/SelectWidget/SelectWidget.js';
 import TextareaWidget from '@rjsf/shadcn/lib/TextareaWidget/TextareaWidget.js';
 import type {
@@ -16,6 +17,8 @@ import {
   getOptionValueFormat,
   getTemplate,
   labelValue,
+  localToUTC,
+  utcToLocal,
   optionId,
   schemaRequiresTrueValue,
 } from '@rjsf/utils';
@@ -25,6 +28,7 @@ import {
 } from '@rjsf/shadcn/lib/components/ui/radio-group.js';
 import React from 'react';
 
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -34,9 +38,9 @@ import { autoGrowTextarea } from './textareaAutoGrow';
  * Applies Dagu's card background styling to RJSF's shadcn select widget.
  */
 function SchemaSelectWidget<
-  T = any,
+  T = unknown,
   S extends StrictRJSFSchema = RJSFSchema,
-  F extends FormContextType = any,
+  F extends FormContextType = FormContextType,
 >(props: WidgetProps<T, S, F>) {
   return <SelectWidget {...props} className={cn('bg-card', props.className)} />;
 }
@@ -45,9 +49,9 @@ function SchemaSelectWidget<
  * Wraps RJSF's shadcn textarea so schema-backed text parameters auto-resize.
  */
 function SchemaTextareaWidget<
-  T = any,
+  T = unknown,
   S extends StrictRJSFSchema = RJSFSchema,
-  F extends FormContextType = any,
+  F extends FormContextType = FormContextType,
 >(props: WidgetProps<T, S, F>) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const options = React.useMemo(
@@ -96,9 +100,9 @@ export const schemaCheckboxClassName = cn(
  * Renders boolean schema fields with the local checkbox component styling.
  */
 function SchemaCheckboxWidget<
-  T = any,
+  T = unknown,
   S extends StrictRJSFSchema = RJSFSchema,
-  F extends FormContextType = any,
+  F extends FormContextType = FormContextType,
 >(props: WidgetProps<T, S, F>) {
   const {
     id,
@@ -172,9 +176,9 @@ function SchemaCheckboxWidget<
  * group cannot take a label through htmlFor.
  */
 function SchemaRadioWidget<
-  T = any,
+  T = unknown,
   S extends StrictRJSFSchema = RJSFSchema,
-  F extends FormContextType = any,
+  F extends FormContextType = FormContextType,
 >({
   id,
   options,
@@ -317,7 +321,67 @@ function SchemaRadioWidget<
   );
 }
 
+// RJSF normally creates native browser pickers for these string formats.
+// Only date-time is an instant. A calendar day or a clock stays in wall time.
+function calendarWidget(mode: 'date' | 'time' | 'datetime-local') {
+  return function SchemaCalendarWidget({
+    id,
+    value,
+    htmlName,
+    autofocus,
+    required,
+    disabled,
+    readonly,
+    className,
+    rawErrors,
+    schema,
+    onFocus,
+    onBlur,
+    onChange,
+  }: WidgetProps) {
+    const instant = mode === 'datetime-local';
+    const source = typeof value === 'string' ? value : '';
+    const offset =
+      mode === 'time' ? (source.match(/(Z|[+-]\d\d:\d\d)$/)?.[0] ?? '') : '';
+    const local =
+      instant && Number.isFinite(Date.parse(source))
+        ? utcToLocal(source).slice(0, 19)
+        : mode === 'time'
+          ? source.slice(0, source.length - offset.length).slice(0, 8)
+          : source;
+    return (
+      <div className="p-0.5">
+        <DateTimeField
+          id={id}
+          mode={mode}
+          showSeconds={mode !== 'date'}
+          value={local}
+          name={htmlName || id}
+          autoFocus={autofocus}
+          required={required}
+          disabled={disabled}
+          readOnly={readonly}
+          className={className}
+          aria-invalid={!!rawErrors?.length}
+          aria-describedby={ariaDescribedByIds(id, !!schema.examples)}
+          onChange={(next) =>
+            onChange(
+              !next ? undefined : instant ? localToUTC(next) : next + offset
+            )
+          }
+          onFocus={() => onFocus(id, value)}
+          onBlur={() => onBlur(id, value)}
+        />
+        <SchemaExamples id={id} schema={schema} />
+      </div>
+    );
+  };
+}
+
 export const schemaFormWidgets: RegistryWidgetsType = {
+  DateWidget: calendarWidget('date'),
+  TimeWidget: calendarWidget('time'),
+  DateTimeWidget: calendarWidget('datetime-local'),
   CheckboxWidget: SchemaCheckboxWidget,
   RadioWidget: SchemaRadioWidget,
   SelectWidget: SchemaSelectWidget,

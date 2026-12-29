@@ -53,11 +53,35 @@ test('monitors services and reviews worker changes without applying them', async
   });
   await signInAsAdmin(page, { defaultScope: true });
   await page.goto('/system-status?section=resources');
+  await expect(page.getByTestId('resource-window-15m')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  const more = page.getByTestId('resource-window-more');
+  await expect(page.getByTestId('resource-window-6h')).toBeHidden();
+  await more.click();
+  await page.getByTestId('resource-window-6h').click();
+  await expect(page).toHaveURL(/duration=6h/);
+  await expect(more).toHaveAttribute('aria-pressed', 'true');
+  await more.click();
+  await page.getByTestId('resource-window-custom').click();
+  await page
+    .getByRole('dialog', { name: 'Custom range' })
+    .getByRole('button', { name: 'Apply', exact: true })
+    .click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('from') && url.searchParams.has('to')
+  );
+  const range = new URL(page.url()).searchParams;
+  expect(Number(range.get('to')) - Number(range.get('from'))).toBe(6 * 3600);
   await page.getByTestId('resource-window-5m').click();
+  await expect(page).not.toHaveURL(/[?&](from|to)=/);
   await expect(page.getByTestId('resource-chart').first()).toContainText(
     '72.0%'
   );
   await page.getByTestId('resource-samples').first().click();
+  await expect(page.getByTestId('resource-plot')).toBeVisible();
+  await page.getByTestId('resource-details-tab').click();
   await expect(page.getByTestId('resource-sample-table')).toContainText(
     '72.0%'
   );

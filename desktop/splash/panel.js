@@ -5,6 +5,132 @@
 
 const element = (id) => document.getElementById(id);
 
+// A select-only combobox for the bundled WebView panels. Keep focus on
+// the button so the panel can disable and restore it while saving.
+function desktopPicker(button) {
+  const main = button.closest('main');
+  const list = document.createElement('div');
+  list.id = button.id + '-options';
+  list.hidden = true;
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-labelledby', button.id);
+  button.setAttribute('aria-controls', list.id);
+  button.after(list);
+  let active;
+  let scrollTop;
+  let prefix = '';
+  let lastKey = 0;
+
+  function close() {
+    if (list.hidden) return;
+    list.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    button.removeAttribute('aria-activedescendant');
+    prefix = '';
+  }
+
+  function highlight(option) {
+    active?.classList.remove('active');
+    active = option;
+    active.classList.add('active');
+    button.setAttribute('aria-activedescendant', active.id);
+    active.scrollIntoView({ block: 'nearest' });
+  }
+
+  function open() {
+    if (!list.childElementCount || button.matches(':disabled')) return;
+    button.focus({ preventScroll: true });
+    scrollTop = main.scrollTop;
+    const rect = button.getBoundingClientRect();
+    list.hidden = false;
+    list.style.minWidth = rect.width + 'px';
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const flip = below < list.scrollHeight + 2 && above > below;
+    list.style.maxHeight = Math.min(280, flip ? above : below) + 'px';
+    list.style.top = (flip ? rect.top - 4 - list.offsetHeight : rect.bottom + 4) + 'px';
+    list.style.left = Math.min(rect.left, window.innerWidth - list.offsetWidth - 8) + 'px';
+    button.setAttribute('aria-expanded', 'true');
+    highlight(list.querySelector('[aria-selected="true"]'));
+  }
+
+  function show(option) {
+    button.value = option?.dataset.value ?? '';
+    button.textContent = option?.textContent ?? '';
+    for (const item of list.children) {
+      item.setAttribute('aria-selected', String(item === option));
+    }
+  }
+
+  function choose(option) {
+    close();
+    if (button.matches(':disabled') || option.dataset.value === button.value) return;
+    show(option);
+    button.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  button.addEventListener('click', () => list.hidden ? open() : close());
+  button.addEventListener('blur', close);
+  window.addEventListener('blur', close);
+  window.addEventListener('resize', close);
+  main.addEventListener('scroll', () => {
+    if (main.scrollTop !== scrollTop) close();
+  });
+  list.addEventListener('mousedown', (event) => event.preventDefault());
+  list.addEventListener('click', (event) => {
+    if (event.target !== list) choose(event.target);
+  });
+  button.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.isComposing) return;
+    const key = event.key;
+    if (key === 'Escape' || key === 'Enter' || key === ' ') {
+      if (list.hidden) return;
+      event.preventDefault();
+      event.stopPropagation(); // Escape closes the list before the welcome window.
+      if (key === 'Escape') close();
+      else choose(active);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key) && key.length !== 1) return;
+    event.preventDefault();
+    if (list.hidden) open();
+    if (list.hidden) return;
+    if (key === 'ArrowDown') highlight(active.nextElementSibling ?? active);
+    else if (key === 'ArrowUp') highlight(active.previousElementSibling ?? active);
+    else if (key === 'Home') highlight(list.firstElementChild);
+    else if (key === 'End') highlight(list.lastElementChild);
+    else {
+      if (event.timeStamp - lastKey > 600) prefix = '';
+      prefix += key.toLocaleLowerCase();
+      lastKey = event.timeStamp;
+      const match = [...list.children].find((item) =>
+        item.textContent.toLocaleLowerCase().startsWith(prefix),
+      );
+      if (match) highlight(match);
+    }
+  });
+
+  // Preserve the chosen ID on a refresh, including client reordering and
+  // translations. An unchanged refresh must leave the open list alone.
+  return (choices, value = button.value) => {
+    if (button.value === value && choices.length === list.childElementCount &&
+        choices.every(({ id, name }, index) =>
+          list.children[index].dataset.value === id && list.children[index].textContent === name
+        )) return;
+    close();
+    list.replaceChildren(...choices.map(({ id, name, lang }, index) => {
+      const item = document.createElement('div');
+      item.id = list.id + '-' + index;
+      item.dataset.value = id;
+      if (lang) item.lang = lang;
+      item.setAttribute('role', 'option');
+      item.textContent = name;
+      return item;
+    }));
+    show([...list.children].find((item) => item.dataset.value === value) ?? list.firstElementChild);
+  };
+}
+
 function showValue(id, value, placeholder) {
   const field = element(id);
   field.textContent = value ?? placeholder;
@@ -253,8 +379,15 @@ function desktopPanel(read, render) {
   // The language of the app and of its window, which the panels offer
   // first since a new install starts in the language of the OS.
   const language = element('language');
+  const languages = desktopPicker(language);
   const showLanguage = () => {
-    language.value = desktopText.locale();
+    languages([
+      { id: 'en', lang: 'en', name: 'English' },
+      { id: 'ja', lang: 'ja', name: '日本語' },
+      { id: 'zh-CN', lang: 'zh-CN', name: '简体中文' },
+      { id: 'de', lang: 'de', name: 'Deutsch' },
+      { id: 'fr', lang: 'fr', name: 'Français' },
+    ], desktopText.locale());
   };
   desktopText.ready.then(showLanguage);
   desktopText.onChange(showLanguage);

@@ -1,7 +1,9 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { ReactElement, ReactNode } from 'react';
+import { useId, type ReactElement } from 'react';
+import { DateTimeField } from '@/components/ui/date-time-field';
+import { FieldSelect } from '@/components/ui/field-select';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import { CRON_ZONE_PREFIX } from './nextRuns';
@@ -125,7 +127,7 @@ export function CronFields({
 }
 
 const CONTROL_CLASS =
-  'h-7 min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'h-7 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 const twoDigits = (value: number): string => String(value).padStart(2, '0');
 
@@ -193,20 +195,8 @@ export function ScheduleSummary({
   );
 }
 
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <label className="flex min-w-0 max-w-full flex-auto flex-col gap-1 text-xs font-medium text-muted-foreground">
-      {label}
-      {children}
-    </label>
-  );
-}
+const FIELD_CLASS =
+  'flex min-w-0 max-w-full flex-auto flex-col gap-1 text-xs font-medium text-muted-foreground';
 
 /**
  * A form that writes a cron expression. The form is a view of the
@@ -223,97 +213,105 @@ export function ScheduleBuilder({
 }): ReactElement {
   const { ts, locale } = useI18n();
   const { tz } = useConfig();
+  const frequencyId = useId();
+  const intervalId = useId();
+  const timeId = useId();
   const form = cronToForm(expression);
   const write = (next: ScheduleForm) => onChange(formToCron(next));
 
   return (
     <div className="space-y-2" data-testid="ve-schedule-builder">
       <div className="flex flex-wrap items-end gap-2">
-        <Field label={ts('Frequency')}>
-          <select
+        <div className={FIELD_CLASS}>
+          <label htmlFor={frequencyId}>{ts('Frequency')}</label>
+          <FieldSelect
+            id={frequencyId}
             className={CONTROL_CLASS}
             value={form?.frequency ?? ''}
-            onChange={(event) => {
-              const frequency = event.target.value as Frequency | '';
-              if (frequency !== '') write(formOfFrequency(frequency, form));
+            onValueChange={(value) => {
+              const frequency = FREQUENCIES.find((item) => item === value);
+              if (frequency) write(formOfFrequency(frequency, form));
             }}
-          >
-            {form === null && (
-              <option value="">
-                {ts(
-                  expression.trim() === ''
-                    ? 'Choose a frequency'
-                    : 'Custom expression'
-                )}
-              </option>
-            )}
-            {FREQUENCIES.map((frequency) => (
-              <option key={frequency} value={frequency}>
-                {ts(FREQUENCY_LABELS[frequency])}
-              </option>
-            ))}
-          </select>
-        </Field>
+            options={[
+              ...(form === null
+                ? [
+                    {
+                      value: '',
+                      label: ts(
+                        expression.trim() === ''
+                          ? 'Choose a frequency'
+                          : 'Custom expression'
+                      ),
+                    },
+                  ]
+                : []),
+              ...FREQUENCIES.map((frequency) => ({
+                value: frequency,
+                label: ts(FREQUENCY_LABELS[frequency]),
+              })),
+            ]}
+          />
+        </div>
         {form?.frequency === 'minutes' && (
-          <Field label={ts('Minutes between runs')}>
-            <select
+          <div className={FIELD_CLASS}>
+            <label htmlFor={intervalId}>{ts('Minutes between runs')}</label>
+            <FieldSelect
+              id={intervalId}
               className={CONTROL_CLASS}
               value={form.every}
-              onChange={(event) =>
-                write({ ...form, every: Number(event.target.value) })
+              onValueChange={(value) =>
+                write({ ...form, every: Number(value) })
               }
-            >
-              {MINUTE_INTERVALS.map((every) => (
-                <option key={every} value={every}>
-                  {every}
-                </option>
-              ))}
-            </select>
-          </Field>
+              options={MINUTE_INTERVALS.map((value) => ({
+                value,
+                label: String(value),
+              }))}
+            />
+          </div>
         )}
         {form?.frequency === 'hourly' && (
-          <Field label={ts('Minute of the hour')}>
-            <select
+          <div className={FIELD_CLASS}>
+            <label htmlFor={intervalId}>{ts('Minute of the hour')}</label>
+            <FieldSelect
+              id={intervalId}
               className={CONTROL_CLASS}
               value={form.minute}
-              onChange={(event) =>
-                write({ ...form, minute: Number(event.target.value) })
+              onValueChange={(value) =>
+                write({ ...form, minute: Number(value) })
               }
-            >
-              {MINUTES_OF_HOUR.map((minute) => (
-                <option key={minute} value={minute}>
-                  {twoDigits(minute)}
-                </option>
-              ))}
-            </select>
-          </Field>
+              options={MINUTES_OF_HOUR.map((value) => ({
+                value,
+                label: twoDigits(value),
+              }))}
+            />
+          </div>
         )}
         {form?.frequency === 'monthly' && (
-          <Field label={ts('Day of the month')}>
-            <select
+          <div className={FIELD_CLASS}>
+            <label htmlFor={intervalId}>{ts('Day of the month')}</label>
+            <FieldSelect
+              id={intervalId}
               className={CONTROL_CLASS}
               value={form.day}
-              onChange={(event) =>
-                write({ ...form, day: Number(event.target.value) })
-              }
-            >
-              {DAYS_OF_MONTH.map((day) => (
-                <option key={day} value={day}>
-                  {day}
-                </option>
-              ))}
-            </select>
-          </Field>
+              onValueChange={(value) => write({ ...form, day: Number(value) })}
+              options={DAYS_OF_MONTH.map((value) => ({
+                value,
+                label: String(value),
+              }))}
+            />
+          </div>
         )}
         {form !== null && 'hour' in form && (
-          <Field label={ts('Time of day')}>
-            <input
-              type="time"
+          <div className={FIELD_CLASS}>
+            <label htmlFor={timeId}>{ts('Time of day')}</label>
+            <DateTimeField
+              mode="time"
+              id={timeId}
               className={CONTROL_CLASS}
               value={timeOfDay(form)}
-              onChange={(event) => {
+              onChange={(value) => {
                 // A cleared time field has no value to write.
-                const time = /^(\d{2}):(\d{2})/.exec(event.target.value);
+                const time = /^(\d{2}):(\d{2})/.exec(value);
                 if (!time) return;
                 write({
                   ...form,
@@ -322,7 +320,7 @@ export function ScheduleBuilder({
                 });
               }}
             />
-          </Field>
+          </div>
         )}
       </div>
       {form !== null && 'hour' in form && (

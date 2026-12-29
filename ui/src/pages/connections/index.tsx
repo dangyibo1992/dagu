@@ -249,6 +249,7 @@ function ConnectionList({
       {canManage && isAdmin && cluster && (
         <KubernetesDialog
           workspace={workspace}
+          existingNames={connections.map((connection) => connection.name)}
           close={() => setCluster(false)}
           saved={(c) => {
             setCluster(false);

@@ -7,8 +7,19 @@ import { defineMessages } from '@/features/workflow-workspace/messages/define';
 export const connectionMessages = defineMessages({
   en: {
     Namespace: 'Namespace',
-    'Run Jobs with a ServiceAccount or imported kubeconfig.':
-      'Run Jobs with a ServiceAccount or imported kubeconfig.',
+    'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.':
+      'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.',
+    'Reference a Dagu secret': 'Reference a Dagu secret',
+    'Kubeconfig file': 'Kubeconfig file',
+    'The server and each runner need a ServiceAccount in the same cluster.':
+      'The server and each runner need a ServiceAccount in the same cluster.',
+    'A connection named {name} already exists.':
+      'A connection named {name} already exists.',
+    'Kubeconfig secret reference': 'Kubeconfig secret reference',
+    'Select or enter the reference of a Dagu secret containing a complete kubeconfig.':
+      'Select or enter the reference of a Dagu secret containing a complete kubeconfig.',
+    'Suggestions unavailable. You can still enter a reference.':
+      'Suggestions unavailable. You can still enter a reference.',
     'Cluster connection': 'Cluster connection',
     'In-cluster ServiceAccount': 'In-cluster ServiceAccount',
     'Import kubeconfig': 'Import kubeconfig',
@@ -526,8 +537,18 @@ export const connectionMessages = defineMessages({
   },
   'zh-CN': {
     Namespace: '命名空间',
-    'Run Jobs with a ServiceAccount or imported kubeconfig.':
-      '通过服务账号或导入的 kubeconfig 运行 Job。',
+    'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.':
+      '使用 kubeconfig 文件、Dagu 密钥或集群内服务账号运行 Job。',
+    'Reference a Dagu secret': '引用 Dagu 密钥',
+    'Kubeconfig file': 'kubeconfig 文件',
+    'The server and each runner need a ServiceAccount in the same cluster.':
+      '服务器和每个执行器都需要使用同一集群内的服务账号。',
+    'A connection named {name} already exists.': '已存在名为 {name} 的连接。',
+    'Kubeconfig secret reference': 'kubeconfig 密钥引用',
+    'Select or enter the reference of a Dagu secret containing a complete kubeconfig.':
+      '选择或输入密钥引用。对应的 Dagu 密钥应包含完整的 kubeconfig。',
+    'Suggestions unavailable. You can still enter a reference.':
+      '暂时无法加载候选项，仍可手动输入密钥引用。',
     'Cluster connection': '集群连接',
     'In-cluster ServiceAccount': '集群内服务账号',
     'Import kubeconfig': '导入 kubeconfig',
@@ -1028,8 +1049,19 @@ export const connectionMessages = defineMessages({
   },
   ja: {
     Namespace: '名前空間',
-    'Run Jobs with a ServiceAccount or imported kubeconfig.':
-      'サービスアカウントまたは kubeconfig で Job を実行します。',
+    'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.':
+      'kubeconfig ファイル、Dagu シークレット、またはサービスアカウントで Job を実行します。',
+    'Reference a Dagu secret': 'Dagu シークレットを参照',
+    'Kubeconfig file': 'kubeconfig ファイル',
+    'The server and each runner need a ServiceAccount in the same cluster.':
+      'サーバーと各ランナーには、同じクラスター内のサービスアカウントが必要です。',
+    'A connection named {name} already exists.':
+      '{name} という名前の接続は既に存在します。',
+    'Kubeconfig secret reference': 'kubeconfig のシークレット参照',
+    'Select or enter the reference of a Dagu secret containing a complete kubeconfig.':
+      '完全な kubeconfig を含む Dagu シークレットの参照を選択または入力してください。',
+    'Suggestions unavailable. You can still enter a reference.':
+      '候補を取得できません。参照は手動で入力できます。',
     'Cluster connection': 'クラスター接続',
     'In-cluster ServiceAccount': 'クラスター内サービスアカウント',
     'Import kubeconfig': 'kubeconfig をインポート',
@@ -1551,8 +1583,19 @@ export const connectionMessages = defineMessages({
   },
   de: {
     Namespace: 'Namespace',
-    'Run Jobs with a ServiceAccount or imported kubeconfig.':
-      'Jobs mit ServiceAccount oder importierter kubeconfig ausführen.',
+    'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.':
+      'Jobs mit einer kubeconfig-Datei, einem Dagu-Secret oder einem ServiceAccount ausführen.',
+    'Reference a Dagu secret': 'Dagu-Secret referenzieren',
+    'Kubeconfig file': 'kubeconfig-Datei',
+    'The server and each runner need a ServiceAccount in the same cluster.':
+      'Der Server und jeder Runner benötigen einen ServiceAccount im selben Cluster.',
+    'A connection named {name} already exists.':
+      'Eine Verbindung namens {name} ist bereits vorhanden.',
+    'Kubeconfig secret reference': 'Secret-Referenz für kubeconfig',
+    'Select or enter the reference of a Dagu secret containing a complete kubeconfig.':
+      'Die Referenz eines Dagu-Secrets mit vollständiger kubeconfig auswählen oder eingeben.',
+    'Suggestions unavailable. You can still enter a reference.':
+      'Vorschläge sind nicht verfügbar. Sie können die Referenz manuell eingeben.',
     'Cluster connection': 'Clusterverbindung',
     'In-cluster ServiceAccount': 'ServiceAccount im Cluster',
     'Import kubeconfig': 'kubeconfig importieren',
@@ -2084,8 +2127,19 @@ export const connectionMessages = defineMessages({
   },
   fr: {
     Namespace: 'Espace de noms',
-    'Run Jobs with a ServiceAccount or imported kubeconfig.':
-      'Exécuter des Jobs avec un compte de service ou un kubeconfig importé.',
+    'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.':
+      'Exécuter des Jobs avec un fichier kubeconfig, un secret Dagu ou un compte de service.',
+    'Reference a Dagu secret': 'Référencer un secret Dagu',
+    'Kubeconfig file': 'Fichier kubeconfig',
+    'The server and each runner need a ServiceAccount in the same cluster.':
+      'Le serveur et chaque exécuteur doivent disposer d’un compte de service dans le même cluster.',
+    'A connection named {name} already exists.':
+      'Une connexion nommée {name} existe déjà.',
+    'Kubeconfig secret reference': 'Référence du secret kubeconfig',
+    'Select or enter the reference of a Dagu secret containing a complete kubeconfig.':
+      'Sélectionnez ou saisissez la référence d’un secret Dagu contenant un kubeconfig complet.',
+    'Suggestions unavailable. You can still enter a reference.':
+      'Suggestions indisponibles. Vous pouvez saisir la référence manuellement.',
     'Cluster connection': 'Connexion au cluster',
     'In-cluster ServiceAccount': 'Compte de service du cluster',
     'Import kubeconfig': 'Importer un kubeconfig',

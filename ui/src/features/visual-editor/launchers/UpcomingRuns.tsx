@@ -6,6 +6,7 @@ import { CalendarClock, ChevronDown, Clock3, PauseCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UpcomingRunsHold, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { holidayLabel } from '@/features/calendars/holidayLabel';
 import { useI18n } from '@/i18n/I18nProvider';
 import { ScheduleCalendarLinks } from '@/features/calendars/components/ScheduleCalendarLinks';
@@ -128,26 +129,23 @@ export function UpcomingRuns({
         </div>
       )}
       {schedules.length > 1 && runs.length > 0 && (
-        <select
+        <FieldSelect
           aria-label={ts('Filter upcoming runs by schedule')}
           data-testid="upcoming-schedule-filter"
           value={selected ?? ''}
-          onChange={(e) => {
-            setFilter(
-              e.currentTarget.value ? Number(e.currentTarget.value) : null
-            );
+          onValueChange={(value) => {
+            setFilter(value === '' ? null : Number(value));
             setExpanded(false);
           }}
-          className="h-8 w-full min-w-0 max-w-full truncate rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <option value="">{ts('All schedules')}</option>
-          {schedules.map((schedule, index) => (
-            <option key={index} value={index}>
-              {ts('Schedule {number}', { number: index + 1 })} ·{' '}
-              {scheduleLabel(schedule, ts)}
-            </option>
-          ))}
-        </select>
+          className="h-8 w-full min-w-0 max-w-full bg-background px-2 text-xs"
+          options={[
+            { value: '', label: ts('All schedules') },
+            ...schedules.map((schedule, index) => ({
+              value: index,
+              label: `${ts('Schedule {number}', { number: index + 1 })} · ${scheduleLabel(schedule, ts)}`,
+            })),
+          ]}
+        />
       )}
       <ScheduleCalendarLinks
         schedules={selected === null ? schedules : [schedules[selected]!]}

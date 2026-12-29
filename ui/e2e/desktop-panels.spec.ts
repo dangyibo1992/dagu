@@ -219,7 +219,8 @@ test('desktop settings stay steady while a switch saves @webkit', async ({
   const button = page.getByRole('button', { name: 'Install CLI…' });
   const client = page.getByRole('combobox', { name: 'Client' });
   await expect(page.getByText('2 detected')).toBeVisible();
-  await client.selectOption('vscode');
+  await client.click();
+  await page.getByRole('option', { name: 'VS Code' }).click();
   await expect(toggle).toBeEnabled();
   const bounds = await main.boundingBox();
   await toggle.uncheck();
@@ -229,9 +230,49 @@ test('desktop settings stay steady while a switch saves @webkit', async ({
   expect(await main.boundingBox()).toEqual(bounds);
   resume();
   await expect(button).toBeEnabled();
-  await expect(client).toHaveValue('vscode');
+  await expect(client).toHaveText('VS Code');
   await expect(toggle).not.toBeChecked();
   expect(await main.boundingBox()).toEqual(bounds);
+});
+
+test('desktop keeps MCP picks by ID across client changes @webkit', async ({
+  page,
+}) => {
+  const calls: unknown[] = [];
+  const code = { id: 'vscode', name: 'VS Code' };
+  let mcpClients = [...settings.mcpClients, code];
+  await openPanel(page, 'settings', (command, args) => {
+    if (command === 'read_settings') return { ...settings, mcpClients };
+    calls.push([command, args]);
+  });
+  const client = page.getByRole('combobox', { name: 'Client' });
+  const role = page.getByRole('combobox', { name: 'Role' });
+  await expect(role).toHaveText('Developer');
+  await client.press('Enter');
+  await page.keyboard.press('v');
+  await page.keyboard.press('Enter');
+  await expect(client).toHaveText('VS Code');
+  await role.press('Enter');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await expect(role).toHaveText('Viewer');
+  expect(calls).toEqual([]);
+
+  mcpClients = [
+    { ...code, name: 'Visual Studio Code' },
+    ...settings.mcpClients,
+  ];
+  await page.evaluate(() => window.dispatchEvent(new Event('dagu:refresh')));
+  await expect(client).toHaveText('Visual Studio Code');
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  await expect
+    .poll(() => calls)
+    .toEqual([['set_up_mcp_client', { client: 'vscode', role: 'viewer' }]]);
+  await expect(role).toBeEnabled();
+  mcpClients = settings.mcpClients;
+  await page.evaluate(() => window.dispatchEvent(new Event('dagu:refresh')));
+  await expect(client).toHaveText('Cursor');
+  await expect(role).toHaveText('Viewer');
 });
 
 test('desktop startup restores the login choice on failure @webkit', async ({
@@ -398,6 +439,16 @@ test('welcome recovers from a failed read and closes on Escape @webkit', async (
   ready = true;
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('/data')).toBeVisible();
+  // Escape dismisses the language list before it closes the window.
+  const language = page.getByRole('combobox', { name: /Display language/ });
+  await language.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(language).toBeFocused();
+  await expect(language).toHaveText('English');
+  expect(calls).toEqual([]);
   await page.keyboard.press('Escape');
   await expect.poll(() => calls).toEqual(['plugin:window|close']);
 });
@@ -411,9 +462,10 @@ test('settings picks the language of the app @webkit', async ({ page }) => {
     return null;
   });
   const language = page.getByRole('combobox', { name: /Display language/ });
-  await expect(language).toHaveValue('en');
+  await expect(language).toHaveText('English');
 
-  await language.selectOption('ja');
+  await language.click();
+  await page.getByRole('option', { name: '日本語' }).click();
   await expect.poll(() => picked).toEqual([{ locale: 'ja' }]);
 });
 

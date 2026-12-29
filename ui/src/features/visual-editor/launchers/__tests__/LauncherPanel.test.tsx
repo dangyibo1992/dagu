@@ -4,6 +4,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
 import {
   ParamDefType,
   ScheduleKind,
@@ -159,31 +160,27 @@ describe('CronLauncherPanel', () => {
 
   // The form is the way to a schedule without cron syntax: its controls
   // write the expression that the Add button saves.
-  it('builds each kind of schedule in the form', () => {
+  it('builds each kind of schedule in the form', async () => {
     const onChange = vi.fn();
     renderPanel([], onChange);
     const frequency = () => screen.getByLabelText('Frequency');
     const added = screen.getByLabelText('New cron expression');
 
-    fireEvent.change(frequency(), { target: { value: 'minutes' } });
-    fireEvent.change(screen.getByLabelText('Minutes between runs'), {
-      target: { value: '10' },
-    });
+    await chooseOption(frequency(), 'Every few minutes');
+    await chooseOption(screen.getByLabelText('Minutes between runs'), '10');
     expect(added).toHaveValue('*/10 * * * *');
 
-    fireEvent.change(frequency(), { target: { value: 'hourly' } });
-    fireEvent.change(screen.getByLabelText('Minute of the hour'), {
-      target: { value: '30' },
-    });
+    await chooseOption(frequency(), 'Hourly');
+    await chooseOption(screen.getByLabelText('Minute of the hour'), '30');
     expect(added).toHaveValue('30 * * * *');
 
-    fireEvent.change(frequency(), { target: { value: 'daily' } });
+    await chooseOption(frequency(), 'Daily');
     fireEvent.change(screen.getByLabelText('Time of day'), {
       target: { value: '18:30' },
     });
     expect(added).toHaveValue('30 18 * * *');
 
-    fireEvent.change(frequency(), { target: { value: 'weekly' } });
+    await chooseOption(frequency(), 'Weekly');
     fireEvent.click(screen.getByRole('button', { name: 'Wednesday' }));
     fireEvent.click(screen.getByRole('button', { name: 'Friday' }));
     expect(added).toHaveValue('30 18 * * 1,3,5');
@@ -191,10 +188,8 @@ describe('CronLauncherPanel', () => {
       'Every week on Mon, Wed, Fri at 18:30'
     );
 
-    fireEvent.change(frequency(), { target: { value: 'monthly' } });
-    fireEvent.change(screen.getByLabelText('Day of the month'), {
-      target: { value: '31' },
-    });
+    await chooseOption(frequency(), 'Monthly');
+    await chooseOption(screen.getByLabelText('Day of the month'), '31');
     expect(added).toHaveValue('30 18 31 * *');
     expect(
       screen.getByText('A month without day 31 has no run.')
@@ -266,11 +261,9 @@ describe('CronLauncherPanel', () => {
     expect(change).not.toHaveBeenCalled();
   });
 
-  it('keeps the last day of a weekly schedule', () => {
+  it('keeps the last day of a weekly schedule', async () => {
     renderPanel([]);
-    fireEvent.change(screen.getByLabelText('Frequency'), {
-      target: { value: 'weekly' },
-    });
+    await chooseOption(screen.getByLabelText('Frequency'), 'Weekly');
     expect(screen.getByRole('button', { name: 'Monday' })).toBeDisabled();
   });
 
@@ -279,7 +272,7 @@ describe('CronLauncherPanel', () => {
     fireEvent.change(screen.getByLabelText('New cron expression'), {
       target: { value: '0 9 * * MON-FRI' },
     });
-    expect(screen.getByLabelText('Frequency')).toHaveValue('weekly');
+    expect(screen.getByLabelText('Frequency')).toHaveTextContent('Weekly');
     expect(screen.getByLabelText('Time of day')).toHaveValue('09:00');
     expect(screen.getByRole('button', { name: 'Friday' })).toHaveAttribute(
       'aria-pressed',
@@ -303,7 +296,7 @@ describe('CronLauncherPanel', () => {
     const weekdays = within(rows[1]!);
 
     fireEvent.click(custom.getByRole('button', { name: 'Edit with the form' }));
-    expect(custom.getByLabelText('Frequency')).toHaveDisplayValue(
+    expect(custom.getByLabelText('Frequency')).toHaveTextContent(
       'Custom expression'
     );
     expect(custom.queryByTestId('ve-schedule-summary')).toBeNull();
@@ -311,7 +304,7 @@ describe('CronLauncherPanel', () => {
     fireEvent.click(
       weekdays.getByRole('button', { name: 'Edit with the form' })
     );
-    expect(weekdays.getByLabelText('Frequency')).toHaveValue('weekly');
+    expect(weekdays.getByLabelText('Frequency')).toHaveTextContent('Weekly');
     expect(weekdays.getByLabelText('Cron expression')).toHaveValue(
       '0 9 * * MON-FRI'
     );
@@ -326,7 +319,7 @@ describe('CronLauncherPanel', () => {
 
   // An edit in the form of a row is saved at once, and the form stays open
   // for the next one.
-  it('keeps the form of a row open across its edits', () => {
+  it('keeps the form of a row open across its edits', async () => {
     render(<StatefulPanel initial={['0 9 * * *']} />);
     const row = within(screen.getByLabelText('Schedules'));
     fireEvent.click(row.getByRole('button', { name: 'Edit with the form' }));
@@ -334,9 +327,7 @@ describe('CronLauncherPanel', () => {
       target: { value: '10:15' },
     });
     expect(row.getByLabelText('Cron expression')).toHaveValue('15 10 * * *');
-    fireEvent.change(row.getByLabelText('Frequency'), {
-      target: { value: 'monthly' },
-    });
+    await chooseOption(row.getByLabelText('Frequency'), 'Monthly');
     expect(row.getByLabelText('Cron expression')).toHaveValue('15 10 1 * *');
     expect(row.getByTestId('ve-schedule-summary')).toHaveTextContent(
       'Every month on day 1 at 10:15'
@@ -542,14 +533,6 @@ describe('CronLauncherPanel parameter overrides', () => {
   });
 });
 
-/** Picks the option of a native select by its text. */
-function choose(select: HTMLElement, label: string) {
-  const option = within(select).getByRole('option', { name: label });
-  fireEvent.change(select, {
-    target: { value: (option as HTMLOptionElement).value },
-  });
-}
-
 describe('CronLauncherPanel typed overrides', () => {
   function renderTyped(
     paramDefs: Parameters<typeof CronLauncherPanel>[0]['paramDefs'],
@@ -571,26 +554,43 @@ describe('CronLauncherPanel typed overrides', () => {
 
   // A list of values leaves no room for a typo, and its first option takes
   // the workflow default again.
-  it('picks an allowed value or the default from a select', () => {
-    const onParamChange = renderTyped([
-      {
-        name: 'mode',
-        type: ParamDefType.string,
-        required: false,
-        enum: ['y', 'z'],
-        default: 'y',
-      },
-    ]);
-    const select = screen.getByLabelText('mode');
-    expect(select).toHaveDisplayValue('Default (y)');
-    choose(select, 'z');
-    expect(onParamChange).toHaveBeenLastCalledWith(0, 'mode', 'z');
-    choose(select, 'Default (y)');
-    expect(onParamChange).toHaveBeenLastCalledWith(0, 'mode', null);
-  });
+  it.each([
+    {
+      params: undefined,
+      shown: 'Default (y)',
+      option: 'z',
+      expected: 'z',
+    },
+    {
+      params: { mode: 'z' },
+      shown: 'z',
+      option: 'Default (y)',
+      expected: null,
+    },
+  ])(
+    'changes $shown to $option',
+    async ({ params, shown, option, expected }) => {
+      const onParamChange = renderTyped(
+        [
+          {
+            name: 'mode',
+            type: ParamDefType.string,
+            required: false,
+            enum: ['y', 'z'],
+            default: 'y',
+          },
+        ],
+        params
+      );
+      const select = screen.getByLabelText('mode');
+      expect(select).toHaveTextContent(shown);
+      await chooseOption(select, option);
+      expect(onParamChange).toHaveBeenLastCalledWith(0, 'mode', expected);
+    }
+  );
 
   // The default option must not be taken for an allowed value.
-  it('stores an allowed value that looks like an option name', () => {
+  it('stores an allowed value that looks like an option name', async () => {
     const onParamChange = renderTyped([
       {
         name: 'mode',
@@ -599,11 +599,13 @@ describe('CronLauncherPanel typed overrides', () => {
         enum: ['__default__', ''],
       },
     ]);
-    choose(screen.getByLabelText('mode'), '__default__');
+    await chooseOption(screen.getByLabelText('mode'), '__default__');
     expect(onParamChange).toHaveBeenLastCalledWith(0, 'mode', '__default__');
+    await chooseOption(screen.getByLabelText('mode'), '""');
+    expect(onParamChange).toHaveBeenLastCalledWith(0, 'mode', '');
   });
 
-  it('writes a boolean override as a boolean', () => {
+  it('writes a boolean override as a boolean', async () => {
     const onParamChange = renderTyped([
       {
         name: 'dry_run',
@@ -613,8 +615,8 @@ describe('CronLauncherPanel typed overrides', () => {
       },
     ]);
     const select = screen.getByLabelText('dry_run');
-    expect(select).toHaveDisplayValue('Default (false)');
-    choose(select, 'true');
+    expect(select).toHaveTextContent('Default (false)');
+    await chooseOption(select, 'true');
     expect(onParamChange).toHaveBeenCalledWith(0, 'dry_run', true);
   });
 
@@ -624,7 +626,7 @@ describe('CronLauncherPanel typed overrides', () => {
       [{ name: 'dry_run', type: ParamDefType.boolean, required: false }],
       { dry_run: '${FLAG}' }
     );
-    expect(screen.getByLabelText('dry_run')).toHaveDisplayValue('${FLAG}');
+    expect(screen.getByLabelText('dry_run')).toHaveTextContent('${FLAG}');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -640,7 +642,7 @@ describe('CronLauncherPanel typed overrides', () => {
       ],
       { mode: 'prd' }
     );
-    expect(screen.getByLabelText('mode')).toHaveDisplayValue('prd');
+    expect(screen.getByLabelText('mode')).toHaveTextContent('prd');
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Must be one of the allowed values'
     );

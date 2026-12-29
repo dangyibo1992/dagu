@@ -2,12 +2,13 @@
 import { useEffect, useState } from 'react';
 import { Plus, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/I18nProvider';
 import { actions, levels as roles, type Definition } from './Roles';
 
-type Grant = { kind: string; name: string; role: string };
+export type Grant = { kind: string; name: string; role: string };
 const scope = new Map([
   ['viewer', 'View DAGs and history'],
   ['operator', 'View, run and stop DAGs'],
@@ -16,12 +17,12 @@ const scope = new Map([
   ['admin', 'Full system access including user management'],
 ]);
 
-function read(value: string): Grant[] {
+export function readGrants(value: string): Grant[] {
   return value ? JSON.parse(value) : [];
 }
 
 export function validateGrants(value: string) {
-  const rows = read(value);
+  const rows = readGrants(value);
   const seen = new Set<string>();
   for (const row of rows) {
     if (
@@ -39,6 +40,16 @@ export function validateGrants(value: string) {
   return null;
 }
 
+export function useRoleLabel(custom: Definition[]) {
+  const { ts } = useI18n();
+  const byId = new Map(custom.map((role) => [role.id, role]));
+  return (role: string) =>
+    byId.get(role)?.name ??
+    (roles.includes(role)
+      ? ts(role.charAt(0).toUpperCase() + role.slice(1))
+      : role);
+}
+
 export function RoleGrants({
   custom,
   value,
@@ -52,7 +63,7 @@ export function RoleGrants({
 }) {
   const { ts } = useI18n();
   const [removal, setRemoval] = useState<{ index: number; value: string }>();
-  const rows = read(value);
+  const rows = readGrants(value);
   const target =
     !disabled && removal?.value === value ? rows[removal.index] : undefined;
   useEffect(() => {
@@ -63,13 +74,21 @@ export function RoleGrants({
   const setRows = (next: Grant[]) => onChange(JSON.stringify(next));
   const edit = (index: number, patch: Partial<Grant>) =>
     setRows(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
-  const style =
-    'h-8 min-w-0 w-full rounded-md border border-input bg-background px-2 text-sm';
-  const roleName = (role: string) =>
-    byId.get(role)?.name ??
-    (roles.includes(role)
-      ? ts(role.charAt(0).toUpperCase() + role.slice(1))
-      : role);
+  const style = 'h-8 min-w-0 w-full px-2 text-sm';
+  const roleName = useRoleLabel(custom);
+  const roleOptions = [
+    { value: '', label: ts('Select role') },
+    ...custom.map(({ id, name }) => ({
+      value: id,
+      label: name,
+      group: ts('Custom roles'),
+    })),
+    ...roles.map((role) => ({
+      value: role,
+      label: roleName(role),
+      group: ts('Built-in roles'),
+    })),
+  ];
   return (
     <div className="sm:col-span-2 min-w-0 space-y-3 rounded-md border p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -108,18 +127,17 @@ export function RoleGrants({
         return (
           <div key={i} className="min-w-0 space-y-2 border-t pt-3">
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 lg:grid-cols-[minmax(6rem,1fr)_minmax(6rem,2fr)_minmax(7rem,1.5fr)_auto]">
-              <select
+              <FieldSelect
                 className={style + ' col-span-2 lg:col-span-1'}
                 aria-label={ts('Principal type {index}', label)}
                 value={row.kind}
                 disabled={disabled}
-                onChange={(e) =>
-                  edit(i, { kind: e.target.value, name: '', role: '' })
-                }
-              >
-                <option value="group">{ts('Group')}</option>
-                <option value="user">{ts('User')}</option>
-              </select>
+                onValueChange={(kind) => edit(i, { kind, name: '', role: '' })}
+                options={[
+                  { value: 'group', label: ts('Group') },
+                  { value: 'user', label: ts('User') },
+                ]}
+              />
               <Input
                 className="col-span-2 h-8 lg:col-span-1"
                 aria-label={ts('Principal {index}', label)}
@@ -133,31 +151,14 @@ export function RoleGrants({
                 disabled={disabled}
                 onChange={(e) => edit(i, { name: e.target.value })}
               />
-              <select
+              <FieldSelect
                 className={style}
                 aria-label={ts('Role {index}', label)}
                 disabled={disabled}
                 value={row.role}
-                onChange={(e) => edit(i, { role: e.target.value })}
-              >
-                <option value="">{ts('Select role')}</option>
-                {custom.length > 0 && (
-                  <optgroup label={ts('Custom roles')}>
-                    {custom.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label={ts('Built-in roles')}>
-                  {roles.map((role) => (
-                    <option key={role} value={role}>
-                      {roleName(role)}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+                onValueChange={(role) => edit(i, { role })}
+                options={roleOptions}
+              />
               <Button
                 type="button"
                 variant="outline"

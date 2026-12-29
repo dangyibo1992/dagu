@@ -1272,6 +1272,15 @@ describe('DAGSpec visual view', () => {
     expect(visual.props?.validation).toMatchObject({ referenceScope });
   });
 
+  it('keeps a pull-only repository read-only for workspace editors', async () => {
+    mocks.useQuery.mockReturnValue(
+      specData({ dag: { name: 'example', gitReadOnly: true } })
+    );
+    await renderSpec();
+    expect(visual.props?.editable).toBe(false);
+    expect(screen.getByLabelText('DAG spec')).toHaveAttribute('readonly');
+  });
+
   it('gives a read-only editor to readers', async () => {
     mocks.canWrite = false;
     await renderSpec();

@@ -5,6 +5,7 @@ import React from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
+import { TOKEN_KEY } from '@/lib/authSession';
 import { sseFallbackOptions } from '../useSSECacheSync';
 import { buildSSEEndpoint, SSEPausedContext, useSSE } from '../useSSE';
 import { sseManager } from '../SSEManager';
@@ -135,10 +136,31 @@ describe('useSSE', () => {
   });
 
   afterEach(() => {
+    localStorage.removeItem(TOKEN_KEY);
     sseManager.disposeAll();
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('uses REST polling immediately for a custom local session', () => {
+    const subscribe = vi
+      .spyOn(sseManager, 'subscribe')
+      .mockReturnValue(() => {});
+    localStorage.setItem(
+      TOKEN_KEY,
+      'test.' + btoa(JSON.stringify({ ops_permissions: ['view'] })) + '.sig'
+    );
+    const { result } = renderHook(() => useSSE('/events/dag-runs'), {
+      wrapper: ({ children }) =>
+        React.createElement(
+          ConfigContext.Provider,
+          { value: { ...testConfig, authMode: 'builtin' } },
+          children
+        ),
+    });
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(result.current.shouldUseFallback).toBe(true);
   });
 
   it('does not treat cached payload replay as an active topic connection', async () => {

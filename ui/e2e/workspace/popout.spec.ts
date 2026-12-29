@@ -111,9 +111,8 @@ test.describe('workspace pop-out logs', { tag: '@desktop' }, () => {
     await sources.getByRole('button', { name: 'Scheduler log' }).click();
     await expect(view).toHaveAttribute('data-tab', 'dagRun-log');
     await expect(view.getByTestId('execution-log-toolbar')).toBeVisible();
-    await sources
-      .getByRole('combobox', { name: 'Select step log' })
-      .selectOption('both');
+    await sources.getByRole('combobox', { name: 'Select step log' }).click();
+    await popout.getByRole('option', { name: /^both ·/ }).click();
     await expect(output).toContainText('popout-stdout-marker');
     await view.getByRole('button', { name: 'stderr', exact: true }).click();
     await expect(output).toContainText('popout-stderr-marker');

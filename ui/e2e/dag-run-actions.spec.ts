@@ -144,8 +144,9 @@ steps:
 
     const customLog = waitForLog({ tail: 1234 });
     await page
-      .getByLabel('Lines per page', { exact: true })
-      .selectOption('custom');
+      .getByRole('combobox', { name: 'Lines per page', exact: true })
+      .click();
+    await page.getByRole('option', { name: 'Custom...', exact: true }).click();
     const customSize = page.getByLabel('Custom lines per page', {
       exact: true,
     });

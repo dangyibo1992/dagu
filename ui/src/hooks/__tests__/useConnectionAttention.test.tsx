@@ -10,6 +10,7 @@ import {
   type ProjectContextValue,
 } from '@/contexts/ProjectContext';
 import type { Project } from '@/lib/project';
+import { TOKEN_KEY } from '@/lib/authSession';
 import { useQuery } from '@/hooks/api';
 import { useConnectionAttention } from '@/hooks/useConnectionAttention';
 import { useSSE } from '@/hooks/useSSE';
@@ -76,6 +77,24 @@ beforeEach(() => {
 });
 
 describe('useConnectionAttention', () => {
+  it('skips the connections badge for custom local sessions', () => {
+    localStorage.setItem(
+      TOKEN_KEY,
+      'test.' + btoa(JSON.stringify({ ops_permissions: ['view'] })) + '.sig'
+    );
+    try {
+      renderAttention(true);
+      expect(useQueryMock.mock.calls[0]?.[1]).toBeNull();
+      expect(useSSEMock).toHaveBeenCalledWith(
+        '/events/connection-attention',
+        false,
+        'local'
+      );
+    } finally {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  });
+
   // A tab sends no badge request and opens no stream while connections are
   // off.
   it('neither streams nor reads while connections are off', () => {

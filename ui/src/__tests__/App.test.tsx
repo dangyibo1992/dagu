@@ -193,6 +193,7 @@ vi.mock('../pages/administration/sso-users', () => ({
   default: () => <h1>Delegated users</h1>,
 }));
 vi.mock('../pages/users', () => ({ default: () => <h1>Users</h1> }));
+vi.mock('../pages/calendars', () => ({ default: () => <h1>Calendars</h1> }));
 vi.mock('../pages/webhooks', () => ({ default: () => <h1>Webhooks</h1> }));
 
 function makeConfig(overrides: Partial<Config> = {}): Config {
@@ -290,6 +291,33 @@ beforeEach(() => {
     )
   );
 });
+
+it.each([
+  { permission: 'users', heading: 'Delegated users' },
+  { permission: 'calendars', heading: 'Calendars' },
+])(
+  'opens the assigned local page for a $permission-only session',
+  async ({ permission, heading }) => {
+    localStorage.setItem('dagu-selected-remote-node', 'remote-host');
+    localStorage.setItem(
+      TOKEN_KEY,
+      'test.' + btoa(JSON.stringify({ ops_permissions: [permission] })) + '.sig'
+    );
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      Response.json(
+        String(input).endsWith('/auth/me')
+          ? { user: { id: 'u1', username: 'u1', role: UserRole.viewer } }
+          : { remoteNodes: [], type: 'object', properties: {} }
+      )
+    );
+    renderAt(
+      '/',
+      makeConfig({ authMode: 'builtin', remoteNodes: 'local,remote-host' })
+    );
+    expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+    expect(window.location.pathname).toBe('/' + permission);
+  }
+);
 
 it.each([
   { role: UserRole.admin, heading: 'Users' },

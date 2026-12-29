@@ -54,7 +54,7 @@ function Location() {
   return <output data-testid="location">{location.search}</output>;
 }
 
-function renderMenu(pinned?: boolean) {
+function renderMenu(pinned?: boolean, gitReadOnly = false) {
   render(
     <MemoryRouter initialEntries={['/dags/etl']}>
       <Routes>
@@ -64,7 +64,7 @@ function renderMenu(pinned?: boolean) {
             <>
               <BarMoreMenu
                 fileName="etl"
-                dag={{ name: 'etl' } as ApiDAGDetails}
+                dag={{ name: 'etl', gitReadOnly } as ApiDAGDetails}
                 workspaceName={null}
                 pinned={pinned}
               />
@@ -157,6 +157,17 @@ describe('BarMoreMenu', () => {
     expect(item).toHaveClass('md:hidden');
     await userEvent.click(item);
     expect(mocks.openDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Pin available for a pull-only file while omitting Delete', async () => {
+    renderMenu(false, true);
+    await openMenu();
+    expect(
+      screen.queryByRole('menuitem', { name: 'Delete workflow' })
+    ).toBeNull();
+    expect(
+      screen.getByRole('menuitem', { name: 'Pin workflow' })
+    ).toBeInTheDocument();
   });
 
   it('leaves out what the user may not do', async () => {

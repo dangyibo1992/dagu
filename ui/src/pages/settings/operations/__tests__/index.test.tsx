@@ -1,3 +1,4 @@
+import { chooseOption } from '@/test/chooseOption';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -227,6 +228,114 @@ describe('OperationsSettings', () => {
     expect(screen.getByText('oidc')).toBeVisible();
   });
 
+  it('previews unsaved grants without credentials or saving on Enter', async () => {
+    const mock = installFetch(
+      jsonResponse(snapshot()),
+      jsonResponse({ bound: false, role: 'operator', rules: [0] })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    expect(screen.getByText('No OIDC settings saved.')).toBeVisible();
+    await user.type(screen.getByLabelText('Client secret'), 'private-secret');
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    await user.type(screen.getByLabelText('Principal 1'), 'ops');
+    await chooseOption(screen.getByLabelText('Role 1'), 'Operator');
+    await user.type(
+      screen.getByLabelText('Groups (one per line)'),
+      'ops{Enter}team,a'
+    );
+    await user.type(
+      screen.getByLabelText('Sample subject (sub)'),
+      'bob{Enter}'
+    );
+    expect(await screen.findByText('Policy allows access')).toBeVisible();
+    expect(screen.getByText('No local binding')).toBeVisible();
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(mock).toHaveBeenLastCalledWith(
+      '/base/ops-settings/oidc/preview',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-Test-Session': 'test-session' }),
+      })
+    );
+    expect(bodyOf(mock, 1)).toEqual({
+      revision: 1,
+      issuer: '',
+      accounts: {},
+      grants: [{ kind: 'group', name: 'ops', role: 'operator' }],
+      subject: 'bob',
+      groups: ['ops', 'team,a'],
+    });
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByText('Policy allows access')).toBeNull();
+    expect(screen.getByLabelText('Sample subject (sub)')).toHaveValue('bob');
+  });
+  it('shows disabled configuration, binding conflicts and stale preview requests separately', async () => {
+    const mock = installFetch(
+      jsonResponse(
+        snapshot({
+          items: [
+            item(
+              'oidc',
+              oidcFields({
+                accounts: '{"bob":"user-1"}',
+                grants: '[{"kind":"user","name":"bob","role":"viewer"}]',
+              })
+            ),
+          ],
+        })
+      ),
+      jsonResponse({ bound: true, denial: 'bindingConflict', rules: [0] }),
+      jsonResponse({ error: 'stale' }, 409)
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    expect(screen.getByText('Saved OIDC sign-in is disabled.')).toBeVisible();
+    const input = screen.getByLabelText('Sample subject (sub)');
+    await user.type(input, 'bob');
+    await user.click(screen.getByRole('button', { name: 'Preview access' }));
+    expect(await screen.findByText('Policy denies access')).toBeVisible();
+    expect(screen.getByText('Local account binding')).toBeVisible();
+    expect(
+      screen.getByText(
+        'The assignment must match the local account’s built-in role.'
+      )
+    ).toBeVisible();
+    expect(bodyOf(mock, 1).accounts).toEqual({ bob: 'user-1' });
+    await user.type(input, '2');
+    expect(screen.queryByText('Policy denies access')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Preview access' }));
+    expect(
+      await screen.findByRole('button', { name: 'Reload settings' })
+    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('aborts an in-flight preview when the sample changes', async () => {
+    const mock = installFetch(jsonResponse(snapshot()));
+    mock.mockImplementationOnce(
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.type(
+      screen.getByLabelText('Sample subject (sub)'),
+      'alice{Enter}'
+    );
+    expect(
+      screen.getByRole('button', { name: 'Checking access…' })
+    ).toBeDisabled();
+    await user.type(screen.getByLabelText('Groups (one per line)'), 'ops');
+    expect(mock.mock.calls[1]?.[1].signal.aborted).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'Preview access' })
+    ).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('saves user and group RBAC without pre-created accounts', async () => {
     const fetchMock = installFetch(
       jsonResponse(snapshot()),
@@ -236,11 +345,11 @@ describe('OperationsSettings', () => {
     await renderLoaded();
     await user.click(screen.getByRole('button', { name: 'Add rule' }));
     await user.type(screen.getByLabelText('Principal 1'), 'ops');
-    await user.selectOptions(screen.getByLabelText('Role 1'), 'operator');
+    await chooseOption(screen.getByLabelText('Role 1'), 'Operator');
     await user.click(screen.getByRole('button', { name: 'Add rule' }));
-    await user.selectOptions(screen.getByLabelText('Principal type 2'), 'user');
+    await chooseOption(screen.getByLabelText('Principal type 2'), 'User');
     await user.type(screen.getByLabelText('Principal 2'), 'subject1');
-    await user.selectOptions(screen.getByLabelText('Role 2'), 'developer');
+    await chooseOption(screen.getByLabelText('Role 2'), 'Developer');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(JSON.parse(bodyOf(fetchMock, 1).item.fields.grants)).toEqual([
@@ -272,6 +381,21 @@ describe('OperationsSettings', () => {
     });
   });
 
+  it('keeps disabled accounts visible but unavailable for new mappings', async () => {
+    installFetch(jsonResponse(snapshot()));
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('button', { name: 'Add mapping' }));
+    const mapping = screen.getByRole('combobox', { name: 'Dagu user 1' });
+    await user.click(mapping);
+    const disabled = await screen.findByRole('option', {
+      name: 'bob (user-2) — Disabled',
+    });
+    expect(disabled).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    expect(mapping).toHaveTextContent('Select a user');
+  });
+
   it('keeps duplicate subjects editable and rejects ambiguous mappings', async () => {
     const fetchMock = installFetch(jsonResponse(snapshot()));
     const user = userEvent.setup();
@@ -279,9 +403,9 @@ describe('OperationsSettings', () => {
     for (const index of [1, 2]) {
       await user.click(screen.getByRole('button', { name: 'Add mapping' }));
       await user.type(screen.getByLabelText('OIDC subject ' + index), 'same');
-      await user.selectOptions(
+      await chooseOption(
         screen.getByLabelText('Dagu user ' + index),
-        'user-1'
+        'alice (user-1)'
       );
     }
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -326,7 +450,7 @@ describe('OperationsSettings', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add mapping' }));
     await user.type(screen.getByLabelText('OIDC subject 1'), 'subject-123');
-    await user.selectOptions(screen.getByLabelText('Dagu user 1'), 'user-1');
+    await chooseOption(screen.getByLabelText('Dagu user 1'), 'alice (user-1)');
     await user.type(
       screen.getByLabelText('Client secret'),
       'replacement-secret'
@@ -675,9 +799,9 @@ describe('OperationsSettings Feishu', () => {
         projects: [{ id: 'id-1', name: 'team', displayName: 'Engineering' }],
       })
     );
-    await user.selectOptions(
+    await chooseOption(
       screen.getByLabelText('Allowed project 2'),
-      'id-1'
+      'Engineering · team · id-1'
     );
     const chat = screen.getByLabelText('Approval chat ID 2');
     await user.type(chat, 'invalid');
@@ -711,14 +835,19 @@ describe('OperationsSettings Feishu', () => {
         ],
       })
     );
-    expect(await screen.findByText(/old-team/)).toBeVisible();
+    const project = await screen.findByRole('combobox', {
+      name: 'Allowed project 1',
+    });
+    expect(project).toBeVisible();
+    expect(project).toHaveTextContent('team · old-team');
+    expect(project).toBeInvalid();
     await user.type(screen.getByLabelText('Allowed workflow 1'), '-next');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(mock).toHaveBeenCalledTimes(3);
     expect(screen.getByLabelText('Approval chat ID 1')).toHaveValue('oc_old');
-    await user.selectOptions(
+    await chooseOption(
       screen.getByLabelText('Allowed project 1'),
-      'new-team'
+      'Engineering · team · new-team'
     );
     expect(screen.getByLabelText('Approval chat ID 1')).toHaveValue('');
     respondToRouteSave(mock);
@@ -740,6 +869,7 @@ describe('OperationsSettings Feishu', () => {
       step: 'review',
       project: 'team',
       projectId: 'old-team',
+      chatId: 'oc_keep',
     };
     const { mock, user } = await openProjectRoutes(
       [row],
@@ -758,9 +888,12 @@ describe('OperationsSettings Feishu', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Refresh projects' }));
     await waitFor(() =>
-      expect(screen.getByLabelText('Allowed project 1')).toHaveValue('old-team')
+      expect(screen.getByLabelText('Allowed project 1')).toHaveTextContent(
+        'Team · team · old-team'
+      )
     );
     expect(mock.mock.calls[3]?.[1]?.method).toBe('GET');
+    expect(screen.getByLabelText('Approval chat ID 1')).toHaveValue('oc_keep');
   });
 
   it('defaults existing apps to Feishu and requires a new secret on platform change', async () => {
@@ -778,8 +911,8 @@ describe('OperationsSettings Feishu', () => {
     await renderLoaded();
     await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
     const platform = screen.getByLabelText('Platform');
-    expect(platform).toHaveValue('feishu');
-    await user.selectOptions(platform, 'lark');
+    expect(platform).toHaveTextContent('Feishu');
+    await chooseOption(platform, 'Lark');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText('Enter the Feishu app secret.')
@@ -906,13 +1039,13 @@ describe('OperationsSettings Feishu', () => {
     await user.click(screen.getByRole('button', { name: 'Add binding' }));
     await user.type(screen.getByLabelText('Feishu open ID 1'), 'ou_bob');
     await user.type(screen.getByLabelText('Feishu open ID 2'), 'ou_bob');
-    await user.selectOptions(
+    await chooseOption(
       screen.getByLabelText('Bound Dagu user 1'),
-      'user-1'
+      'alice (user-1)'
     );
-    await user.selectOptions(
+    await chooseOption(
       screen.getByLabelText('Bound Dagu user 2'),
-      'user-1'
+      'alice (user-1)'
     );
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -938,9 +1071,9 @@ describe('OperationsSettings Feishu', () => {
       )
     ).toBeVisible();
 
-    await user.selectOptions(
+    await chooseOption(
       screen.getByLabelText('Bound Dagu user 2'),
-      'user-3'
+      'carol (user-3)'
     );
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Feishu approvals saved.');
@@ -1072,7 +1205,9 @@ describe('OperationsSettings Feishu', () => {
     expect(await screen.findByText('Connected')).toBeVisible();
 
     expect(screen.getByLabelText('Feishu open ID 1')).toHaveValue('ou_alice');
-    expect(screen.getByLabelText('Bound Dagu user 1')).toHaveValue('user-1');
+    expect(screen.getByLabelText('Bound Dagu user 1')).toHaveTextContent(
+      'alice (user-1)'
+    );
     expect(screen.getByLabelText('Allowed workflow 1')).toHaveValue('payments');
     expect(screen.getByLabelText('Allowed step 1')).toHaveValue('pay');
     expect(screen.getByLabelText('App secret')).toHaveValue('');

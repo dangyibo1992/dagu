@@ -170,10 +170,12 @@ export function RepositoryPicker({
   repositories,
   error,
   onRetry,
+  onChangeProject,
 }: {
   repositories?: SyncRepository[];
   error?: unknown;
   onRetry: () => void;
+  onChangeProject?: (name: string) => void;
 }) {
   const { ts } = useI18n();
   const { enabled: projectsOn, project, selectProject } = useProjects();
@@ -224,14 +226,14 @@ export function RepositoryPicker({
     <section aria-label={ts('Repositories')} className="shrink-0 min-w-0">
       <div className="flex min-w-0 items-center gap-2 px-1 pb-1.5 text-xs font-medium text-muted-foreground">
         <FolderGit2 className="size-3.5 shrink-0" />
-        <span>{ts('Repositories')}</span>
+        <span>{ts('Default repositories by project')}</span>
         {single ? (
           <Badge variant="outline" size="sm">
             {ts('Single repository')}
           </Badge>
         ) : (
           <span className="ml-auto text-[11px] font-normal">
-            {ts('Choose a repository')}
+            {ts('Switch project')}
           </span>
         )}
       </div>
@@ -255,7 +257,7 @@ export function RepositoryPicker({
               active={active}
               selectable={!single && !active}
               onSelect={(name) => {
-                if (name !== project) selectProject(name);
+                if (name !== project) (onChangeProject ?? selectProject)(name);
               }}
             />
           );

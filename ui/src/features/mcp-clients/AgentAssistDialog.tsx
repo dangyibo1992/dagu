@@ -5,6 +5,7 @@ import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { Status, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import {
   Dialog,
   DialogContent,
@@ -154,17 +155,16 @@ export default function AgentAssistDialog({ run, onClose }: Props) {
             ))}
             <label className="ml-auto flex items-center gap-2 text-xs">
               {ts('Starter steps')}
-              <select
+              <FieldSelect
+                aria-label={ts('Starter steps')}
                 value={steps}
-                onChange={(event) => setSteps(Number(event.target.value))}
-                className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
-              >
-                {[2, 3, 4, 5, 6, 7, 8].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(value) => setSteps(Number(value))}
+                className="h-7 w-auto text-sm"
+                options={[2, 3, 4, 5, 6, 7, 8].map((value) => ({
+                  value,
+                  label: String(value),
+                }))}
+              />
             </label>
           </div>
         ) : (

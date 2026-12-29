@@ -32,7 +32,6 @@ import {
 } from '@/features/views/viewScope';
 import {
   ChevronRight,
-  ClipboardCheck,
   Globe,
   GripVertical,
   LayoutGrid,
@@ -706,20 +705,10 @@ export const mainListItems = React.forwardRef<
     '/dag-runs': isPinnedRunViewActive,
     '/artifacts': isPinnedArtifactViewActive,
   };
-  // The approval center is a primary page next to Executions; it reuses the
-  // existing run permissions, so it needs no extra gate here.
-  const mainItems = [
-    ...navigation.mainItems.map((item) => ({
-      ...item,
-      suppressActive: pinnedViewActive[item.to] ?? false,
-    })),
-    {
-      to: '/approvals',
-      text: t('navigation.approvals'),
-      icon: <ClipboardCheck size={16} />,
-      activePaths: ['/approvals'],
-    },
-  ];
+  const mainItems = navigation.mainItems.map((item) => ({
+    ...item,
+    suppressActive: pinnedViewActive[item.to] ?? false,
+  }));
   const attention = useConnectionAttention();
   // The badge names each reason with its count. The link opens the first
   // workspace, which holds a connection to reconnect when there is one.

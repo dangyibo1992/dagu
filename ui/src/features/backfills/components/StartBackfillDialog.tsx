@@ -10,6 +10,7 @@ import {
   type components,
 } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -473,30 +474,28 @@ export function StartBackfillDialog({
             {activeProfiles.length > 0 && (
               <label className="flex flex-col gap-1">
                 <span className="font-medium">{ts('Profile')}</span>
-                <select
-                  className="h-8 w-56 rounded-md border bg-background px-2"
+                <FieldSelect
+                  aria-label={ts('Profile')}
+                  className="h-7 w-56 max-w-full"
                   value={profile}
-                  onChange={(event) => setProfile(event.target.value)}
-                >
-                  <option value="">{ts("The DAG's default profile")}</option>
-                  {activeProfiles.map((item) => {
-                    const unavailable =
-                      item.protected && !canUseProtectedProfiles;
-                    return (
-                      <option
-                        key={item.name}
-                        value={item.name}
-                        disabled={unavailable}
-                      >
-                        {unavailable
+                  onValueChange={setProfile}
+                  options={[
+                    { value: '', label: ts("The DAG's default profile") },
+                    ...activeProfiles.map((item) => {
+                      const unavailable =
+                        item.protected && !canUseProtectedProfiles;
+                      return {
+                        value: item.name,
+                        disabled: unavailable,
+                        label: unavailable
                           ? ts('{name} (admin only)', { name: item.name })
                           : item.protected
                             ? ts('{name} (protected)', { name: item.name })
-                            : item.name}
-                      </option>
-                    );
-                  })}
-                </select>
+                            : item.name,
+                      };
+                    }),
+                  ]}
+                />
               </label>
             )}
           </div>

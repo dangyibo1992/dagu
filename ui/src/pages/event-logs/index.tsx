@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { PeriodField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import {
@@ -170,17 +171,6 @@ function safeStringify(value: unknown): string {
     return JSON.stringify(value, null, 2) ?? '';
   } catch {
     return String(value);
-  }
-}
-
-function getInputTypeForPeriod(period: SpecificPeriod): string {
-  switch (period) {
-    case 'date':
-      return 'date';
-    case 'month':
-      return 'month';
-    case 'year':
-      return 'number';
   }
 }
 
@@ -1128,22 +1118,11 @@ function RunEvents({ scope }: { scope: string }) {
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <Input
-                  type={getInputTypeForPeriod(draftFilters.specificPeriod)}
+                <PeriodField
+                  period={draftFilters.specificPeriod}
                   value={draftFilters.specificValue}
-                  onChange={(event) =>
-                    handleSpecificPeriodChange(event.target.value)
-                  }
+                  onChange={handleSpecificPeriodChange}
                   onKeyDown={handleKeyDown}
-                  placeholder={
-                    draftFilters.specificPeriod === 'year' ? 'YYYY' : undefined
-                  }
-                  min={
-                    draftFilters.specificPeriod === 'year' ? '2000' : undefined
-                  }
-                  max={
-                    draftFilters.specificPeriod === 'year' ? '2100' : undefined
-                  }
                   className="w-[140px] h-8"
                 />
               </>
@@ -1158,8 +1137,8 @@ function RunEvents({ scope }: { scope: string }) {
                   updateDraftFilters({ toDate: value })
                 }
                 onEnterPress={handleApplyFilters}
-                fromLabel={`From ${tzLabel}`}
-                toLabel={`To ${tzLabel}`}
+                fromLabel={`${ts('From')} ${tzLabel}`}
+                toLabel={`${ts('To')} ${tzLabel}`}
                 className="w-full md:w-auto"
               />
             )}

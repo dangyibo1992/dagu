@@ -9,6 +9,7 @@ import {
   CalendarDays,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -60,8 +61,7 @@ const tones: Record<State, string> = {
   missed: 'bg-destructive',
   other: 'bg-muted-foreground',
 };
-const selectClass =
-  'h-7 min-w-0 max-w-48 rounded-md border bg-background px-2 text-xs';
+const selectClass = 'h-7 w-auto min-w-0 max-w-48 text-xs';
 type Filters = { text: string; status: string; tag: string; only: boolean };
 const empty = { text: '', status: '', tag: '', only: false };
 function match(event: Entry, f: Filters) {
@@ -92,30 +92,27 @@ function FiltersBar({
         value={f.text}
         onChange={(e) => set({ ...f, text: e.target.value })}
       />
-      <select
+      <FieldSelect
         className={selectClass}
         aria-label={t('schedule.all')}
         value={f.status}
-        onChange={(e) => set({ ...f, status: e.target.value, only: false })}
-      >
-        <option value="">{t('schedule.all')}</option>
-        {states.map((s) => (
-          <option key={s} value={s}>
-            {t(`schedule.${s}`)}
-          </option>
-        ))}
-      </select>
-      <select
+        onValueChange={(status) => set({ ...f, status, only: false })}
+        options={[
+          { value: '', label: t('schedule.all') },
+          ...states.map((value) => ({ value, label: t(`schedule.${value}`) })),
+        ]}
+      />
+      <FieldSelect
         className={selectClass}
         aria-label={t('schedule.tags')}
         value={f.tag}
-        onChange={(e) => set({ ...f, tag: e.target.value })}
-      >
-        <option value="">{t('schedule.tags')}</option>
-        {tags.map((tag) => (
-          <option key={tag}>{tag}</option>
-        ))}
-      </select>
+        placeholder={f.tag}
+        onValueChange={(tag) => set({ ...f, tag })}
+        options={[
+          { value: '', label: t('schedule.tags') },
+          ...tags.map((tag) => ({ value: tag, label: tag })),
+        ]}
+      />
       <label className="flex cursor-pointer items-center gap-2 text-xs">
         <input
           type="checkbox"
@@ -261,9 +258,6 @@ export function ScheduleBoard() {
   const { workspace } = workspaceSelectionQuery(context.workspaceSelection);
   useEffect(() => context.setTitle(t('navigation.schedule')), [context, t]);
   const phone = useMediaQuery('(max-width: 639px)');
-  const manageParams = new URLSearchParams(params);
-  manageParams.set('view', 'manage');
-  manageParams.set('remoteNode', remoteNode);
   const tab = params.get('view');
   const view =
     tab === 'month' || tab === 'agenda' || tab === 'week'
@@ -278,30 +272,22 @@ export function ScheduleBoard() {
           <CalendarDays className="size-5 text-foreground" />
           {t('navigation.schedule')}
         </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
-            <Link to={'/calendars?' + manageParams.toString()}>
-              {t('schedule.manage')}
-              <ArrowUpRight className="size-3.5" />
-            </Link>
-          </Button>
-          <ToggleGroup className="flex-wrap">
-            {(['month', 'week', 'agenda'] as const).map((v) => (
-              <ToggleButton
-                key={v}
-                value={v}
-                groupValue={view}
-                onClick={() => {
-                  const next = new URLSearchParams(params);
-                  next.set('view', v);
-                  setParams(next);
-                }}
-              >
-                {t(`schedule.${v}`)}
-              </ToggleButton>
-            ))}
-          </ToggleGroup>
-        </div>
+        <ToggleGroup className="flex-wrap">
+          {(['month', 'week', 'agenda'] as const).map((v) => (
+            <ToggleButton
+              key={v}
+              value={v}
+              groupValue={view}
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.set('view', v);
+                setParams(next);
+              }}
+            >
+              {t(`schedule.${v}`)}
+            </ToggleButton>
+          ))}
+        </ToggleGroup>
       </div>
       <Board
         key={JSON.stringify([user?.id, remoteNode, workspace, project])}
@@ -594,19 +580,22 @@ function Board({
             <RefreshCw className="size-3.5" />
           </Button>
         </div>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          {t('schedule.overlay')}
-          <select
-            className={selectClass}
-            value={marker}
-            onChange={(e) => selectOverlay(e.target.value)}
-          >
-            <option value="">{t('schedule.off')}</option>
-            {files.map((c) => (
-              <option key={c.name}>{c.name}</option>
-            ))}
-          </select>
-        </label>
+        <FieldSelect
+          className={selectClass}
+          aria-label={t('schedule.overlay')}
+          value={marker}
+          displayValue={
+            marker
+              ? t('schedule.marked', { name: marker })
+              : t('schedule.overlay')
+          }
+          disabled={!files.length}
+          onValueChange={selectOverlay}
+          options={[
+            { value: '', label: t('schedule.off') },
+            ...files.map(({ name }) => ({ value: name, label: name })),
+          ]}
+        />
       </div>
       <FiltersBar filters={filters} set={setFilters} tags={tags} />
       {(calendars.error || labelError) && (

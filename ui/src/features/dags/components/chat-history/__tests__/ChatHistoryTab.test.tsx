@@ -13,6 +13,7 @@ import {
   Status,
   StatusLabel,
 } from '@/api/v1/schema';
+import userEvent from '@/test/userEvent';
 import { ChatHistoryTab } from '../ChatHistoryTab';
 
 type Details = components['schemas']['DAGRunDetails'];
@@ -107,16 +108,22 @@ afterEach(() => {
 });
 
 describe('ChatHistoryTab', () => {
-  it('selects the last finished chat step and shows its transcript', () => {
+  it('selects the last finished chat step and switches between transcripts', async () => {
+    const user = userEvent.setup();
     render(<ChatHistoryTab dagRun={twoChats()} />);
 
-    const select = screen.getByLabelText('Step:');
-    expect(
-      screen.getAllByRole('option').map((option) => option.textContent)
-    ).toEqual(['ask (Succeeded)', 'plan (Succeeded)']);
-    expect(select).toHaveValue('plan');
+    const select = screen.getByRole('combobox', { name: 'Step:' });
+    expect(select).toHaveTextContent('plan (Succeeded)');
     expect(screen.getByText('question to plan')).toBeVisible();
     expect(screen.getByText('answer from plan')).toBeVisible();
+
+    await user.click(select);
+    expect(
+      (await screen.findAllByRole('option')).map((option) => option.textContent)
+    ).toEqual(['ask (Succeeded)', 'plan (Succeeded)']);
+    await user.click(screen.getByRole('option', { name: 'ask (Succeeded)' }));
+    expect(select).toHaveTextContent('ask (Succeeded)');
+    expect(screen.getByText('question to ask')).toBeVisible();
   });
 
   it('says when the run has no chat steps', () => {

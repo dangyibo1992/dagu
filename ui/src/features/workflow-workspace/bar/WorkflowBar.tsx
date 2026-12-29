@@ -224,7 +224,7 @@ export function WorkflowBar({
           <>
             {/* Below md, Delete is in the More menu: the name needs the room. */}
             <div className="flex max-md:hidden">
-              <WorkflowDeleteButton {...slot} />
+              {!dag.gitReadOnly && <WorkflowDeleteButton {...slot} />}
             </div>
             <BarMoreMenu {...slot} pinned={dagData.pinned} />
           </>

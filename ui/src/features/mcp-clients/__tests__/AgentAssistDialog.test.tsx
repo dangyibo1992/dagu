@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
@@ -52,7 +53,10 @@ describe('Agent assistant', () => {
     render(<AgentAssistDialog onClose={vi.fn()} />);
     expect(preview()).toContain('depends: [step-2]');
     fireEvent.click(screen.getByRole('button', { name: 'Parallel steps' }));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '5' } });
+    await chooseOption(
+      screen.getByRole('combobox', { name: 'Starter steps' }),
+      '5'
+    );
     expect(preview()).not.toContain('depends:');
     expect(copyText).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Copy YAML' }));

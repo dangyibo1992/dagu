@@ -39,7 +39,13 @@ test.describe('Business calendars', () => {
     const holiday = firstMondayOfMarch();
 
     await page.goto('/schedule');
-    await page.getByRole('link', { name: 'Manage calendars' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Schedule calendar', exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Manage calendars' })
+    ).toHaveCount(0);
+    await page.goto('/calendars');
     await page.getByRole('button', { name: 'New calendar' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(calendarName);
@@ -93,4 +99,46 @@ steps:
       page.getByRole('button', { name: 'Delete', exact: true })
     ).toBeDisabled();
   });
+});
+
+test('anchors approval dates and lets the user switch fields without a backdrop', async ({
+  page,
+}) => {
+  await signInAsAdmin(page, { defaultScope: true });
+  await page.goto('/approvals');
+  const from = page.getByRole('textbox', { name: 'Requested from' });
+  const to = page.getByRole('textbox', { name: 'Requested through' });
+  await from.fill('2026-12-10');
+  await to.fill('2026-12-20');
+  await from.click();
+  const picker = page.getByRole('dialog', { name: 'Open date picker' });
+  await expect(picker).toBeVisible();
+  await expect(
+    picker.getByRole('button', { name: 'December 21, 2026' })
+  ).toBeDisabled();
+  const fieldBox = await from.boundingBox();
+  const pickerBox = await picker.boundingBox();
+  expect(Math.abs(pickerBox!.y - fieldBox!.y - fieldBox!.height)).toBeLessThan(
+    10
+  );
+  await to.click();
+  await expect(
+    picker.getByRole('button', { name: 'December 9, 2026' })
+  ).toBeDisabled();
+  await picker.getByRole('button', { name: 'December 15, 2026' }).click();
+  await expect(to).toHaveValue('2026-12-15');
+  await expect(picker).toBeHidden();
+  await from.press('Alt+ArrowDown');
+  await expect(
+    picker.getByRole('button', { name: 'December 10, 2026' })
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(from).toBeFocused();
+  await expect(from).toHaveValue('2026-12-10');
+  await page.setViewportSize({ width: 320, height: 740 });
+  await to.click();
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await picker.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(to).toHaveValue('');
 });

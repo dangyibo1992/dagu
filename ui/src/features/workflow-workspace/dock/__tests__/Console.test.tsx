@@ -106,6 +106,62 @@ describe('Console', () => {
     expect(screen.getByTitle('build · stderr').className).toBe(build);
   });
 
+  it('groups adjacent workflow events without treating a step named run as an event', async () => {
+    const root = {
+      ...run([{ ...step, step: { name: 'run' }, stderr: '' }]),
+      log: 'scheduler.log',
+    };
+    client.GET.mockImplementation(async (_url, { params: { path } }) => ({
+      data: path.stepName
+        ? { content: 'step output', lineTimes: [4000] }
+        : {
+            content: 'begin\nwaiting\nready\nend',
+            lineTimes: [1000, 2000, 3000, 5000],
+          },
+    }));
+    render(<RunConsole run={root} />, { wrapper: UserPreferencesProvider });
+    await screen.findByText('5 / 5');
+    const marks = () =>
+      screen
+        .getAllByRole('img', { name: 'Workflow event' })
+        .map((el) => el.dataset.eventPart);
+    expect(marks()).toEqual(['first', 'middle', 'last', 'single']);
+    expect(screen.getByText('run')).toHaveClass('font-semibold');
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'waiting' },
+    });
+    await screen.findByText('1 / 5');
+    expect(marks()).toEqual(['single']);
+    const result = await session().refresh(root, signal);
+    expect(formatConsoleLine(result.lines[0]!)).toContain('[run] begin');
+  });
+
+  it('preserves the child path on workflow-level errors', async () => {
+    const root = run([
+      {
+        step: { name: 'parent' },
+        subRuns: [{ dagRunId: 'child-id', dagName: 'child' }],
+      },
+    ]);
+    client.GET.mockResolvedValue({
+      data: {
+        dagRunDetails: {
+          ...run([]),
+          dagRunId: 'child-id',
+          error: 'child failed',
+        },
+      },
+    });
+    render(<RunConsole run={root} />, { wrapper: UserPreferencesProvider });
+    expect(await screen.findByText('child failed')).toHaveClass(
+      'text-destructive'
+    );
+    expect(
+      screen.getByRole('img', { name: /parent .*child.*Workflow event/ })
+    ).toHaveTextContent('parent / child');
+    expect(screen.queryByText(/\/ run$/)).toBeNull();
+  });
+
   it('advances over blank stderr pages and re-reads the correct partial line', async () => {
     const active = run(
       [{ ...step, stdout: '', status: NodeStatus.Running }],

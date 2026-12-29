@@ -10,8 +10,33 @@ export default defineMessages({
     'Issuer URL': 'Issuer URL',
     'Redirect URI': 'Redirect URI',
     'Test discovery': 'Test discovery',
-    'Testing checks OIDC discovery. It does not save this form.':
-      'Testing checks OIDC discovery. It does not save this form.',
+    'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.':
+      'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.',
+    'Access preview': 'Access preview',
+    'Checks the draft against saved roles. No sign-in, account creation or changes. Project and server restrictions still apply.':
+      'Checks the draft against saved roles. No sign-in, account creation or changes. Project and server restrictions still apply.',
+    'No OIDC settings saved.': 'No OIDC settings saved.',
+    'Saved OIDC sign-in is disabled.': 'Saved OIDC sign-in is disabled.',
+    'Sample subject (sub)': 'Sample subject (sub)',
+    'Groups (one per line)': 'Groups (one per line)',
+    'Preview access': 'Preview access',
+    'Checking access…': 'Checking access…',
+    'Policy allows access': 'Policy allows access',
+    'Policy denies access': 'Policy denies access',
+    'Local account binding': 'Local account binding',
+    'No local binding': 'No local binding',
+    'No matching rule.': 'No matching rule.',
+    'This binding requires an active local account.':
+      'This binding requires an active local account.',
+    'The assignment must match the local account’s built-in role.':
+      'The assignment must match the local account’s built-in role.',
+    'This SSO account is disabled.': 'This SSO account is disabled.',
+    'The role conflicts with existing workspace or project access.':
+      'The role conflicts with existing workspace or project access.',
+    'Check the rules and local account mappings for missing or duplicate entries.':
+      'Check the rules and local account mappings for missing or duplicate entries.',
+    'Could not preview access. Check your session and try again.':
+      'Could not preview access. Check your session and try again.',
     'Pin a local repository name to an exact commit.':
       'Pin a local repository name to an exact commit.',
     'The local repository name, not a remote URL.':
@@ -170,9 +195,34 @@ export default defineMessages({
       '配置 OpenID Connect 登录与角色分配。',
     'Issuer URL': '签发者 URL',
     'Redirect URI': '重定向 URI',
-    'Test discovery': '测试发现服务',
-    'Testing checks OIDC discovery. It does not save this form.':
-      '仅检查 OIDC 发现服务，不保存表单。',
+    'Test discovery': '测试服务发现',
+    'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.':
+      '服务发现只检查签发方及 HTTPS 端点。保存后请单独验证登录。',
+    'Access preview': '授权预览',
+    'Checks the draft against saved roles. No sign-in, account creation or changes. Project and server restrictions still apply.':
+      '用已保存的角色检查当前草稿。不会登录、创建账号或保存修改。实际访问仍受项目和服务器限制。',
+    'No OIDC settings saved.': '尚未保存 OIDC 配置。',
+    'Saved OIDC sign-in is disabled.': '已保存的 OIDC 登录配置处于停用状态。',
+    'Sample subject (sub)': '示例主体 (sub)',
+    'Groups (one per line)': '群组（每行一个）',
+    'Preview access': '预览授权',
+    'Checking access…': '正在检查…',
+    'Policy allows access': '策略允许访问',
+    'Policy denies access': '策略拒绝访问',
+    'Local account binding': '已绑定本地账号',
+    'No local binding': '未绑定本地账号',
+    'No matching rule.': '没有匹配的规则。',
+    'This binding requires an active local account.':
+      '请绑定有效且已启用的本地账号。',
+    'The assignment must match the local account’s built-in role.':
+      '匹配的角色必须与本地账号的内置角色一致。',
+    'This SSO account is disabled.': '此 SSO 账号已停用。',
+    'The role conflicts with existing workspace or project access.':
+      '角色与现有工作区或项目权限冲突。',
+    'Check the rules and local account mappings for missing or duplicate entries.':
+      '请检查授权规则和本地账号映射是否有遗漏或重复。',
+    'Could not preview access. Check your session and try again.':
+      '无法预览授权，请检查登录状态后重试。',
     'Pin a local repository name to an exact commit.':
       '将指定的本地仓库固定到特定提交。',
     'The local repository name, not a remote URL.':
@@ -325,9 +375,35 @@ export default defineMessages({
       'OpenID Connect のログインとロール割り当てを設定します。',
     'Issuer URL': '発行者 URL',
     'Redirect URI': 'リダイレクト URI',
-    'Test discovery': 'ディスカバリーをテスト',
-    'Testing checks OIDC discovery. It does not save this form.':
-      'OIDC ディスカバリーを確認します。フォームは保存しません。',
+    'Test discovery': 'サービス検出をテスト',
+    'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.':
+      '発行者と HTTPS エンドポイントのみを確認します。保存後にログインを別途確認してください。',
+    'Access preview': '権限のプレビュー',
+    'Checks the draft against saved roles. No sign-in, account creation or changes. Project and server restrictions still apply.':
+      '保存済みのロールで下書きを確認します。ログインやアカウント作成、変更の保存は行いません。プロジェクトとサーバーの制限も適用されます。',
+    'No OIDC settings saved.': 'OIDC 設定は未保存です。',
+    'Saved OIDC sign-in is disabled.':
+      '保存済みの設定では OIDC ログインは無効です。',
+    'Sample subject (sub)': 'サブジェクトの例 (sub)',
+    'Groups (one per line)': 'グループ（1 行に 1 件）',
+    'Preview access': '権限を確認',
+    'Checking access…': '確認中…',
+    'Policy allows access': 'ポリシーにより許可',
+    'Policy denies access': 'ポリシーにより拒否',
+    'Local account binding': 'ローカルアカウントに紐付け済み',
+    'No local binding': 'ローカルアカウントの紐付けなし',
+    'No matching rule.': '一致するルールがありません。',
+    'This binding requires an active local account.':
+      '有効なローカルアカウントに紐付けてください。',
+    'The assignment must match the local account’s built-in role.':
+      'ローカルアカウントの組み込みロールと一致する必要があります。',
+    'This SSO account is disabled.': 'この SSO アカウントは無効です。',
+    'The role conflicts with existing workspace or project access.':
+      '既存のワークスペースまたはプロジェクトの権限とロールが競合します。',
+    'Check the rules and local account mappings for missing or duplicate entries.':
+      'ルールとローカルアカウントの紐付けに不足や重複がないか確認してください。',
+    'Could not preview access. Check your session and try again.':
+      'プレビューできません。ログイン状態を確認し、再試行してください。',
     'Pin a local repository name to an exact commit.':
       '指定したローカルリポジトリを特定のコミットに固定します。',
     'The local repository name, not a remote URL.':
@@ -486,9 +562,35 @@ export default defineMessages({
       'Anmeldung und Rollenzuweisungen für OpenID Connect konfigurieren.',
     'Issuer URL': 'Aussteller-URL',
     'Redirect URI': 'Weiterleitungs-URI',
-    'Test discovery': 'Discovery testen',
-    'Testing checks OIDC discovery. It does not save this form.':
-      'Prüft die OIDC-Discovery, ohne das Formular zu speichern.',
+    'Test discovery': 'Diensterkennung testen',
+    'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.':
+      'Die Diensterkennung prüft den Aussteller und die HTTPS-Endpunkte. Prüfen Sie die Anmeldung nach dem Speichern separat.',
+    'Access preview': 'Zugriffsvorschau',
+    'Checks the draft against saved roles. No sign-in, account creation or changes. Project and server restrictions still apply.':
+      'Prüft den Entwurf anhand gespeicherter Rollen, ohne Anmeldung, Kontoerstellung oder Speicherung. Projekt- und Serverbeschränkungen gelten weiterhin.',
+    'No OIDC settings saved.': 'Keine OIDC-Einstellungen gespeichert.',
+    'Saved OIDC sign-in is disabled.':
+      'Die OIDC-Anmeldung ist in den gespeicherten Einstellungen deaktiviert.',
+    'Sample subject (sub)': 'Beispielkennung (sub)',
+    'Groups (one per line)': 'Gruppen (eine pro Zeile)',
+    'Preview access': 'Zugriff prüfen',
+    'Checking access…': 'Prüfung läuft…',
+    'Policy allows access': 'Richtlinie erlaubt Zugriff',
+    'Policy denies access': 'Richtlinie verweigert Zugriff',
+    'Local account binding': 'Lokales Konto verknüpft',
+    'No local binding': 'Kein lokales Konto verknüpft',
+    'No matching rule.': 'Keine passende Regel.',
+    'This binding requires an active local account.':
+      'Die Verknüpfung erfordert ein aktives lokales Konto.',
+    'The assignment must match the local account’s built-in role.':
+      'Die zugewiesene Rolle muss der integrierten Rolle des lokalen Kontos entsprechen.',
+    'This SSO account is disabled.': 'Dieses SSO-Konto ist deaktiviert.',
+    'The role conflicts with existing workspace or project access.':
+      'Die Rolle steht im Konflikt mit bestehenden Arbeitsbereichs- oder Projektberechtigungen.',
+    'Check the rules and local account mappings for missing or duplicate entries.':
+      'Prüfen Sie Regeln und Kontozuordnungen auf fehlende oder doppelte Einträge.',
+    'Could not preview access. Check your session and try again.':
+      'Vorschau fehlgeschlagen. Prüfen Sie Ihre Sitzung und versuchen Sie es erneut.',
     'Pin a local repository name to an exact commit.':
       'Ein lokales Repository auf einen bestimmten Commit festlegen.',
     'The local repository name, not a remote URL.':
@@ -649,8 +751,34 @@ export default defineMessages({
     'Issuer URL': 'URL de l’émetteur',
     'Redirect URI': 'URI de redirection',
     'Test discovery': 'Tester la découverte',
-    'Testing checks OIDC discovery. It does not save this form.':
-      'Vérifie la découverte OIDC sans enregistrer le formulaire.',
+    'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.':
+      'La découverte vérifie l’émetteur et les points de terminaison HTTPS. Vérifiez la connexion séparément après enregistrement.',
+    'Access preview': 'Aperçu des accès',
+    'Checks the draft against saved roles. No sign-in, account creation or changes. Project and server restrictions still apply.':
+      'Vérifie le brouillon avec les rôles enregistrés, sans connexion, création de compte ni enregistrement. Les restrictions du projet et du serveur restent applicables.',
+    'No OIDC settings saved.': 'Aucun paramètre OIDC enregistré.',
+    'Saved OIDC sign-in is disabled.':
+      'La connexion OIDC est désactivée dans les paramètres enregistrés.',
+    'Sample subject (sub)': 'Exemple de sujet (sub)',
+    'Groups (one per line)': 'Groupes (un par ligne)',
+    'Preview access': 'Vérifier les accès',
+    'Checking access…': 'Vérification…',
+    'Policy allows access': 'Accès autorisé par la politique',
+    'Policy denies access': 'Accès refusé par la politique',
+    'Local account binding': 'Compte local lié',
+    'No local binding': 'Aucun compte local lié',
+    'No matching rule.': 'Aucune règle correspondante.',
+    'This binding requires an active local account.':
+      'La liaison requiert un compte local actif.',
+    'The assignment must match the local account’s built-in role.':
+      'Le rôle attribué doit correspondre au rôle intégré du compte local.',
+    'This SSO account is disabled.': 'Ce compte SSO est désactivé.',
+    'The role conflicts with existing workspace or project access.':
+      'Le rôle est incompatible avec les accès actuels à l’espace de travail ou au projet.',
+    'Check the rules and local account mappings for missing or duplicate entries.':
+      'Vérifiez que les règles et les liaisons de comptes sont complètes et sans doublons.',
+    'Could not preview access. Check your session and try again.':
+      'Aperçu indisponible. Vérifiez votre session et réessayez.',
     'Pin a local repository name to an exact commit.':
       'Associer un dépôt local à un commit précis.',
     'The local repository name, not a remote URL.':

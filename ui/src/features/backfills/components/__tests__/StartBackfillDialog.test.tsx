@@ -1,6 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import userEvent from '@/test/userEvent';
+import { chooseOption } from '@/test/chooseOption';
 import {
   act,
   fireEvent,
@@ -196,13 +198,17 @@ describe('StartBackfillDialog', () => {
     expect(options).toHaveTextContent('1 at a time, stop after a failed slot');
     expect(screen.getByLabelText('Profile')).not.toBeVisible();
     fireEvent.click(options);
-    fireEvent.change(screen.getByLabelText('Profile'), {
-      target: { value: 'night' },
-    });
+    await chooseOption(screen.getByLabelText('Profile'), 'night');
     await replan();
     await waitFor(() =>
       expect(lastBody()).toMatchObject({ profile: 'night', dryRun: true })
     );
+    await chooseOption(
+      screen.getByLabelText('Profile'),
+      "The DAG's default profile"
+    );
+    await replan();
+    await waitFor(() => expect(lastBody()).not.toHaveProperty('profile'));
   });
 
   // The server refuses a protected profile to anyone but an administrator,
@@ -213,10 +219,17 @@ describe('StartBackfillDialog', () => {
     renderDialog({ kind: 'range', from: '2026-10-01T00:00:00Z' });
     fireEvent.click(await screen.findByRole('button', { name: /^Options/ }));
 
-    expect(
-      screen.getByRole('option', { name: 'prod (admin only)' })
-    ).toBeDisabled();
-    expect(screen.getByRole('option', { name: 'night' })).toBeEnabled();
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Profile'));
+    const prod = await screen.findByRole('option', {
+      name: 'prod (admin only)',
+    });
+    expect(prod).toHaveAttribute('aria-disabled', 'true');
+    await user.click(prod);
+    expect(screen.getByRole('option', { name: 'night' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
   });
 
   it('plans with a protected profile for an administrator', async () => {
@@ -224,12 +237,7 @@ describe('StartBackfillDialog', () => {
     renderDialog({ kind: 'range', from: '2026-10-01T00:00:00Z' });
     fireEvent.click(await screen.findByRole('button', { name: /^Options/ }));
 
-    expect(
-      screen.getByRole('option', { name: 'prod (protected)' })
-    ).toBeEnabled();
-    fireEvent.change(screen.getByLabelText('Profile'), {
-      target: { value: 'prod' },
-    });
+    await chooseOption(screen.getByLabelText('Profile'), 'prod (protected)');
     await replan();
     await waitFor(() =>
       expect(lastBody()).toMatchObject({ profile: 'prod', dryRun: true })

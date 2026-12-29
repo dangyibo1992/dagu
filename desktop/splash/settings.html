@@ -25,13 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <div class="group">
             <div class="row">
               <label for="language"><span data-i18n="settings.displayLanguage">Display language</span><span class="hint" data-i18n="settings.languageHint">The language of Dagu Desktop and of its window.</span></label>
-              <select id="language">
-                <option value="en" lang="en">English</option>
-                <option value="ja" lang="ja">日本語</option>
-                <option value="zh-CN" lang="zh-CN">简体中文</option>
-                <option value="de" lang="de">Deutsch</option>
-                <option value="fr" lang="fr">Français</option>
-              </select>
+              <button type="button" id="language" role="combobox" aria-expanded="false">English</button>
             </div>
           </div>
         </section>
@@ -235,14 +229,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
               <div class="row">
                 <h3><span data-i18n="settings.mcpClient">MCP client</span><span class="hint" id="client-count"></span></h3>
                 <div class="actions">
-                  <select id="mcp-client" aria-label="Client" data-i18n-aria-label="settings.client"></select>
-                  <select id="mcp-role" aria-label="Role" data-i18n-aria-label="settings.role">
-                    <option value="viewer" data-i18n="settings.roleViewer">Viewer</option>
-                    <option value="operator" data-i18n="settings.roleOperator">Operator</option>
-                    <option value="developer" selected data-i18n="settings.roleDeveloper">Developer</option>
-                    <option value="manager" data-i18n="settings.roleManager">Manager</option>
-                    <option value="admin" data-i18n="settings.roleAdmin">Admin</option>
-                  </select>
+                  <button type="button" id="mcp-client" role="combobox" aria-expanded="false" aria-label="Client" data-i18n-aria-label="settings.client"></button>
+                  <button type="button" id="mcp-role" role="combobox" aria-expanded="false" value="developer" aria-label="Role" data-i18n-aria-label="settings.role">Developer</button>
                   <button type="submit" id="set-up-mcp" data-i18n="settings.setUp">Set up</button>
                 </div>
               </div>

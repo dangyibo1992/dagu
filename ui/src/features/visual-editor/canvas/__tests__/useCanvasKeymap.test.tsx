@@ -99,6 +99,11 @@ describe('text entry guard', () => {
     ['<input />', 'input'],
     ['<textarea></textarea>', 'textarea'],
     ['<select></select>', 'select'],
+    ['<button role="combobox"><span>Weekly</span></button>', 'span'],
+    [
+      '<div role="listbox"><div role="option">Weekly</div></div>',
+      '[role="option"]',
+    ],
     ['<div contenteditable="true"><span>x</span></div>', 'span'],
     ['<div contenteditable=""></div>', 'div'],
     [

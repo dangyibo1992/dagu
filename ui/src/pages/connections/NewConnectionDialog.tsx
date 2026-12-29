@@ -804,7 +804,9 @@ function Gallery({
         >
           <span className="block font-medium">Kubernetes</span>
           <span className="block text-xs text-muted-foreground">
-            {ts('Run Jobs with a ServiceAccount or imported kubeconfig.')}
+            {ts(
+              'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.'
+            )}
           </span>
         </button>
       )}

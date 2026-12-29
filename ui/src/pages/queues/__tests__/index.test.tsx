@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -149,7 +150,7 @@ describe('Queues', () => {
     expect(screen.getByText('No matching queues')).toBeVisible();
   });
 
-  it('sorts by backlog and shared utilization, keeping unknown limits last', () => {
+  it('sorts by backlog and shared utilization, keeping unknown limits last', async () => {
     board.queues = [
       { ...queue('zulu'), maxConcurrency: 2, hiddenRunningCount: 1 },
       { ...queue('alpha'), maxConcurrency: undefined },
@@ -163,9 +164,9 @@ describe('Queues', () => {
     expect(names()).toEqual(['alpha', 'beta', 'zulu']);
     expect(screen.getByText('Capacity unknown')).toBeVisible();
     const order = screen.getByRole('combobox', { name: 'Sort queues' });
-    fireEvent.change(order, { target: { value: 'backlog' } });
+    await chooseOption(order, 'Most queued first');
     expect(names()).toEqual(['beta', 'alpha', 'zulu']);
-    fireEvent.change(order, { target: { value: 'load' } });
+    await chooseOption(order, 'Highest utilization first');
     expect(names()).toEqual(['zulu', 'beta', 'alpha']);
     expect(board.queues[0]?.name).toBe('zulu');
   });

@@ -84,7 +84,7 @@ export function DAGIdentity({
         {name}
       </h1>
       {/* A run without its workflow file has no file to rename. */}
-      {!standalone && (
+      {!standalone && !dag.gitReadOnly && (
         <WorkflowRenameButton
           fileName={fileName}
           workspaceName={workspaceName}

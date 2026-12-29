@@ -1,6 +1,30 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Mirrors the common clone URL forms for form feedback. The server
+// validates every change independently, including ambiguous addresses.
+export function credentialOrigin(repository: string): string | undefined {
+  const raw = repository.trim();
+  if (!raw || /^(?:[A-Za-z]:[\\/]|[\\/])/.test(raw)) return undefined;
+  let endpoint = raw;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    const scp = /^([^@/:\s]+)@([^:/\s]+):(.+)$/.exec(raw);
+    endpoint =
+      scp && (scp[1] === 'git' || !/^\d*\//.test(scp[3] ?? ''))
+        ? 'ssh://' + scp[2]
+        : 'https://' + raw;
+  }
+  try {
+    const { protocol, hostname, port } = new URL(endpoint);
+    if (!hostname) return undefined;
+    // URL strips the standard HTTP(S) ports but leaves the SSH port.
+    const suffix = protocol === 'ssh:' && port === '22' ? '' : port;
+    return protocol + '//' + hostname.toLowerCase() + ':' + suffix;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The hosts whose repositories have a web page at https://host/path. */
 const WEB_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org']);
 
@@ -32,10 +56,7 @@ function webPage(host: string, path: string): string | undefined {
  */
 export function redactGitText(text: string): string {
   return text
-    .replace(
-      /\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s"'<>]*@)/g,
-      '$1REDACTED@'
-    )
+    .replace(/\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s"'<>]*@)/g, '$1REDACTED@')
     .replace(/\b([^\s:/@]+:[^\s/@]+)@([^\s/@]+)/g, 'REDACTED@$2')
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 REDACTED')
     .replace(

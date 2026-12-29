@@ -8,6 +8,7 @@ import { ComponentsParametersEventLogPaginationMode } from '@/api/v1/schema';
 import { EmptyState, PageLoading } from '@/components/PageStates';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useRequestProject } from '@/contexts/ProjectContext';
@@ -114,18 +115,19 @@ export function ActionHistory({ remoteNode }: { remoteNode: string }) {
       >
         <label className="grid min-w-0 gap-1">
           {ts('Action')}
-          <select
-            className="h-8 min-w-0 rounded-md border border-input bg-card px-2 focus-visible:ring-2 focus-visible:ring-ring"
+          <FieldSelect
+            className="h-8 w-full min-w-0 bg-card px-2 text-xs"
+            aria-label={ts('Action')}
             value={draft.type}
-            onChange={(e) => setDraft({ ...draft, type: e.target.value })}
-          >
-            <option value="">{ts('All')}</option>
-            {[...actions].map(([value, label]) => (
-              <option key={value} value={value}>
-                {ts(label)}
-              </option>
-            ))}
-          </select>
+            onValueChange={(type) => setDraft({ ...draft, type })}
+            options={[
+              { value: '', label: ts('All') },
+              ...Array.from(actions, ([value, label]) => ({
+                value,
+                label: ts(label),
+              })),
+            ]}
+          />
         </label>
         {fields.map(([key, label]) => (
           <label key={key} className="grid min-w-0 gap-1">

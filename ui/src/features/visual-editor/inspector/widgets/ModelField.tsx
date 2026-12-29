@@ -3,6 +3,7 @@
 
 import type { FieldProps } from '@rjsf/utils';
 import { useId, useLayoutEffect, useRef, type ReactElement } from 'react';
+import { FieldSelect } from '@/components/ui/field-select';
 import { ReferenceInput } from '@/features/visual-editor/references';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
@@ -337,27 +338,23 @@ export function EffortField(props: FieldProps): ReactElement {
         waiting={<I18nText text="Loading models…" />}
       />
     ) : (
-      <select
+      <FieldSelect
         id={fieldPathId.$id}
         aria-labelledby={labelId}
         aria-describedby={warnings.length > 0 ? warningsId : undefined}
         className={SELECT_CLASS}
         value={kept === undefined ? value : KEPT_LEVEL}
         disabled={Boolean(disabled || readonly)}
-        onChange={(event) => {
-          const picked = event.target.value;
+        onValueChange={(picked) => {
           if (picked === KEPT_LEVEL) return;
           onChange(picked === '' ? undefined : picked, fieldPathId.path);
         }}
-      >
-        <option value="">{ts('Not set')}</option>
-        {kept === undefined ? null : <option value={KEPT_LEVEL}>{kept}</option>}
-        {levels.map((level) => (
-          <option key={level} value={level}>
-            {level}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: '', label: ts('Not set') },
+          ...(kept === undefined ? [] : [{ value: KEPT_LEVEL, label: kept }]),
+          ...levels.map((level) => ({ value: level, label: level })),
+        ]}
+      />
     );
   return (
     <div className="space-y-1">

@@ -29,7 +29,61 @@ import {
   ConsoleSession,
   formatConsoleLine,
   type Snapshot,
+  type Entry,
 } from './consoleSession';
+
+function WorkflowEvent({
+  lines,
+  index,
+  narrow,
+  label,
+  ink,
+}: {
+  lines: Entry[];
+  index: number;
+  narrow: boolean;
+  label: string;
+  ink?: string;
+}) {
+  const { runId, prefix } = lines[index]!.event!;
+  // Use the entire filtered list, including neighbours outside the virtual window.
+  const above = !narrow && lines[index - 1]?.event?.runId === runId;
+  const below = !narrow && lines[index + 1]?.event?.runId === runId;
+  const part = above ? (below ? 'middle' : 'last') : below ? 'first' : 'single';
+  const title = prefix + label;
+  return (
+    <span
+      role="img"
+      aria-label={title}
+      title={title}
+      data-event-part={part}
+      className="relative flex min-h-[22px] min-w-0 items-start gap-2 self-stretch ps-[9px] text-muted-foreground"
+    >
+      {(above || below) && (
+        <span
+          aria-hidden
+          className={
+            'absolute start-[9px] w-px bg-current/45 ' +
+            (above ? 'top-0 ' : 'top-[11px] ') +
+            (below ? 'bottom-0' : 'h-[11px]')
+          }
+        />
+      )}
+      <span
+        aria-hidden
+        className={
+          'mt-[11px] h-px shrink-0 ' +
+          (part === 'middle' ? 'w-[7px] bg-current/50' : 'w-3.5 bg-current/80')
+        }
+      />
+      {prefix && (
+        <bdi className={`truncate ${ink ?? ''}`}>
+          {prefix.replace(/\s*\/\s*$/, '')}
+        </bdi>
+      )}
+    </span>
+  );
+}
 
 const empty: Snapshot = { lines: [], unavailable: [], trimmed: false };
 
@@ -327,18 +381,28 @@ function ConsoleBody({
                     {line.estimated ? '~' : ' '}
                     {time}
                   </span>
-                  <bdi
-                    className={
-                      'my-0.5 w-fit max-w-full truncate border-s-[3px] px-1.5 leading-[18px] ' +
-                      (ink
-                        ? 'rounded-e-sm border-current bg-current/8 dark:bg-transparent font-semibold ' +
-                          ink
-                        : 'border-transparent text-muted-foreground')
-                    }
-                    title={line.source}
-                  >
-                    {line.source}
-                  </bdi>
+                  {line.event ? (
+                    <WorkflowEvent
+                      lines={lines}
+                      index={start + i}
+                      narrow={narrow}
+                      label={ts('Workflow event')}
+                      ink={ink || undefined}
+                    />
+                  ) : (
+                    <bdi
+                      className={
+                        'my-0.5 w-fit max-w-full truncate border-s-[3px] px-1.5 leading-[18px] ' +
+                        (ink
+                          ? 'rounded-e-sm border-current bg-current/8 dark:bg-transparent font-semibold ' +
+                            ink
+                          : 'border-transparent text-muted-foreground')
+                      }
+                      title={line.source}
+                    >
+                      {line.source}
+                    </bdi>
+                  )}
                   <span
                     className={
                       'min-h-[22px] ' +

@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import {
   cleanup,
   fireEvent,
@@ -220,7 +221,7 @@ describe('EventLogsPage', () => {
     expect(calls).toHaveLength(count);
   });
 
-  it('shows only recorded actions and never infers a missing actor from run metadata', () => {
+  it('shows only recorded actions and never infers a missing actor from run metadata', async () => {
     const calls: QueryCall[] = [];
     const entries = [
       {
@@ -280,9 +281,10 @@ describe('EventLogsPage', () => {
     fireEvent.change(screen.getByLabelText('Workflow'), {
       target: { value: 'deploy' },
     });
-    fireEvent.change(screen.getByRole('combobox'), {
-      target: { value: 'workflow.updated' },
-    });
+    await chooseOption(
+      screen.getByRole('combobox', { name: 'Action' }),
+      'Workflow updated'
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     expect(latestEventLogsCall(calls)?.init).toMatchObject({
       params: {

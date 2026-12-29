@@ -14,6 +14,8 @@ export type Entry = {
   time: number;
   estimated: boolean;
   source: string;
+  // Preserve the export label and distinguish real steps named "run".
+  event?: { runId: string; prefix: string };
   // Top-level step, independent of stream, child path, and display suffixes.
   stage?: string;
   text: string;
@@ -119,6 +121,7 @@ export class ConsoleSession {
       trimmed: this.trimmed,
     });
     const visit = (current: Run, prefix: string, parentStage?: string) => {
+      const workflowEvent = { runId: current.dagRunId, prefix };
       const nested = current.dagRunId !== base.dagRunId;
       const path = { ...base, subDAGRunId: current.dagRunId };
       const scope = current.dagRunId + '/';
@@ -235,6 +238,7 @@ export class ConsoleSession {
               this.chars += text.length;
               file.lines.push({
                 source,
+                event: scheduler ? workflowEvent : undefined,
                 stage: parentStage ?? (scheduler ? undefined : stepName),
                 text,
                 time: file.lastTime,
@@ -262,6 +266,7 @@ export class ConsoleSession {
           if (!line.trim()) continue;
           messages.push({
             source: prefix + label,
+            event: step === undefined ? workflowEvent : undefined,
             stage: parentStage ?? step,
             text: line,
             error: true,

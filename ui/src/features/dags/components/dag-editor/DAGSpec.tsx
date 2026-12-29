@@ -452,7 +452,8 @@ function DAGSpec({
       ]),
     [data?.dag?.labels, data?.dag?.tags]
   );
-  const editable = useCanWriteForWorkspace(dagWorkspaceName);
+  const editable =
+    useCanWriteForWorkspace(dagWorkspaceName) && !data?.dag?.gitReadOnly;
 
   // Server spec — SWR cache stays current via live invalidations or polling fallback
   const serverSpec = data?.spec ?? null;

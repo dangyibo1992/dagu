@@ -130,8 +130,8 @@ export const gitSyncMessages = defineMessages({
     'The last sync failed': 'The last sync failed',
     'Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes.':
       'Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes.',
-    'Publishing is off: this server pulls from the repository and changes nothing in it.':
-      'Publishing is off: this server pulls from the repository and changes nothing in it.',
+    'Publishing is off for this repository. You can still pull changes.':
+      'Publishing is off for this repository. You can still pull changes.',
     'Turn on publishing': 'Turn on publishing',
     'Stop tracking': 'Stop tracking',
     'Stop tracking all missing files': 'Stop tracking all missing files',
@@ -185,6 +185,33 @@ export const gitSyncMessages = defineMessages({
     '{count} file selected': '{count} file selected',
     '{count} files selected': '{count} files selected',
     Repositories: 'Repositories',
+    'Project repository': 'Project repository',
+    'Default repository': 'Default repository',
+    'Add repository': 'Add repository',
+    'Unlink repository': 'Unlink repository',
+    Unlink: 'Unlink',
+    'Stop syncing {id}? Local files in {mount} and the remote repository will be kept.':
+      'Stop syncing {id}? Local files in {mount} and the remote repository will be kept.',
+    'Local folder': 'Local folder',
+    'Local folder: {mount}': 'Local folder: {mount}',
+    'Repository ID': 'Repository ID',
+    'Repository unavailable': 'Repository unavailable',
+    'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.':
+      'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.',
+    'Choose a different repository ID.': 'Choose a different repository ID.',
+    'Used for the local folder. This ID cannot be changed.':
+      'Used for the local folder. This ID cannot be changed.',
+    'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.':
+      'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.',
+    'Default repositories by project': 'Default repositories by project',
+    'Switch project': 'Switch project',
+    'Stopped tracking {item}': 'Stopped tracking {item}',
+    'Deleted {item}': 'Deleted {item}',
+    'Moved {item} to {target}': 'Moved {item} to {target}',
+    'Missing files removed from tracking: {count}':
+      'Missing files removed from tracking: {count}',
+    'Re-enter the token or SSH key when changing the Git host, protocol or port.':
+      'Re-enter the token or SSH key when changing the Git host, protocol or port.',
     'Single repository': 'Single repository',
     'Choose a repository': 'Choose a repository',
     "Couldn't load repositories": "Couldn't load repositories",
@@ -319,8 +346,8 @@ export const gitSyncMessages = defineMessages({
     'The last sync failed': '上次同步失败',
     'Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes.':
       '正在切换到文件夹 {path}。发布、删除和移动会等到该文件夹拉取完成后进行。',
-    'Publishing is off: this server pulls from the repository and changes nothing in it.':
-      '发布已关闭：此服务器只从仓库拉取，不会更改仓库中的任何内容。',
+    'Publishing is off for this repository. You can still pull changes.':
+      '此仓库已关闭发布，仍可拉取更新。',
     'Turn on publishing': '开启发布',
     'Stop tracking': '停止跟踪',
     'Stop tracking all missing files': '停止跟踪所有缺失文件',
@@ -371,6 +398,33 @@ export const gitSyncMessages = defineMessages({
     '{count} file selected': '已选择 {count} 个文件',
     '{count} files selected': '已选择 {count} 个文件',
     Repositories: '仓库',
+    'Project repository': '项目仓库',
+    'Default repository': '默认仓库',
+    'Add repository': '添加仓库',
+    'Unlink repository': '解除仓库关联',
+    Unlink: '解除关联',
+    'Stop syncing {id}? Local files in {mount} and the remote repository will be kept.':
+      '停止同步 {id}？将保留 {mount} 中的本地文件和远程仓库。',
+    'Local folder': '本地目录',
+    'Local folder: {mount}': '本地目录为 {mount}',
+    'Repository ID': '仓库标识',
+    'Repository unavailable': '仓库不可用',
+    'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.':
+      '请输入 1 至 48 个小写英文字母、数字或连字符，以字母开头。',
+    'Choose a different repository ID.': '此标识已占用或保留，请更换。',
+    'Used for the local folder. This ID cannot be changed.':
+      '用于生成本地目录，创建后无法修改。',
+    'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.':
+      '工作流和相关文件同步到项目下的独立目录。Wiki 页面和共享资源仍由默认仓库管理。',
+    'Default repositories by project': '各项目的默认仓库',
+    'Switch project': '切换项目',
+    'Stopped tracking {item}': '已停止跟踪 {item}',
+    'Deleted {item}': '已删除 {item}',
+    'Moved {item} to {target}': '已将 {item} 移至 {target}',
+    'Missing files removed from tracking: {count}':
+      '已停止跟踪 {count} 个缺失文件',
+    'Re-enter the token or SSH key when changing the Git host, protocol or port.':
+      '如果更改了 Git 主机、协议或端口，请重新输入令牌或 SSH 密钥。',
     'Single repository': '单个仓库',
     'Choose a repository': '选择仓库',
     "Couldn't load repositories": '无法加载仓库',
@@ -511,8 +565,8 @@ export const gitSyncMessages = defineMessages({
     'The last sync failed': '前回の同期に失敗しました',
     'Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes.':
       'フォルダー {path} に切り替えています。公開、削除、移動は、そのプルが終わるまで待機します。',
-    'Publishing is off: this server pulls from the repository and changes nothing in it.':
-      '公開はオフです。このサーバーはリポジトリからプルするだけで、リポジトリを変更しません。',
+    'Publishing is off for this repository. You can still pull changes.':
+      'このリポジトリへの公開はオフです。変更は引き続きプルできます。',
     'Turn on publishing': '公開をオンにする',
     'Stop tracking': '追跡を停止',
     'Stop tracking all missing files':
@@ -569,6 +623,34 @@ export const gitSyncMessages = defineMessages({
     '{count} file selected': '{count} 件のファイルを選択中',
     '{count} files selected': '{count} 件のファイルを選択中',
     Repositories: 'リポジトリ',
+    'Project repository': 'プロジェクトのリポジトリ',
+    'Default repository': '既定のリポジトリ',
+    'Add repository': 'リポジトリを追加',
+    'Unlink repository': 'リポジトリの連携を解除',
+    Unlink: '連携を解除',
+    'Stop syncing {id}? Local files in {mount} and the remote repository will be kept.':
+      '{id} の同期を停止しますか？ {mount} 内のローカルファイルとリモートリポジトリは保持されます。',
+    'Local folder': 'ローカルフォルダー',
+    'Local folder: {mount}': 'ローカルフォルダーは {mount} です',
+    'Repository ID': 'リポジトリ ID',
+    'Repository unavailable': 'リポジトリを利用できません',
+    'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.':
+      '先頭を英字にし、小文字の英字、数字、ハイフンで 1～48 文字にしてください。',
+    'Choose a different repository ID.':
+      '別のリポジトリ ID を指定してください。',
+    'Used for the local folder. This ID cannot be changed.':
+      'ローカルフォルダー名に使用します。作成後の変更はできません。',
+    'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.':
+      'ワークフローと関連ファイルをプロジェクト内の専用フォルダーに同期します。Wiki ページと共有リソースは既定のリポジトリで管理します。',
+    'Default repositories by project': 'プロジェクトごとの既定のリポジトリ',
+    'Switch project': 'プロジェクトを切り替え',
+    'Stopped tracking {item}': '{item} の追跡を停止しました',
+    'Deleted {item}': '{item} を削除しました',
+    'Moved {item} to {target}': '{item} を {target} に移動しました',
+    'Missing files removed from tracking: {count}':
+      '見つからないファイル {count} 件の追跡を停止しました',
+    'Re-enter the token or SSH key when changing the Git host, protocol or port.':
+      'Git ホスト、プロトコル、ポートを変更した場合はトークンまたは SSH 鍵を再入力してください。',
     'Single repository': '単一リポジトリ',
     'Choose a repository': 'リポジトリを選択',
     "Couldn't load repositories": 'リポジトリを読み込めませんでした',
@@ -715,8 +797,8 @@ export const gitSyncMessages = defineMessages({
     'The last sync failed': 'Der letzte Abgleich ist fehlgeschlagen',
     'Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes.':
       'Wechsel zum Ordner {path}. Veröffentlichen, Löschen und Verschieben warten, bis ein Pull davon abgeschlossen ist.',
-    'Publishing is off: this server pulls from the repository and changes nothing in it.':
-      'Veröffentlichen ist aus: Dieser Server pullt aus dem Repository und ändert darin nichts.',
+    'Publishing is off for this repository. You can still pull changes.':
+      'Die Veröffentlichung ist für dieses Repository deaktiviert. Änderungen können weiterhin abgerufen werden.',
     'Turn on publishing': 'Veröffentlichen einschalten',
     'Stop tracking': 'Nicht mehr verfolgen',
     'Stop tracking all missing files':
@@ -774,10 +856,36 @@ export const gitSyncMessages = defineMessages({
     '{count} file selected': '{count} Datei ausgewählt',
     '{count} files selected': '{count} Dateien ausgewählt',
     Repositories: 'Repositories',
+    'Project repository': 'Projekt-Repository',
+    'Default repository': 'Standard-Repository',
+    'Add repository': 'Repository hinzufügen',
+    'Unlink repository': 'Repository-Verknüpfung aufheben',
+    Unlink: 'Verknüpfung aufheben',
+    'Stop syncing {id}? Local files in {mount} and the remote repository will be kept.':
+      'Synchronisierung von {id} beenden? Die lokalen Dateien in {mount} und das Remote-Repository bleiben erhalten.',
+    'Local folder': 'Lokaler Ordner',
+    'Local folder: {mount}': 'Lokaler Ordner: {mount}',
+    'Repository ID': 'Repository-ID',
+    'Repository unavailable': 'Repository nicht verfügbar',
+    'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.':
+      '1–48 Kleinbuchstaben, Ziffern oder Bindestriche verwenden. Mit einem Buchstaben beginnen.',
+    'Choose a different repository ID.': 'Eine andere Repository-ID wählen.',
+    'Used for the local folder. This ID cannot be changed.':
+      'Bestimmt den lokalen Ordner und kann später nicht geändert werden.',
+    'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.':
+      'Workflows und zugehörige Dateien werden in einem eigenen Projektordner synchronisiert. Wiki-Seiten und gemeinsame Ressourcen bleiben im Standard-Repository.',
+    'Default repositories by project': 'Standard-Repositories nach Projekt',
+    'Switch project': 'Projekt wechseln',
+    'Stopped tracking {item}': '{item} wird nicht mehr verfolgt',
+    'Deleted {item}': '{item} gelöscht',
+    'Moved {item} to {target}': '{item} nach {target} verschoben',
+    'Missing files removed from tracking: {count}':
+      'Fehlende Dateien aus der Nachverfolgung entfernt: {count}',
+    'Re-enter the token or SSH key when changing the Git host, protocol or port.':
+      'Bei Änderung von Git-Host, Protokoll oder Port das Token oder den SSH-Schlüssel erneut eingeben.',
     'Single repository': 'Einzelnes Repository',
     'Choose a repository': 'Repository auswählen',
-    "Couldn't load repositories":
-      'Repositories konnten nicht geladen werden',
+    "Couldn't load repositories": 'Repositories konnten nicht geladen werden',
     'Not configured': 'Nicht konfiguriert',
     'Never synced': 'Noch nie synchronisiert',
     'Last sync': 'Letzte Synchronisierung',
@@ -921,8 +1029,8 @@ export const gitSyncMessages = defineMessages({
     'The last sync failed': 'La dernière synchronisation a échoué',
     'Switching to the folder {path}. Publishing, deleting and moving wait until a pull of it finishes.':
       'Passage au dossier {path}. Les publications, suppressions et déplacements attendent la fin de sa récupération.',
-    'Publishing is off: this server pulls from the repository and changes nothing in it.':
-      'Publication désactivée\u00a0: ce serveur récupère depuis le dépôt et n’y modifie rien.',
+    'Publishing is off for this repository. You can still pull changes.':
+      'La publication est désactivée pour ce dépôt. Vous pouvez toujours récupérer les modifications.',
     'Turn on publishing': 'Activer la publication',
     'Stop tracking': 'Ne plus suivre',
     'Stop tracking all missing files':
@@ -979,6 +1087,34 @@ export const gitSyncMessages = defineMessages({
     '{count} file selected': '{count} fichier sélectionné',
     '{count} files selected': '{count} fichiers sélectionnés',
     Repositories: 'Dépôts',
+    'Project repository': 'Dépôt du projet',
+    'Default repository': 'Dépôt par défaut',
+    'Add repository': 'Ajouter un dépôt',
+    'Unlink repository': 'Dissocier le dépôt',
+    Unlink: 'Dissocier',
+    'Stop syncing {id}? Local files in {mount} and the remote repository will be kept.':
+      'Arrêter la synchronisation de {id}\u00a0? Les fichiers locaux de {mount} et le dépôt distant seront conservés.',
+    'Local folder': 'Dossier local',
+    'Local folder: {mount}': 'Dossier local\u00a0: {mount}',
+    'Repository ID': 'Identifiant du dépôt',
+    'Repository unavailable': 'Dépôt indisponible',
+    'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.':
+      'Utilisez de 1 à 48 lettres minuscules, chiffres ou traits d’union. Commencez par une lettre.',
+    'Choose a different repository ID.':
+      'Choisissez un autre identifiant de dépôt.',
+    'Used for the local folder. This ID cannot be changed.':
+      'Cet identifiant définit le dossier local et ne peut plus être modifié.',
+    'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.':
+      'Les workflows et leurs fichiers sont synchronisés dans un dossier distinct du projet. Le wiki et les ressources partagées restent dans le dépôt par défaut.',
+    'Default repositories by project': 'Dépôts par défaut par projet',
+    'Switch project': 'Changer de projet',
+    'Stopped tracking {item}': 'Suivi de {item} arrêté',
+    'Deleted {item}': '{item} supprimé',
+    'Moved {item} to {target}': '{item} déplacé vers {target}',
+    'Missing files removed from tracking: {count}':
+      'Fichiers manquants retirés du suivi\u00a0: {count}',
+    'Re-enter the token or SSH key when changing the Git host, protocol or port.':
+      'Si vous modifiez l’hôte Git, le protocole ou le port, saisissez à nouveau le jeton ou la clé SSH.',
     'Single repository': 'Dépôt unique',
     'Choose a repository': 'Choisir un dépôt',
     "Couldn't load repositories": 'Impossible de charger les dépôts',

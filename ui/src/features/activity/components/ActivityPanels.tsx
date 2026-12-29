@@ -19,6 +19,7 @@ import {
   type components,
 } from '@/api/v1/schema';
 import { Input } from '@/components/ui/input';
+import { FieldSelect } from '@/components/ui/field-select';
 import { RelativeTime } from '@/components/ui/relative-time';
 import StatusChip from '@/components/ui/status-chip';
 import Ticker from '@/components/ui/ticker';
@@ -418,19 +419,18 @@ export function NeedsAttention({
                   }}
                 />
               </div>
-              <select
+              <FieldSelect
                 data-testid="attention-sort"
-                className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-7 w-auto max-w-full text-xs"
                 aria-label={ts('Sort runs needing attention')}
                 value={order}
-                onChange={(event) =>
-                  setOrder(event.target.value as AttentionOrder)
-                }
-              >
-                <option value="urgency">{ts('By urgency')}</option>
-                <option value="newest">{ts('Newest first')}</option>
-                <option value="oldest">{ts('Oldest first')}</option>
-              </select>
+                onValueChange={(value) => setOrder(value as AttentionOrder)}
+                options={[
+                  { value: 'urgency', label: ts('By urgency') },
+                  { value: 'newest', label: ts('Newest first') },
+                  { value: 'oldest', label: ts('Oldest first') },
+                ]}
+              />
             </div>
           )}
         </div>
@@ -663,16 +663,17 @@ export function InProgress({
                 }}
               />
             </div>
-            <select
+            <FieldSelect
               data-testid="live-run-order"
               aria-label={ts('Sort active runs')}
               value={newest ? 'newest' : 'oldest'}
-              onChange={(event) => setNewest(event.target.value === 'newest')}
-              className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="oldest">{ts('Oldest first')}</option>
-              <option value="newest">{ts('Newest first')}</option>
-            </select>
+              onValueChange={(value) => setNewest(value === 'newest')}
+              className="h-7 w-auto max-w-full text-xs"
+              options={[
+                { value: 'oldest', label: ts('Oldest first') },
+                { value: 'newest', label: ts('Newest first') },
+              ]}
+            />
           </div>
         )}
       </div>

@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatAbsoluteTime } from '@/lib/dagRunTiming';
@@ -320,6 +321,19 @@ export function StepsGrid({
       }),
     [runs, ts]
   );
+  const choices = useMemo(
+    () => [
+      { value: '', label: ts('Jump to run'), disabled: true },
+      ...runs
+        .map((run, col) => ({
+          value: run.dagRunId,
+          title: run.dagRunId,
+          label: labels[col]!.choice,
+        }))
+        .reverse(),
+    ],
+    [labels, runs, ts]
+  );
   const selectedCol = runs.findIndex((run) => run.dagRunId === selectedId);
   const lastCol = runs.length - 1;
   // The focus names its run: a new run moves the columns under it.
@@ -480,13 +494,12 @@ export function StepsGrid({
           <span className="shrink-0 tabular-nums">
             {ts('Loaded runs')} {runs.length}
           </span>
-          <select
+          <FieldSelect
             aria-label={ts('Jump to run')}
             data-testid="ww-history-jump"
             value={selectedCol >= 0 ? selectedId! : ''}
-            className="h-7 min-w-0 max-w-64 truncate rounded-md border border-border bg-card px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onChange={(e) => {
-              const id = e.currentTarget.value;
+            className="h-7 w-auto min-w-0 max-w-64 bg-card text-xs"
+            onValueChange={(id) => {
               const col = runs.findIndex((r) => r.dagRunId === id);
               if (col < 0) return;
               const header = gridRef.current?.querySelector<HTMLElement>(
@@ -496,22 +509,8 @@ export function StepsGrid({
               setFocus({ step: null, runId: id });
               onPickRun(id);
             }}
-          >
-            <option disabled value="">
-              {ts('Jump to run')}
-            </option>
-            {runs
-              .map((run, col) => (
-                <option
-                  key={run.dagRunId}
-                  value={run.dagRunId}
-                  title={run.dagRunId}
-                >
-                  {labels[col]!.choice}
-                </option>
-              ))
-              .reverse()}
-          </select>
+            options={choices}
+          />
         </div>
       </div>
       <div

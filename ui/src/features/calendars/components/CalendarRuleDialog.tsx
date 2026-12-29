@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,6 +8,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/I18nProvider';
 import { type Rule, applyRule, readRules, weekdays } from '../dayRules';
@@ -29,6 +30,7 @@ export function CalendarRuleDialog({
   onClose,
 }: Props) {
   const { t, ts, locale } = useI18n();
+  const fieldId = useId();
   const [from, to] = range ?? ['', ''];
   const [name, setName] = useState('');
   const [rule, setRule] = useState<Rule>('holiday');
@@ -102,23 +104,25 @@ export function CalendarRuleDialog({
       {range ? (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <label>
-              {t('calendar.from')}
-              <Input
-                type="date"
+            <div className="grid min-w-0 gap-1">
+              <label htmlFor={`${fieldId}-from`}>{t('calendar.from')}</label>
+              <DateTimeField
+                id={`${fieldId}-from`}
+                mode="date"
                 value={from}
-                onChange={(e) => onRangeChange([e.target.value, to])}
+                onChange={(value) => onRangeChange([value, to])}
               />
-            </label>
-            <label>
-              {t('calendar.to')}
-              <Input
-                type="date"
+            </div>
+            <div className="grid min-w-0 gap-1">
+              <label htmlFor={`${fieldId}-to`}>{t('calendar.to')}</label>
+              <DateTimeField
+                id={`${fieldId}-to`}
+                mode="date"
                 min={from}
                 value={to}
-                onChange={(e) => onRangeChange([from, e.target.value])}
+                onChange={(value) => onRangeChange([from, value])}
               />
-            </label>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {(Object.keys(options) as Rule[]).map((key) => (
@@ -175,14 +179,17 @@ export function CalendarRuleDialog({
               ))}
             </div>
           </fieldset>
-          <label>
-            {t('calendar.through')}
-            <Input
-              type="date"
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor={`${fieldId}-through`}>
+              {t('calendar.through')}
+            </label>
+            <DateTimeField
+              id={`${fieldId}-through`}
+              mode="date"
               value={through}
-              onChange={(e) => setThrough(e.target.value)}
+              onChange={setThrough}
             />
-          </label>
+          </div>
         </>
       )}
       {(!initial || error) && (

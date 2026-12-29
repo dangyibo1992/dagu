@@ -140,6 +140,58 @@ describe('SyncSettingsDialog', () => {
     expect(client.PUT).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['https://elsewhere.example.org/team', false],
+    ['http://github.com/team', false],
+    ['https://github.com:8443/team', false],
+    ['GITHUB.com:443/team', true],
+    ['github.com/team', true],
+  ])(
+    'checks the origin before reusing a token with %s',
+    async (repository, allowed) => {
+      const user = userEvent.setup();
+      renderDialog();
+      const input = screen.getByLabelText('Repository URL');
+      await user.clear(input);
+      await user.type(input, repository);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      if (!allowed) {
+        expect(client.PUT).not.toHaveBeenCalled();
+        const token = screen.getByLabelText('Token');
+        expect(token).toHaveFocus();
+        expect(token).toHaveAccessibleDescription(/Re-enter the token/);
+        await user.type(token, 'replacement');
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(sentBody().auth.token).toBe('replacement');
+      } else {
+        expect(sentBody().auth).toEqual({ type: 'token' });
+      }
+    }
+  );
+
+  it('normalizes SCP addresses and requires a new key for another SSH host', async () => {
+    const user = userEvent.setup();
+    renderDialog({
+      ...STORED,
+      repository: 'git@one.example.org:jobs/a',
+      auth: {
+        type: SyncAuthConfigType.ssh,
+        sshKeySet: true,
+        sshPassphraseSet: true,
+      },
+    });
+    const input = screen.getByLabelText('Repository URL');
+    await user.clear(input);
+    await user.type(input, 'git@two.example.org:jobs/a');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(client.PUT).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('SSH private key')).toHaveFocus();
+    await user.clear(input);
+    await user.type(input, 'ssh://git@one.example.org:22/jobs/b');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sentBody().auth).toEqual({ type: 'ssh' });
+  });
+
   it('keeps a stored token unless a new one is entered', async () => {
     const user = userEvent.setup();
     const { onSaved } = renderDialog();

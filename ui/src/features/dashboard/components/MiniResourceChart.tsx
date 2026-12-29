@@ -1,3 +1,4 @@
+import { resourceCurve } from '@/lib/resourceCurve';
 import { seriesInk } from '@/lib/seriesPalette';
 import React from 'react';
 import {
@@ -94,11 +95,13 @@ function MiniResourceChart({
               formatter={(value: number | string) => [`${Number(value).toFixed(1)}${unit}`, title]}
             />
             <Area
-              type="monotone"
+              type={resourceCurve}
               dataKey="value"
               stroke={color}
               className={seriesInk(series)}
-              strokeWidth={1}
+              strokeWidth={1.25}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               fill="none"
             />
           </AreaChart>

@@ -140,7 +140,7 @@ h3, label {
   min-width: 0;
 }
 
-.actions, button, input, select {
+.actions, button, input {
   flex-shrink: 0;
 }
 
@@ -205,7 +205,7 @@ dl {
   padding: 3px 0;
 }
 
-button, input, select, kbd {
+button, input, kbd {
   box-sizing: border-box;
   margin: 0;
   border: 1px solid var(--control);
@@ -223,7 +223,7 @@ button {
   white-space: nowrap;
 }
 
-button:enabled:hover, select:enabled:hover {
+button:enabled:hover {
   background: var(--hover);
 }
 
@@ -250,7 +250,7 @@ button[disabled], fieldset:disabled:not([aria-busy]) {
 }
 
 /* Keep WebKit's disabled styles from flashing during a save. */
-fieldset[aria-busy] :is(button, input, select):not([disabled]) {
+fieldset[aria-busy] :is(button, input):not([disabled]) {
   opacity: 1;
   -webkit-text-fill-color: currentColor;
 }
@@ -258,6 +258,79 @@ fieldset[aria-busy] :is(button, input, select):not([disabled]) {
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+#mcp-form :is(.row, .actions) {
+  flex-wrap: wrap;
+}
+
+#mcp-form .actions {
+  max-width: 100%;
+}
+
+[role="combobox"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 108px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+[role="combobox"]:focus-visible {
+  outline-color: var(--muted);
+}
+
+[role="combobox"][aria-expanded="true"] {
+  border-color: var(--muted);
+}
+
+[role="combobox"]::after, [role="option"][aria-selected="true"]::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+[role="listbox"] {
+  position: fixed;
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
+}
+
+[role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  user-select: none;
+}
+
+[role="option"].active, [role="option"]:hover {
+  background: var(--hover);
+}
+
+[role="option"][aria-selected="true"]::after {
+  width: 4px;
+  height: 9px;
+  border-color: currentColor;
 }
 
 #port {

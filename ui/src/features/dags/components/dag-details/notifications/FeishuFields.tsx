@@ -3,6 +3,7 @@
 
 import { useId } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,8 +16,7 @@ import {
   type DeliveryDraft,
 } from './notificationDrafts';
 
-const selectStyle =
-  'h-9 w-full rounded-md border border-input bg-background px-3 text-sm';
+const selectStyle = 'h-9 w-full px-3 text-sm';
 const example = '{workflow} · {event}\n{run} · {time}\n{url}';
 
 export function FeishuFields({
@@ -46,39 +46,39 @@ export function FeishuFields({
       <div className="grid gap-3 @xl:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={id + 'mode'}>{ts('Delivery mode')}</Label>
-          <select
-            id={id + 'mode'}
+          <FieldSelect
             className={selectStyle}
+            id={id + 'mode'}
             value={f.mode}
-            onChange={(e) =>
+            options={[
+              { value: 'app', label: ts('Enterprise app') },
+              { value: 'webhook', label: ts('Custom bot webhook') },
+            ]}
+            onValueChange={(mode) =>
               update({
-                mode: e.target.value,
+                mode,
                 format: approval ? 'card' : f.format,
                 webhookUrl: '',
                 signingSecret: '',
                 clearSigningSecret: false,
               })
             }
-          >
-            <option value="app">{ts('Enterprise app')}</option>
-            <option value="webhook">{ts('Custom bot webhook')}</option>
-          </select>
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor={id + 'format'}>{ts('Message format')}</Label>
-          <select
-            id={id + 'format'}
+          <FieldSelect
             className={selectStyle}
+            id={id + 'format'}
             value={f.format}
-            onChange={(e) => update({ format: e.target.value })}
-          >
-            <option value="text">{ts('Plain text')}</option>
-            <option value="post">{ts('Rich text')}</option>
-            <option value="card">{ts('Notification card')}</option>
-            <option value="approval" disabled={!app}>
-              {ts('Approval card')}
-            </option>
-          </select>
+            onValueChange={(format) => update({ format })}
+            options={[
+              { value: 'text', label: ts('Plain text') },
+              { value: 'post', label: ts('Rich text') },
+              { value: 'card', label: ts('Notification card') },
+              { value: 'approval', label: ts('Approval card'), disabled: !app },
+            ]}
+          />
         </div>
       </div>
       {app ? (
@@ -110,17 +110,18 @@ export function FeishuFields({
             </div>
             <div className="space-y-2">
               <Label htmlFor={id + 'kind'}>{ts('Recipient')}</Label>
-              <select
-                id={id + 'kind'}
+              <FieldSelect
                 className={selectStyle}
-                value={f.recipientType}
-                onChange={(e) =>
-                  update({ recipientType: e.target.value, recipientId: '' })
+                id={id + 'kind'}
+                value={f.recipientType ?? ''}
+                onValueChange={(recipientType) =>
+                  update({ recipientType, recipientId: '' })
                 }
-              >
-                <option value="chat_id">{ts('Group')}</option>
-                <option value="open_id">{ts('Person')}</option>
-              </select>
+                options={[
+                  { value: 'chat_id', label: ts('Group') },
+                  { value: 'open_id', label: ts('Person') },
+                ]}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor={id + 'recipient'}>

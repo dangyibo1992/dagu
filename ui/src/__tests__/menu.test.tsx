@@ -28,6 +28,7 @@ import { UserPreferencesProvider } from '@/contexts/UserPreference';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { mainListItems as MainListItems } from '../menu';
 import { defaultWorkspaceSelection, WorkspaceKind } from '@/lib/workspace';
+import { TOKEN_KEY } from '@/lib/authSession';
 import { preloadStaticCatalogs } from '@/test/catalogs';
 
 preloadStaticCatalogs();
@@ -213,6 +214,36 @@ beforeEach(() => {
 });
 
 describe('sidebar menu', () => {
+  it.each(['view', 'calendars'])(
+    'limits navigation to the %s grant',
+    (permission) => {
+      useIsAdminMock.mockReturnValue(false);
+      useAuthMock.mockReturnValue({ user: { role: UserRole.viewer } });
+      localStorage.setItem(
+        TOKEN_KEY,
+        'test.' +
+          btoa(JSON.stringify({ ops_permissions: [permission] })) +
+          '.sig'
+      );
+      renderMenu('/');
+      for (const name of ['Workflows', 'Executions', 'Approvals']) {
+        const link = screen.queryByRole('link', { name });
+        expect(Boolean(link)).toBe(permission === 'view');
+      }
+      expect(
+        screen.queryByRole('link', { name: 'Queues' })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Monitor' })
+      ).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+      expect(screen.getByRole('link', { name: 'Calendars' })).toBeVisible();
+      expect(
+        screen.queryByRole('link', { name: 'Integrations' })
+      ).not.toBeInTheDocument();
+    }
+  );
+
   // The mobile drawer has its own title and close button.
   it('leaves the title and collapse toggle to a container that has its own', () => {
     renderMenu('/cockpit', {}, {}, true, true);

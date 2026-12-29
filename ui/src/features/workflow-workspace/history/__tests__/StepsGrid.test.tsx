@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@/test/userEvent';
 import { describe, expect, it, vi } from 'vitest';
@@ -117,11 +118,11 @@ describe('StepsGrid', () => {
     expect(props.onPickRun).not.toHaveBeenCalled();
   });
 
-  it('jumps to a run without selecting a step', () => {
+  it('jumps to a run without selecting a step', async () => {
     const props = renderGrid();
     const jump = screen.getByRole('combobox', { name: 'Jump to run' });
-    expect(jump).toHaveValue('r2');
-    fireEvent.change(jump, { target: { value: 'r1' } });
+    expect(jump).toHaveTextContent(/^r2 · /);
+    await chooseOption(jump, /^r1 · /);
     expect(props.onPickRun).toHaveBeenCalledWith('r1');
     expect(props.onPick).not.toHaveBeenCalled();
     expect(runHeader('r1')).toHaveAttribute('tabindex', '0');

@@ -4,6 +4,7 @@
 import type { RJSFSchema } from '@rjsf/utils';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
 import { getActionWithSchema } from '../withSchema';
 import { scalarUnionKind, suggestedValues } from '../widgets';
 import { renderInspectorForm } from './formHarness';
@@ -106,7 +107,7 @@ describe('ValueOrReferenceField', () => {
   });
 
   // A listed value keeps its type: the list of 1 and '1' writes either.
-  it('picks one of the values that the schema lists', () => {
+  it('picks one of the values that the schema lists', async () => {
     const levels = {
       type: 'object',
       properties: { level: { title: 'level', enum: [1, '1', true] } },
@@ -117,11 +118,14 @@ describe('ValueOrReferenceField', () => {
       { uiSchema: { level: { 'ui:field': 'ValueOrReference' } } }
     );
     const select = screen.getByRole('combobox', { name: 'level' });
-    expect(select).toHaveDisplayValue('1');
+    expect(select).toHaveTextContent('1');
 
-    fireEvent.change(select, { target: { value: '0' } });
+    fireEvent.click(select);
+    const [numeric, text] = await screen.findAllByRole('option', { name: '1' });
+    expect(text).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(numeric!);
     expect(onChange.mock.lastCall?.[0]?.level).toBe(1);
-    fireEvent.change(select, { target: { value: '' } });
+    await chooseOption(select, 'Not set');
     expect(onChange.mock.lastCall?.[0]).toEqual({});
   });
 
@@ -138,7 +142,7 @@ describe('ValueOrReferenceField', () => {
   });
 
   // The value stays in the step, so the list shows it rather than "Not set".
-  it('shows a value that the schema lacks as a choice of its own', () => {
+  it('shows a value that the schema lacks as a choice of its own', async () => {
     const { onChange } = renderInspectorForm(
       {
         type: 'object',
@@ -150,9 +154,10 @@ describe('ValueOrReferenceField', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Value' }));
     const select = screen.getByRole('combobox', { name: 'level' });
 
-    expect(select).toHaveDisplayValue('medium');
+    expect(select).toHaveTextContent('medium');
+    fireEvent.click(select);
     expect(
-      within(select)
+      within(await screen.findByRole('listbox'))
         .getAllByRole('option')
         .map((option) => option.textContent)
     ).toEqual(['Not set', 'medium', 'low', 'high']);

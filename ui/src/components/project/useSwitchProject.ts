@@ -80,6 +80,8 @@ async function matchingPage(
   pathname: string,
   search: string
 ): Promise<string> {
+  // Repository bindings and file selections are local to a project.
+  if (/^\/git-sync\/?$/i.test(pathname)) return '/git-sync';
   const dag = DAG_PAGE.exec(pathname);
   if (dag) {
     // A DAG page may read another node than the one of the sidebar.

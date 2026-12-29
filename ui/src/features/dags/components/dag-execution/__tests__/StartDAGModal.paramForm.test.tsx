@@ -111,8 +111,34 @@ describe('StartDAGModal schema parameters', () => {
     ).toBeTruthy();
   });
 
-  // A date field shows no placeholder, so the value the param takes from the
-  // slot is told beside it.
+  it('uses the shared calendar for schema-generated date and time fields', () => {
+    renderSchemaParams({
+      day: { type: 'string', format: 'date', default: '2026-11-09' },
+      clock: { type: 'string', format: 'time', default: '11:20:35Z' },
+      start: {
+        type: 'string',
+        format: 'date-time',
+        default: '2026-11-09T03:25:47Z',
+      },
+    });
+    expect(screen.getByRole('textbox', { name: 'day' })).toHaveValue(
+      '2026-11-09'
+    );
+    expect(screen.getByRole('textbox', { name: 'clock' })).toHaveValue(
+      '11:20:35'
+    );
+    expect(
+      (screen.getByRole('textbox', { name: 'start' }) as HTMLInputElement).value
+    ).toMatch(/:47$/);
+    expect(
+      screen.getAllByRole('button', { name: 'Open date picker' })
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole('button', { name: 'Open time picker' })
+    ).toBeVisible();
+  });
+
+  // The slot hint is visible alongside the field's format placeholder.
   it('tells the value a date param takes from the slot', async () => {
     render(
       <StartDAGModal

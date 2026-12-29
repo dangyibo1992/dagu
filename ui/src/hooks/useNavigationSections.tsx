@@ -7,6 +7,7 @@ import {
   Blocks,
   BookOpen,
   ClipboardList,
+  ClipboardCheck,
   FileCode2,
   CalendarDays,
   FileCog,
@@ -50,6 +51,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { useProjectRole, useProjects } from '@/contexts/ProjectContext';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useI18n } from '@/i18n/I18nProvider';
+import { opsPermissions } from '@/lib/authSession';
 import { roleAtLeast } from '@/lib/workspaceAccess';
 
 /** A page the current user can open from the app navigation. */
@@ -109,6 +111,27 @@ export function useNavigationSections(): {
   const canManageAPIKeys = useCanManageAPIKeys();
   const { t } = useI18n();
 
+  // A project grant never adds features outside a custom session's local
+  // REST allowlist. Delegated users have a separate link in the sidebar.
+  const permissions =
+    config.authMode === 'builtin' ? opsPermissions() : undefined;
+  const visible = ({ to }: NavigationLink) => {
+    if (!permissions?.length) return true;
+    if (to === '/calendars' && permissions.includes('calendars')) return true;
+    return (
+      permissions.includes('view') &&
+      [
+        '/',
+        '/dags',
+        '/dag-runs',
+        '/schedule',
+        '/approvals',
+        '/artifacts',
+        '/calendars',
+      ].includes(to)
+    );
+  };
+
   const mainItems: NavigationLink[] = [
     {
       to: '/',
@@ -132,6 +155,12 @@ export function useNavigationSections(): {
       icon: <CalendarDays size={16} />,
     },
     { to: '/queues', text: t('navigation.queues'), icon: <Layers size={16} /> },
+    {
+      to: '/approvals',
+      text: t('navigation.approvals'),
+      icon: <ClipboardCheck size={16} />,
+      activePaths: ['/approvals'],
+    },
   ];
 
   const sections: NavigationSection<NavigationLink | false>[] = [
@@ -273,7 +302,7 @@ export function useNavigationSections(): {
   ];
 
   return {
-    mainItems,
+    mainItems: mainItems.filter(visible),
     administration: isAdmin
       ? withSubpages(
           {
@@ -319,7 +348,7 @@ export function useNavigationSections(): {
       .map((section) => ({
         ...section,
         items: section.items.filter(
-          (item): item is NavigationLink => item !== false
+          (item): item is NavigationLink => item !== false && visible(item)
         ),
       }))
       .filter((section) => section.items.length > 0),

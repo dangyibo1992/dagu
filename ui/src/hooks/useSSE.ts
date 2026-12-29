@@ -4,6 +4,7 @@
 import { useConfig } from '../contexts/ConfigContext';
 import { useRequestProject } from '../contexts/ProjectContext';
 import { useRemoteNode } from '../contexts/RemoteNodeContext';
+import { opsPermissions } from '../lib/authSession';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { sseManager } from './SSEManager';
 
@@ -64,7 +65,12 @@ export function useSSE<T>(
   const remoteNode = useRemoteNode(remoteNodeOverride);
   const project = useRequestProject();
   const paused = useContext(SSEPausedContext);
-  const active = enabled && !paused;
+  // Only the local REST handlers accept custom roles. Use the existing
+  // polling fallback without opening a stream that cannot authenticate.
+  const active =
+    enabled &&
+    !paused &&
+    !(config.authMode === 'builtin' && opsPermissions()?.length);
 
   const [state, setState] = useState<SSEState<T>>(INITIAL_STATE as SSEState<T>);
 

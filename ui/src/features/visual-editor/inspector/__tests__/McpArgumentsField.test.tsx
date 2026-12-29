@@ -3,6 +3,7 @@
 
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '@/test/chooseOption';
 import type { ConnectionTool } from '@/features/dags/components/dag-editor/connectionSchema';
 import {
   createIssue,
@@ -60,7 +61,7 @@ const pickTool = (name: string) =>
   );
 
 describe('McpArgumentsField', () => {
-  it('takes each input of the tool in a field', () => {
+  it('takes each input of the tool in a field', async () => {
     renderMcpCall(issue());
 
     // Required inputs are marked, and the descriptions are shown.
@@ -74,12 +75,6 @@ describe('McpArgumentsField', () => {
     expect(screen.getByText('The title of the issue.')).toBeInTheDocument();
     expect(screen.getByText('Points.')).toBeInTheDocument();
     expect(screen.getByText('Who owns the issue.')).toBeInTheDocument();
-    const priority = screen.getByRole('combobox', { name: 'priority' });
-    expect(
-      within(priority)
-        .getAllByRole('option')
-        .map((option) => option.textContent)
-    ).toEqual(['Not set', 'low', 'high']);
     expect(screen.getByRole('switch', { name: 'urgent' })).toBeInTheDocument();
     expect(
       screen.getByRole('spinbutton', { name: 'estimate' })
@@ -88,17 +83,25 @@ describe('McpArgumentsField', () => {
     expect(screen.getByLabelText('due')).toBeInTheDocument();
     // An input that the form cannot render takes a value or a reference.
     expect(screen.getByRole('textbox', { name: 'filter' })).toBeInTheDocument();
+    const priority = screen.getByRole('combobox', { name: 'priority' });
+    fireEvent.click(priority);
+    expect(
+      within(await screen.findByRole('listbox'))
+        .getAllByRole('option')
+        .map((option) => option.textContent)
+    ).toEqual(['Not set', 'low', 'high']);
   });
 
-  it('writes the arguments that the fields take', () => {
+  it('writes the arguments that the fields take', async () => {
     const { onChange } = renderMcpCall(issue({ labels: ['bug'] }));
 
     fireEvent.change(screen.getByLabelText(/^title/), {
       target: { value: 'Crash' },
     });
-    fireEvent.change(screen.getByRole('combobox', { name: 'priority' }), {
-      target: { value: '1' },
-    });
+    await chooseOption(
+      screen.getByRole('combobox', { name: 'priority' }),
+      'high'
+    );
     fireEvent.change(screen.getByLabelText('team'), {
       target: { value: 'core' },
     });
@@ -348,7 +351,7 @@ describe('McpArgumentsField', () => {
         ),
       }
     );
-    expect(screen.getByRole('combobox', { name: 'format' })).toHaveDisplayValue(
+    expect(screen.getByRole('combobox', { name: 'format' })).toHaveTextContent(
       'json'
     );
 

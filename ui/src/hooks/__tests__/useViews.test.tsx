@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ViewSpecType } from '@/api/v1/schema';
 import { useQuery } from '@/hooks/api';
 import { useViews, type ViewSpec } from '@/hooks/useViews';
+import { TOKEN_KEY } from '@/lib/authSession';
 
 const mutate = vi.fn();
 const post = vi.fn();
@@ -60,6 +61,22 @@ beforeEach(() => {
 });
 
 describe('useViews', () => {
+  it('does not read or retain saved views for a delegated user without View', () => {
+    localStorage.setItem(
+      TOKEN_KEY,
+      'test.' +
+        btoa(JSON.stringify({ ops_permissions: ['calendars'] })) +
+        '.sig'
+    );
+    try {
+      const { result } = renderHook(() => useViews());
+      expect(useQuery).toHaveBeenCalledWith('/views', null);
+      expect(result.current.views).toEqual([]);
+    } finally {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  });
+
   it('derives the views list from the response', () => {
     const { result } = renderHook(() => useViews());
     expect(result.current.views.map((v) => v.id)).toEqual(['v1']);

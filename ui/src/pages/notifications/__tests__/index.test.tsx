@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { chooseOption } from '@/test/chooseOption';
 import userEvent from '@/test/userEvent';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -364,11 +365,18 @@ describe('NotificationChannelsPage', () => {
         </ConfigContext.Provider>
       </MemoryRouter>
     );
+    const step = await screen.findByRole('combobox', { name: 'Approval step' });
+    expect(step).toHaveTextContent('old');
+    await user.click(step);
     expect(
-      await screen.findByText('regular', {}, { timeout: 3000 })
+      await screen.findByRole('option', { name: 'regular' })
     ).toBeVisible();
     expect(screen.queryByRole('option', { name: 'required' })).toBeNull();
-    expect(screen.getByRole('option', { name: 'old' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'old' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    await user.keyboard('{Escape}');
     await user.click(screen.getByLabelText('Toggle Review'));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
@@ -385,7 +393,6 @@ describe('NotificationChannelsPage', () => {
   });
 
   it('only offers eligible approval steps and keeps waiting separate from failure alerts', async () => {
-    const user = userEvent.setup();
     const approval = blankChannel(NotificationProviderType.feishu);
     approval.id = 'reviews';
     approval.feishu.format = 'approval';
@@ -416,7 +423,10 @@ describe('NotificationChannelsPage', () => {
         onUpdate={update}
       />
     );
-    await user.selectOptions(screen.getByLabelText('Approval step'), 'review');
+    const step = screen.getByRole('combobox', { name: 'Approval step' });
+    expect(step).toHaveTextContent('Select a waiting step');
+    expect(step).toBeRequired();
+    await chooseOption(step, 'review');
     expect(draft.subscriptions[0]).toEqual({
       channelId: 'reviews',
       enabled: true,
@@ -484,11 +494,11 @@ describe('NotificationChannelsPage', () => {
     const editor = within(screen.getByRole('dialog'));
     await user.type(editor.getByLabelText('App ID'), 'cli_x');
     await user.type(editor.getByLabelText('Tenant key'), 'tenant_a');
-    await user.selectOptions(editor.getByLabelText('Recipient'), 'open_id');
+    await chooseOption(editor.getByLabelText('Recipient'), 'Person');
     await user.type(editor.getByLabelText('Open ID'), 'ou_operator');
-    await user.selectOptions(
+    await chooseOption(
       editor.getByLabelText('Message format'),
-      'approval'
+      'Approval card'
     );
     expect(editor.queryByLabelText('Message template')).toBeNull();
     expect(editor.getByText(/Review sample request/)).toBeVisible();
@@ -501,6 +511,29 @@ describe('NotificationChannelsPage', () => {
       })
     );
     expect(await screen.findByText(/ou_operator/)).toBeVisible();
+  });
+
+  it('drops approval mode and clears entered webhook credentials when switching delivery modes', async () => {
+    const user = userEvent.setup();
+    renderChannelsPage({});
+    await user.click(screen.getByRole('button', { name: 'Add channel' }));
+    await chooseOption(screen.getByLabelText('Provider'), 'Feishu');
+    const editor = within(screen.getByRole('dialog'));
+    const mode = editor.getByLabelText('Delivery mode');
+    const format = editor.getByLabelText('Message format');
+    await chooseOption(format, 'Approval card');
+    await chooseOption(mode, 'Custom bot webhook');
+    expect(format).toHaveTextContent('Notification card');
+    await user.type(editor.getByLabelText('Bot webhook URL'), 'bot');
+    await user.type(
+      editor.getByLabelText('Signing secret (optional)'),
+      'secret'
+    );
+    await chooseOption(mode, 'Enterprise app');
+    expect(editor.queryByLabelText('Bot webhook URL')).toBeNull();
+    await chooseOption(mode, 'Custom bot webhook');
+    expect(editor.getByLabelText('Bot webhook URL')).toHaveValue('');
+    expect(editor.getByLabelText('Signing secret (optional)')).toHaveValue('');
   });
 
   it('edits a Lark bot without showing or replacing saved secrets and blocks approvals', async () => {
@@ -525,9 +558,11 @@ describe('NotificationChannelsPage', () => {
       expect(editor.getByLabelText(label)).toHaveAttribute('type', 'password');
       expect(editor.getByLabelText(label)).toHaveValue('');
     }
+    await user.click(editor.getByLabelText('Message format'));
     expect(
-      editor.getByRole('option', { name: 'Approval card' })
-    ).toBeDisabled();
+      await screen.findByRole('option', { name: 'Approval card' })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
     await user.click(editor.getByLabelText('Message template'));
     await user.paste('Monitor {workflow} {run}');
     expect(editor.getByText('Monitor Sample workflow demo-001')).toBeVisible();

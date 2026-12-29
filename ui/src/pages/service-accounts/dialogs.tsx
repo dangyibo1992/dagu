@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AppBarContext } from '@/contexts/AppBarContext';
@@ -562,11 +563,10 @@ export function RotateKeyDialog({
         <Label htmlFor={`${id}-expires`}>
           <I18nText text={'Old key expires'} />
         </Label>
-        <Input
+        <DateTimeField
           id={`${id}-expires`}
-          type="datetime-local"
           value={expiresAt}
-          onChange={(e) => setExpiresAt(e.target.value)}
+          onChange={setExpiresAt}
           required
         />
       </div>

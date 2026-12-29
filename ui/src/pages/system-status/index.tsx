@@ -22,6 +22,11 @@ import { useWorkersList } from '../../features/workers/hooks/useWorkersList';
 import { isValidSample } from '../../features/system-status/metricSample';
 import H2CCallers from '../../features/system-status/components/H2CCallers';
 import PathsCard from '../../features/system-status/components/PathsCard';
+import { useResourceHistory } from '@/features/system-status/useResourceHistory';
+import {
+  ResourceRangeMenu,
+  resourceWindow,
+} from '@/features/system-status/components/ResourceRangeMenu';
 import ResourceChart from '../../features/system-status/components/ResourceChart';
 import SchedulerPauseControl from '../../features/system-status/components/SchedulerPauseControl';
 import ServiceCard from '../../features/system-status/components/ServiceCard';
@@ -43,18 +48,34 @@ const views = [
   ['resources', 'Resource Usage'],
   ['workers', 'Workers'],
 ] as const;
-const windows = [
-  ['5m', 'Last 5 minutes'],
-  ['15m', 'Last 15 minutes'],
-  ['1h', 'Last hour'],
-] as const;
 
 function SystemStatus() {
+  const resourceSyncId = React.useId();
   const [params, setParams] = useSearchParams();
   const view =
     views.find(([id]) => id === params.get('section'))?.[0] ?? 'overview';
-  const duration =
-    windows.find(([id]) => id === params.get('duration'))?.[0] ?? '1h';
+  const preset = resourceWindow(params.get('duration'));
+  const duration = preset.id;
+  const from = Number(params.get('from')),
+    to = Number(params.get('to'));
+  const fixed =
+    Number.isSafeInteger(from) &&
+    Number.isSafeInteger(to) &&
+    from > 0 &&
+    to > from &&
+    to <= 8.64e12
+      ? { from, to }
+      : undefined;
+  const setWindow = (id: string, range?: { from: number; to: number }) => {
+    const next = new URLSearchParams(params);
+    if (id === '15m') next.delete('duration');
+    else next.set('duration', id);
+    for (const key of ['from', 'to'] as const) {
+      if (range) next.set(key, String(range[key]));
+      else next.delete(key);
+    }
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
   const changeParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -117,19 +138,12 @@ function SystemStatus() {
     data: resourceData,
     error: resourceError,
     mutate: mutateResource,
-  } = useQuery(
-    '/services/resources/history',
-    {
-      params: {
-        query: {
-          remoteNode,
-          duration,
-        },
-      },
-    },
-    {
-      refreshInterval: autoRefresh ? 5000 : 0,
-    }
+    read,
+  } = useResourceHistory(
+    remoteNode,
+    duration,
+    autoRefresh && (view === 'overview' || view === 'resources'),
+    fixed
   );
 
   const workersList = useWorkersList(remoteNode, autoRefresh);
@@ -168,16 +182,34 @@ function SystemStatus() {
     }
   };
 
+  const metrics = [
+    { title: ts('CPU Usage'), label: 'CPU', data: resourceData?.cpu },
+    {
+      title: ts('Memory Usage'),
+      label: ts('Memory'),
+      data: resourceData?.memory,
+      totalBytes: resourceData?.memoryTotalBytes,
+      usedBytes: resourceData?.memoryUsedBytes,
+    },
+    {
+      title: ts('Disk Usage'),
+      label: ts('Disk'),
+      data: resourceData?.disk,
+      totalBytes: resourceData?.diskTotalBytes,
+      usedBytes: resourceData?.diskUsedBytes,
+    },
+    {
+      title: ts('Load average'),
+      label: ts('Load'),
+      data: resourceData?.load,
+      unit: '',
+    },
+  ];
   // The local clock is not proof that the selected node sent new data.
   const lastSample = Math.max(
     0,
-    ...[
-      resourceData?.cpu,
-      resourceData?.memory,
-      resourceData?.disk,
-      resourceData?.load,
-    ].map(
-      (points) =>
+    ...metrics.map(
+      ({ data: points }) =>
         points?.reduce(
           (latest, point) =>
             isValidSample(point) ? Math.max(latest, point.timestamp) : latest,
@@ -361,29 +393,27 @@ function SystemStatus() {
               <h2 className="text-base font-semibold">
                 {ts('Resource Usage')}
               </h2>
-              <div
-                role="group"
-                aria-label={ts('Resource history range')}
-                className="inline-flex flex-wrap gap-1 rounded-md border bg-card p-0.5"
-              >
-                {windows.map(([id, label]) => (
-                  <Button
-                    key={id}
-                    data-testid={'resource-window-' + id}
-                    size="xs"
-                    variant="ghost"
-                    aria-pressed={duration === id}
-                    onClick={() =>
-                      changeParam('duration', id === '1h' ? '' : id)
-                    }
-                    className="h-auto min-h-7 px-2 py-1 text-xs text-muted-foreground aria-pressed:bg-foreground aria-pressed:text-background"
-                  >
-                    {ts(label)}
-                  </Button>
-                ))}
-              </div>
+              <ResourceRangeMenu
+                preset={preset}
+                fixed={fixed}
+                onChange={setWindow}
+              />
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+              {fixed && (
+                <span>
+                  {new Date(fixed.from * 1000).toLocaleString(locale)}
+                  {' – '}
+                  {new Date(fixed.to * 1000).toLocaleString(locale)}
+                </span>
+              )}
+              {!!resourceData?.bucketSeconds && (
+                <span>
+                  {ts('Extrema per {seconds}s', {
+                    seconds: resourceData.bucketSeconds,
+                  })}
+                </span>
+              )}
               {!resourceError && lastSample > 0 && (
                 <span>
                   {ts('Last sample at {time}', {
@@ -395,7 +425,7 @@ function SystemStatus() {
               )}
               <span>
                 {ts(
-                  autoRefresh
+                  autoRefresh && !fixed
                     ? 'Auto-refresh every 5 seconds'
                     : 'Auto-refresh paused'
                 )}
@@ -408,47 +438,25 @@ function SystemStatus() {
               view === 'overview' && '@5xl:grid-cols-4'
             )}
           >
-            <I18nProps>
+            {metrics.map((metric, series) => (
               <ResourceChart
-                series={0}
-                title="CPU Usage"
-                data={resourceData?.cpu}
+                key={[
+                  remoteNode,
+                  duration,
+                  fixed?.from,
+                  fixed?.to,
+                  metric.title,
+                ].join(':')}
+                syncId={resourceSyncId}
+                series={series}
+                metrics={metrics}
+                readHistory={read}
+                history={resourceData}
+                {...metric}
                 isLoading={!resourceData && !resourceError}
                 error={errorText(resourceError)}
               />
-            </I18nProps>
-            <I18nProps>
-              <ResourceChart
-                series={1}
-                title="Memory Usage"
-                data={resourceData?.memory}
-                isLoading={!resourceData && !resourceError}
-                error={errorText(resourceError)}
-                totalBytes={resourceData?.memoryTotalBytes}
-                usedBytes={resourceData?.memoryUsedBytes}
-              />
-            </I18nProps>
-            <I18nProps>
-              <ResourceChart
-                series={2}
-                title="Disk Usage"
-                data={resourceData?.disk}
-                isLoading={!resourceData && !resourceError}
-                error={errorText(resourceError)}
-                totalBytes={resourceData?.diskTotalBytes}
-                usedBytes={resourceData?.diskUsedBytes}
-              />
-            </I18nProps>
-            <I18nProps>
-              <ResourceChart
-                series={3}
-                title="Load average"
-                data={resourceData?.load}
-                unit=""
-                isLoading={!resourceData && !resourceError}
-                error={errorText(resourceError)}
-              />
-            </I18nProps>
+            ))}
           </div>
         </section>
       )}

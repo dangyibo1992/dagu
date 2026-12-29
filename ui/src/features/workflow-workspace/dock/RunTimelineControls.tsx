@@ -22,6 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { IconButton } from '@/components/ui/icon-button';
 import { triggerTypeLabels } from '@/features/dags/components/common/TriggerTypeIndicator';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -93,7 +94,14 @@ function CustomRangePanel({
   }, [anchor]);
 
   useEffect(() => {
+    // The calendar renders in a portal. Let it receive outside clicks and
+    // Escape before the underlying custom-range panel can close.
+    const editing = () =>
+      panelRef.current?.querySelector(
+        '[aria-haspopup="dialog"][aria-expanded="true"]'
+      );
     const onPointerDown = (event: Event) => {
+      if (editing()) return;
       const target = event.target as Node;
       if (panelRef.current?.contains(target) || anchor?.contains(target)) {
         return;
@@ -101,7 +109,7 @@ function CustomRangePanel({
       onClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || editing()) return;
       event.stopPropagation();
       onClose();
     };
@@ -141,32 +149,36 @@ function CustomRangePanel({
         width: `min(${PANEL_WIDTH}px, calc(100vw - ${2 * MARGIN}px))`,
       }}
     >
-      <label className="flex flex-col gap-1" htmlFor={`${id}-from`}>
-        <span className="text-muted-foreground">{ts('From')}</span>
-        <input
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-from`} className="text-muted-foreground">
+          {ts('From')}
+        </label>
+        <DateTimeField
           id={`${id}-from`}
-          type="datetime-local"
           data-testid="ww-run-timeline-range-from"
           value={from}
           max={to || undefined}
+          allowReversedRange
           aria-invalid={invalid}
-          onChange={(event) => change(event.target.value, to)}
+          onChange={(value) => change(value, to)}
           className={inputClass}
         />
-      </label>
-      <label className="flex flex-col gap-1" htmlFor={`${id}-to`}>
-        <span className="text-muted-foreground">{ts('To')}</span>
-        <input
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-to`} className="text-muted-foreground">
+          {ts('To')}
+        </label>
+        <DateTimeField
           id={`${id}-to`}
-          type="datetime-local"
           data-testid="ww-run-timeline-range-to"
           value={to}
           min={from || undefined}
+          allowReversedRange
           aria-invalid={invalid}
-          onChange={(event) => change(from, event.target.value)}
+          onChange={(value) => change(from, value)}
           className={inputClass}
         />
-      </label>
+      </div>
       {invalid && (
         <p
           role="alert"

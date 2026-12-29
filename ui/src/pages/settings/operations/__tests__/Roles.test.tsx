@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -48,6 +49,13 @@ describe('Custom roles', () => {
     expect(
       screen.getAllByRole('button', { name: 'Remove role' })[0]
     ).toBeDisabled();
+    const scope = screen.getByRole('combobox', {
+      name: 'Filter by assignment',
+    });
+    await chooseOption(scope, 'Assigned (1)');
+    expect(screen.queryByDisplayValue('Ops')).toBeNull();
+    expect(screen.getByDisplayValue('Reader')).toBeVisible();
+    await chooseOption(scope, 'All (2)');
     await user.type(screen.getByRole('searchbox'), 'ops{Enter}');
     expect(submit).not.toHaveBeenCalled();
     expect(screen.queryByDisplayValue('Reader')).toBeNull();
@@ -103,8 +111,32 @@ describe('Role assignments', () => {
     ).toBeTruthy();
   });
 
+  it('can pick a custom role and clear it without changing the principal', async () => {
+    const onChange = vi.fn();
+    render(
+      <RoleGrants
+        value={grants}
+        custom={custom}
+        disabled={false}
+        onChange={onChange}
+      />
+    );
+    const role = screen.getByRole('combobox', { name: 'Role 2' });
+    await chooseOption(role, 'Ops');
+    expect(JSON.parse(onChange.mock.calls[0]![0])[1]).toEqual({
+      kind: 'user',
+      name: 'Jane',
+      role: 'custom-2',
+    });
+    await chooseOption(role, 'Select role');
+    expect(JSON.parse(onChange.mock.calls[1]![0])[1]).toEqual({
+      kind: 'user',
+      name: 'Jane',
+      role: '',
+    });
+  });
+
   it('clears privileges when the principal type changes and shows the role scope', async () => {
-    const user = userEvent.setup();
     const onChange = vi.fn();
     render(
       <RoleGrants
@@ -115,7 +147,7 @@ describe('Role assignments', () => {
       />
     );
     expect(screen.getByText('View DAGs and history')).toBeVisible();
-    await user.selectOptions(screen.getByLabelText('Principal type 1'), 'user');
+    await chooseOption(screen.getByLabelText('Principal type 1'), 'User');
     expect(JSON.parse(onChange.mock.calls[0]![0])[0]).toEqual({
       kind: 'user',
       name: '',

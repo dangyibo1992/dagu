@@ -11,6 +11,7 @@ import {
 import React from 'react';
 import { components } from '../../api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { IconButton } from '@/components/ui/icon-button';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { Input } from '@/components/ui/input';
@@ -302,17 +303,18 @@ function Queues() {
             aria-hidden
             className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
           />
-          <select
+          <FieldSelect
             data-testid="queue-sort"
             aria-label={ts('Sort queues')}
             value={order}
-            onChange={(e) => setOrder(e.target.value as QueueOrder)}
-            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card pl-8 pr-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="name">{ts('Name A–Z')}</option>
-            <option value="backlog">{ts('Most queued first')}</option>
-            <option value="load">{ts('Highest utilization first')}</option>
-          </select>
+            onValueChange={(value) => setOrder(value as QueueOrder)}
+            className="h-9 w-full min-w-0 max-w-full bg-card pl-8 pr-2 text-sm"
+            options={[
+              { value: 'name', label: ts('Name A–Z') },
+              { value: 'backlog', label: ts('Most queued first') },
+              { value: 'load', label: ts('Highest utilization first') },
+            ]}
+          />
         </label>
         {hiddenTotal > 0 && (
           <span className="ml-auto text-xs text-muted-foreground">

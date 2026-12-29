@@ -1,6 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { chooseOption } from '@/test/chooseOption';
 import {
   act,
   fireEvent,
@@ -241,14 +242,14 @@ describe('LogPopoutPage', () => {
       expect(loc).toHaveTextContent(param);
   });
 
-  it('lets the reader change step and clear the step when opening the scheduler log', () => {
+  it('lets the reader change step and clear the step when opening the scheduler log', async () => {
     renderPopout(
       '/dags/release.yaml/log?dagRunId=run-7&step=deploy&stream=stderr',
       { dagRun: pinnedRun }
     );
-    fireEvent.change(
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Select step log' }),
-      { target: { value: 'build' } }
+      /^build · /
     );
     expect(lastStepLogProps()).toMatchObject({
       stepName: 'build',

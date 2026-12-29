@@ -3,6 +3,7 @@
 
 import { KubernetesDraftMode as Mode, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -12,10 +13,9 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { useIsAdmin } from '@/contexts/AuthContext';
-import { whenEnabled } from '@/hooks/queryUtils';
-import { useClient, useQuery } from '@/hooks/api';
+import { useClient, useInfinite } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
-import { useId, useEffect, useRef, useState } from 'react';
+import { useId, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   connectionsPath,
@@ -28,17 +28,152 @@ type Settings = components['schemas']['KubernetesSettings'];
 type Result = components['schemas']['KubernetesResult'];
 type Usage = components['schemas']['KubernetesUsage'];
 type Draft = components['schemas']['KubernetesDraft'];
-const clusterSelect =
-  'h-7 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60';
+const clusterSelect = 'h-7 w-full min-w-0 px-2 text-xs';
 const field = 'grid min-w-0 gap-1.5 font-medium';
 const hint = 'text-xs font-normal text-muted-foreground';
+const secretPageSize = 500;
+// Keep this in sync with secret.ValidateRef and the Secret editor.
+const refPattern = /^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/;
+
+function KubeconfigSecret({
+  workspace,
+  value,
+  onChange,
+}: {
+  workspace: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { ts } = useI18n();
+  const id = useId();
+  const { data, error, isValidating, setSize } = useInfinite(
+    '/secrets',
+    (index, previous: components['schemas']['SecretListResponse'] | null) => {
+      const offset = index * secretPageSize;
+      if (previous && (!previous.secrets?.length || offset >= previous.total)) {
+        return null;
+      }
+      return {
+        params: {
+          query: {
+            workspace,
+            remoteNode: LOCAL_NODE,
+            limit: secretPageSize,
+            offset,
+          },
+        },
+      };
+    },
+    {
+      revalidateFirstPage: false,
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+    }
+  );
+  const query = value.trim();
+  const invalid = !!query && !refPattern.test(query);
+  const refs = useMemo(() => {
+    const available = new Set<string>();
+    for (const page of data ?? []) {
+      for (const s of page.secrets ?? []) {
+        if (
+          s.status !== 'disabled' &&
+          s.hasValue &&
+          s.providerType === 'dagu-managed'
+        ) {
+          available.add(s.ref);
+        }
+      }
+    }
+    return available;
+  }, [data]);
+  const pages = data?.length ?? 0;
+  const last = data?.[pages - 1];
+  const more = !!last?.secrets?.length && pages * secretPageSize < last.total;
+  // Search by reference locally. The list endpoint only takes limit and offset.
+  // Do not scan the entire workspace just because the dialog was opened.
+  useEffect(() => {
+    if (
+      more &&
+      query &&
+      !invalid &&
+      !refs.has(query) &&
+      !isValidating &&
+      !error
+    ) {
+      const timer = setTimeout(() => void setSize(pages + 1), 250);
+      return () => clearTimeout(timer);
+    }
+  }, [more, query, invalid, refs, isValidating, error, setSize, pages]);
+  return (
+    <div className={field}>
+      <label htmlFor={id}>{ts('Kubeconfig secret reference')}</label>
+      <Input
+        id={id}
+        className="h-7 min-w-0 text-xs"
+        list={id + '-list'}
+        placeholder="clusters/production"
+        value={value}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={invalid}
+        aria-describedby={id + '-help ' + id + '-status'}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <datalist id={id + '-list'}>
+        {Array.from(
+          refs,
+          (ref) => ref.includes(query) && <option key={ref} value={ref} />
+        )}
+      </datalist>
+      <p id={id + '-help'} className={hint}>
+        {ts(
+          'Select or enter the reference of a Dagu secret containing a complete kubeconfig.'
+        )}
+      </p>
+      <div
+        id={id + '-status'}
+        role="status"
+        className={
+          invalid ? 'text-xs text-destructive' : hint + ' empty:hidden'
+        }
+      >
+        {invalid
+          ? ts(
+              'Use lowercase letters, numbers and hyphens. Separate names with a slash and start each with a letter or number.'
+            )
+          : error
+            ? ts('Suggestions unavailable. You can still enter a reference.')
+            : isValidating
+              ? ts('Loading secret refs...')
+              : !more && refs.size === 0
+                ? ts('No secret refs found.')
+                : null}
+      </div>
+      {more && !error && (
+        <Button
+          type="button"
+          className="justify-self-start"
+          size="sm"
+          variant="outline"
+          disabled={isValidating}
+          onClick={() => void setSize(pages + 1)}
+        >
+          {ts('Load more')}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 export function KubernetesDialog({
   workspace,
+  existingNames,
   close,
   saved,
 }: {
   workspace: string;
+  existingNames: string[];
   close: () => void;
   saved: (c: Connection) => void;
 }) {
@@ -54,11 +189,14 @@ export function KubernetesDialog({
         <DialogHeader>
           <DialogTitle>Kubernetes</DialogTitle>
           <DialogDescription>
-            {ts('Run Jobs with a ServiceAccount or imported kubeconfig.')}
+            {ts(
+              'Run Jobs using a kubeconfig file, a Dagu secret or a ServiceAccount.'
+            )}
           </DialogDescription>
         </DialogHeader>
         <KubernetesConnection
           workspace={workspace}
+          existingNames={existingNames}
           saved={saved}
           close={close}
         />
@@ -70,11 +208,13 @@ export function KubernetesDialog({
 export function KubernetesConnection({
   connection,
   workspace,
+  existingNames = [],
   close,
   saved,
 }: {
   connection?: Connection;
   workspace: string;
+  existingNames?: string[];
   close?: () => void;
   saved: (c: Connection) => void;
 }) {
@@ -87,6 +227,16 @@ export function KubernetesConnection({
   const broken = !!connection && !connection.kubernetes?.server;
   const existing = connection?.kubernetes;
   const [name, setName] = useState(connection?.name ?? '');
+  const nameErrorId = useId();
+  const nameValid = /^[a-z0-9][a-z0-9-]{0,62}$/.test(name);
+  const taken = !connection && existingNames.includes(name);
+  const nameError = taken
+    ? ts('A connection named {name} already exists.', { name })
+    : name && !nameValid
+      ? ts(
+          'Use only lowercase letters, digits, and hyphens, and start with a letter or digit.'
+        )
+      : '';
   const initial = existing?.secretRef
     ? 'secretRef'
     : existing?.mode === Mode.inCluster
@@ -94,13 +244,6 @@ export function KubernetesConnection({
       : Mode.kubeconfig;
   const [mode, setMode] = useState<Mode | 'secretRef'>(initial);
   const [secretRef, setRef] = useState(existing?.secretRef ?? '');
-  const listId = useId();
-  const { data: registry } = useQuery(
-    '/secrets',
-    whenEnabled(manage && mode === 'secretRef', {
-      params: { query: { workspace, remoteNode: LOCAL_NODE, limit: 500 } },
-    })
-  );
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<Settings | undefined>(
     broken ? undefined : existing
@@ -253,74 +396,92 @@ export function KubernetesConnection({
       )}
       {!broken && (
         <fieldset disabled={checking || !!usage} className="grid min-w-0 gap-3">
-          {!connection && (
-            <label className={field}>
-              {ts('Name')}
-              <Input
-                className="h-7 min-w-0 text-xs file:text-xs"
-                value={name}
-                placeholder="build-cluster"
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-          )}
-          {manage && (
-            <>
+          <div
+            className={
+              'grid min-w-0 items-start gap-3' +
+              (!connection && manage ? ' sm:grid-cols-2' : '')
+            }
+          >
+            {!connection && (
+              <label className={field}>
+                {ts('Name')}
+                <Input
+                  className="h-7 min-w-0 text-xs file:text-xs"
+                  value={name}
+                  maxLength={63}
+                  autoComplete="off"
+                  aria-invalid={!!nameError}
+                  aria-describedby={nameError ? nameErrorId : undefined}
+                  placeholder="build-cluster"
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+            )}
+            {manage && (
               <label className={field}>
                 {ts('Authentication')}
-                <select
+                <FieldSelect
                   className={clusterSelect}
+                  aria-label={ts('Authentication')}
                   value={mode}
-                  onChange={(e) => {
-                    const next = e.target.value as typeof mode;
+                  onValueChange={(value) => {
+                    const next = value as typeof mode;
                     setMode(next);
                     setFile(undefined);
                     setRef(existing?.secretRef ?? '');
                     setPreview(next === initial ? existing : undefined);
+                    setNs(existing?.defaultNamespace ?? '');
                     setError('');
                     setResult(undefined);
                   }}
-                >
-                  <option value={Mode.kubeconfig}>
-                    {ts('Import kubeconfig')}
-                  </option>
-                  <option value="secretRef">Dagu Secret (secretRef)</option>
-                  <option value={Mode.inCluster}>
-                    {ts('In-cluster ServiceAccount')}
-                  </option>
-                </select>
+                  options={[
+                    { value: Mode.kubeconfig, label: ts('Import kubeconfig') },
+                    {
+                      value: 'secretRef',
+                      label: ts('Reference a Dagu secret'),
+                    },
+                    {
+                      value: Mode.inCluster,
+                      label: ts('In-cluster ServiceAccount'),
+                    },
+                  ]}
+                />
               </label>
+            )}
+          </div>
+          {!connection && nameError && (
+            <p
+              role="alert"
+              id={nameErrorId}
+              className="text-xs text-destructive"
+            >
+              {nameError}
+            </p>
+          )}
+          {manage && (
+            <>
               {mode === 'secretRef' && (
-                <label className={field}>
-                  secretRef · kubeconfig
-                  <Input
-                    list={listId}
-                    placeholder="clusters/production"
-                    value={secretRef}
-                    onChange={(e) => {
-                      setRef(e.target.value);
-                      setPreview(undefined);
-                      setResult(undefined);
-                      setError('');
-                    }}
-                  />
-                  <datalist id={listId}>
-                    {registry?.secrets
-                      .filter(
-                        (s) =>
-                          s.status !== 'disabled' &&
-                          s.hasValue &&
-                          s.providerType === 'dagu-managed'
-                      )
-                      .map((s) => (
-                        <option key={s.id} value={s.ref} />
-                      ))}
-                  </datalist>
-                </label>
+                <KubeconfigSecret
+                  workspace={workspace}
+                  value={secretRef}
+                  onChange={(ref) => {
+                    setRef(ref);
+                    setPreview(undefined);
+                    setResult(undefined);
+                    setError('');
+                  }}
+                />
+              )}
+              {mode === Mode.inCluster && (
+                <p className={hint}>
+                  {ts(
+                    'The server and each runner need a ServiceAccount in the same cluster.'
+                  )}
+                </p>
               )}
               {mode === Mode.kubeconfig && (
                 <label className={field}>
-                  kubeconfig
+                  {ts('Kubeconfig file')}
                   <Input
                     className="h-7 min-w-0 text-xs file:text-xs"
                     type="file"
@@ -359,7 +520,7 @@ export function KubernetesConnection({
                   variant="outline"
                   disabled={
                     mode === 'secretRef'
-                      ? !secretRef.trim()
+                      ? !refPattern.test(secretRef.trim())
                       : mode === Mode.kubeconfig && (!file || large)
                   }
                   onClick={() => inspect()}
@@ -376,15 +537,16 @@ export function KubernetesConnection({
                   <label className={field}>
                     {ts('Cluster context')}
                     {preview.contexts.length > 1 ? (
-                      <select
+                      <FieldSelect
                         className={clusterSelect}
+                        aria-label={ts('Cluster context')}
                         value={preview.context}
-                        onChange={(e) => inspect(e.target.value)}
-                      >
-                        {preview.contexts.map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </select>
+                        onValueChange={inspect}
+                        options={preview.contexts.map((value) => ({
+                          value,
+                          label: value,
+                        }))}
+                      />
                     ) : (
                       <code className="break-all">{preview.context}</code>
                     )}
@@ -447,10 +609,7 @@ export function KubernetesConnection({
               <Button
                 size="sm"
                 disabled={
-                  !preview ||
-                  !ns.trim() ||
-                  !/^[a-z0-9][a-z0-9-]{0,62}$/.test(name) ||
-                  large
+                  !preview || !ns.trim() || !nameValid || taken || large
                 }
                 variant="primary"
                 onClick={save}
@@ -469,24 +628,22 @@ export function KubernetesConnection({
           {!broken && (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <FieldSelect
                   className={clusterSelect + ' sm:max-w-48'}
                   aria-label={ts('Namespace')}
                   value={testNS}
-                  onChange={(e) => {
-                    setTestNS(e.target.value);
+                  onValueChange={(value) => {
+                    setTestNS(value);
                     setResult(undefined);
                   }}
-                >
-                  {Array.from(
+                  options={Array.from(
                     new Set([
                       existing.defaultNamespace,
                       ...existing.allowedNamespaces,
-                    ])
-                  ).map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
+                    ]),
+                    (value) => ({ value, label: value })
+                  )}
+                />
                 <Button
                   size="sm"
                   variant="outline"

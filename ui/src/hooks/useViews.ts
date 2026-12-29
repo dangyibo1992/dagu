@@ -5,6 +5,8 @@ import { useCallback, useContext, useMemo } from 'react';
 import { components, ViewSpecType } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useClient, useQuery } from '@/hooks/api';
+import { whenEnabled } from '@/hooks/queryUtils';
+import { opsPermissions } from '@/lib/authSession';
 
 export type View = components['schemas']['View'];
 export type ViewSpec = components['schemas']['ViewSpec'];
@@ -28,13 +30,19 @@ export function useViews(type: ViewSpecType = ViewSpecType.kanban) {
   const appBar = useContext(AppBarContext);
   const remoteNode = appBar.selectedRemoteNode || 'local';
 
-  const { data, error, isLoading, mutate } = useQuery('/views', {
-    params: { query: { remoteNode } },
-  });
+  const permissions = opsPermissions();
+  const visible = !permissions?.length || permissions.includes('view');
+  const { data, error, isLoading, mutate } = useQuery(
+    '/views',
+    whenEnabled(visible, {
+      params: { query: { remoteNode } },
+    })
+  );
 
   const views = useMemo<View[]>(
-    () => (data?.views ?? []).filter((view) => view.type === type),
-    [data?.views, type]
+    () =>
+      visible ? (data?.views ?? []).filter((view) => view.type === type) : [],
+    [data?.views, type, visible]
   );
 
   const createView = useCallback(

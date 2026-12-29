@@ -25,7 +25,7 @@ import {
 import { AutocompleteInput } from '@/components/ui/autocomplete-input';
 import { Button } from '@/components/ui/button';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
-import { Input } from '@/components/ui/input';
+import { PeriodField } from '@/components/ui/date-time-field';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import {
   Select,
@@ -1496,17 +1496,6 @@ function DAGRuns() {
     );
   };
 
-  const getInputTypeForPeriod = (period: 'date' | 'month' | 'year'): string => {
-    switch (period) {
-      case 'date':
-        return 'date';
-      case 'month':
-        return 'month';
-      case 'year':
-        return 'number';
-    }
-  };
-
   const handleSpecificPeriodChange = (
     value: string,
     period?: 'date' | 'month' | 'year'
@@ -1907,17 +1896,10 @@ function DAGRuns() {
                         </SelectItem>
                       </SelectContent>
                     </Select>
-                    <Input
-                      type={getInputTypeForPeriod(specificPeriod)}
+                    <PeriodField
+                      period={specificPeriod}
                       value={specificValue}
-                      onChange={(e) =>
-                        handleSpecificPeriodChange(e.target.value)
-                      }
-                      placeholder={
-                        specificPeriod === 'year' ? 'YYYY' : undefined
-                      }
-                      min={specificPeriod === 'year' ? '2000' : undefined}
-                      max={specificPeriod === 'year' ? '2100' : undefined}
+                      onChange={handleSpecificPeriodChange}
                       className="h-9 w-[160px]"
                     />
                   </>

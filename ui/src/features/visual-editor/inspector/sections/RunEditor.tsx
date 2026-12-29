@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { ChevronsDownUp, ChevronsUpDown, Terminal } from 'lucide-react';
-import { useState, type ReactElement } from 'react';
+import { useId, useState, type ReactElement } from 'react';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -31,6 +32,7 @@ function ShellSelect({
   classic,
 }: SectionProps & { classic: boolean }) {
   const { ts } = useI18n();
+  const id = useId();
   // A `run:` step takes its shell in `with` (normalizeRunStep in
   // internal/spec/step_v2.go); a classic step keeps the top-level key. The
   // server reports both as `shell`.
@@ -53,29 +55,29 @@ function ShellSelect({
     shell && !SHELLS.includes(shell) ? [...SHELLS, shell] : SHELLS;
   return (
     <div className="space-y-0.5" data-field-path="shell">
-      <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
-        <I18nText text="Shell" />
-        <select
+      <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+        <label htmlFor={id}>
+          <I18nText text="Shell" />
+        </label>
+        <FieldSelect
+          id={id}
           className={cn(SELECT_CLASS, 'flex-1 font-mono text-foreground')}
           value={shell ?? ''}
           disabled={readOnly}
-          onChange={(event) =>
+          options={[
+            { value: '', label: ts('(default)') },
+            ...options.map((name) => ({ value: name, label: name })),
+          ]}
+          onValueChange={(value) =>
             onEdit({
               kind: 'setStepField',
               step: step.key,
               path,
-              value: event.target.value || undefined,
+              value: value || undefined,
             })
           }
-        >
-          <option value="">{ts('(default)')}</option>
-          {options.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+        />
+      </div>
       <FieldIssues issues={fieldIssues.shell} />
     </div>
   );

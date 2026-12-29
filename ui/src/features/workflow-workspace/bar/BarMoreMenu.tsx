@@ -50,6 +50,7 @@ export function BarMoreMenu(props: BarSlotProps & { pinned?: boolean }) {
   const { ts } = useI18n();
   // The menu closes when Delete is chosen: its dialog lives outside it.
   const edit = useDAGEditActions(props.fileName, props.workspaceName);
+  const canDelete = edit.canWrite && !props.dag.gitReadOnly;
   return (
     // The pin, Refresh and the webhook hide below md, the copy buttons and
     // the labels in a bar under 672px: the menu shows while either does.
@@ -68,11 +69,11 @@ export function BarMoreMenu(props: BarSlotProps & { pinned?: boolean }) {
         <DropdownMenuContent align="end" className={cn(Z.menu, 'w-56')}>
           <MoreMenuItems
             {...props}
-            onDelete={edit.canWrite ? edit.openDelete : undefined}
+            onDelete={canDelete ? edit.openDelete : undefined}
           />
         </DropdownMenuContent>
       </DropdownMenu>
-      {edit.canWrite && edit.dialogs}
+      {canDelete && edit.dialogs}
     </div>
   );
 }

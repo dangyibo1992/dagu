@@ -9,6 +9,7 @@ import {
   ValidationIssueSource,
   type components,
 } from '@/api/v1/schema';
+import { FieldSelect } from '@/components/ui/field-select';
 import { IconButton } from '@/components/ui/icon-button';
 import { validateParamValue } from '@/features/dags/components/dag-execution/paramValue';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -227,7 +228,7 @@ function OverrideControl({
       >
         {name}
       </label>
-      <select
+      <FieldSelect
         id={id}
         value={
           value === undefined ? DEFAULT_OPTION : String(options.indexOf(value))
@@ -235,8 +236,14 @@ function OverrideControl({
         disabled={!editable}
         aria-invalid={invalid || undefined}
         className={SELECT_CLASS}
-        onChange={(event) => {
-          const next = event.target.value;
+        options={[
+          { value: DEFAULT_OPTION, label: defaultLabel },
+          ...options.map((option, index) => ({
+            value: index,
+            label: option || EMPTY_OVERRIDE,
+          })),
+        ]}
+        onValueChange={(next) => {
           const option = options[Number(next)];
           onChange(
             next === DEFAULT_OPTION || option === undefined
@@ -244,14 +251,7 @@ function OverrideControl({
               : typedValue(def, option)
           );
         }}
-      >
-        <option value={DEFAULT_OPTION}>{defaultLabel}</option>
-        {options.map((option, index) => (
-          <option key={index} value={String(index)}>
-            {option}
-          </option>
-        ))}
-      </select>
+      />
       {invalid && (
         <FieldIssues
           issues={[

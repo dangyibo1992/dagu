@@ -746,7 +746,10 @@ const deleteSelectionColumn = columnHelper.display({
     const data = row.original;
     if (data.kind === ItemKind.Group) {
       const fileNames = (data.subRows ?? [])
-        .filter((item): item is DAGRow => item.kind === ItemKind.DAG)
+        .filter(
+          (item): item is DAGRow =>
+            item.kind === ItemKind.DAG && !item.dag.gitReadOnly
+        )
         .map((item) => item.dag.fileName);
       if (fileNames.length === 0) {
         return null;
@@ -776,6 +779,7 @@ const deleteSelectionColumn = columnHelper.display({
         </div>
       );
     }
+    if (data.dag.gitReadOnly) return null;
     const fileName = data.dag.fileName;
     return (
       <div
@@ -1188,9 +1192,10 @@ const defaultColumns = [
           className="flex items-center justify-end gap-0.5"
           onClick={(e) => e.stopPropagation()}
         >
-          {table.options.meta?.canEditDAG?.(data.dag) && (
-            <EditDAGButton dag={data.dag} />
-          )}
+          {!data.dag.gitReadOnly &&
+            table.options.meta?.canEditDAG?.(data.dag) && (
+              <EditDAGButton dag={data.dag} />
+            )}
           <DAGActions
             listRow
             dag={data.dag.dag}
@@ -1567,7 +1572,10 @@ function DAGTable({
   const getFilteredDAGFileNames = useCallback(
     () =>
       (tableInstanceRef.current?.getFilteredRowModel().flatRows ?? [])
-        .filter((row) => (row.original as Data).kind === ItemKind.DAG)
+        .filter((row) => {
+          const data = row.original as Data;
+          return data.kind === ItemKind.DAG && !data.dag.gitReadOnly;
+        })
         .map((row) => (row.original as DAGRow).dag.fileName),
     []
   );
@@ -2366,12 +2374,17 @@ function DAGTable({
                               }
                               onLabelClick={handleLabelClick}
                               refreshFn={refreshFn}
-                              canDeleteDAGs={canDeleteDAGs}
+                              canDeleteDAGs={
+                                canDeleteDAGs && !dagRow.dag.gitReadOnly
+                              }
                               isDeleteSelected={deleteSelection.has(
                                 dagRow.dag.fileName
                               )}
                               onToggleDeleteSelection={toggleDeleteSelection}
-                              canEdit={canEditDAG(dagRow.dag)}
+                              canEdit={
+                                !dagRow.dag.gitReadOnly &&
+                                canEditDAG(dagRow.dag)
+                              }
                               canPin={canPinDAG(dagRow.dag)}
                               isPinPending={pendingPins.has(
                                 dagRow.dag.fileName
@@ -2420,10 +2433,10 @@ function DAGTable({
                     onOpen={(e) => peekOrOpen({ dag: dagRow.dag.fileName }, e)}
                     onLabelClick={handleLabelClick}
                     refreshFn={refreshFn}
-                    canDeleteDAGs={canDeleteDAGs}
+                    canDeleteDAGs={canDeleteDAGs && !dagRow.dag.gitReadOnly}
                     isDeleteSelected={deleteSelection.has(dagRow.dag.fileName)}
                     onToggleDeleteSelection={toggleDeleteSelection}
-                    canEdit={canEditDAG(dagRow.dag)}
+                    canEdit={!dagRow.dag.gitReadOnly && canEditDAG(dagRow.dag)}
                     canPin={canPinDAG(dagRow.dag)}
                     isPinPending={pendingPins.has(dagRow.dag.fileName)}
                     onTogglePin={(dag) => void togglePin(dag)}

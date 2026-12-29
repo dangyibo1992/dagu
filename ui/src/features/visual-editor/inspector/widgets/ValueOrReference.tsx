@@ -4,6 +4,7 @@
 import { getUiOptions, type FieldProps, type RJSFSchema } from '@rjsf/utils';
 import { useState, type ReactElement } from 'react';
 import { AutocompleteInput } from '@/components/ui/autocomplete-input';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { ReferenceInput } from '@/features/visual-editor/references';
@@ -292,7 +293,7 @@ export function ValueOrReferenceField(props: FieldProps): ReactElement {
     const index = choices.indexOf(formData as Choice);
     const kept = index < 0 && isChoice(formData) ? String(formData) : undefined;
     input = (
-      <select
+      <FieldSelect
         id={fieldPathId.$id}
         aria-label={label}
         className={SELECT_CLASS}
@@ -300,22 +301,21 @@ export function ValueOrReferenceField(props: FieldProps): ReactElement {
           index < 0 ? (kept === undefined ? '' : KEPT_CHOICE) : String(index)
         }
         disabled={locked}
-        onChange={(event) => {
-          const picked = event.target.value;
+        onValueChange={(picked) => {
           if (picked === KEPT_CHOICE) return;
           send(picked === '' ? undefined : choices[Number(picked)]);
         }}
-      >
-        <option value="">{ts('Not set')}</option>
-        {kept === undefined ? null : (
-          <option value={KEPT_CHOICE}>{kept}</option>
-        )}
-        {choices.map((choice, position) => (
-          <option key={position} value={String(position)}>
-            {String(choice)}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: '', label: ts('Not set') },
+          ...(kept === undefined
+            ? []
+            : [{ value: KEPT_CHOICE, label: kept || '""' }]),
+          ...choices.map((choice, position) => ({
+            value: position,
+            label: String(choice) || '""',
+          })),
+        ]}
+      />
     );
   } else if (kind === 'boolean') {
     input = (

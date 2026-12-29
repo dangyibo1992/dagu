@@ -44,6 +44,7 @@ import { useClient, useQuery } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { getQueryErrorMessage, getQueryErrorStatus } from '@/lib/queryErrors';
+import { credentialOrigin, redactGitText } from './repository';
 import { cn } from '@/lib/utils';
 import {
   GitHubAccountField,
@@ -90,13 +91,20 @@ type Form = {
 
 type Problems = Partial<
   Record<
-    'account' | 'token' | 'sshKey' | 'repository' | 'branch' | 'interval',
+    | 'id'
+    | 'account'
+    | 'token'
+    | 'sshKey'
+    | 'repository'
+    | 'branch'
+    | 'interval',
     string
   >
 >;
 
 // The field of each problem, in the order of the form.
 const PROBLEM_FIELDS: Record<keyof Problems, string> = {
+  id: 'sync-source-id',
   account: 'sync-github-account',
   repository: 'sync-repository',
   branch: 'sync-branch',
@@ -245,19 +253,26 @@ function requestOf(
   };
 }
 
-type SyncSettingsDialogProps = {
+type SyncTarget =
+  | {
+      sourceId?: string;
+      create?: never;
+      onSaved: (config: SyncConfig) => void;
+    }
+  | {
+      sourceId?: never;
+      create: { ids: string[]; onCreated: (id: string) => Promise<void> };
+      onSaved?: never;
+    };
+
+type SyncSettingsDialogProps = SyncTarget & {
   open: boolean;
-  /** The project's settings as the server returned them. */
-  config: SyncConfig | undefined;
-  /** Why the settings could not be read. */
-  configError: unknown;
-  onRetry: () => void;
+  config?: SyncConfig;
+  configError?: unknown;
+  onRetry?: () => void;
   remoteNode: string;
-  /** The display name of the project the settings belong to, or empty
-   * while projects are off. */
-  projectName: string;
+  projectName?: string;
   onClose: () => void;
-  onSaved: (config: SyncConfig) => void;
 };
 
 /**
@@ -268,14 +283,16 @@ type SyncSettingsDialogProps = {
  */
 export function SyncSettingsDialog({
   open,
-  config,
+  config: saved,
   configError,
   onRetry,
   remoteNode,
   projectName,
   onClose,
-  onSaved,
+  ...target
 }: SyncSettingsDialogProps): React.ReactElement {
+  const { sourceId, create } = target;
+  const config: SyncConfig | undefined = create ? { enabled: false } : saved;
   const { ts } = useI18n();
   const [saving, setSaving] = React.useState(false);
   // Settings without a repository are set up for the first time.
@@ -287,15 +304,15 @@ export function SyncSettingsDialog({
       // Each opening starts again from the stored settings.
       <SettingsForm
         key={String(open)}
+        {...target}
         config={config}
         remoteNode={remoteNode}
         saving={saving}
         setSaving={setSaving}
         onCancel={onClose}
-        onSaved={onSaved}
       />
     );
-  } else if (configError) {
+  } else if (configError && onRetry) {
     body = <InlineLoadError error={configError} onRetry={onRetry} />;
   } else {
     body = (
@@ -313,17 +330,25 @@ export function SyncSettingsDialog({
       >
         <DialogHeader className="border-b px-4 py-4 pr-10 text-left [overflow-wrap:anywhere] sm:px-6 sm:pr-12">
           <DialogTitle>
-            {setup ? ts('Set up Git sync') : ts('Git sync settings')}
+            {create
+              ? ts('Add repository')
+              : setup
+                ? ts('Set up Git sync')
+                : ts('Git sync settings')}
           </DialogTitle>
           <DialogDescription>
-            {projectName
+            {sourceId || create
               ? ts(
-                  'Syncs the DAGs and Wiki pages of {project} with a Git repository. A save takes effect at once, and credentials are stored encrypted.',
-                  { project: projectName }
+                  'Sync workflows and supporting files in a separate project folder. Wiki pages and shared resources stay in the default repository.'
                 )
-              : ts(
-                  'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.'
-                )}
+              : projectName
+                ? ts(
+                    'Syncs the DAGs and Wiki pages of {project} with a Git repository. A save takes effect at once, and credentials are stored encrypted.',
+                    { project: projectName }
+                  )
+                : ts(
+                    'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.'
+                  )}
           </DialogDescription>
         </DialogHeader>
         {config ? body : <div className="p-4 sm:p-6">{body}</div>}
@@ -333,23 +358,27 @@ export function SyncSettingsDialog({
 }
 
 function SettingsForm({
+  sourceId,
+  create,
   config,
   remoteNode,
   saving,
   setSaving,
   onCancel,
   onSaved,
-}: {
+}: SyncTarget & {
   config: SyncConfig;
   remoteNode: string;
   saving: boolean;
   setSaving: (saving: boolean) => void;
   onCancel: () => void;
-  onSaved: (config: SyncConfig) => void;
 }): React.ReactElement {
   const { ts } = useI18n();
   const client = useClient();
-  const [form, setForm] = React.useState<Form>(() => formOf(config));
+  const [id, setID] = React.useState(sourceId ?? '');
+  const [form, setForm] = React.useState<Form>(() =>
+    create ? { ...formOf(config), pushEnabled: false } : formOf(config)
+  );
   const [submitted, setSubmitted] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [testing, setTesting] = React.useState(false);
@@ -431,7 +460,29 @@ function SettingsForm({
     config.repository &&
     form.repository.trim() &&
     form.repository.trim() !== config.repository.trim();
+  const previousOrigin = credentialOrigin(config.repository ?? '');
+  const nextOrigin = credentialOrigin(form.repository);
+  const changedOrigin =
+    !!previousOrigin && !!nextOrigin && previousOrigin !== nextOrigin;
   const problems: Problems = {};
+  if (changedOrigin && reusesCredential) {
+    const field = authType === SyncAuthConfigType.token ? 'token' : 'sshKey';
+    problems[field] = ts(
+      'Re-enter the token or SSH key when changing the Git host, protocol or port.'
+    );
+  }
+  if (create) {
+    if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) {
+      problems.id = ts(
+        'Use 1–48 lowercase letters, numbers or hyphens. Start with a letter.'
+      );
+    } else if (
+      /^(default|con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id) ||
+      create.ids.includes(id)
+    ) {
+      problems.id = ts('Choose a different repository ID.');
+    }
+  }
   if (form.enabled) {
     if (usesGitHub) {
       if (!account && !keepsConnection) {
@@ -519,9 +570,25 @@ function SettingsForm({
         }
         connection = connected.connection;
       }
+      const body = requestOf(form, config, authType, connection);
+      if (sourceId || create) delete body.inventoryPath;
+      if (create) {
+        const { error: createError } = await client.POST('/sync/sources', {
+          params: { query: { remoteNode } },
+          body: { id, config: body },
+        });
+        if (createError) {
+          setError(
+            getQueryErrorMessage(createError, ts('The request failed.'))
+          );
+          return;
+        }
+        await create.onCreated(id);
+        return;
+      }
       const { data, error: apiError } = await client.PUT('/sync/config', {
-        params: { query: { remoteNode } },
-        body: requestOf(form, config, authType, connection),
+        params: { query: { remoteNode, sourceId } },
+        body,
       });
       if (apiError || !data) {
         setError(getQueryErrorMessage(apiError, ts('The request failed.')));
@@ -543,7 +610,7 @@ function SettingsForm({
     try {
       const { data, error: apiError } = await client.POST(
         '/sync/test-connection',
-        { params: { query: { remoteNode } } }
+        { params: { query: { remoteNode, sourceId } } }
       );
       if (apiError || !data) {
         setError(getQueryErrorMessage(apiError, ts('The request failed.')));
@@ -590,6 +657,30 @@ function SettingsForm({
         )}
         <fieldset className="min-w-0 space-y-4" disabled={saving || fromConfig}>
           <div className="space-y-3">
+            {create ? (
+              <TextField
+                id="sync-source-id"
+                label={ts('Repository ID')}
+                value={id}
+                onChange={setID}
+                placeholder="infra"
+                hint={
+                  id && !problems.id
+                    ? ts('Local folder: {mount}', { mount: 'repos/' + id })
+                    : ts(
+                        'Used for the local folder. This ID cannot be changed.'
+                      )
+                }
+                problem={shown.id}
+                mono
+              />
+            ) : (
+              sourceId && (
+                <p className="text-xs text-muted-foreground break-all">
+                  {ts('Local folder: {mount}', { mount: 'repos/' + sourceId })}
+                </p>
+              )
+            )}
             {offersGitHub && (
               <ToggleGroup aria-label={ts('Repository source')}>
                 <ToggleButton
@@ -708,13 +799,15 @@ function SettingsForm({
                         stored={sshKeySet}
                         secret={form.sshKey}
                         onChange={(value) => set('sshKey', value)}
-                        problem={shown.sshKey}
+                        problem={changedOrigin ? problems.sshKey : shown.sshKey}
                         multiline
                       />
                       <SecretField
                         id="sync-ssh-passphrase"
                         label={ts('Passphrase of the SSH key')}
-                        stored={!!config.auth?.sshPassphraseSet}
+                        stored={
+                          !changedOrigin && !!config.auth?.sshPassphraseSet
+                        }
                         secret={form.sshPassphrase}
                         onChange={(value) => set('sshPassphrase', value)}
                       />
@@ -726,7 +819,7 @@ function SettingsForm({
                       stored={tokenSet}
                       secret={form.token}
                       onChange={(value) => set('token', value)}
-                      problem={shown.token}
+                      problem={changedOrigin ? problems.token : shown.token}
                     />
                   )}
                 </div>
@@ -824,16 +917,18 @@ function SettingsForm({
                     onChange={(value) => set('onStartup', value)}
                   />
                 </fieldset>
-                <TextField
-                  id="sync-inventory"
-                  label={ts('Node inventory file')}
-                  value={form.inventoryPath}
-                  onChange={(value) => set('inventoryPath', value)}
-                  hint={ts(
-                    'Path from the repository root of a JSON file of node inventories that each pull applies. Empty leaves the inventories alone.'
-                  )}
-                  mono
-                />
+                {!sourceId && !create && (
+                  <TextField
+                    id="sync-inventory"
+                    label={ts('Node inventory file')}
+                    value={form.inventoryPath}
+                    onChange={(value) => set('inventoryPath', value)}
+                    hint={ts(
+                      'Path from the repository root of a JSON file of node inventories that each pull applies. Empty leaves the inventories alone.'
+                    )}
+                    mono
+                  />
+                )}
               </div>
             )}
           </div>
@@ -855,7 +950,7 @@ function SettingsForm({
             role="alert"
             className="max-h-24 overflow-auto whitespace-pre-wrap break-words rounded-md bg-destructive/10 p-3 text-sm text-destructive"
           >
-            {error}
+            {ts(redactGitText(error))}
           </div>
         )}
         {reached && (

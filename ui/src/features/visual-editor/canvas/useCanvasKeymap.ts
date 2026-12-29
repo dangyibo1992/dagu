@@ -202,6 +202,8 @@ const TEXT_ENTRY_SELECTOR = [
   'input',
   'textarea',
   'select',
+  '[role="combobox"]',
+  '[role="listbox"]',
   '[contenteditable=""]',
   '[contenteditable="true"]',
   '.monaco-editor',

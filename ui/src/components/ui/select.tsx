@@ -62,9 +62,12 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
+  header,
   position = 'popper',
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Content>) {
+}: React.ComponentProps<typeof SelectPrimitive.Content> & {
+  header?: React.ReactNode;
+}) {
   const raised = useRaisedLayerClass();
   return (
     <SelectPrimitive.Portal>
@@ -85,6 +88,7 @@ function SelectContent({
         position={position}
         {...props}
       >
+        {header}
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           className={cn(

@@ -22,12 +22,14 @@ import {
   History,
 } from 'lucide-react';
 import { Roles, definitions, validateRoles } from './Roles';
-import { RoleGrants, validateGrants } from './RoleGrants';
+import { RoleGrants, readGrants, validateGrants } from './RoleGrants';
+import { OidcPreview } from './OidcPreview';
 import * as React from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -141,7 +143,8 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     ],
     secrets: [{ key: 'client_secret', label: 'Client secret' }],
     testLabel: 'Test discovery',
-    testHelp: 'Testing checks OIDC discovery. It does not save this form.',
+    testHelp:
+      'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.',
   },
   {
     kind: 'cloudtools',
@@ -551,6 +554,27 @@ function feishuBindingMap(rows: FeishuBindingRow[]): string {
   );
 }
 
+// Send only the policy fields. Never include draft credentials in a preview.
+function previewPolicy(fields: Draft['fields']) {
+  try {
+    if (validateGrants(fields.grants ?? '')) return null;
+    const rows = parseAccounts(fields.accounts ?? '');
+    const accounts = Object.fromEntries(rows.map((r) => [r.subject, r.userId]));
+    if (
+      Object.keys(accounts).length !== rows.length ||
+      rows.some((r) => !r.subject.trim() || !r.userId)
+    )
+      return null;
+    return {
+      issuer: fields.issuer?.trim() ?? '',
+      accounts,
+      grants: readGrants(fields.grants ?? ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function validateDraft(
   provider: ProviderDefinition,
   draft: Draft,
@@ -759,6 +783,49 @@ function caughtError(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+function UserPicker({
+  label,
+  value,
+  users,
+  disabled,
+  onValueChange,
+}: {
+  label: string;
+  value: string;
+  users: SettingsUser[];
+  disabled: boolean;
+  onValueChange: (userId: string) => void;
+}) {
+  const { ts } = useI18n();
+  const unavailable = value && !users.some((user) => user.id === value);
+  return (
+    <FieldSelect
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onValueChange={onValueChange}
+      className="h-8 w-full min-w-0 px-2 text-sm"
+      options={[
+        { value: '', label: ts('Select a user') },
+        ...(unavailable
+          ? [
+              {
+                value,
+                label: `${value} (${ts('Unavailable')})`,
+                disabled: true,
+              },
+            ]
+          : []),
+        ...users.map(({ id, username, disabled }) => ({
+          value: id,
+          label: `${username} (${id})${disabled ? ' — ' + ts('Disabled') : ''}`,
+          disabled,
+        })),
+      ]}
+    />
+  );
+}
+
 function AccountMappings({
   value,
   users,
@@ -838,30 +905,17 @@ function AccountMappings({
             autoComplete="off"
             className="h-8 px-2"
           />
-          <select
-            aria-label={ts('Dagu user {index}', { index: index + 1 })}
+          <UserPicker
+            label={ts('Dagu user {index}', { index: index + 1 })}
             value={row.userId}
+            users={users}
             disabled={disabled}
-            onChange={(event) => {
+            onValueChange={(userId) => {
               const next = [...rows];
-              next[index] = { ...row, userId: event.target.value };
+              next[index] = { ...row, userId };
               update(next);
             }}
-            className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <option value="">{ts('Select a user')}</option>
-            {row.userId && !users.some((user) => user.id === row.userId) && (
-              <option value={row.userId}>
-                {row.userId} ({ts('Unavailable')})
-              </option>
-            )}
-            {users.map((user) => (
-              <option key={user.id} value={user.id} disabled={user.disabled}>
-                {user.username} ({user.id})
-                {user.disabled ? ' — ' + ts('Disabled') : ''}
-              </option>
-            ))}
-          </select>
+          />
           <Button
             type="button"
             size="sm"
@@ -986,14 +1040,13 @@ function FeishuRoutes({
           >
             <label className="grid min-w-0 gap-1 text-xs">
               {ts('Approval project')}
-              <select
+              <FieldSelect
                 aria-label={ts('Allowed project {index}', number)}
                 value={valid ? (row.projectId ?? '') : ':unverified:'}
                 aria-invalid={!valid && directory.status !== 'loading'}
                 disabled={disabled || directory.status !== 'ready'}
-                className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs"
-                onChange={(event) => {
-                  const id = event.target.value;
+                className="h-8 w-full min-w-0 px-2 text-xs"
+                onValueChange={(id) => {
                   const target = directory.projects.find((p) => p.id === id);
                   if (id && !target) return;
                   // Never move an existing chat destination across project boundaries.
@@ -1004,22 +1057,29 @@ function FeishuRoutes({
                     projectId: target?.id,
                   });
                 }}
-              >
-                {!valid && (
-                  <option disabled value=":unverified:">
-                    {row.project || '—'} · {row.projectId || '—'}
-                  </option>
-                )}
-                <option value="">{ts('Default project')}</option>
-                {directory.projects.map((p) => (
-                  <option value={p.id} key={p.id}>
-                    {p.displayName && p.displayName !== p.name
-                      ? p.displayName + ' · ' + p.name
-                      : p.name}{' '}
-                    · {p.id}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  ...(valid
+                    ? []
+                    : [
+                        {
+                          value: ':unverified:',
+                          label: `${row.project || '—'} · ${row.projectId || '—'}`,
+                          disabled: true,
+                        },
+                      ]),
+                  { value: '', label: ts('Default project') },
+                  ...directory.projects.map((p) => ({
+                    value: p.id,
+                    label: [
+                      p.displayName !== p.name && p.displayName,
+                      p.name,
+                      p.id,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  })),
+                ]}
+              />
             </label>
             <label className="grid min-w-0 gap-1 text-xs">
               {ts('Route chat ID (optional)')}
@@ -1185,30 +1245,17 @@ function FeishuBindings({
             autoComplete="off"
             className="h-8 px-2"
           />
-          <select
-            aria-label={ts('Bound Dagu user {index}', { index: index + 1 })}
+          <UserPicker
+            label={ts('Bound Dagu user {index}', { index: index + 1 })}
             value={row.userId}
+            users={users}
             disabled={disabled}
-            onChange={(event) => {
+            onValueChange={(userId) => {
               const next = [...rows];
-              next[index] = { ...row, userId: event.target.value };
+              next[index] = { ...row, userId };
               update(next);
             }}
-            className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <option value="">{ts('Select a user')}</option>
-            {row.userId && !users.some((user) => user.id === row.userId) && (
-              <option value={row.userId}>
-                {row.userId} ({ts('Unavailable')})
-              </option>
-            )}
-            {users.map((user) => (
-              <option key={user.id} value={user.id} disabled={user.disabled}>
-                {user.username} ({user.id})
-                {user.disabled ? ' — ' + ts('Disabled') : ''}
-              </option>
-            ))}
-          </select>
+          />
           <Button
             type="button"
             size="sm"
@@ -2011,22 +2058,23 @@ export default function OperationsSettings({
                     {kind === 'feishu' && (
                       <label className="block space-y-1.5 text-xs font-medium">
                         <span>{ts('Platform')}</span>
-                        <select
-                          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        <FieldSelect
+                          className="h-9 w-full px-3 text-sm"
+                          aria-label={ts('Platform')}
                           disabled={disabled}
                           value={draft.fields.platform || 'feishu'}
-                          onChange={(event) => {
-                            const platform = event.target.value;
+                          onValueChange={(platform) => {
                             editDraft((current) => ({
                               ...current,
                               fields: { ...current.fields, platform },
                               secrets: { ...current.secrets, app_secret: '' },
                             }));
                           }}
-                        >
-                          <option value="feishu">Feishu</option>
-                          <option value="lark">Lark</option>
-                        </select>
+                          options={[
+                            { value: 'feishu', label: 'Feishu' },
+                            { value: 'lark', label: 'Lark' },
+                          ]}
+                        />
                       </label>
                     )}
                     {provider.fields.map((field) => (
@@ -2044,33 +2092,6 @@ export default function OperationsSettings({
                         }
                       />
                     ))}
-
-                    {kind === 'oidc' && (
-                      <>
-                        <RoleGrants
-                          custom={custom}
-                          value={draft.fields.grants ?? ''}
-                          disabled={disabled}
-                          onChange={(grants) =>
-                            editDraft((current) => ({
-                              ...current,
-                              fields: { ...current.fields, grants },
-                            }))
-                          }
-                        />
-                        <AccountMappings
-                          value={draft.fields.accounts ?? ''}
-                          users={data?.users.filter((user) => !user.oidc) ?? []}
-                          disabled={disabled}
-                          onChange={(accounts) =>
-                            editDraft((current) => ({
-                              ...current,
-                              fields: { ...current.fields, accounts },
-                            }))
-                          }
-                        />
-                      </>
-                    )}
 
                     {kind === 'feishu' && (
                       <>
@@ -2164,6 +2185,33 @@ export default function OperationsSettings({
                     </fieldset>
                   )}
 
+                  {kind === 'oidc' && (
+                    <fieldset className="min-w-0 space-y-3" disabled={disabled}>
+                      <RoleGrants
+                        custom={custom}
+                        value={draft.fields.grants ?? ''}
+                        disabled={disabled}
+                        onChange={(grants) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, grants },
+                          }))
+                        }
+                      />
+                      <AccountMappings
+                        value={draft.fields.accounts ?? ''}
+                        users={data?.users.filter((user) => !user.oidc) ?? []}
+                        disabled={disabled}
+                        onChange={(accounts) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, accounts },
+                          }))
+                        }
+                      />
+                    </fieldset>
+                  )}
+
                   {kind === 'feishu' && (
                     <FeishuConnectionPanel
                       status={feishuStatus}
@@ -2244,6 +2292,17 @@ export default function OperationsSettings({
                     )}
                   </div>
                 </form>
+              )}
+              {isCurrent && kind === 'oidc' && data && (
+                <OidcPreview
+                  basePath={basePath}
+                  revision={data.revision}
+                  policy={previewPolicy(draft.fields)}
+                  savedEnabled={savedItem?.enabled}
+                  custom={custom}
+                  disabled={disabled}
+                  onStale={() => setStale(true)}
+                />
               )}
             </div>
           );

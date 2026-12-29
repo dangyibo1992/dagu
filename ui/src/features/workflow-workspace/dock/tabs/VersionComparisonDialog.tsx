@@ -4,6 +4,7 @@
 import { ArrowLeftRight } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import {
   Dialog,
   DialogContent,
@@ -17,7 +18,7 @@ import { DiffLayoutToggle } from '@/features/visual-editor/run/DiffLayoutToggle'
 import { useQuery } from '@/hooks/api';
 import { whenEnabled } from '@/hooks/queryUtils';
 import { useI18n } from '@/i18n/I18nProvider';
-import { cn, FOCUS_RING } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import type { RunRef } from '../../data/types';
 import { useHistoryRuns } from '../../data/useVisibleRuns';
 import { OlderRunsStatus } from '../../history/OlderRuns';
@@ -68,7 +69,7 @@ export default function VersionComparisonDialog({
   const project = useRequestProject();
   const remoteNode = useRemoteNode();
   const history = useHistoryRuns();
-  const options = useMemo(() => {
+  const { versions, choices } = useMemo(() => {
     const labels = new Map<string, string>([
       ['', ts('Saved version')],
       [runRef.runId, runRef.runId],
@@ -92,35 +93,30 @@ export default function VersionComparisonDialog({
           : run.dagRunId
       );
     }
-    return labels;
+    return {
+      versions: labels,
+      choices: Array.from(labels, ([value, label]) => ({ value, label })),
+    };
   }, [history.runs, runRef.name, runRef.runId, locale, ts, project]);
 
   const [a, setA] = useState(runRef.runId);
   const [b, setB] = useState('');
-  const first = useVersion(options.has(a) ? a : null, runRef.name, fileName);
-  const second = useVersion(options.has(b) ? b : null, runRef.name, fileName);
+  const first = useVersion(versions.has(a) ? a : null, runRef.name, fileName);
+  const second = useVersion(versions.has(b) ? b : null, runRef.name, fileName);
   const pick = (label: string, value: string, set: (id: string) => void) => (
     <label className="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium">
       <span>{label}</span>
-      <select
+      <FieldSelect
+        aria-label={label}
         value={value}
-        onChange={(e) => set(e.target.value)}
-        className={cn(
-          'h-8 min-w-0 flex-1 truncate rounded-md border bg-card px-2 font-mono text-xs font-normal',
-          FOCUS_RING
-        )}
-      >
-        {!options.has(value) && (
-          <option disabled value={value}>
-            —
-          </option>
-        )}
-        {[...options].map(([key, name]) => (
-          <option key={key} value={key}>
-            {name}
-          </option>
-        ))}
-      </select>
+        onValueChange={set}
+        className="h-7 min-w-0 flex-1 bg-card font-mono text-xs font-normal"
+        options={
+          versions.has(value)
+            ? choices
+            : [{ value, label: '—', disabled: true }, ...choices]
+        }
+      />
     </label>
   );
   return (

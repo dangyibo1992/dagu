@@ -168,7 +168,7 @@ type Props = {
 
 const REMOTE_NODE_STORAGE_KEY = 'dagu-selected-remote-node';
 // A desktop session offers no remote node; the browser does (Spec 110).
-const DESKTOP_REMOTE_NODES = ['local'];
+const LOCAL_NODE_ONLY = ['local'];
 const STATIC_PAGE_TITLES = new Set([
   'API Docs',
   'API Keys',
@@ -859,9 +859,17 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
   const [remoteNodes, setRemoteNodes] = React.useState<string[]>(() =>
     parseRemoteNodes(config.remoteNodes)
   );
-  const selectableRemoteNodes = desktopSession
-    ? DESKTOP_REMOTE_NODES
-    : remoteNodes;
+  const customPermissions =
+    config.authMode === 'builtin' ? opsPermissions() : undefined;
+  const selectableRemoteNodes =
+    desktopSession || customPermissions?.length ? LOCAL_NODE_ONLY : remoteNodes;
+  const delegatedHome = customPermissions?.includes('view')
+    ? undefined
+    : customPermissions?.includes('users')
+      ? '/users'
+      : customPermissions?.includes('calendars')
+        ? '/calendars'
+        : undefined;
 
   const [selectedRemoteNode, setSelectedRemoteNode] = React.useState<string>(
     () => getStoredRemoteNode(selectableRemoteNodes)
@@ -1150,7 +1158,16 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                         <LazyRoutes>
                                           <Route
                                             path="/"
-                                            element={<OverviewPage />}
+                                            element={
+                                              delegatedHome ? (
+                                                <Navigate
+                                                  to={delegatedHome}
+                                                  replace
+                                                />
+                                              ) : (
+                                                <OverviewPage />
+                                              )
+                                            }
                                           />
                                           <Route
                                             path="/dashboard"
