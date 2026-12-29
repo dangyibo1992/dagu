@@ -2265,6 +2265,11 @@ export const baseGerman = {
   'This workspace': 'Dieser Arbeitsbereich',
   'This workspace currently inherits Global rules. Workspace routes are ignored until Configure Workspace is selected.':
     'Dieser Arbeitsbereich erbt derzeit die globalen Regeln. Wege des Arbeitsbereichs werden ignoriert, bis Arbeitsbereich einrichten gewählt ist.',
+  Console: 'Konsole',
+  'Step or run time when line time is unavailable':
+    'Zeit des Schritts oder Laufs bei fehlender Zeilenzeit',
+  'Some logs are unavailable': 'Einige Protokolle sind nicht verfügbar',
+  'Download failed': 'Download fehlgeschlagen',
   Timeline: 'Zeitleiste',
   Timestamp: 'Zeitstempel',
   Timing: 'Zeitverhalten',

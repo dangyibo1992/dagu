@@ -813,7 +813,10 @@ export const mainListItems = React.forwardRef<
       pinnedWorkflowViews.length +
       pinnedArtifactViews.length >
     0;
-  const showSSOUsers = opsPermissions()?.includes('users');
+  const showDelegatedUsers =
+    user?.role !== UserRole.admin &&
+    (appBar.selectedRemoteNode || 'local') === 'local' &&
+    opsPermissions()?.includes('users');
   const title = config.title || DEFAULT_TITLE;
   const titleInitial = getTitleInitial(title);
   const toggleLabel = t(
@@ -1030,13 +1033,13 @@ export const mainListItems = React.forwardRef<
           </NavGroup>
         )}
 
-        {(showSSOUsers || navigation.administration) && (
+        {(showDelegatedUsers || navigation.administration) && (
           <NavGroup isOpen={isOpen} label={ts('System')}>
-            {showSSOUsers && (
+            {showDelegatedUsers && (
               <NavItem
-                to="/sso-users"
+                to="/users"
                 icon={<Users size={16} />}
-                text={ts('SSO users')}
+                text={t('navigation.users')}
                 isOpen={isOpen}
                 onClick={onNavItemClick}
               />

@@ -21,8 +21,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// PersonalLogin accepts explicit local bindings and OIDC RBAC grants,
-// optionally only for members of configured groups.
+// PersonalLogin accepts explicit local bindings and OIDC RBAC grants.
 type PersonalLogin struct {
 	AccessRevision int64
 	cfg            personalConfig
@@ -41,13 +40,12 @@ type PersonalGrant struct {
 }
 
 type personalConfig struct {
-	Grants        []PersonalGrant   `json:"grants,omitempty"`
-	Issuer        string            `json:"issuer"`
-	ClientID      string            `json:"client_id"`
-	ClientSecret  string            `json:"client_secret"`
-	Redirect      string            `json:"redirect_uri"`
-	AllowedGroups []string          `json:"allowedGroups"`
-	Accounts      map[string]string `json:"accounts"`
+	Grants       []PersonalGrant   `json:"grants,omitempty"`
+	Issuer       string            `json:"issuer"`
+	ClientID     string            `json:"client_id"`
+	ClientSecret string            `json:"client_secret"`
+	Redirect     string            `json:"redirect_uri"`
+	Accounts     map[string]string `json:"accounts"`
 }
 
 type personalSessions interface {
@@ -91,19 +89,6 @@ func NewPersonalLogin(data []byte, base string, svc personalSessions) (*Personal
 	for subject, id := range cfg.Accounts {
 		if strings.TrimSpace(subject) == "" || strings.TrimSpace(id) == "" {
 			return nil, errors.New("empty personal OIDC account binding")
-		}
-	}
-	// An empty list would otherwise read as no restriction.
-	var settings map[string]json.RawMessage
-	if err := json.Unmarshal(data, &settings); err != nil {
-		return nil, err
-	}
-	if _, present := settings["allowedGroups"]; present && len(cfg.AllowedGroups) == 0 {
-		return nil, errors.New("empty personal OIDC allowedGroups")
-	}
-	for _, group := range cfg.AllowedGroups {
-		if strings.TrimSpace(group) == "" {
-			return nil, errors.New("blank personal OIDC allowed group")
 		}
 	}
 	return &PersonalLogin{cfg: cfg, sessions: svc, loginPath: pathutil.BuildPublicEndpointPath(base, "login"),
@@ -209,9 +194,6 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	if id.Claims(&claims) != nil || (len(id.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != p.cfg.ClientID {
 		return ""
 	}
-	if len(p.cfg.AllowedGroups) > 0 && !personalGroupAllowed(id, p.cfg.AllowedGroups) {
-		return ""
-	}
 	if strings.TrimSpace(id.Subject) == "" {
 		return ""
 	}
@@ -252,25 +234,20 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	return result.Token
 }
 
-// personalGroupAllowed checks only the verified ID token's groups claim, which must
-// be an array of strings sharing an exact entry with allowed. Anything else fails closed.
-func personalGroupAllowed(id *oidc.IDToken, allowed []string) bool {
-	var claims map[string]json.RawMessage
+// Read the verified groups once. Any malformed entry invalidates group grants.
+func personalGroups(id *oidc.IDToken) []string {
+	var claims struct {
+		Groups []string `json:"groups"`
+	}
 	if id.Claims(&claims) != nil {
-		return false
+		return nil
 	}
-	var groups []*string
-	if json.Unmarshal(claims["groups"], &groups) != nil {
-		return false
-	}
-	matched := false
-	for _, group := range groups {
-		if group == nil || strings.TrimSpace(*group) == "" {
-			return false
+	for _, group := range claims.Groups {
+		if strings.TrimSpace(group) == "" {
+			return nil
 		}
-		matched = matched || slices.Contains(allowed, *group)
 	}
-	return matched
+	return claims.Groups
 }
 
 // CheckDiscovery verifies the issuer and HTTPS endpoints before saving.
@@ -282,13 +259,14 @@ func (p *PersonalLogin) CheckDiscovery(ctx context.Context) error {
 // A direct subject rule replaces group grants. Multiple custom group roles
 // contribute their union. A matching built-in role grants its native access.
 func (p *PersonalLogin) roleFor(id *oidc.IDToken) PersonalGrant {
+	groups := personalGroups(id)
 	var best PersonalGrant
 	var permissions []string
 	for _, g := range p.cfg.Grants {
 		if g.Kind == "user" && id.Subject == g.Name {
 			return g
 		}
-		if g.Kind != "group" || !personalGroupAllowed(id, []string{g.Name}) {
+		if g.Kind != "group" || !slices.Contains(groups, g.Name) {
 			continue
 		}
 		if len(g.Permissions) == 0 {

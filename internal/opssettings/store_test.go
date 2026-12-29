@@ -31,3 +31,18 @@ func TestCalendarAudit(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "test-change")
 }
+
+func TestReadLegacyOIDC(t *testing.T) {
+	dir := t.TempDir()
+	key := filepath.Join(dir, "key")
+	require.NoError(t, os.WriteFile(key, []byte(strings.Repeat("x", 32)), 0600))
+	t.Setenv("DAGU_OPS_DIR", dir)
+	t.Setenv("DAGU_OPS_KEY_FILE", key)
+	_, err := Commit(0, "admin", "save", Item{Kind: "oidc", Enabled: true, Fields: map[string]string{
+		"allowedGroups": "legacy", "grants": "preserved",
+	}})
+	require.NoError(t, err)
+	state, err := Read()
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"grants": "preserved"}, state.Items["oidc"].Fields)
+}

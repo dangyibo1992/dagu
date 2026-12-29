@@ -1,30 +1,13 @@
-# Huawei Cloud account credentials
+# Huawei Cloud credentials
 
-On the local server, open Administration → Settings → Huawei Cloud. An administrator
-can store one long-term AK/SK pair. Use the Huawei Cloud account name, not an IAM
-username. Test connection signs a read-only request to the China IAM endpoint
-(`GET https://iam.myhuaweicloud.com/v3/auth/domains`). It checks the account
-name and does not persist the draft. Enable and save separately. Test billing
-permissions by running the read-only workflow.
-
-Both keys are write-only. Leave both blank to keep the saved pair or enter both
-to rotate. A change of account requires both keys. Disable or delete the entry
-to prevent future resolutions. The encrypted operations store requires the
-server's operations key and persistent data directory.
+Create a Secret in the workflow's workspace. For a consumer that expects the previous JSON payload, store the fields `accountId`, `ak` and `sk` together in one Secret. Use the Secret's reference in the DAG.
 
 ```yaml
 secrets:
   - name: HW_BSS
-    provider: huaweicloud
-    key: example-account
-steps:
-  - name: query
-    run: python3 -I -B /workflows/eip_usage.py
+    ref: huawei-billing
 ```
 
-The provider verifies the configured name against IAM on each run and supplies
-one JSON secret with fields `accountId`, `ak`, and `sk`. The account ID comes
-from IAM. No CloudTools fallback is used. Read the secret from the process
-environment, pin the expected account ID in the consumer, and never print the
-JSON or its fields. Only trusted workflows should have access. Use a dedicated
-read-only IAM user for metering. No order or payment access is required.
+Replace `huawei-billing` with the saved reference. Dagu resolves it at run time and exposes the value through `HW_BSS`. Keep credentials out of Git and logs.
+
+Before upgrading, migrate any workflows that use `provider: huaweicloud`. The dedicated Operations integration has been retired. Existing entries stay encrypted and are not copied to the workspace. The generic reference does not perform an IAM account lookup. Verify the account ID and permissions before using a new Secret.

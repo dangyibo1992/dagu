@@ -118,6 +118,8 @@ export function dockTabsFor(
   // Nodes follows the Log tab too: the run's steps fan out over its nodes.
   if (facts.hasNodeRuns) tabs.splice(tabs.indexOf('log') + 1, 0, 'nodes');
   if (opts.stepProgress) tabs.splice(tabs.indexOf('log') + 1, 0, 'progress');
+  if (tabs.includes('timeline'))
+    tabs.splice(tabs.indexOf('timeline'), 0, 'console');
   return tabs;
 }
 

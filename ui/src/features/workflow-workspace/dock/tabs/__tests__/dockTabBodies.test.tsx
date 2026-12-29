@@ -358,6 +358,7 @@ describe('dock tab bodies', () => {
         'agent',
         'artifacts',
         'chat',
+        'console',
         'continuous',
         'definition',
         'history',

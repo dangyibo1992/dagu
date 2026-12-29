@@ -110,6 +110,8 @@ func Read() (State, error) {
 	if err != nil || json.Unmarshal([]byte(data), &st) != nil || st.Items == nil {
 		return State{}, ErrUnavailable
 	}
+	// Retire the legacy OIDC filter on read so forms never resubmit it.
+	delete(st.Items["oidc"].Fields, "allowedGroups")
 	return st, nil
 }
 

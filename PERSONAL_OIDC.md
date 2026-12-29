@@ -28,9 +28,9 @@ For a base path of `/ops`, register and configure `https://workflows.example.org
 
 The file is read at startup. An invalid file fails startup. An unreachable provider only affects the OIDC flow. To disable this integration, remove the environment variable and restart. No database migration is required.
 
-## Restrict sign-in to groups
+## Grant a role to a group
 
-Add `allowedGroups` to admit only identities whose ID token carries a `groups` claim that is an array of strings containing one of the listed values. Matching is exact and case sensitive. When `allowedGroups` is set, an identity whose token lacks the claim, holds it in another shape, or shares no value with the list is rejected, even when it is listed in `accounts`. Group membership never admits an account that `accounts` does not list and never changes an account's local role. Leave `allowedGroups` out to admit every listed account, as before. A blank value or an empty list makes the server refuse to start.
+Dagu matches group names exactly, including case. An individual subject grant takes precedence. The retired `allowedGroups` setting is ignored. Before upgrading, review all grants and explicit account bindings, as these now determine who can sign in.
 
 ```json
 {
@@ -38,10 +38,9 @@ Add `allowedGroups` to admit only identities whose ID token carries a `groups` c
   "client_id": "dagu-local",
   "client_secret": "replace-at-deployment",
   "redirect_uri": "https://workflows.example.org/personal-oidc/callback",
-  "allowedGroups": ["/dagu-admins"],
-  "accounts": {
-    "provider-subject-for-this-client": "existing-dagu-user-id"
-  }
+  "grants": [
+    {"kind": "group", "name": "/dagu-admins", "role": "admin"}
+  ]
 }
 ```
 
@@ -49,7 +48,7 @@ Dagu reads groups from the verified ID token only and never calls the userinfo e
 
 ### Keycloak
 
-Keycloak adds groups to tokens only through a mapper. In the admin console, open **Clients**, select the Dagu client, open the **Client scopes** tab, and select the `<client>-dedicated` scope. Choose **Add predefined mapper** and add **Group Membership**. Keep **Full group path** and **Add to ID token** switched on. You can switch **Add to access token** and **Add to userinfo** off, because Dagu does not read them. The claim then holds full group paths such as `/dagu-admins`, so copy each path into `allowedGroups` exactly as issued, with its leading slash and the same case. To preview the claim for a user, open the **Evaluate** tab under **Client scopes** and select the user.
+Keycloak adds groups to tokens only through a mapper. In the admin console, open **Clients**, select the Dagu client, open the **Client scopes** tab, and select the `<client>-dedicated` scope. Choose **Add predefined mapper** and add **Group Membership**. Keep **Full group path** and **Add to ID token** switched on. You can switch **Add to access token** and **Add to userinfo** off, because Dagu does not read them. The claim then holds full group paths such as `/dagu-admins`, so use each path as the group grant name exactly as issued, with its leading slash and the same case. To preview the claim for a user, open the **Evaluate** tab under **Client scopes** and select the user.
 
 ## Checks
 

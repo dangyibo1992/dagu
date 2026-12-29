@@ -13,14 +13,12 @@ import {
   Trash2,
   Undo2,
   ShieldCheck,
-  Cloud,
   Server,
   Vault,
   GitBranch,
   Webhook,
   MessageSquare,
   UserCog,
-  Users,
   History,
 } from 'lucide-react';
 import { Roles, definitions, validateRoles } from './Roles';
@@ -45,7 +43,6 @@ import { getAuthHeaders } from '@/lib/authHeaders';
 type OperationKind =
   | 'oidc'
   | 'cloudtools'
-  | 'huaweicloud'
   | 'vault_approle'
   | 'custom'
   | 'git'
@@ -129,7 +126,7 @@ type FeishuStatusPayload = {
   tenantKey?: string;
   chatID?: string;
 };
-type Tab = OperationKind | 'users' | 'audit';
+type Tab = OperationKind | 'audit';
 type Action = 'save' | 'test' | 'delete';
 
 const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
@@ -141,36 +138,10 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
       { key: 'issuer', label: 'Issuer URL', type: 'url' },
       { key: 'client_id', label: 'Client ID' },
       { key: 'redirect_uri', label: 'Redirect URI', type: 'url' },
-      {
-        key: 'allowedGroups',
-        label: 'Allowed groups',
-        placeholder: 'engineering, operators',
-        help: 'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.',
-      },
     ],
     secrets: [{ key: 'client_secret', label: 'Client secret' }],
     testLabel: 'Test discovery',
     testHelp: 'Testing checks OIDC discovery. It does not save this form.',
-  },
-  {
-    kind: 'huaweicloud',
-    name: 'Huawei Cloud',
-    description:
-      'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.',
-    fields: [
-      {
-        key: 'name',
-        label: 'Account name',
-        help: 'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.',
-      },
-    ],
-    secrets: [
-      { key: 'ak', label: 'Access Key ID (AK)' },
-      { key: 'sk', label: 'Secret Access Key (SK)' },
-    ],
-    testLabel: 'Test connection',
-    testHelp:
-      'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.',
   },
   {
     kind: 'cloudtools',
@@ -299,13 +270,11 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
 
 const TABS: { id: Tab; label: string }[] = [
   ...PROVIDERS.map((provider) => ({ id: provider.kind, label: provider.name })),
-  { id: 'users', label: 'Users & roles' },
   { id: 'audit', label: 'Audit' },
 ];
 
 const tabIcons = {
   oidc: ShieldCheck,
-  huaweicloud: Cloud,
   cloudtools: Server,
   vault_approle: Vault,
   custom: KeyRound,
@@ -313,7 +282,6 @@ const tabIcons = {
   webhook: Webhook,
   feishu: MessageSquare,
   roles: UserCog,
-  users: Users,
   audit: History,
 };
 
@@ -592,12 +560,6 @@ function validateDraft(
   directory: ReturnType<typeof useApprovalProjects>,
   savedAllowlist: string
 ): string | null {
-  if (provider.kind === 'huaweicloud') {
-    if (!draft.fields.name?.trim())
-      return 'Enter the Huawei Cloud account name.';
-    if (Boolean(draft.secrets.ak) !== Boolean(draft.secrets.sk))
-      return 'Enter both AK and SK together.';
-  }
   if (provider.kind === 'roles') return validateRoles(draft.fields.definitions);
   if (provider.kind === 'oidc') {
     const grantError = validateGrants(draft.fields.grants ?? '');
@@ -1444,57 +1406,6 @@ function SnapshotFilter({
   );
 }
 
-function UsersView({ users }: { users: SettingsUser[] }) {
-  const { ts } = useI18n();
-  const [query, setQuery] = React.useState('');
-  const term = query.trim().toLowerCase();
-  const visible = users.filter((u) =>
-    [u.username, u.id, u.role].some((v) => v.toLowerCase().includes(term))
-  );
-  if (users.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {ts('No users returned.')}
-      </p>
-    );
-  }
-  return (
-    <>
-      <SnapshotFilter
-        label={ts('Find by username, ID or role')}
-        query={query}
-        setQuery={setQuery}
-        count={visible.length}
-        total={users.length}
-      />
-      <Table className="text-xs [overflow-wrap:anywhere] max-sm:[&_tbody_tr]:grid max-sm:[&_tbody_tr]:grid-cols-2 max-sm:[&_td]:py-1">
-        <TableHeader className="max-sm:sr-only">
-          <TableRow>
-            <TableHead>{ts('Username')}</TableHead>
-            <TableHead>{ts('User ID')}</TableHead>
-            <TableHead>{ts('Role')}</TableHead>
-            <TableHead>{ts('Status')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {visible.map((user) => (
-            <TableRow key={user.id}>
-              <TableCell className="font-medium">{user.username}</TableCell>
-              <TableCell className="font-mono">{user.id}</TableCell>
-              <TableCell>{user.role}</TableCell>
-              <TableCell>
-                <Badge variant={user.disabled ? 'default' : 'outline'}>
-                  {user.disabled ? ts('Disabled') : ts('Active')}
-                </Badge>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </>
-  );
-}
-
 function AuditView({ audit }: { audit: AuditEntry[] }) {
   const { ts, t } = useI18n();
   const [query, setQuery] = React.useState('');
@@ -2262,24 +2173,15 @@ export default function OperationsSettings({
                     />
                   )}
 
-                  {kind === 'oidc' && (
-                    <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-                      <p>
-                        {ts(
-                          'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.'
-                        )}
-                      </p>
-                      {savedItem?.enabled && (
-                        <a
-                          href={`${basePath}/personal-oidc/start`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex font-medium text-primary underline underline-offset-4"
-                        >
-                          {ts('Open OIDC login')}
-                        </a>
-                      )}
-                    </div>
+                  {kind === 'oidc' && savedItem?.enabled && (
+                    <a
+                      href={`${basePath}/personal-oidc/start`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex font-medium text-primary underline underline-offset-4"
+                    >
+                      {ts('Open OIDC login')}
+                    </a>
                   )}
 
                   <p className="text-xs text-muted-foreground">
@@ -2346,25 +2248,6 @@ export default function OperationsSettings({
             </div>
           );
         })}
-
-        {selected === 'users' && (
-          <div
-            id={`${instanceId}-panel-users`}
-            role="tabpanel"
-            aria-labelledby={`${instanceId}-tab-users`}
-            className="min-w-0 space-y-3 rounded-lg border bg-card p-3 sm:p-4"
-          >
-            <div>
-              <h3 className="text-sm font-semibold">{ts('Users & roles')}</h3>
-              <p className="text-xs text-muted-foreground">
-                {ts(
-                  'Local and SSO users with their effective permission levels.'
-                )}
-              </p>
-            </div>
-            <UsersView users={data?.users ?? []} />
-          </div>
-        )}
 
         {selected === 'audit' && (
           <div

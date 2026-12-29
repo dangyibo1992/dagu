@@ -845,7 +845,7 @@ func (oc *OutputCoordinator) setupLocalWriters(_ context.Context, data NodeData)
 	if oc.masker != nil {
 		stdoutWriter = masking.NewLogMaskingWriter(oc.stdoutFile, oc.masker)
 	}
-	oc.stdoutWriter = newSafeBufferedWriter(stdoutWriter)
+	oc.stdoutWriter = fileutil.WithLogTimes(newSafeBufferedWriter(stdoutWriter), oc.stdoutFile)
 	if oc.stdoutFileName != data.State.Stdout {
 		oc.phaseAttempt = 0
 	}
@@ -868,7 +868,7 @@ func (oc *OutputCoordinator) setupLocalWriters(_ context.Context, data NodeData)
 		if oc.masker != nil {
 			stderrWriter = masking.NewLogMaskingWriter(oc.stderrFile, oc.masker)
 		}
-		oc.stderrWriter = newSafeBufferedWriter(stderrWriter)
+		oc.stderrWriter = fileutil.WithLogTimes(newSafeBufferedWriter(stderrWriter), oc.stderrFile)
 		oc.stderrFileName = data.State.Stderr
 	}
 

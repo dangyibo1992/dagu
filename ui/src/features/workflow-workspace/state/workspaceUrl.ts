@@ -36,6 +36,7 @@ export type DockTab =
   | 'agent'
   | 'chat'
   | 'tasks'
+  | 'console'
   | 'continuous'
   | 'progress'
   | 'nodes'
@@ -97,6 +98,7 @@ export const DOCK_TABS: readonly DockTab[] = [
   'agent',
   'chat',
   'tasks',
+  'console',
   'continuous',
   'progress',
   'nodes',

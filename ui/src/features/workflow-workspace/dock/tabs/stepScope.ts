@@ -82,5 +82,5 @@ export function stepDockTabs(
     dockTabsFor(dockFacts(scoped, { artifactEnabled: false }), {
       stepProgress: hasStepProgress(nodesByStep(scoped).get(step)),
     })
-  ).filter((tab) => tab !== 'definition');
+  ).filter((tab) => tab !== 'definition' && tab !== 'console');
 }

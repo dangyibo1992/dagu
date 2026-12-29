@@ -10345,6 +10345,8 @@ export interface components {
         Log: {
             /** @description Log content */
             content: string;
+            /** @description Step output arrival times in Unix microseconds, aligned with offset-paged lines when recorded. */
+            lineTimes?: number[];
             progress?: components["schemas"]["StepPhaseHistory"];
             /** @description Number of lines returned */
             lineCount?: number;

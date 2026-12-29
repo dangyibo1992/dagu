@@ -51,7 +51,6 @@ const STATIC_ROUTE_LABELS: Record<string, TranslationKey> = {
   '/artifacts': 'navigation.artifacts',
   '/system-status': 'navigation.systemStatus',
   '/users': 'navigation.users',
-  '/sso-users': 'administration.ssoUsers',
   '/projects': 'navigation.projects',
   '/administration': 'navigation.administration',
   '/remote-nodes': 'navigation.remoteNodes',
@@ -278,7 +277,6 @@ export function getBreadcrumbItems(
   if (
     [
       'users',
-      'sso-users',
       'projects',
       'administration',
       'remote-nodes',

@@ -69,30 +69,42 @@ export function ParamHint({
   onReset?: () => void;
 }) {
   const { ts } = useI18n();
-  if (onReset) {
+  if (atDefault || onReset) {
+    // Reserve the translated reset action's footprint even when the row wraps.
     return (
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        className="h-auto min-h-6 max-w-full shrink px-1.5 py-1 text-xs whitespace-normal"
-        aria-label={ts('Reset {name} to default', { name })}
-        onClick={onReset}
-      >
-        <RotateCcw aria-hidden />
-        {ts('Reset to default')}
-      </Button>
+      <span className="inline-grid max-w-full justify-items-end">
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className={cn(
+            'col-start-1 row-start-1 h-auto min-h-6 max-w-full shrink px-1.5 py-1 text-xs whitespace-normal',
+            !onReset && 'invisible'
+          )}
+          aria-hidden={!onReset}
+          disabled={!onReset}
+          aria-label={ts('Reset {name} to default', { name })}
+          onClick={onReset}
+        >
+          <RotateCcw aria-hidden />
+          {ts('Reset to default')}
+        </Button>
+        {atDefault && (
+          <span className="col-start-1 row-start-1 inline-flex items-center rounded bg-muted px-1.5 text-xs text-muted-foreground">
+            {ts('Default')}
+          </span>
+        )}
+      </span>
     );
   }
   return (
     <span
       className={cn(
         'text-xs text-muted-foreground',
-        atDefault && 'rounded bg-muted px-1.5 py-0.5',
-        required && !atDefault && 'font-medium text-foreground'
+        required && 'font-medium text-foreground'
       )}
     >
-      {atDefault ? ts('Default') : required ? ts('Required') : ts('Optional')}
+      {required ? ts('Required') : ts('Optional')}
     </span>
   );
 }

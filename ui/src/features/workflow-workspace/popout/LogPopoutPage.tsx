@@ -8,6 +8,7 @@ import { PageLoading } from '@/components/PageStates';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { buildDAGPageURL } from '@/features/dag-runs/lib/dagRunUrls';
 import ExecutionLog from '@/features/dags/components/dag-execution/ExecutionLog';
+import { RunConsole } from '../dock/RunConsole';
 import { RunTranscript, hasChildren } from '../dock/RunTranscript';
 import StepLog from '@/features/dags/components/dag-execution/StepLog';
 import { DAGContext } from '@/features/dags/contexts/DAGContext';
@@ -62,11 +63,14 @@ export function LogPopoutPage({
   // Failed steps default to stderr in the dock, while direct popout links default to stdout.
   const returnStream =
     url.stream ?? (node?.status === NodeStatus.Failed ? 'stdout' : undefined);
+  const consoleOpen = kind === 'run' && url.dock === 'console';
   let body;
   if (runLoading) {
     body = <PageLoading />;
   } else if (!run) {
     body = <p className="text-sm text-muted-foreground">{ts('No runs yet')}</p>;
+  } else if (consoleOpen) {
+    body = <RunConsole run={run} />;
   } else if (kind === 'run') {
     body = (
       <ExecutionLog
@@ -117,6 +121,7 @@ export function LogPopoutPage({
   }
 
   if (
+    !consoleOpen &&
     !runLoading &&
     run &&
     (kind === 'run' ? run.nodes?.some(hasChildren) : node && hasChildren(node))

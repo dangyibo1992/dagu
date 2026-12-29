@@ -44,8 +44,7 @@ type schema struct{ fields, secrets []string }
 
 var schemas = map[string]schema{
 	"roles":         {[]string{"definitions"}, nil},
-	"oidc":          {[]string{"issuer", "client_id", "redirect_uri", "accounts", "allowedGroups", "grants"}, []string{"client_secret"}},
-	"huaweicloud":   {[]string{"name"}, []string{"ak", "sk"}},
+	"oidc":          {[]string{"issuer", "client_id", "redirect_uri", "accounts", "grants"}, []string{"client_secret"}},
 	"cloudtools":    {[]string{"url", "account"}, []string{"token"}},
 	"vault_approle": {[]string{"url", "path", "field"}, []string{"role_id", "secret_id"}},
 	"custom":        {[]string{"name"}, []string{"value"}},
@@ -104,13 +103,6 @@ func (o *operations) newLogin(v, roles opssettings.Item) (*auth.PersonalLogin, e
 		return nil, err
 	}
 	settings["grants"] = grants
-	if f["allowedGroups"] != "" {
-		groups := strings.Split(f["allowedGroups"], ",")
-		for i := range groups {
-			groups[i] = strings.TrimSpace(groups[i])
-		}
-		settings["allowedGroups"] = groups
-	}
 	data, err := json.Marshal(settings)
 	if err != nil {
 		return nil, err
@@ -222,15 +214,11 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "test_failed" {
-		if item.Kind == "huaweicloud" {
-			opsError(w, 422, "IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.")
-			return
-		}
 		opsError(w, 422, "Test failed. Check the endpoint, credentials, permissions and test target.")
 		return
 	}
 	if action == "test" {
-		msg := map[string]string{"huaweicloud": "Huawei Cloud IAM verified the account name and AK/SK.", "roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found.", opssettings.FeishuKind: "Feishu settings are valid. No message was sent."}[item.Kind]
+		msg := map[string]string{"roles": "Role definitions valid.", "oidc": "Issuer discovery succeeded. Verify sign-in separately.", "custom": "Secret value is configured.", "webhook": "Test message delivered.", "git": "Local commit and dags directory found.", opssettings.FeishuKind: "Feishu settings are valid. No message was sent."}[item.Kind]
 		if msg == "" {
 			msg = "Credential lookup succeeded."
 		}
@@ -243,6 +231,9 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func writeSettings(w http.ResponseWriter, st opssettings.State, users []*model.User) {
 	items := []opssettings.Item{}
 	for _, v := range st.Items {
+		if _, supported := schemas[v.Kind]; !supported {
+			continue
+		}
 		v.Configured = []string{}
 		for k := range v.Secrets {
 			v.Configured = append(v.Configured, k)
@@ -273,9 +264,6 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 		if !slices.Contains(schema.fields, k) {
 			return errors.New("unexpected field")
 		}
-		if k == "allowedGroups" && s != "" && strings.TrimSpace(s) == "" {
-			return errors.New("blank group filter")
-		}
 		v.Fields[k] = strings.TrimSpace(s)
 	}
 	if v.Secrets == nil {
@@ -284,12 +272,6 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	for k, s := range v.Secrets {
 		if !slices.Contains(schema.secrets, k) || strings.ContainsRune(s, 0) {
 			return errors.New("invalid secret field")
-		}
-	}
-	if v.Kind == "huaweicloud" {
-		ak, sk := v.Secrets["ak"], v.Secrets["sk"]
-		if (ak == "") != (sk == "") || strings.ContainsAny(ak+sk, " \t\r\n") {
-			return errors.New("enter both AK and SK together without whitespace")
 		}
 	}
 	// Saved credentials must never be forwarded to a replacement destination.
@@ -312,7 +294,7 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	}
 	f := v.Fields
 	for _, k := range schema.fields {
-		optional := k == opssettings.FeishuFieldChatID || k == opssettings.FeishuFieldPlatform || k == "accounts" || k == "grants" || k == "allowedGroups" || k == opssettings.FeishuFieldAllowlist || k == opssettings.FeishuFieldBindings ||
+		optional := k == opssettings.FeishuFieldChatID || k == opssettings.FeishuFieldPlatform || k == "accounts" || k == "grants" || k == opssettings.FeishuFieldAllowlist || k == opssettings.FeishuFieldBindings ||
 			(!test && (k == "account" || k == "path" || k == "field"))
 		if optional {
 			continue

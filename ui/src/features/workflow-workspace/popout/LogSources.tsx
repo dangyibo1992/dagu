@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { AlertTriangle, ScrollText } from 'lucide-react';
+import { AlertTriangle, ScrollText, SquareTerminal } from 'lucide-react';
 import { NodeStatus } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -27,9 +27,11 @@ export function LogSources({
     (n) => n.status === NodeStatus.Failed && n !== current
   );
   const code = current && exitCodeOf(current);
-  const choose = (node?: ApiNode) => {
+  const consoleOpen = !step && url.dock === 'console';
+  const choose = (node?: ApiNode, showConsole = false) => {
     const sub = run.rootDAGRunId && run.rootDAGRunId !== run.dagRunId;
     setUrl({
+      dock: showConsole ? 'console' : null,
       popout: {
         kind: node ? 'step' : 'run',
         dagRunName:
@@ -52,8 +54,18 @@ export function LogSources({
       <Button
         type="button"
         size="xs"
-        variant={step ? 'outline' : 'default'}
-        aria-pressed={!step}
+        variant={consoleOpen ? 'default' : 'outline'}
+        aria-pressed={consoleOpen}
+        onClick={() => choose(undefined, true)}
+      >
+        <SquareTerminal aria-hidden="true" />
+        {ts('Console')}
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        variant={step || consoleOpen ? 'outline' : 'default'}
+        aria-pressed={!step && !consoleOpen}
         onClick={() => choose()}
       >
         <ScrollText aria-hidden="true" />

@@ -2176,6 +2176,11 @@ export const baseChinese = {
   'This workspace': '此工作区',
   'This workspace currently inherits Global rules. Workspace routes are ignored until Configure Workspace is selected.':
     '此工作区当前继承全局规则。在选中“配置工作区”之前，工作区路由将被忽略。',
+  Console: '控制台',
+  'Step or run time when line time is unavailable':
+    '没有逐行时间时使用步骤或运行时间',
+  'Some logs are unavailable': '部分日志不可用',
+  'Download failed': '下载失败',
   Timeline: '时间线',
   Timestamp: '时间戳',
   Timing: '计时',

@@ -56,7 +56,11 @@ import { fetchWithTimeout, shouldRetryQueryError } from './lib/requestTimeout';
 import { useClient } from './hooks/api';
 import { useProjectState } from './hooks/useProjectState';
 import { LicenseProvider } from './components/LicenseProvider';
-import { addAuthSessionListener, getAuthToken } from './lib/authSession';
+import {
+  addAuthSessionListener,
+  getAuthToken,
+  opsPermissions,
+} from './lib/authSession';
 import { isDesktopSession } from './lib/desktopSession';
 import {
   getStoredWorkspaceSelection,
@@ -267,6 +271,24 @@ function getStoredRemoteNode(validNodes: string[]): string {
     return storedNode;
   }
   return 'local';
+}
+
+// Delegated sessions must never request the full administrator user list.
+function UserManagement() {
+  const isAdmin = useIsAdmin();
+  const { selectedRemoteNode } = React.useContext(AppBarContext);
+  if (!isAdmin && opsPermissions()?.includes('users')) {
+    return (selectedRemoteNode || 'local') === 'local' ? (
+      <SSOUsersPage />
+    ) : (
+      <Navigate to="/" replace />
+    );
+  }
+  return (
+    <AdminElement>
+      <UsersPage />
+    </AdminElement>
+  );
 }
 
 // Helper to wrap admin-only elements
@@ -1306,11 +1328,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           />
                                           <Route
                                             path="/users"
-                                            element={
-                                              <AdminElement>
-                                                <UsersPage />
-                                              </AdminElement>
-                                            }
+                                            element={<UserManagement />}
                                           />
                                           <Route
                                             path="/administration"
@@ -1330,7 +1348,9 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           />
                                           <Route
                                             path="/sso-users"
-                                            element={<SSOUsersPage />}
+                                            element={
+                                              <Navigate to="/users" replace />
+                                            }
                                           />
                                           <Route
                                             path="/administration/roles"

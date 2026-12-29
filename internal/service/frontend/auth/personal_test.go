@@ -53,7 +53,7 @@ func TestPersonalLogin(t *testing.T) {
 	groups := map[string]any{
 		"group member":      []string{"users", "dagu-admins"},
 		"group unmapped":    []string{"dagu-admins"},
-		"group other":       []string{"users"},
+		"group other":       []string{"legacy-only"},
 		"group wrong case":  []string{"Dagu-Admins"},
 		"group empty":       []string{},
 		"group not array":   "dagu-admins",
@@ -98,20 +98,14 @@ func TestPersonalLogin(t *testing.T) {
 	secret, err := model.NewTokenSecret(make([]byte, 32))
 	require.NoError(t, err)
 	svc := authservice.New(store, authservice.Config{TokenSecret: secret})
-	// write stores the settings with the given groups. A nil list leaves the key
-	// out, as in files written before allowedGroups existed.
-	write := func(t *testing.T, list []string) {
+	write := func(t *testing.T) {
 		t.Helper()
-		cfg.AllowedGroups = list
-		data, err := json.Marshal(cfg)
+		// A retired filter in an existing file must neither deny nor grant access.
+		data, err := json.Marshal(struct {
+			personalConfig
+			Legacy []string `json:"allowedGroups"`
+		}{cfg, []string{"legacy-only"}})
 		require.NoError(t, err)
-		if list == nil {
-			var old map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal(data, &old))
-			delete(old, "allowedGroups")
-			data, err = json.Marshal(old)
-			require.NoError(t, err)
-		}
 		require.NoError(t, os.WriteFile(file, data, 0600))
 	}
 	open := func(t *testing.T, base string) *PersonalLogin {
@@ -168,7 +162,7 @@ func TestPersonalLogin(t *testing.T) {
 		require.Equal(t, store.user.ID, user.ID)
 	}
 
-	write(t, nil)
+	write(t)
 	_, err = LoadPersonalLogin(file, "/wrong", svc)
 	require.Error(t, err)
 	login := open(t, "/base")
@@ -177,30 +171,7 @@ func TestPersonalLogin(t *testing.T) {
 			signedIn(t, signIn(t, login, name), name == "ok")
 		})
 	}
-	t.Run("null groups setting", func(t *testing.T) {
-		cfg.AllowedGroups = nil
-		data, err := json.Marshal(cfg)
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(file, data, 0600))
-		_, err = LoadPersonalLogin(file, "/base", svc)
-		require.Error(t, err)
-	})
-	for name, list := range map[string][]string{"empty groups": {}, "blank group": {"dagu-admins", " "}} {
-		t.Run(name, func(t *testing.T) {
-			write(t, list)
-			_, err := LoadPersonalLogin(file, "/base", svc)
-			require.Error(t, err)
-		})
-	}
-	// With allowedGroups set, one exact group match admits the identity, which
-	// must still map to an account. A missing or malformed claim fails closed.
-	write(t, []string{"auditors", "dagu-admins"})
-	login = open(t, "/base")
-	for _, name := range []string{"group member", "group unmapped", "no groups", "group other", "group wrong case", "group empty", "group not array", "group null", "group not strings"} {
-		t.Run(name, func(t *testing.T) {
-			signedIn(t, signIn(t, login, name), name == "group member")
-		})
-	}
+	signedIn(t, signIn(t, login, "group unmapped"), false)
 
 	t.Run("provision only matching identities", func(t *testing.T) {
 		users, err := db.NewUserStore(testutil.NewMemoryBackend().Collection("users"))
@@ -208,11 +179,11 @@ func TestPersonalLogin(t *testing.T) {
 		sessions := authservice.New(users, authservice.Config{TokenSecret: secret})
 		cfg.Accounts = nil
 		cfg.Grants = []PersonalGrant{{Kind: "group", Name: "dagu-admins", Role: model.RoleDeveloper}, {Kind: "group", Name: "users", Role: model.RoleOperator}}
-		write(t, nil)
+		write(t)
 		login := open(t, "/base")
 		login.sessions = sessions
 		ctx := t.Context()
-		for _, name := range []string{"no groups", "group wrong case", "group not strings", "wrong audience", "group null"} {
+		for _, name := range []string{"no groups", "group empty", "group other", "group not array", "group wrong case", "group not strings", "wrong audience", "group null"} {
 			signedIn(t, signIn(t, login, name), false)
 		}
 		count, err := users.Count(ctx)
@@ -233,7 +204,7 @@ func TestPersonalLogin(t *testing.T) {
 		require.True(t, u.IsOIDCUser())
 		require.Empty(t, u.PasswordHash)
 		cfg.Grants = append(cfg.Grants, PersonalGrant{Kind: "user", Name: "approved", Role: model.RoleViewer})
-		write(t, nil)
+		write(t)
 		login = open(t, "/base")
 		login.sessions = sessions
 		for _, name := range []string{"group member", "no groups"} {
@@ -251,7 +222,7 @@ func TestPersonalLogin(t *testing.T) {
 			{Kind: "group", Name: "dagu-admins", Role: model.RoleViewer, Permissions: []string{"edit"}},
 			{Kind: "group", Name: "users", Role: model.RoleViewer, Permissions: []string{"users"}},
 		}
-		write(t, nil)
+		write(t)
 		login = open(t, "/base")
 		login.sessions = sessions
 		scoped := tokenFor("group member")

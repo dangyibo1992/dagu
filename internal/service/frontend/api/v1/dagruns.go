@@ -1388,6 +1388,7 @@ func (a *API) GetDAGRunStepLog(ctx context.Context, request api.GetDAGRunStepLog
 
 	return api.GetDAGRunStepLog200JSONResponse{
 		Content:    content,
+		LineTimes:  fileutil.LogTimes(logFile, options.Offset, lineCount),
 		LineCount:  ptrOf(lineCount),
 		TotalLines: ptrOf(totalLines),
 		HasMore:    ptrOf(hasMore),
@@ -3077,6 +3078,7 @@ func (a *API) GetSubDAGRunStepLog(ctx context.Context, request api.GetSubDAGRunS
 
 	return &api.GetSubDAGRunStepLog200JSONResponse{
 		Content:    content,
+		LineTimes:  fileutil.LogTimes(logFile, options.Offset, lineCount),
 		LineCount:  ptrOf(lineCount),
 		TotalLines: ptrOf(totalLines),
 		HasMore:    ptrOf(hasMore),

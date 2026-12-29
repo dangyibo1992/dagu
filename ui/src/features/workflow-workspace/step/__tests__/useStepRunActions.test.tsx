@@ -1262,9 +1262,9 @@ describe('useStepRunActions run with references', () => {
     });
     await open();
     const picker = screen.getByTestId('run-source-picker');
-    expect(picker).toHaveTextContent('01234567');
-    expect(picker).not.toHaveTextContent('0123456789');
-    expect(within(picker).getByTitle('0123456789abcdef')).toBeVisible();
+    const shortId = within(picker).getByTitle('0123456789abcdef');
+    expect(shortId).toBeVisible();
+    expect(shortId).toHaveTextContent(/^01234567$/);
     expect(screen.getByTestId('run-source-link')).toHaveAttribute(
       'title',
       '0123456789abcdef'

@@ -2235,6 +2235,11 @@ export const baseEnglish = {
   'This workspace': 'This workspace',
   'This workspace currently inherits Global rules. Workspace routes are ignored until Configure Workspace is selected.':
     'This workspace currently inherits Global rules. Workspace routes are ignored until Configure Workspace is selected.',
+  Console: 'Console',
+  'Step or run time when line time is unavailable':
+    'Step or run time when line time is unavailable',
+  'Some logs are unavailable': 'Some logs are unavailable',
+  'Download failed': 'Download failed',
   Timeline: 'Timeline',
   Timestamp: 'Timestamp',
   Timing: 'Timing',

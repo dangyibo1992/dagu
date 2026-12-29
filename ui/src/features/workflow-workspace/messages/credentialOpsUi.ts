@@ -7,19 +7,6 @@ export default defineMessages({
     'Revision {revision}': 'Revision {revision}',
     'Manage authentication, secret providers, and operational integrations.':
       'Manage authentication, secret providers, and operational integrations.',
-    'Huawei Cloud': 'Huawei Cloud',
-    'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.':
-      'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.',
-    'Account name': 'Account name',
-    'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.':
-      'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.',
-    'Access Key ID (AK)': 'Access Key ID (AK)',
-    'Secret Access Key (SK)': 'Secret Access Key (SK)',
-    'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.':
-      'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.',
-    'Enter the Huawei Cloud account name.':
-      'Enter the Huawei Cloud account name.',
-    'Enter both AK and SK together.': 'Enter both AK and SK together.',
     'Cloud tools': 'Cloud tools',
     'Connect to the cloud tools service with a test account.':
       'Connect to the cloud tools service with a test account.',
@@ -83,14 +70,8 @@ export default defineMessages({
       'Test failed. Check the endpoint, credentials, permissions and test target.',
     'Credential lookup succeeded.': 'Credential lookup succeeded.',
     'Secret value is configured.': 'Secret value is configured.',
-    'Huawei Cloud IAM verified the account name and AK/SK.':
-      'Huawei Cloud IAM verified the account name and AK/SK.',
-    'IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.':
-      'IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.',
     're-enter credentials when changing the destination':
       're-enter credentials when changing the destination',
-    'enter both AK and SK together without whitespace':
-      'enter both AK and SK together without whitespace',
     'use an HTTPS endpoint without embedded credentials, query or fragment':
       'use an HTTPS endpoint without embedded credentials, query or fragment',
   },
@@ -100,18 +81,6 @@ export default defineMessages({
     'Revision {revision}': '修订版 {revision}',
     'Manage authentication, secret providers, and operational integrations.':
       '管理身份验证、凭据提供方和运维集成。',
-    'Huawei Cloud': '华为云',
-    'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.':
-      '为指定的华为云账号保存一对长期 AK/SK。任务在运行时获取凭据。',
-    'Account name': '账号名称',
-    'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.':
-      '请填写工作流引用的华为云账号名，勿填 IAM 用户名。',
-    'Access Key ID (AK)': '访问密钥 ID (AK)',
-    'Secret Access Key (SK)': '私有访问密钥 (SK)',
-    'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.':
-      '通过华为云中国站 IAM 核对账号名。测试不会保存更改或检查账单权限。请同时更换 AK 和 SK。',
-    'Enter the Huawei Cloud account name.': '请填写华为云账号名。',
-    'Enter both AK and SK together.': '请同时填写 AK 和 SK。',
     'Cloud tools': '云工具',
     'Connect to the cloud tools service with a test account.':
       '使用测试账号连接云工具服务。',
@@ -172,14 +141,8 @@ export default defineMessages({
       '测试失败，请检查端点、凭据、权限和测试目标。',
     'Credential lookup succeeded.': '已成功获取凭据。',
     'Secret value is configured.': '密钥值已配置。',
-    'Huawei Cloud IAM verified the account name and AK/SK.':
-      '华为云 IAM 已验证账号名和 AK/SK。',
-    'IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.':
-      'IAM 无法验证华为云账号，请检查账号名、密钥对和 IAM 访问权限。',
     're-enter credentials when changing the destination':
       '更改目标后，请重新输入凭据',
-    'enter both AK and SK together without whitespace':
-      '请同时输入 AK 和 SK，不含空格',
     'use an HTTPS endpoint without embedded credentials, query or fragment':
       '请使用 HTTPS 地址，且不要包含凭据、查询参数或片段',
   },
@@ -189,19 +152,6 @@ export default defineMessages({
     'Revision {revision}': 'リビジョン {revision}',
     'Manage authentication, secret providers, and operational integrations.':
       '認証、シークレットプロバイダー、運用連携を管理します。',
-    'Huawei Cloud': 'Huawei Cloud アカウント',
-    'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.':
-      '指定した Huawei Cloud アカウントの長期 AK/SK ペアを保存します。ジョブは実行時に認証情報を取得します。',
-    'Account name': 'アカウント名',
-    'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.':
-      'IAM ユーザー名ではなく、DAG が参照する Huawei Cloud のアカウント名を入力してください。',
-    'Access Key ID (AK)': 'アクセスキー ID (AK)',
-    'Secret Access Key (SK)': 'シークレットアクセスキー (SK)',
-    'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.':
-      '中国の Huawei Cloud IAM でアカウント名を確認します。変更の保存や請求権限の確認は行いません。両方のキーを同時に更新してください。',
-    'Enter the Huawei Cloud account name.':
-      'Huawei Cloud のアカウント名を入力してください。',
-    'Enter both AK and SK together.': 'AK と SK の両方を入力してください。',
     'Cloud tools': 'クラウドツール',
     'Connect to the cloud tools service with a test account.':
       'テストアカウントでクラウドツールに接続します。',
@@ -262,14 +212,8 @@ export default defineMessages({
       'テストに失敗しました。エンドポイント、認証情報、権限、テスト対象を確認してください。',
     'Credential lookup succeeded.': '認証情報を取得しました。',
     'Secret value is configured.': 'シークレット値を確認しました。',
-    'Huawei Cloud IAM verified the account name and AK/SK.':
-      'Huawei Cloud IAM でアカウント名と AK/SK を確認しました。',
-    'IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.':
-      'IAM で Huawei Cloud アカウントを確認できませんでした。アカウント名、キーペア、IAM 権限を確認してください。',
     're-enter credentials when changing the destination':
       '接続先を変更した場合は認証情報を再入力してください',
-    'enter both AK and SK together without whitespace':
-      'AK と SK を空白なしで両方入力してください',
     'use an HTTPS endpoint without embedded credentials, query or fragment':
       '認証情報、クエリ、フラグメントを含まない HTTPS URL を指定してください',
   },
@@ -279,18 +223,6 @@ export default defineMessages({
     'Revision {revision}': 'Versionsstand {revision}',
     'Manage authentication, secret providers, and operational integrations.':
       'Authentifizierung, Geheimnisanbieter und Integrationen verwalten.',
-    'Huawei Cloud': 'Huawei-Cloud-Konto',
-    'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.':
-      'Ein dauerhaftes Schlüsselpaar für das Huawei-Cloud-Konto speichern. Jobs erhalten es zur Laufzeit.',
-    'Account name': 'Kontoname',
-    'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.':
-      'Den im DAG angegebenen Huawei-Cloud-Kontonamen verwenden, keinen IAM-Benutzernamen.',
-    'Access Key ID (AK)': 'Zugriffsschlüssel-ID (AK)',
-    'Secret Access Key (SK)': 'Geheimer Zugriffsschlüssel (SK)',
-    'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.':
-      'Prüft den Kontonamen über Huawei Cloud IAM in China. Änderungen werden nicht gespeichert, Abrechnungsrechte nicht geprüft. Beide Schlüssel zusammen ersetzen.',
-    'Enter the Huawei Cloud account name.': 'Huawei-Cloud-Kontonamen eingeben.',
-    'Enter both AK and SK together.': 'AK und SK zusammen eingeben.',
     'Cloud tools': 'Cloud-Tools',
     'Connect to the cloud tools service with a test account.':
       'Cloud-Dienst mit einem Testkonto verbinden.',
@@ -356,14 +288,8 @@ export default defineMessages({
       'Test fehlgeschlagen. Endpunkt, Zugangsdaten, Berechtigungen und Testziel prüfen.',
     'Credential lookup succeeded.': 'Zugangsdaten erfolgreich abgerufen.',
     'Secret value is configured.': 'Geheimniswert ist konfiguriert.',
-    'Huawei Cloud IAM verified the account name and AK/SK.':
-      'Huawei Cloud IAM hat Kontonamen und AK/SK bestätigt.',
-    'IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.':
-      'IAM konnte das Huawei-Cloud-Konto nicht bestätigen. Kontoname, Schlüsselpaar und IAM-Zugriff prüfen.',
     're-enter credentials when changing the destination':
       'Bei Zielwechsel Zugangsdaten erneut eingeben',
-    'enter both AK and SK together without whitespace':
-      'AK und SK zusammen ohne Leerzeichen eingeben',
     'use an HTTPS endpoint without embedded credentials, query or fragment':
       'HTTPS-URL ohne Zugangsdaten, Abfrage oder Fragment verwenden',
   },
@@ -373,19 +299,6 @@ export default defineMessages({
     'Revision {revision}': 'Révision {revision}',
     'Manage authentication, secret providers, and operational integrations.':
       'Gérez l’authentification, les fournisseurs de secrets et les intégrations.',
-    'Huawei Cloud': 'Compte Huawei Cloud',
-    'Store one long-term AK/SK pair for the named Huawei Cloud account. Jobs using this provider receive the credentials at runtime.':
-      'Enregistrez une paire AK/SK à long terme pour le compte Huawei Cloud. Les tâches y accèdent à l’exécution.',
-    'Account name': 'Nom du compte',
-    'Use the exact Huawei Cloud account name referenced by your DAG, not the IAM username.':
-      'Saisissez le nom du compte Huawei Cloud référencé dans le DAG. Le nom d’utilisateur IAM ne convient pas.',
-    'Access Key ID (AK)': 'ID de clé d’accès (AK)',
-    'Secret Access Key (SK)': 'Clé d’accès secrète (SK)',
-    'Checks the account name with Huawei Cloud IAM in China. This does not save changes or check billing permissions. Replace both keys together.':
-      'Vérifie le nom du compte avec Huawei Cloud IAM en Chine, sans enregistrer les modifications ni vérifier les droits de facturation. Remplacez les deux clés ensemble.',
-    'Enter the Huawei Cloud account name.':
-      'Saisissez le nom du compte Huawei Cloud.',
-    'Enter both AK and SK together.': 'Saisissez les deux clés AK et SK.',
     'Cloud tools': 'Outils cloud',
     'Connect to the cloud tools service with a test account.':
       'Connectez le service cloud avec un compte de test.',
@@ -451,14 +364,8 @@ export default defineMessages({
       'Échec du test. Vérifiez le point de terminaison, les identifiants, les droits et la cible.',
     'Credential lookup succeeded.': 'Identifiants récupérés.',
     'Secret value is configured.': 'Valeur du secret configurée.',
-    'Huawei Cloud IAM verified the account name and AK/SK.':
-      'Huawei Cloud IAM a vérifié le nom du compte et la paire AK/SK.',
-    'IAM could not verify the Huawei Cloud account. Check the account name, key pair and IAM access.':
-      'IAM n’a pas pu vérifier le compte Huawei Cloud. Vérifiez son nom, la paire de clés et l’accès IAM.',
     're-enter credentials when changing the destination':
       'Saisissez à nouveau les identifiants après un changement de destination',
-    'enter both AK and SK together without whitespace':
-      'Saisissez AK et SK ensemble sans espaces',
     'use an HTTPS endpoint without embedded credentials, query or fragment':
       'Utilisez une URL HTTPS sans identifiants, paramètres ni fragment',
   },

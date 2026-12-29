@@ -189,6 +189,9 @@ vi.mock('../pages/terminal', () => ({ default: () => <h1>Terminal</h1> }));
 vi.mock('../pages/remote-nodes', () => ({
   default: () => <h1>Remote Nodes</h1>,
 }));
+vi.mock('../pages/administration/sso-users', () => ({
+  default: () => <h1>Delegated users</h1>,
+}));
 vi.mock('../pages/users', () => ({ default: () => <h1>Users</h1> }));
 vi.mock('../pages/webhooks', () => ({ default: () => <h1>Webhooks</h1> }));
 
@@ -286,6 +289,27 @@ beforeEach(() => {
       })
     )
   );
+});
+
+it.each([
+  { role: UserRole.admin, heading: 'Users' },
+  { role: UserRole.viewer, heading: 'Delegated users' },
+])('routes legacy user links to the $role view', async ({ role, heading }) => {
+  const claims = role === UserRole.admin ? {} : { ops_permissions: ['users'] };
+  localStorage.setItem(
+    TOKEN_KEY,
+    'test.' + btoa(JSON.stringify(claims)) + '.sig'
+  );
+  vi.mocked(fetch).mockImplementation(async (input) =>
+    Response.json(
+      String(input).endsWith('/auth/me')
+        ? { user: { id: 'u1', username: 'u1', role } }
+        : { remoteNodes: [], type: 'object', properties: {} }
+    )
+  );
+  renderAt('/sso-users', makeConfig({ authMode: 'builtin' }));
+  expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+  expect(window.location.pathname).toBe('/users');
 });
 
 it('loads the project picker on the first external login return', async () => {

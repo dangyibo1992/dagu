@@ -34,7 +34,7 @@
 | [Vault AppRole](vault-approle.md) | Log in to read a KV v2 field | Use short-lived, narrowly scoped roles. Each resolution can consume a Secret ID use. |
 | [Git repositories](git-repositories.md) | Set a repository per project and trace the commit used by a run | Use the web UI for non-default projects. Local edits may have no verified commit. |
 | [Feishu and Lark channels](feishu-channels.md) | Configure notification destinations | Sending a test delivery contacts the saved destination. |
-| [Huawei Cloud credentials](huaweicloud.md) | Test an account with a read-only request | Keep the account key in encrypted settings. |
+| [Huawei Cloud credentials](huaweicloud.md) | Reference a workspace Secret | Keep credentials out of workflow files. |
 | [Git publication](git-publish.md) | Publish a local, pinned commit with atomic version switching | Provide a trusted, single writer and mount the output read-only for Dagu. YAML validation does not verify command safety. |
 | [Traffic forecast](traffic.md) | Read a fresh usage snapshot and emit a recommendation | No cloud API calls, order creation, payment, durable deduplication or approval workflow. |
 

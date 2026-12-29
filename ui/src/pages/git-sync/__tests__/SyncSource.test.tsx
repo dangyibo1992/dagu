@@ -18,6 +18,10 @@ it.each([
   ['demo.js', 'JavaScript'],
   ['main.go', 'Go'],
   ['test.yaml', 'YAML'],
+  ['src/Dockerfile.dev', 'Dockerfile'],
+  ['config.tf', 'HCL'],
+  ['check.PS1', 'PowerShell'],
+  ['main.ts', 'TypeScript'],
   ['README.md', 'Markdown'],
 ])('identifies %s', (path, name) => {
   render(<SyncFileIcon path={path} kind="file" />);

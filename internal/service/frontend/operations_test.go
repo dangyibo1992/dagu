@@ -115,26 +115,10 @@ func TestOperationsSettings(t *testing.T) {
 	call("GET", "", 503)
 }
 
-func TestHuaweiKeyPairSettings(t *testing.T) {
-	o := &operations{}
-	old := opssettings.Item{Kind: "huaweicloud", Fields: map[string]string{"name": "account"}, Secrets: map[string]string{"ak": "exampleAK", "sk": "exampleSK"}}
-	prepare := func(name, ak, sk string) (opssettings.Item, error) {
-		v := opssettings.Item{Kind: old.Kind, Fields: map[string]string{"name": name}, Secrets: map[string]string{"ak": ak, "sk": sk}}
-		err := o.prepare(&v, old, opssettings.Item{}, nil, false)
-		return v, err
-	}
-	for _, pair := range [][3]string{{"account", "new", ""}, {"account", "", "new"}, {"other", "", ""}, {"account", "new", "bad\nkey"}, {"", "new", "both"}} {
-		_, err := prepare(pair[0], pair[1], pair[2])
-		require.Error(t, err)
-	}
-	v, err := prepare("account", "", "")
-	require.NoError(t, err)
-	require.Equal(t, old.Secrets, v.Secrets)
+func TestRetiredIntegrationExcludedFromSettings(t *testing.T) {
 	w := httptest.NewRecorder()
-	writeSettings(w, opssettings.State{Items: map[string]opssettings.Item{old.Kind: v}}, nil)
-	require.NotContains(t, w.Body.String(), "exampleAK")
-	require.NotContains(t, w.Body.String(), "exampleSK")
-	require.Contains(t, w.Body.String(), `"configured":["ak","sk"]`)
-	_, err = prepare("other", "new", "both")
-	require.NoError(t, err)
+	old := opssettings.Item{Kind: "huaweicloud", Fields: map[string]string{"name": "old-account"}}
+	writeSettings(w, opssettings.State{Items: map[string]opssettings.Item{old.Kind: old}}, nil)
+	require.NotContains(t, w.Body.String(), "old-account")
+	require.NotContains(t, schemas, old.Kind)
 }

@@ -11,7 +11,6 @@ import {
   UserCog,
   Users,
   Server,
-  Fingerprint,
   Vault,
   Bot,
   type LucideIcon,
@@ -145,12 +144,6 @@ export default function AdministrationPage(): React.ReactElement {
                 icon: SlidersHorizontal,
                 label: t('navigation.settings'),
                 description: t('administration.operationsDescription'),
-              },
-              {
-                to: '/sso-users',
-                icon: Fingerprint,
-                label: ts('SSO users'),
-                description: ts('Manage sign-in access for SSO accounts.'),
               },
             ]
           : []),

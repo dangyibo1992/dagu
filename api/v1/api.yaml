@@ -25157,6 +25157,12 @@ components:
         content:
           type: string
           description: "Log content"
+        lineTimes:
+          type: array
+          description: "Step output arrival times in Unix microseconds, aligned with offset-paged lines when recorded."
+          items:
+            type: integer
+            format: int64
         progress:
           $ref: "#/components/schemas/StepPhaseHistory"
         lineCount:

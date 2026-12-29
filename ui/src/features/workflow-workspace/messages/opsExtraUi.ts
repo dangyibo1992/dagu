@@ -9,9 +9,6 @@ export default defineMessages({
       'Configure OpenID Connect sign-in and role assignments.',
     'Issuer URL': 'Issuer URL',
     'Redirect URI': 'Redirect URI',
-    'Allowed groups': 'Allowed groups',
-    'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.':
-      'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.',
     'Test discovery': 'Test discovery',
     'Testing checks OIDC discovery. It does not save this form.':
       'Testing checks OIDC discovery. It does not save this form.',
@@ -55,7 +52,6 @@ export default defineMessages({
     'Validate roles': 'Validate roles',
     'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
       'Changes require SSO users to sign in again. Remove assignments before deleting a role.',
-    'Users & roles': 'Users & roles',
     'Create a role first.': 'Create a role first.',
     'Enter a name and select permissions for each role.':
       'Enter a name and select permissions for each role.',
@@ -119,7 +115,6 @@ export default defineMessages({
     'Loading connection status…': 'Loading connection status…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.',
-    'No users returned.': 'No users returned.',
     'No audit entries.': 'No audit entries.',
     Time: 'Time',
     'OIDC subject {index}': 'OIDC subject {index}',
@@ -144,12 +139,8 @@ export default defineMessages({
     'Enter an exact group or subject and choose a role for each rule.':
       'Enter an exact group or subject and choose a role for each rule.',
     'Use one role per group or user.': 'Use one role per group or user.',
-    'Local and SSO users with their effective permission levels.':
-      'Local and SSO users with their effective permission levels.',
     'Recent operations settings changes.':
       'Recent operations settings changes.',
-    'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.':
-      'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.',
     'Open OIDC login': 'Open OIDC login',
     'Role definitions valid.': 'Role definitions valid.',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -179,9 +170,6 @@ export default defineMessages({
       '配置 OpenID Connect 登录与角色分配。',
     'Issuer URL': '签发者 URL',
     'Redirect URI': '重定向 URI',
-    'Allowed groups': '允许的用户组',
-    'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.':
-      '可对所有登录额外限制用户组，包括按用户规则登录的情况。留空则仅使用 RBAC。',
     'Test discovery': '测试发现服务',
     'Testing checks OIDC discovery. It does not save this form.':
       '仅检查 OIDC 发现服务，不保存表单。',
@@ -223,7 +211,6 @@ export default defineMessages({
     'Validate roles': '验证角色',
     'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
       '更改后，SSO 用户需要重新登录。删除角色前请先取消分配。',
-    'Users & roles': '用户与角色',
     'Create a role first.': '请先创建角色。',
     'Enter a name and select permissions for each role.':
       '请为每个角色填写名称并选择权限。',
@@ -286,7 +273,6 @@ export default defineMessages({
     'Loading connection status…': '正在加载连接状态…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       '每个飞书或 Lark 应用只能有一个活动长连接。相同应用 ID 若已被其他 Dagu 实例或客户端使用，卡片回调会冲突。每个事件只投递到一个连接，部分审批可能无法送达本服务器。启用前请停止其他连接或使用独立应用。',
-    'No users returned.': '未返回用户。',
     'No audit entries.': '暂无审计记录。',
     Time: '时间',
     'OIDC subject {index}': 'OIDC 主体 {index}',
@@ -311,11 +297,7 @@ export default defineMessages({
     'Enter an exact group or subject and choose a role for each rule.':
       '请为每条规则填写准确的组名或主体并选择角色。',
     'Use one role per group or user.': '每个组或用户只能分配一个角色。',
-    'Local and SSO users with their effective permission levels.':
-      '本地用户和 SSO 用户及其实际生效的权限级别。',
     'Recent operations settings changes.': '最近的运维设置变更。',
-    'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.':
-      '允许的用户组仅限制登录范围，不授予 Dagu 角色。若未配置角色规则，只有明确绑定本地账号的用户可以登录。',
     'Open OIDC login': '打开 OIDC 登录页',
     'Role definitions valid.': '角色定义有效。',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -343,9 +325,6 @@ export default defineMessages({
       'OpenID Connect のログインとロール割り当てを設定します。',
     'Issuer URL': '発行者 URL',
     'Redirect URI': 'リダイレクト URI',
-    'Allowed groups': '許可するグループ',
-    'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.':
-      'ユーザー別のルールを含むすべてのログインにグループ制限を追加します。空欄なら RBAC のみを適用します。',
     'Test discovery': 'ディスカバリーをテスト',
     'Testing checks OIDC discovery. It does not save this form.':
       'OIDC ディスカバリーを確認します。フォームは保存しません。',
@@ -388,7 +367,6 @@ export default defineMessages({
     'Validate roles': 'ロールを検証',
     'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
       '変更後は SSO ユーザーの再ログインが必要です。ロールを削除する前に割り当てを解除してください。',
-    'Users & roles': 'ユーザーとロール',
     'Create a role first.': '最初にロールを作成してください。',
     'Enter a name and select permissions for each role.':
       '各ロールに名前と権限を設定してください。',
@@ -453,7 +431,6 @@ export default defineMessages({
     'Loading connection status…': '接続状態を読み込み中…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Feishu と Lark の各アプリで有効にできる常時接続は 1 つです。同じアプリ ID で別の Dagu インスタンスやクライアントが接続すると、カードのコールバックが競合します。各イベントの送信先は 1 つの接続だけなので、一部の承認がこのサーバーに届かないことがあります。有効にする前に他の接続を停止するか、専用アプリを使用してください。',
-    'No users returned.': 'ユーザーが返されませんでした。',
     'No audit entries.': '監査記録はありません。',
     Time: '時刻',
     'OIDC subject {index}': 'OIDC サブジェクト {index}',
@@ -479,11 +456,7 @@ export default defineMessages({
       '各ルールに正確なグループ名またはサブジェクトを入力し、ロールを選択してください。',
     'Use one role per group or user.':
       'グループまたはユーザーごとに 1 つのロールを指定してください。',
-    'Local and SSO users with their effective permission levels.':
-      'ローカルユーザーと SSO ユーザーの有効な権限レベルです。',
     'Recent operations settings changes.': '運用設定の最近の変更です。',
-    'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.':
-      '許可するグループはログインを制限するだけで、Dagu ロールは付与しません。ロールのルールがない場合は、明示的にローカルアカウントと連携したユーザーのみログインできます。',
     'Open OIDC login': 'OIDC ログインを開く',
     'Role definitions valid.': 'ロール定義は有効です。',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -513,9 +486,6 @@ export default defineMessages({
       'Anmeldung und Rollenzuweisungen für OpenID Connect konfigurieren.',
     'Issuer URL': 'Aussteller-URL',
     'Redirect URI': 'Weiterleitungs-URI',
-    'Allowed groups': 'Zugelassene Gruppen',
-    'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.':
-      'Optionale Einschränkung für alle Anmeldungen, auch bei Benutzerregeln. Leer lassen, um nur RBAC zu verwenden.',
     'Test discovery': 'Discovery testen',
     'Testing checks OIDC discovery. It does not save this form.':
       'Prüft die OIDC-Discovery, ohne das Formular zu speichern.',
@@ -559,7 +529,6 @@ export default defineMessages({
     'Validate roles': 'Rollen prüfen',
     'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
       'Nach Änderungen müssen sich SSO-Benutzer erneut anmelden. Vor dem Löschen einer Rolle die Zuweisungen entfernen.',
-    'Users & roles': 'Benutzer und Rollen',
     'Create a role first.': 'Zuerst eine Rolle erstellen.',
     'Enter a name and select permissions for each role.':
       'Für jede Rolle einen Namen und Berechtigungen angeben.',
@@ -623,7 +592,6 @@ export default defineMessages({
     'Loading connection status…': 'Verbindungsstatus wird geladen …',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Jede Feishu- oder Lark-App unterstützt nur eine aktive Dauerverbindung. Verwendet eine andere Dagu-Instanz oder ein anderer Client dieselbe App-ID, können Kartenrückmeldungen verloren gehen. Pro Ereignis wird nur eine Verbindung bedient. Vor dem Aktivieren die andere Verbindung beenden oder eine eigene App verwenden.',
-    'No users returned.': 'Keine Benutzer zurückgegeben.',
     'No audit entries.': 'Keine Audit-Einträge.',
     Time: 'Zeit',
     'OIDC subject {index}': 'OIDC-Subjekt {index}',
@@ -649,12 +617,8 @@ export default defineMessages({
       'Je Regel die genaue Gruppe oder das Subjekt angeben und eine Rolle wählen.',
     'Use one role per group or user.':
       'Pro Gruppe oder Benutzer nur eine Rolle verwenden.',
-    'Local and SSO users with their effective permission levels.':
-      'Lokale und SSO-Benutzer mit ihren wirksamen Berechtigungsstufen.',
     'Recent operations settings changes.':
       'Letzte Änderungen an den Betriebseinstellungen.',
-    'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.':
-      'Zugelassene Gruppen schränken die Anmeldung ein und vergeben keine Dagu-Rollen. Ohne Rollenregel können sich nur ausdrücklich lokal zugeordnete Benutzer anmelden.',
     'Open OIDC login': 'OIDC-Anmeldung öffnen',
     'Role definitions valid.': 'Rollendefinitionen gültig.',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -684,9 +648,6 @@ export default defineMessages({
       'Configurer la connexion OpenID Connect et l’attribution des rôles.',
     'Issuer URL': 'URL de l’émetteur',
     'Redirect URI': 'URI de redirection',
-    'Allowed groups': 'Groupes autorisés',
-    'Optional extra restriction for all sign-ins, including user rules. Leave blank to rely on RBAC alone.':
-      'Restriction facultative pour toutes les connexions, y compris celles régies par des règles par utilisateur. Laisser vide pour utiliser uniquement le RBAC.',
     'Test discovery': 'Tester la découverte',
     'Testing checks OIDC discovery. It does not save this form.':
       'Vérifie la découverte OIDC sans enregistrer le formulaire.',
@@ -730,7 +691,6 @@ export default defineMessages({
     'Validate roles': 'Vérifier les rôles',
     'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
       'Après modification, les utilisateurs SSO doivent se reconnecter. Retirer les attributions avant de supprimer un rôle.',
-    'Users & roles': 'Utilisateurs et rôles',
     'Create a role first.': 'Créer d’abord un rôle.',
     'Enter a name and select permissions for each role.':
       'Nommer chaque rôle et choisir ses autorisations.',
@@ -794,7 +754,6 @@ export default defineMessages({
     'Loading connection status…': 'Chargement de l’état de la connexion…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Chaque application Feishu ou Lark accepte une seule connexion persistante active. Si une autre instance Dagu ou un autre client utilise le même ID d’application, les rappels des cartes entrent en conflit. Chaque événement ne passe que par une connexion et certaines approbations peuvent ne jamais arriver ici. Fermer l’autre connexion ou utiliser une application dédiée avant l’activation.',
-    'No users returned.': 'Aucun utilisateur renvoyé.',
     'No audit entries.': 'Aucune entrée d’audit.',
     Time: 'Heure',
     'OIDC subject {index}': 'Sujet OIDC {index}',
@@ -820,12 +779,8 @@ export default defineMessages({
       'Pour chaque règle, indiquer le groupe ou le sujet exact et choisir un rôle.',
     'Use one role per group or user.':
       'Utiliser un seul rôle par groupe ou utilisateur.',
-    'Local and SSO users with their effective permission levels.':
-      'Utilisateurs locaux et SSO avec leurs niveaux d’autorisation effectifs.',
     'Recent operations settings changes.':
       'Modifications récentes des paramètres d’exploitation.',
-    'Allowed groups restrict who can sign in; they do not grant Dagu roles. Without a role rule, only explicit local bindings can sign in.':
-      'Les groupes autorisés limitent les connexions sans accorder de rôle Dagu. Sans règle de rôle, seuls les utilisateurs explicitement associés à un compte local peuvent se connecter.',
     'Open OIDC login': 'Ouvrir la connexion OIDC',
     'Role definitions valid.': 'Définitions des rôles valides.',
     'Issuer discovery succeeded. Verify sign-in separately.':

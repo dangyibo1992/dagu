@@ -15,6 +15,7 @@ import {
   Network,
   Package,
   ScrollText,
+  SquareTerminal,
   type LucideIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
@@ -24,6 +25,7 @@ import type { DockTab } from '../state/workspaceUrl';
 
 export const DOCK_TAB_LABELS: Record<DockTab, string> = {
   log: 'Log',
+  console: 'Console',
   agent: 'Agent',
   actions: 'Actions',
   timeline: 'Timeline',
@@ -40,6 +42,7 @@ export const DOCK_TAB_LABELS: Record<DockTab, string> = {
 
 const DOCK_TAB_ICONS: Record<DockTab, LucideIcon> = {
   log: ScrollText,
+  console: SquareTerminal,
   agent: Bot,
   actions: ClipboardCheck,
   timeline: GanttChart,

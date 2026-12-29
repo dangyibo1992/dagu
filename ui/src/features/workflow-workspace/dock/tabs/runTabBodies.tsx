@@ -46,6 +46,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { Button } from '@/components/ui/button';
 import { PanelMessage } from '@/components/ui/panel-message';
 import { useDock } from '../DockContext';
+import { RunConsole } from '../RunConsole';
 import { RunTranscript, hasChildren } from '../RunTranscript';
 import { CachedLogs, cachedSteps } from '../CachedLogs';
 import { useDockHidden } from '../FreezeWhenHidden';
@@ -737,4 +738,8 @@ export const ChatTab = runTab(ChatBody, 'ChatTab');
 export const TasksTab = runTab(TasksBody, 'TasksTab');
 export const ContinuousTab = runTab(ContinuousBody, 'ContinuousTab');
 export const NodesTab = runTab(NodesBody, 'NodesTab');
+export const ConsoleTab = runTab(
+  ({ details, fileName }) => <RunConsole run={details} fileName={fileName} />,
+  'ConsoleTab'
+);
 export const LogTab = runTab(LogBody, 'LogTab');

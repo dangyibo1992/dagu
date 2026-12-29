@@ -262,7 +262,8 @@ function Content({ navbarColor, children }: LayoutProps) {
         style={desktopSidebarStyle}
       >
         <div className="flex flex-col h-full">
-          <div className="flex-1 overflow-y-auto min-h-0 px-2">
+          <div className="sidebar-scroll flex-1 overflow-y-auto min-h-0 px-2"
+            data-collapsed={!sidebarExpanded}>
             <MainListItems
               isOpen={sidebarExpanded}
               onToggle={toggleSidebar}

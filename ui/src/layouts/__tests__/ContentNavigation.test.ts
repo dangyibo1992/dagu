@@ -138,10 +138,10 @@ describe('getBreadcrumbItems', () => {
 
   it('names role and SSO pages without linking operators to administration', () => {
     expect(
-      getBreadcrumbItems('/sso-users', undefined, '', false, false, false)
+      getBreadcrumbItems('/users', undefined, '', false, false, false)
     ).toEqual([
       { label: 'Home', to: '/home' },
-      { label: 'SSO users', to: '/sso-users' },
+      { label: 'Users', to: '/users' },
     ]);
     expect(getBreadcrumbItems('/administration/roles')).toEqual([
       { label: 'Home', to: '/home' },

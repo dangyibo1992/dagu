@@ -253,7 +253,9 @@ function UserList() {
   };
   const username = query.trim().toLowerCase();
   const matches = users.filter((u) =>
-    u.username.toLowerCase().includes(username)
+    [u.username, u.id, u.role].some((value) =>
+      value.toLowerCase().includes(username)
+    )
   );
   const disabled = matches.filter((u) => u.isDisabled).length;
   const visible =
@@ -321,8 +323,8 @@ function UserList() {
                 data-testid="user-search"
                 type="search"
                 className="h-8 pl-8 text-xs"
-                aria-label={ts('Search by username')}
-                placeholder={ts('Search by username')}
+                aria-label={ts('Find by username, ID or role')}
+                placeholder={ts('Find by username, ID or role')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />

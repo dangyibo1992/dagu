@@ -2259,6 +2259,11 @@ export const baseJapanese = {
   'This workspace': 'このワークスペース',
   'This workspace currently inherits Global rules. Workspace routes are ignored until Configure Workspace is selected.':
     'このワークスペースは現在、グローバルルールを継承しています。「ワークスペースを設定」が選択されるまで、ワークスペースのルートは無視されます。',
+  Console: 'コンソール',
+  'Step or run time when line time is unavailable':
+    '行の時刻がない場合はステップまたは実行の時刻を表示',
+  'Some logs are unavailable': '一部のログを取得できません',
+  'Download failed': 'ダウンロードに失敗しました',
   Timeline: 'タイムライン',
   Timestamp: 'タイムスタンプ',
   Timing: 'タイミング',

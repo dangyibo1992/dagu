@@ -1,1 +1,1 @@
-Extend existing personal OIDC JSON with optional allowedGroups string array, exact case sensitive ANY match on verified ID token groups array only. Missing/invalid claims fail closed if configured, reject blank group config. Still require subject mapping, never grant roles. Preserve old configs. Test via mock OIDC login success and denial, update docs with Keycloak mapper example.
+Group access is now managed through OIDC role assignments. See [OpenID Connect sign-in and role assignments](../../PERSONAL_OIDC.md) for current behavior and upgrade guidance.

@@ -56,7 +56,7 @@ describe('dockTabsFor', () => {
     [
       'finished run',
       BASE,
-      ['log', 'timeline', 'history', 'outputs', 'definition'],
+      ['log', 'console', 'timeline', 'history', 'outputs', 'definition'],
     ],
     [
       'not started',
@@ -72,7 +72,15 @@ describe('dockTabsFor', () => {
         humanTasksWaiting: 1,
         waitingApprovals: 2,
       },
-      ['log', 'actions', 'timeline', 'history', 'outputs', 'definition'],
+      [
+        'log',
+        'actions',
+        'console',
+        'timeline',
+        'history',
+        'outputs',
+        'definition',
+      ],
     ],
     [
       'every view',
@@ -88,6 +96,7 @@ describe('dockTabsFor', () => {
         'log',
         'agent',
         'actions',
+        'console',
         'timeline',
         'history',
         'outputs',
@@ -115,6 +124,7 @@ describe('dockTabsFor', () => {
     expect(dockTabsFor({ ...waiting, approvalResumePending: true })).toEqual([
       'log',
       'actions',
+      'console',
       'timeline',
       'history',
       'outputs',
@@ -143,6 +153,7 @@ describe('dockTabsFor agent run', () => {
     expect(dockTabsFor({ ...BASE, isAgentRun: true })).toEqual([
       'log',
       'agent',
+      'console',
       'timeline',
       'history',
       'outputs',
@@ -272,6 +283,7 @@ describe('dockTabsFor continuous run', () => {
     expect(dockTabsFor({ ...BASE, hasContinuous: true })).toEqual([
       'log',
       'continuous',
+      'console',
       'timeline',
       'history',
       'outputs',
@@ -305,6 +317,7 @@ describe('dockTabsFor run with node runs', () => {
     expect(dockTabsFor({ ...BASE, hasNodeRuns: true })).toEqual([
       'log',
       'nodes',
+      'console',
       'timeline',
       'history',
       'outputs',

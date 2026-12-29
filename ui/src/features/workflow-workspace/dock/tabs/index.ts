@@ -12,6 +12,7 @@ import {
   ChatTab,
   ContinuousTab,
   LogTab,
+  ConsoleTab,
   NodesTab,
   OutputsTab,
   ProgressTab,
@@ -33,6 +34,7 @@ export const dockTabBodies: Partial<
   Record<DockTab, ComponentType<DockTabBodyProps>>
 > = {
   log: memo(LogTab),
+  console: memo(ConsoleTab),
   progress: memo(ProgressTab),
   agent: memo(AgentTab),
   actions: memo(ActionsTab),

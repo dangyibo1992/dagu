@@ -616,6 +616,7 @@ func (a *API) readForeachStepLog(node foreachStep, item, bodyStepName string, st
 	}
 	return api.Log{
 		Content:    content,
+		LineTimes:  fileutil.LogTimes(logFile, options.Offset, lineCount),
 		LineCount:  ptrOf(lineCount),
 		TotalLines: ptrOf(totalLines),
 		HasMore:    ptrOf(hasMore),

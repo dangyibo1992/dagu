@@ -61,7 +61,6 @@ function oidcFields(overrides: Record<string, string> = {}) {
     client_id: 'dagu-client',
     redirect_uri: 'https://dagu.example.test/base/personal-oidc/callback',
     accounts: '',
-    allowedGroups: 'operations',
     ...overrides,
   };
 }
@@ -181,48 +180,7 @@ describe('OperationsSettings', () => {
     );
   });
 
-  it('keeps Huawei keys together and clears both inputs after saving', async () => {
-    const user = userEvent.setup();
-    const fields = { name: 'example-account' };
-    const mock = installFetch(
-      jsonResponse(snapshot()),
-      jsonResponse(
-        snapshot({
-          revision: 2,
-          items: [
-            item('huaweicloud', fields, {
-              enabled: true,
-              configured: ['ak', 'sk'],
-            }),
-          ],
-        })
-      )
-    );
-    await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'Huawei Cloud' }));
-    const ak = screen.getByLabelText('Access Key ID (AK)');
-    const sk = screen.getByLabelText('Secret Access Key (SK)');
-    expect(ak).toHaveAttribute('type', 'password');
-    expect(sk).toHaveAttribute('type', 'password');
-    await user.type(screen.getByLabelText('Account name'), fields.name);
-    await user.type(ak, 'sample-ak');
-    await user.click(screen.getByRole('button', { name: 'Test connection' }));
-    expect(mock).toHaveBeenCalledTimes(1);
-    await user.type(sk, 'sample-sk');
-    await user.click(screen.getByRole('switch'));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Huawei Cloud saved.');
-    expect(bodyOf(mock, 1).item).toEqual({
-      kind: 'huaweicloud',
-      enabled: true,
-      fields,
-      secrets: { ak: 'sample-ak', sk: 'sample-sk' },
-    });
-    expect(ak).toHaveValue('');
-    expect(sk).toHaveValue('');
-  });
-
-  it('loads settings with auth headers and renders defaults, users, and audit', async () => {
+  it('loads settings with auth headers and renders defaults and audit', async () => {
     const fetchMock = installFetch(
       jsonResponse(
         snapshot({
@@ -261,12 +219,8 @@ describe('OperationsSettings', () => {
       expect(screen.getByRole('tab', { name: tab })).toBeVisible();
     }
 
-    await user.click(screen.getByRole('tab', { name: 'Users & roles' }));
-    expect(screen.getByText('alice')).toBeVisible();
-    expect(screen.getByText('admin')).toBeVisible();
-    expect(screen.getByText('bob')).toBeVisible();
-    expect(screen.getByText('Disabled')).toBeVisible();
-
+    expect(screen.queryByRole('tab', { name: 'Huawei Cloud' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Users & roles' })).toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Audit' }));
     expect(screen.getByText('2026-01-02T03:04:05Z')).toBeVisible();
     expect(screen.getByText('save')).toBeVisible();
@@ -363,11 +317,7 @@ describe('OperationsSettings', () => {
     const user = userEvent.setup();
     await renderLoaded();
 
-    expect(
-      screen.getByText(
-        /Allowed groups restrict who can sign in; they do not grant Dagu roles/
-      )
-    ).toBeVisible();
+    expect(screen.queryByLabelText('Allowed groups')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open OIDC login' })).toBeNull();
     expect(screen.getByLabelText('Client secret')).toHaveAttribute(
       'type',

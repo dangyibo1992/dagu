@@ -139,12 +139,12 @@ describe('AdministrationPage', () => {
     renderPage();
     const user = userEvent.setup();
     const input = screen.getByRole('searchbox');
-    await user.type(input, 'SSO users');
-    expect(screen.getByRole('link', { name: /^SSO users/ })).toHaveAttribute(
+    await user.type(input, 'Users');
+    expect(screen.getByRole('link', { name: /^Users/ })).toHaveAttribute(
       'href',
-      '/sso-users'
+      '/users'
     );
-    expect(screen.queryByRole('link', { name: /^Users/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^SSO users/ })).toBeNull();
     await user.type(input, 'xyz');
     expect(screen.getByRole('status')).toHaveTextContent('No matches');
     await user.click(screen.getByRole('button', { name: 'Clear' }));

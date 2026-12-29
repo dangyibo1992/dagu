@@ -2295,6 +2295,11 @@ export const baseFrench = {
   'This workspace': 'Cet espace de travail',
   'This workspace currently inherits Global rules. Workspace routes are ignored until Configure Workspace is selected.':
     'Cet espace de travail hérite actuellement des règles globales. Ses routes sont ignorées tant que «\u00a0Configurer l’espace de travail\u00a0» n’est pas sélectionné.',
+  Console: 'Console d’exécution',
+  'Step or run time when line time is unavailable':
+    'Heure de début par défaut si la ligne ne comporte pas d’heure',
+  'Some logs are unavailable': 'Certains journaux sont indisponibles',
+  'Download failed': 'Échec du téléchargement',
   Timeline: 'Chronologie',
   Timestamp: 'Horodatage',
   Timing: 'Horodatage',

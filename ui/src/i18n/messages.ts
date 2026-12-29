@@ -295,7 +295,6 @@ export const messages = {
       'License, Dagu Cloud connection, monitoring, and remote MCP.',
     'administration.operationsDescription':
       'Configure SSO, credentials, Git and webhooks. View the audit log.',
-    'administration.ssoUsers': 'SSO users',
     'administration.roles': 'Role management',
     'administration.rolesDescription':
       'Create roles for OIDC groups and users.',
@@ -626,7 +625,6 @@ export const messages = {
     'home.licenseDescription': '许可证、Dagu Cloud 连接、监控和远程 MCP。',
     'administration.operationsDescription':
       '配置 SSO、凭证、Git 和 Webhook 通知，查看审计记录。',
-    'administration.ssoUsers': '单点登录用户',
     'administration.roles': '角色管理',
     'administration.rolesDescription': '创建角色，为 OIDC 组和用户分配权限。',
     'administration.security': '安全',
@@ -968,7 +966,6 @@ export const messages = {
       'ライセンス、Dagu Cloud との接続、監視、リモート MCP。',
     'administration.operationsDescription':
       'SSO、認証情報、Git、Webhook を設定し、監査ログを確認します。',
-    'administration.ssoUsers': 'SSO ユーザー',
     'administration.roles': 'ロール管理',
     'administration.rolesDescription':
       'OIDC グループとユーザーのロールを作成します。',
@@ -1320,7 +1317,6 @@ export const messages = {
       'Lizenz, Verbindung zu Dagu Cloud, Überwachung und Remote-MCP.',
     'administration.operationsDescription':
       'SSO, Anmeldedaten, Git und Webhooks konfigurieren und Audit-Protokoll ansehen.',
-    'administration.ssoUsers': 'SSO-Benutzer',
     'administration.roles': 'Rollenverwaltung',
     'administration.rolesDescription':
       'Rollen für OIDC-Gruppen und Benutzer erstellen.',
@@ -1683,7 +1679,6 @@ export const messages = {
       'Licence, connexion à Dagu Cloud, supervision et MCP distant.',
     'administration.operationsDescription':
       'Configurer le SSO, les identifiants, Git et les webhooks. Consulter le journal d’audit.',
-    'administration.ssoUsers': 'Utilisateurs SSO',
     'administration.roles': 'Gestion des rôles',
     'administration.rolesDescription':
       'Créer des rôles pour les groupes et utilisateurs OIDC.',
