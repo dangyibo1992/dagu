@@ -18,6 +18,33 @@ describe('StatusDot', () => {
     expect(screen.getByRole('img', { name: 'Skipped' })).toBeInTheDocument();
   });
 
+  it('distinguishes queued runs and skipped steps without relying on color', () => {
+    const { rerender } = render(
+      <StatusDot kind="run" status={Status.Queued} />
+    );
+    expect(
+      screen.getByRole('img').querySelector('.lucide-clock-3')
+    ).toBeInTheDocument();
+    rerender(<StatusDot kind="step" status={NodeStatus.Skipped} />);
+    expect(
+      screen.getByRole('img').querySelector('.lucide-skip-forward')
+    ).toBeInTheDocument();
+  });
+
+  it('keeps success quiet while highlighting failed and retrying steps', () => {
+    const { rerender } = render(
+      <StatusDot kind="step" status={NodeStatus.Success} />
+    );
+    const mark = screen.getByRole('img');
+    expect(mark).toHaveClass('text-muted-foreground');
+    expect(mark.querySelector('.lucide-check')).toBeInTheDocument();
+    rerender(<StatusDot kind="step" status={NodeStatus.Failed} />);
+    expect(mark.querySelector('.lucide-x')).toBeInTheDocument();
+    rerender(<StatusDot kind="step" status={NodeStatus.Retrying} />);
+    expect(mark.querySelector('.lucide-rotate-cw')).toBeInTheDocument();
+    expect(mark).toHaveClass('text-[var(--status-warning)]');
+  });
+
   it('takes the label when given', () => {
     render(<StatusDot kind="run" status={Status.Failed} label="Last run" />);
     expect(screen.getByRole('img', { name: 'Last run' })).toBeInTheDocument();
@@ -35,7 +62,7 @@ describe('StatusDot', () => {
   it('uses the status token of its tone', () => {
     render(<StatusDot kind="step" status={NodeStatus.Failed} />);
     expect(screen.getByTestId('status-dot')).toHaveClass(
-      'bg-[var(--status-error)]'
+      'text-[var(--status-error)]'
     );
   });
 
@@ -62,13 +89,12 @@ describe('StatusDot', () => {
   });
 
   // The API status stays in the data attribute: logic and tests read it.
-  it('reads Healthy in the success token and pulses, for a healthy run', () => {
+  it('shows a steady heartbeat for a healthy run', () => {
     render(<StatusDot kind="run" status={Status.Running} healthy />);
     const dot = screen.getByRole('img', { name: 'Healthy' });
-    expect(dot).toHaveClass(
-      'bg-[var(--status-success)]',
-      'motion-safe:animate-pulse'
-    );
+    expect(dot).toHaveClass('text-[var(--status-success)]');
+    expect(dot).not.toHaveClass('motion-safe:animate-pulse');
+    expect(dot.querySelector('.lucide-heart-pulse')).toBeInTheDocument();
     expect(dot).toHaveAttribute('data-status', String(Status.Running));
   });
 

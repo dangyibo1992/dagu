@@ -362,10 +362,6 @@ function ConnectionState({
   if (remoteAccess.connected) {
     return (
       <span className="inline-flex items-center gap-1.5">
-        <span
-          className="h-2 w-2 shrink-0 rounded-full bg-success"
-          aria-hidden="true"
-        />
         {ts('Connected')}
       </span>
     );

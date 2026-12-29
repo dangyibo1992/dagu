@@ -3,7 +3,7 @@ import { AnimatePresence, LayoutGroup } from 'framer-motion';
 import { components } from '@/api/v1/schema';
 import { KanbanCard } from './KanbanCard';
 import type { KanbanColumnData } from '../hooks/useDateKanbanData';
-import { toneClasses, type StatusTone } from '@/lib/statusPalette';
+import { statusMarkText, type StatusTone } from '@/lib/statusPalette';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
@@ -85,13 +85,11 @@ export function KanbanColumn({
       {!hideHeader && (
         <div className="flex items-center gap-2 px-2.5 py-2.5">
           <span
-            aria-hidden="true"
             className={cn(
-              'size-2 shrink-0 rounded-full',
-              toneClasses(columnTones[title] ?? 'neutral').dot
+              'text-xs font-semibold [overflow-wrap:anywhere]',
+              statusMarkText(columnTones[title] ?? 'neutral')
             )}
-          />
-          <span className="text-xs font-semibold text-foreground [overflow-wrap:anywhere]">
+          >
             {localizedTitle}
           </span>
           <span className="ml-auto rounded-md border bg-card px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">

@@ -125,6 +125,18 @@
   :root {
     /* Neutral controls leave the accent for links and running work. */
     color-scheme: light;
+    /* Nordic series for stages and metrics, independent of status. */
+    --series-1: #395f86;
+    --series-2: #27685e;
+    --series-3: #8a5232;
+    --series-4: #506636;
+    --series-5: #276476;
+    --series-6: #775e23;
+    --series-7: #844e65;
+    --series-8: #4e597f;
+    --series-9: #696131;
+    --series-10: #426852;
+
     --background: #f9f9fa;
     --foreground: #111114;
 
@@ -223,6 +235,18 @@
 
   .dark {
     color-scheme: dark;
+    /* Nordic series for stages and metrics, independent of status. */
+    --series-1: #91bcdf;
+    --series-2: #83c9b6;
+    --series-3: #e7b08b;
+    --series-4: #b4cb94;
+    --series-5: #87ccdb;
+    --series-6: #e4c88a;
+    --series-7: #dca2b8;
+    --series-8: #aab5e7;
+    --series-9: #cbc88d;
+    --series-10: #90c4a0;
+
     --background: #0e0e11;
     --foreground: #ededf0;
 
@@ -440,6 +464,19 @@
   border-radius: var(--radius-sm);
   border: 1px solid;
   white-space: nowrap;
+}
+
+/* Preserve the existing log surface in both themes. */
+.console-log {
+  --foreground: #283443;
+  --muted-foreground: #57677b;
+  --destructive: #ae363c;
+}
+
+.dark .console-log {
+  --foreground: #e4ebf3;
+  --muted-foreground: #acbbce;
+  --destructive: #ff928f;
 }
 
 .status-success {

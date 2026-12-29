@@ -108,6 +108,14 @@ Review generated diffs with the source change that caused them.
 - Keep comments current and impersonal. Godoc describes caller-visible contracts.
 - Keep Go test names short; explain complex intent in a comment above the test.
 
+## UI design review
+
+For visual and interaction changes, follow the [UI design review](ui/AGENTS.md#ui-design-review).
+Show a draggable comparison of the current UI and a lightweight prototype before
+editing product code or building a package. Implement the confirmed design,
+including any exceptions in the review. A confirmed prototype already meets
+this step.
+
 ## Credit
 
 - A change built on another person's pull request, patch, or branch has a

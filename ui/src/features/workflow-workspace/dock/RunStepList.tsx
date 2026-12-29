@@ -288,7 +288,7 @@ const StepRow = memo(function StepRow({
         status={node.status}
         reused={reuse?.outcome}
         reusedFrom={reuse?.runId ? shortRunId(reuse.runId) : undefined}
-        className="mt-1"
+        className={reuse ? 'mx-[3px] mt-1' : 'mt-px'}
       />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">

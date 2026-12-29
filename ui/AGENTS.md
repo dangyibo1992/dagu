@@ -249,6 +249,19 @@ Dagu is a **modern, powerful, yet surprisingly simple workflow orchestration eng
 
 This document outlines the design principles and guidelines for the Dagu UI based on user feedback and requirements.
 
+## UI design review
+
+1. Start with a lightweight prototype outside the product source tree. Use
+   existing views and representative, sanitized data. Keep the viewport,
+   content and state identical on both sides of a draggable comparison.
+   Include light and dark themes, narrow layouts and relevant translated labels.
+2. Explain the trade-offs and recommend a design. Wait for confirmation before
+   changing product code. Iterate on the prototype without rebuilding the app
+   or packaging each option. Carry forward confirmed choices and exceptions.
+3. Implement the selected design with shared tokens and components. Verify
+   the affected flows, accessibility, tests, types and build. Compare the
+   actual result with the approved prototype using the same data and views.
+
 ## Core Design Principles
 
 ### 1. **Developer-Centric Design**
@@ -262,9 +275,29 @@ This document outlines the design principles and guidelines for the Dagu UI base
 - **Consistent Styling**: Maintain uniform background colors and text styles
 - **Dark Mode Support**: Ensure all components work well in both light and dark modes
 - **Neutral base, semantic color**: Use black, white, and gray for layout, navigation, ordinary text, and controls. Give meaningful states a consistent color, including on dense lists, filters, charts, and detail panels.
-  - Use red for errors, failures, rejected or expired approvals, and destructive actions. Use green for verified success or healthy states. Use amber for pending reviews, returned requests that need action, warnings, and approaching expiry. Keep cancelled, inactive, unknown, and zero-count states neutral.
+  - Use red for errors, failures, rejected or expired approvals, and destructive actions. Reserve green for meaningful confirmation or health summaries. Use muted checks for routine successes in lists. Use amber for pending reviews, returned requests that need action, warnings, and approaching expiry. Keep cancelled, inactive, unknown, and zero-count states neutral.
   - Keep calendar headers and ordinary weekends neutral. Shade non-working days in gray. Reserve a pale red surface and red text for holidays. Respect the configured workweek, and distinguish make-up workdays using normal foreground and a border or localized label. Keep selection and today distinct in both themes.
   - Use shared theme tokens and status components. Pair color with text, icons, or position. Maintain readable contrast in light and dark modes and verify overlapping states, mobile layouts, and translated labels. Reserve accents for meaningful distinctions.
+
+#### Nordic colors and status marks
+
+- Keep the page, navigation, controls and ordinary text neutral. Use the ten
+  theme-aware Nordic inks in `lib/seriesPalette.ts` to distinguish log sources
+  and comparable metrics. Assign each source a stable index independent of
+  language, filtering and arrival order. Keep names visible when colors cycle.
+- Preserve the original light Console surface and subtle stage highlights.
+  In dark mode, keep the normal page background, omit stage fills and avoid
+  tinted overlays and chart area fills. Use a narrow rule and the stage name
+  for identity. Reserve red log text for errors even when a stage has its own ink.
+- Use the shared status mark in dense run and step lists. A muted check means
+  success, a blue play icon means running, a red cross means failure, and amber
+  retry and hourglass icons distinguish retrying from waiting. Keep skipped,
+  queued and unstarted items distinct through shape. Give standalone marks a
+  localized accessible name and hide decorative duplicates from screen readers.
+- Avoid decorative dots, especially repeated green dots or pulsing success
+  indicators next to text. Keep compact marks where position conveys data,
+  such as a history matrix, and preserve hatching for reused results.
+  Keep outcome charts on the semantic status palette.
 
 ### 3. **Performance & Responsiveness**
 - **No Blocking Loading States**: Never hide content with full-page loading indicators

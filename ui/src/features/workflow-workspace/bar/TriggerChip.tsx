@@ -53,14 +53,13 @@ export function TriggerChip({ fileName }: BarSlotProps) {
         title={webhookTitle}
         onClick={openWebhook}
       >
-        <Webhook className="h-3.5 w-3.5 shrink-0" />
-        {webhookState === 'enabled' && (
-          // The colour is in the dot: green text on the page is under 4.5:1.
-          <span
-            aria-hidden="true"
-            className={cn('size-1.5 rounded-full', toneClasses('success').dot)}
-          />
-        )}
+        <Webhook
+          aria-hidden="true"
+          className={cn(
+            'h-3.5 w-3.5 shrink-0',
+            webhookState === 'enabled' && toneClasses('success').text
+          )}
+        />
         <span data-chip-text className={cn(chipText, 'gap-1')}>
           <span>{ts('Webhook')}</span>{' '}
           <span className="text-[10px] text-muted-foreground">

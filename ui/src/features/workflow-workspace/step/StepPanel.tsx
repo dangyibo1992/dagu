@@ -129,12 +129,7 @@ export function StepPanel({
   }, [openedAt]);
 
   const statusDot = node && (
-    <StatusDot
-      kind="step"
-      status={node.status}
-      decorative
-      className="h-2 w-2 shrink-0"
-    />
+    <StatusDot kind="step" status={node.status} decorative />
   );
 
   return (

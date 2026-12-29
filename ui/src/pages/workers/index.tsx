@@ -5,6 +5,8 @@ import { Input } from '@/components/ui/input';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { AppBarContext } from '../../contexts/AppBarContext';
 import { PeekHost } from '@/features/peek/PeekHost';
+import { WorkerHealthStatus } from '@/api/v1/schema';
+import WorkerHealth from '@/features/workers/components/WorkerHealth';
 import WorkerList from '../../features/workers/components/WorkerList';
 import WorkerMetrics from '../../features/workers/components/WorkerMetrics';
 import { useQuery } from '../../hooks/api';
@@ -170,19 +172,19 @@ function Workers() {
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <div className="flex items-center gap-1">
-                <div className="w-2 h-2 rounded-full bg-success animate-pulse" />
+                <WorkerHealth healthStatus={WorkerHealthStatus.healthy} decorative />
                 <span>
                   <I18nText text={'Healthy'} />
                 </span>
               </div>
               <div className="flex items-center gap-1">
-                <div className="w-2 h-2 rounded-full bg-warning" />
+                <WorkerHealth healthStatus={WorkerHealthStatus.warning} decorative />
                 <span>
                   <I18nText text={'Warning'} />
                 </span>
               </div>
               <div className="flex items-center gap-1">
-                <div className="w-2 h-2 rounded-full bg-error" />
+                <WorkerHealth healthStatus={WorkerHealthStatus.unhealthy} decorative />
                 <span>
                   <I18nText text={'Offline'} />
                 </span>

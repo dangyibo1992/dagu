@@ -410,6 +410,7 @@ function SystemStatus() {
           >
             <I18nProps>
               <ResourceChart
+                series={0}
                 title="CPU Usage"
                 data={resourceData?.cpu}
                 isLoading={!resourceData && !resourceError}
@@ -418,6 +419,7 @@ function SystemStatus() {
             </I18nProps>
             <I18nProps>
               <ResourceChart
+                series={1}
                 title="Memory Usage"
                 data={resourceData?.memory}
                 isLoading={!resourceData && !resourceError}
@@ -428,6 +430,7 @@ function SystemStatus() {
             </I18nProps>
             <I18nProps>
               <ResourceChart
+                series={2}
                 title="Disk Usage"
                 data={resourceData?.disk}
                 isLoading={!resourceData && !resourceError}
@@ -438,6 +441,7 @@ function SystemStatus() {
             </I18nProps>
             <I18nProps>
               <ResourceChart
+                series={3}
                 title="Load average"
                 data={resourceData?.load}
                 unit=""

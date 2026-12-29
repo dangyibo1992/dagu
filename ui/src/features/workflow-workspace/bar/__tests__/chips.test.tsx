@@ -78,8 +78,8 @@ describe('TriggerChip in the bar', () => {
   });
 
   // text-success on the page background is 4.2:1 in light mode: the state
-  // takes the muted text colour and a success dot.
-  it('shows an enabled webhook with a dot and readable text', async () => {
+  // takes the muted text colour and the webhook icon.
+  it('shows an enabled webhook with one icon and readable text', async () => {
     answerWebhook({
       data: { webhooks: [{ id: 'w1', dagName: 'etl', enabled: true }] },
     });
@@ -90,8 +90,9 @@ describe('TriggerChip in the bar', () => {
     const state = screen.getByText('Enabled');
     expect(state).toHaveClass('text-muted-foreground');
     expect(state).not.toHaveClass('text-success');
-    expect(
-      button.querySelector('.bg-\\[var\\(--status-success\\)\\]')
-    ).not.toBeNull();
+    expect(button.querySelector('svg')).toHaveClass(
+      'text-[var(--status-success)]'
+    );
+    expect(button.querySelector('.rounded-full')).toBeNull();
   });
 });

@@ -30,10 +30,12 @@ import {
 } from 'recharts';
 import type { components } from '@/api/v1/schema';
 import { useI18n } from '@/i18n/I18nProvider';
+import { seriesInk } from '@/lib/seriesPalette';
 import { isValidSample } from '../metricSample';
 
 type MetricPoint = components['schemas']['MetricPoint'];
 type ResourceChartProps = {
+  series?: number;
   title: string;
   data: MetricPoint[] | undefined;
   unit?: string;
@@ -155,6 +157,7 @@ function SampleTable({
 }
 
 function ResourceChart({
+  series = 0,
   title,
   data,
   unit = '%',
@@ -290,7 +293,7 @@ function ResourceChart({
                 </>
               )}
           </div>
-          <div className="mt-1 h-16 min-w-0 text-foreground">
+          <div className={`mt-1 h-16 min-w-0 ${seriesInk(series)}`}>
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 accessibilityLayer
@@ -303,12 +306,13 @@ function ResourceChart({
                     <stop
                       offset="0%"
                       stopColor="currentColor"
-                      stopOpacity={0.16}
+                      stopOpacity={0.13}
+                      className="dark:[stop-opacity:0]"
                     />
                     <stop
                       offset="100%"
                       stopColor="currentColor"
-                      stopOpacity={0.02}
+                      stopOpacity={0}
                     />
                   </linearGradient>
                 </defs>

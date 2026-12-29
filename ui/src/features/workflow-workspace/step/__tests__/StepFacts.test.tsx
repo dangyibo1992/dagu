@@ -112,9 +112,7 @@ describe('StepFacts colours and durations', () => {
       'text-[var(--status-aborted)]',
       'bg-[var(--status-aborted)]/10'
     );
-    expect(chip.querySelector('[aria-hidden="true"]')).toHaveClass(
-      'bg-[var(--status-aborted)]'
-    );
+    expect(chip.querySelector('[data-testid="status-dot"]')).toBeNull();
   });
 
   it('colours the retries and the error of a failed step as warning and error', () => {
@@ -214,7 +212,7 @@ describe('StepFacts colours and durations', () => {
     const duration = screen.getByText('1m 5s');
     expect(
       duration.parentElement?.querySelector('[aria-hidden="true"]')
-    ).toHaveClass('bg-[var(--status-running)]', 'motion-safe:animate-pulse');
+    ).toHaveClass('text-[var(--series-1)]', 'motion-safe:animate-pulse');
     act(() => {
       vi.advanceTimersByTime(1000);
     });

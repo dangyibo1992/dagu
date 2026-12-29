@@ -980,6 +980,25 @@ describe('StepRunView logs', () => {
     }
   );
 
+  it('shows merged step output once without reporting duplicate errors', () => {
+    const parent = details([
+      node('build', {
+        stdout: 'combined.log',
+        stderr: 'combined.log',
+        status: NodeStatus.Success,
+      }),
+    ]);
+    api.log = { content: 'combined output', totalLines: 1 };
+    renderView(
+      parent,
+      <RunTranscript run={parent}>scheduler output</RunTranscript>
+    );
+    expect(screen.getByText('By step')).toBeVisible();
+    expect(screen.getByText('combined output')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }));
+    expect(screen.queryByText('combined output')).toBeNull();
+  });
+
   it('shows both controllers without selecting either and keeps errors searchable', () => {
     api.nodeRuns = {
       items: ['east', 'west'].map((id) => ({

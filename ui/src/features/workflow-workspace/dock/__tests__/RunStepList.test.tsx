@@ -149,12 +149,12 @@ describe('RunStepList', () => {
 
     const a = rowOf('a');
     expect(within(a).getByRole('img', { name: 'Succeeded' })).toHaveClass(
-      'bg-[var(--status-success)]'
+      'text-muted-foreground'
     );
     expect(within(a).getByRole('button', { name: 'a' })).toBeInTheDocument();
     expect(within(a).getByText('Load the data')).toBeInTheDocument();
     expect(within(rowOf('b')).getByRole('img', { name: 'Failed' })).toHaveClass(
-      'bg-[var(--status-error)]'
+      'text-[var(--status-error)]'
     );
   });
 
@@ -167,10 +167,10 @@ describe('RunStepList', () => {
 
     expect(
       within(rowOf('a')).getByRole('img', { name: 'Aborted' })
-    ).toHaveClass('bg-[var(--status-aborted)]');
+    ).toHaveClass('text-[var(--status-aborted)]');
     const summary = container.querySelector<HTMLElement>('li[data-summary]')!;
     expect(within(summary).getByRole('img', { name: 'Aborted' })).toHaveClass(
-      'bg-[var(--status-aborted)]'
+      'text-[var(--status-aborted)]'
     );
   });
 
@@ -205,10 +205,10 @@ describe('RunStepList', () => {
 
     expect(
       within(rowOf('live')).getByRole('img', { name: 'Running' })
-    ).toHaveClass('bg-[var(--status-running)]', 'motion-safe:animate-pulse');
+    ).toHaveClass('text-[var(--series-1)]', 'motion-safe:animate-pulse');
     expect(
       within(rowOf('skip')).getByRole('img', { name: 'Skipped' })
-    ).toHaveClass('bg-[var(--status-neutral)]');
+    ).toHaveClass('text-muted-foreground');
   });
 
   // The header chip pulses for the run: the summary row keeps its dot still.

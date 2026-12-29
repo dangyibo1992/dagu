@@ -1,28 +1,35 @@
-import React from 'react';
-import { cn } from '../../../lib/utils';
-import type { components } from '../../../api/v1/schema';
+// Copyright The Dagu Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
 
-type WorkerHealthStatus = components['schemas']['WorkerHealthStatus'];
+import { Check, Minus, TriangleAlert, Unplug } from 'lucide-react';
+import type { WorkerHealthStatus } from '@/api/v1/schema';
+import { useI18n } from '@/i18n/I18nProvider';
+import { statusMarkText } from '@/lib/statusPalette';
 
-interface WorkerHealthProps {
+const health = {
+  healthy: [Check, 'Healthy', 'success'],
+  warning: [TriangleAlert, 'Warning', 'warning'],
+  unhealthy: [Unplug, 'Offline', 'error'],
+} as const;
+
+function WorkerHealth({
+  healthStatus,
+  decorative,
+}: {
   healthStatus: WorkerHealthStatus;
-}
-
-function WorkerHealth({ healthStatus }: WorkerHealthProps) {
+  decorative?: boolean;
+}) {
+  const { ts } = useI18n();
+  const [Icon, label, tone] =
+    health[healthStatus] ?? ([Minus, 'Unknown', 'neutral'] as const);
   return (
-    <div className="relative">
-      <div
-        className={cn(
-          "w-2 h-2 rounded-full transition-colors duration-300",
-          healthStatus === 'healthy' && "bg-success",
-          healthStatus === 'warning' && "bg-warning",
-          healthStatus === 'unhealthy' && "bg-error"
-        )}
-      />
-      {healthStatus === 'healthy' && (
-        <div className="absolute inset-0 rounded-full bg-success animate-ping opacity-75" />
-      )}
-    </div>
+    <Icon
+      role={decorative ? undefined : 'img'}
+      aria-hidden={decorative}
+      aria-label={decorative ? undefined : ts(label)}
+      className={`size-3.5 shrink-0 ${statusMarkText(tone)}`}
+      strokeWidth={2.5}
+    />
   );
 }
 

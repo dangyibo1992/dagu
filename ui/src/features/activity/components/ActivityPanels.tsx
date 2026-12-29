@@ -35,7 +35,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import dayjs from '@/lib/dayjs';
 import { formatDurationMs, formatRoughDurationMs } from '@/lib/formatDuration';
 import { runStatusText } from '@/lib/status-utils';
-import { statusClasses } from '@/lib/statusPalette';
+import { StatusDot } from '@/components/ui/status-dot';
 import { cn } from '@/lib/utils';
 import { executionsURL } from '../lib/activityLinks';
 import {
@@ -981,12 +981,11 @@ export function ActivityCounts({
             className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-foreground/65"
             style={{ transform: `scaleX(${share})` }}
           />
-          <span
-            aria-hidden="true"
-            className={cn(
-              'size-2 shrink-0 rounded-full',
-              statusClasses(status).dot
-            )}
+          <StatusDot
+            kind="run"
+            status={status}
+            decorative
+            className="size-4 motion-safe:animate-none"
           />
           <span className={numberClass}>{count.toLocaleString(locale)}</span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">

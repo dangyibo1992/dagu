@@ -14,7 +14,7 @@ import { useClock } from '@/hooks/useClock';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatAbsoluteTime, formatElapsed } from '@/lib/dagRunTiming';
 import {
-  readableToneText,
+  statusMarkText,
   toneClasses,
   type StatusTone,
 } from '@/lib/statusPalette';
@@ -68,16 +68,7 @@ const PhaseRow = memo(function PhaseRow(phase: Phase) {
               {phase.id}
             </bdi>
           )}
-          <span
-            className={cn(
-              'ml-auto inline-flex items-center gap-1.5 font-medium',
-              readableToneText(tone)
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn('size-1.5 rounded-full', toneClasses(tone).dot)}
-            />
+          <span className={cn('ml-auto font-medium', statusMarkText(tone))}>
             {ts(label)}
           </span>
           <span
@@ -175,7 +166,7 @@ function PhaseList({ phases }: { phases: Phase[] }) {
           >
             {ts('All')} {phases.length}
           </Button>
-          {Object.entries(statuses).map(([status, [label, tone]]) => {
+          {Object.entries(statuses).map(([status, [label]]) => {
             const value = status as Phase['status'];
             const count = counts.get(value);
             return count ? (
@@ -187,10 +178,6 @@ function PhaseList({ phases }: { phases: Phase[] }) {
                 aria-pressed={filter === value}
                 onClick={() => setFilter(filter === value ? null : value)}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn('size-1.5 rounded-full', toneClasses(tone).dot)}
-                />
                 {ts(label)} {count}
               </Button>
             ) : null;

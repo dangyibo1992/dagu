@@ -83,7 +83,7 @@ import { LoadErrorState } from '@/components/PageStates';
 import { BackfillRunsScope } from '@/features/backfills/components/BackfillRunsScope';
 import { I18nProps } from '@/i18n/I18nProps';
 import { statusLabelText } from '@/lib/status-utils';
-import { statusClasses } from '@/lib/statusPalette';
+import { StatusDot } from '@/components/ui/status-dot';
 
 type DAGRunsFilters = DAGRunsFilterSet;
 type ServiceDAG = components['schemas']['ServiceDAG'];
@@ -201,9 +201,11 @@ function RunStatusFilters({
             }
             className="grow gap-1.5 px-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <span
-              aria-hidden
-              className={`size-2 rounded-full ${statusClasses(value).dot}`}
+            <StatusDot
+              kind="run"
+              status={value}
+              decorative
+              className="size-3.5 motion-safe:animate-none"
             />
             {ts(statusLabelText(STATUS_CONFIG[value]))}
           </ToggleButton>

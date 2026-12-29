@@ -321,7 +321,7 @@ export function SamplesChart({
           d={p50Path(model, PLOT_HEIGHT_PX)}
           fill="none"
           strokeWidth={1}
-          className="stroke-foreground"
+          className="stroke-[var(--series-1)]"
         />
         {selected !== null &&
           model.bars

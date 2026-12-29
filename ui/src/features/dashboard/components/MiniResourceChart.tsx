@@ -1,3 +1,4 @@
+import { seriesInk } from '@/lib/seriesPalette';
 import React from 'react';
 import {
   Area,
@@ -14,6 +15,7 @@ type MiniResourceChartProps = {
   title: string;
   data: MetricPoint[] | undefined;
   color?: string;
+  series?: number;
   unit?: string;
   isLoading?: boolean;
   error?: string;
@@ -22,13 +24,12 @@ type MiniResourceChartProps = {
 function MiniResourceChart({
   title,
   data,
+  series = 0,
+  color = 'currentColor',
   unit = '%',
   isLoading,
   error,
 }: MiniResourceChartProps): React.ReactElement {
-  // Use primary color with opacity for theme-aware styling
-  const strokeColor = 'color-mix(in srgb, var(--primary) 50%, transparent)';
-  const fillColor = 'color-mix(in srgb, var(--primary) 15%, transparent)';
   const formattedData =
     data?.map((point) => ({
       time: point.timestamp
@@ -95,9 +96,10 @@ function MiniResourceChart({
             <Area
               type="monotone"
               dataKey="value"
-              stroke={strokeColor}
+              stroke={color}
+              className={seriesInk(series)}
               strokeWidth={1}
-              fill={fillColor}
+              fill="none"
             />
           </AreaChart>
         </ResponsiveContainer>

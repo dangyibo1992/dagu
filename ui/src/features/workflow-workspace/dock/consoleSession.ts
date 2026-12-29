@@ -10,15 +10,29 @@ import { nodesByStep } from '../data/runFacts';
 
 type Client = ReturnType<typeof useClient>;
 type Log = components['schemas']['Log'];
-type Entry = {
+export type Entry = {
   time: number;
   estimated: boolean;
   source: string;
+  // Top-level step, independent of stream, child path, and display suffixes.
+  stage?: string;
   text: string;
   error: boolean;
 };
-export type Snapshot = { lines: Entry[]; unavailable: string[] };
-type FileState = { lines: Entry[]; complete: boolean };
+export type Snapshot = {
+  lines: Entry[];
+  unavailable: string[];
+  trimmed: boolean;
+};
+type FileState = {
+  lines: Entry[];
+  complete: boolean;
+  // Count physical lines, including blank stderr and rows no longer retained.
+  consumed: number;
+  lastVisible: boolean;
+  lastTime: number;
+};
+const displayLimits = { rows: 20_000, chars: 8 * 1024 * 1024 };
 const root = '/dag-runs/{name}/{dagRunId}';
 const sub = '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}' as const;
 const each = '/steps/{stepName}/foreach';
@@ -39,10 +53,47 @@ export function formatConsoleLine(line: Entry) {
 export class ConsoleSession {
   private files = new Map<string, FileState>();
   private children = new Map<string, Run>();
+  private trimmed = false;
+  private count = 0;
+  private chars = 0;
   constructor(
     private client: Client,
-    private remoteNode: string
+    private remoteNode: string,
+    // Only an explicit full download opts out of the live view limits.
+    private limits: typeof displayLimits | null = displayLimits
   ) {}
+
+  private trim() {
+    if (
+      !this.limits ||
+      (this.count <= this.limits.rows && this.chars <= this.limits.chars)
+    )
+      return;
+    const files = Array.from(this.files.values());
+    const byTime = files
+      .flatMap((file) => file.lines)
+      .sort((a, b) => a.time - b.time);
+    const removed = new Set<Entry>();
+    // Leave room for the next page and always keep the newest line.
+    for (const line of byTime) {
+      if (
+        this.count <= 1 ||
+        (this.count <= this.limits.rows * 0.9 &&
+          this.chars <= this.limits.chars * 0.9)
+      )
+        break;
+      removed.add(line);
+      this.count--;
+      this.chars -= line.text.length;
+    }
+    if (!removed.size) return;
+    this.trimmed = true;
+    for (const file of files) {
+      if (file.lastVisible && removed.has(file.lines[file.lines.length - 1]!))
+        file.lastVisible = false;
+      file.lines = file.lines.filter((line) => !removed.has(line));
+    }
+  }
   async refresh(
     run: Run,
     signal: AbortSignal,
@@ -65,12 +116,13 @@ export class ConsoleSession {
         ...messages,
       ].sort((a, b) => a.time - b.time),
       unavailable: Array.from(failures),
+      trimmed: this.trimmed,
     });
-    const visit = (current: Run, prefix: string) => {
+    const visit = (current: Run, prefix: string, parentStage?: string) => {
       const nested = current.dagRunId !== base.dagRunId;
       const path = { ...base, subDAGRunId: current.dagRunId };
       const scope = current.dagRunId + '/';
-      const child = (id: string, label: string) => {
+      const child = (id: string, label: string, step: string) => {
         if (!id || seen.has(id)) return;
         seen.add(id);
         add(label, async () => {
@@ -84,10 +136,11 @@ export class ConsoleSession {
               signal,
             });
             c = data?.dagRunDetails;
+            if (signal.aborted) return;
             if (!c || c.dagRunId !== id) throw Error();
             if (!isRunActive(c)) this.children.set(id, c);
           }
-          visit(c, label);
+          visit(c, label, parentStage ?? step);
         });
       };
       const source = (
@@ -112,10 +165,16 @@ export class ConsoleSession {
           bodyStepName,
           stream,
         ]);
-        const file = this.files.get(key) ?? { lines: [], complete: false };
+        const file: FileState = this.files.get(key) ?? {
+          lines: [],
+          complete: false,
+          consumed: 0,
+          lastVisible: false,
+          lastTime: 0,
+        };
         if (file.complete) return;
         this.files.set(key, file);
-        function page(start: number) {
+        const page = (start: number) => {
           add(source, async () => {
             const params = {
               path: { ...path, stepName, item, bodyStepName },
@@ -149,11 +208,20 @@ export class ConsoleSession {
               if (!done && response.response.status === 404) return;
               throw Error();
             }
-            const rows = log.lineCount === 0 ? [] : log.content.split('\n');
+            const rows =
+              log.lineCount === 0 || (!log.content && !log.lineCount)
+                ? []
+                : log.content.split('\n');
             if (log.hasMore && !rows.length) throw Error();
             const fallback = micros(started) || micros(current.startedAt);
-            file.lines.length = start;
+            if (start < file.consumed && file.lastVisible) {
+              this.chars -= file.lines.pop()!.text.length;
+              this.count--;
+            }
+            file.consumed = start + rows.length;
+            file.lastVisible = false;
             rows.forEach((text, i) => {
+              if (stream === Stream.stderr && !text.trim()) return;
               const explicit =
                 log.lineTimes?.[i] ||
                 micros(
@@ -161,35 +229,46 @@ export class ConsoleSession {
                     /^(?:time=|\[|\{"time":")?(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d))/
                   )?.[1]
                 );
+              file.lastTime = explicit || file.lastTime || fallback;
+              file.lastVisible = i === rows.length - 1;
+              this.count++;
+              this.chars += text.length;
               file.lines.push({
                 source,
+                stage: parentStage ?? (scheduler ? undefined : stepName),
                 text,
-                time:
-                  explicit ||
-                  file.lines[file.lines.length - 1]?.time ||
-                  fallback,
+                time: file.lastTime,
                 estimated: !explicit,
                 error:
                   stream === Stream.stderr ||
                   /\blevel[=:]"?(error|fatal)\b/i.test(text),
               });
             });
-            if (log.hasMore) page(file.lines.length);
+            this.trim();
+            if (log.hasMore) page(file.consumed);
             else file.complete = done;
           });
-        }
-        page(Math.max(0, file.lines.length - 1));
+        };
+        page(Math.max(0, file.consumed - 1));
       };
 
-      function message(label: string, text?: string, date?: string) {
-        for (const line of text?.split('\n') ?? [])
+      function message(
+        label: string,
+        text?: string,
+        date?: string,
+        step?: string
+      ) {
+        for (const line of text?.split('\n') ?? []) {
+          if (!line.trim()) continue;
           messages.push({
             source: prefix + label,
+            stage: parentStage ?? step,
             text: line,
             error: true,
             estimated: true,
             time: micros(date) || micros(current.startedAt),
           });
+        }
       }
       if (current.log)
         source('', Stream.stdout, current.startedAt, !isRunActive(current));
@@ -204,7 +283,7 @@ export class ConsoleSession {
         if (n.stdout) source(step, Stream.stdout, n.startedAt, done);
         if (n.stderr && n.stderr !== n.stdout)
           source(step, Stream.stderr, n.startedAt, done);
-        message(step, n.error, n.finishedAt);
+        message(step, n.error, n.finishedAt, step);
         for (const c of [...(n.subRuns ?? []), ...(n.subRunsRepeated ?? [])]) {
           if (!n.nodeRuns?.total)
             child(
@@ -215,7 +294,8 @@ export class ConsoleSession {
                 (c.dagName || 'child') +
                 ' · ' +
                 c.dagRunId.slice(-8) +
-                ' / '
+                ' / ',
+              step
             );
         }
         if (n.step.executorConfig?.type === 'foreach' && n.startedAt)
@@ -235,7 +315,11 @@ export class ConsoleSession {
           for (const row of data.items)
             for (const c of row.runs)
               if (c.dagRunId)
-                child(c.dagRunId, prefix + c.step + ' / ' + row.node + ' / ');
+                child(
+                  c.dagRunId,
+                  prefix + c.step + ' / ' + row.node + ' / ',
+                  c.step
+                );
           if (page < data.pagination.totalPages) inventory(page + 1);
         });
       }
@@ -290,7 +374,8 @@ export class ConsoleSession {
                 message(
                   stepName + ' #' + item + ' / ' + b.name,
                   b.error,
-                  b.finishedAt
+                  b.finishedAt,
+                  stepName
                 );
               }
             });

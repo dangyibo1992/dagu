@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleButton } from '@/components/ui/toggle-group';
 import { AppBarContext } from '@/contexts/AppBarContext';
+import { subscribeClock } from '@/hooks/useClock';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -212,7 +213,8 @@ function Timeline({
         >
           <time className="font-mono text-xs">{e.clock}</time>
           <span
-            className={cn('size-2 shrink-0 rounded-full', tones[e.state])}
+            aria-hidden="true"
+            className={cn('h-4 w-0.5 shrink-0', tones[e.state])}
           />
           <div className="min-w-0 flex-1">
             <div className="break-all font-medium">{e.name}</div>
@@ -355,12 +357,7 @@ function Board({
   }, [config.tz]);
   const client = useClient();
   const [tick, refresh] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (!document.hidden) refresh((x) => x + 1);
-    }, 60000);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => subscribeClock(60000, () => refresh((x) => x + 1)), []);
   const today = dayjs().tz(tz).format('YYYY-MM-DD');
   const [anchor, move] = useState(today);
   const week = view === 'week';

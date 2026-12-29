@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Hash } from 'lucide-react';
+import { Hash, TriangleAlert } from 'lucide-react';
 import {
   Tooltip,
   TooltipContent,
@@ -77,9 +77,9 @@ function StaleButton({
           aria-pressed={showingRunDef}
           onClick={() => setUrl({ def: showingRunDef ? null : 'run' })}
         >
-          <span
+          <TriangleAlert
             aria-hidden="true"
-            className={cn('size-2 rounded-full', toneClasses('warning').dot)}
+            className={cn('size-3.5', toneClasses('warning').text)}
           />
         </button>
       </TooltipTrigger>

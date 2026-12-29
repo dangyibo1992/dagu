@@ -30,7 +30,7 @@ import { runDisplayStatus } from '@/lib/runDisplayStatus';
 import { shortRunId } from '@/lib/shortRunId';
 import { recoveryAdvice } from '@/features/dags/lib/runSafety';
 import { nodeStatusText } from '@/lib/status-utils';
-import { toneClasses } from '@/lib/statusPalette';
+import { statusMarkText } from '@/lib/statusPalette';
 import { cn, FOCUS_RING } from '@/lib/utils';
 import type { ApiDAGRunDetails, ApiNode } from '../contracts';
 import { TEST_RUN_TTL_MINUTES, testRunExpiry } from '../data/testRun';
@@ -114,15 +114,11 @@ export function RunStatusSection({
   const service = useIsServiceDag();
   const display = runDisplayStatus(details, { service });
   const advice = recoveryAdvice(details);
-  const colours = toneClasses(display.tone);
+
   return (
     <DetailRow label={ts('Status')} testId="ww-run-details-status">
       <div className="flex min-w-0 items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className={cn('size-2 shrink-0 rounded-full', colours.dot)}
-        />
-        <span className={cn('font-medium', colours.text)}>
+        <span className={cn('font-medium', statusMarkText(display.tone))}>
           {ts(display.text)}
         </span>
         <Button

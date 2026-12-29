@@ -217,9 +217,6 @@ function SummaryStat({
         {value}
       </span>
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        {emphasized && (
-          <span aria-hidden className="size-1.5 rounded-full bg-foreground" />
-        )}
         {label}
       </span>
     </div>

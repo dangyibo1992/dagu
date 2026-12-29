@@ -25,7 +25,7 @@ import {
 import { RunListDuration } from './RunListDuration';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
-import { statusTone, toneClasses } from '@/lib/statusPalette';
+import { StatusDot } from '@/components/ui/status-dot';
 import { runStatusText } from '@/lib/status-utils';
 import { EmptyRunList, RunCheckbox, RunId, RunState } from './RunListParts';
 
@@ -174,12 +174,11 @@ function DAGRunGroupedView({
                           key={status}
                           className="inline-flex items-center gap-1"
                         >
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              'size-1.5 rounded-full',
-                              toneClasses(statusTone(status)).dot
-                            )}
+                          <StatusDot
+                            kind="run"
+                            status={status}
+                            decorative
+                            className="size-3 motion-safe:animate-none"
                           />
                           {count} {ts(runStatusText(status))}
                         </span>

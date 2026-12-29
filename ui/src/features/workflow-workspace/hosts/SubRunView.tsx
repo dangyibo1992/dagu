@@ -446,12 +446,7 @@ function RunStepPane({
       )}
     >
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
-        <StatusDot
-          kind="step"
-          status={node.status}
-          decorative
-          className="h-2 w-2 shrink-0"
-        />
+        <StatusDot kind="step" status={node.status} decorative />
         <div className="min-w-0 flex-1 leading-tight">
           <h3 className="truncate text-sm font-semibold text-foreground">
             {step}

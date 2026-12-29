@@ -232,14 +232,9 @@ export function SyncItemList({
                   )}
                   aria-hidden
                 />
-                {status === SyncStatus.conflict ? (
+                {status === SyncStatus.conflict && (
                   <TriangleAlert
                     className="size-3.5 shrink-0 text-[var(--status-error)]"
-                    aria-hidden
-                  />
-                ) : (
-                  <span
-                    className={cn('size-1.5 shrink-0 rounded-full', meta.dot)}
                     aria-hidden
                   />
                 )}

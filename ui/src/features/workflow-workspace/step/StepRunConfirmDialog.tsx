@@ -738,12 +738,6 @@ export function StepRunReuseDialog({
       </>
     );
   };
-  const dot = (name: string): string =>
-    (verified !== null || sourceId !== null || covered > 0) &&
-    (missing.includes(name) || stale.includes(name))
-      ? 'bg-warning'
-      : 'bg-muted-foreground/40';
-
   // What changed for every step of a run: the parameters, the profile, the
   // base config, or the top-level settings, in one line for each run.
   const runChanges = verified ? changesOfRuns(verified) : [];
@@ -890,10 +884,6 @@ export function StepRunReuseDialog({
                 data-testid="run-step-item"
                 className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2"
               >
-                <span
-                  aria-hidden="true"
-                  className={cn('size-1.5 shrink-0 rounded-full', dot(name))}
-                />
                 <bdi className="min-w-0 font-mono font-medium">{name}</bdi>
                 {mark(name)}
                 {!loading && hasChanged && redo.includes(name) ? (

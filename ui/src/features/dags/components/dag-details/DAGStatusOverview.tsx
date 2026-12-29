@@ -159,9 +159,6 @@ function DAGStatusOverview({
               <span className="font-mono font-medium text-foreground">
                 {currentDuration}
               </span>
-              {isRunning && (
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-              )}
             </span>
           </div>
 

@@ -9,12 +9,19 @@ import {
   useRef,
   useDeferredValue,
 } from 'react';
-import { ArrowDownToLine, Download, Search } from 'lucide-react';
+import { Download, Search, WrapText } from 'lucide-react';
+import { nodesByStep } from '../data/runFacts';
+import { LogFollowButton } from './LogFollowButton';
+import { useDockHidden } from './FreezeWhenHidden';
+import { useConsoleWindow } from './useConsoleWindow';
 import { LogPageLink, runLogPageURL } from '../step/StepLogPane';
+import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
+import { useUserPreferences } from '@/contexts/UserPreference';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { useClient } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import { seriesInk } from '@/lib/seriesPalette';
 import { downloadBlob } from '@/lib/download';
 import { isRunActive } from '@/features/visual-editor/run/stepRunInfo';
 import type { ApiDAGRunDetails as Run } from '../contracts';
@@ -24,8 +31,7 @@ import {
   type Snapshot,
 } from './consoleSession';
 
-const rowHeight = 22;
-const empty: Snapshot = { lines: [], unavailable: [] };
+const empty: Snapshot = { lines: [], unavailable: [], trimmed: false };
 
 export function RunConsole({ run, fileName }: { run: Run; fileName?: string }) {
   const remoteNode = useRemoteNode();
@@ -56,7 +62,21 @@ function ConsoleBody({
   const [errorOnly, setErrorOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [follow, setFollow] = useState(isRunActive(run));
+  const {
+    preferences: { logWrap: wrap },
+    updatePreference,
+  } = useUserPreferences();
   const [downloadFailed, setDownloadFailed] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const exportRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => exportRequest.current?.abort(), []);
+  const hidden = useDockHidden();
+  const [background, setBackground] = useState(document.hidden);
+  useEffect(() => {
+    const update = () => setBackground(document.hidden);
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
   const latest = useRef(run);
   const active = isRunActive(run);
   useLayoutEffect(() => {
@@ -67,11 +87,19 @@ function ConsoleBody({
     [client, remoteNode]
   );
   useEffect(() => {
+    if (hidden || background) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number | undefined;
     const update = async () => {
-      const result = await session.refresh(latest.current, signal, setData);
+      const result = await session.refresh(
+        latest.current,
+        signal,
+        (partial) => {
+          setBusy(true);
+          setData(partial);
+        }
+      );
       if (signal.aborted) return;
       setData(result);
       setBusy(false);
@@ -82,67 +110,72 @@ function ConsoleBody({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [session, active, retry]);
+  }, [session, active, retry, hidden, background]);
   const query = useDeferredValue(search.trim().toLowerCase());
   const lines = useMemo(
     () =>
-      data.lines.filter(
-        (line) =>
-          (!errorOnly || line.error) &&
-          (!query ||
-            line.text.toLowerCase().includes(query) ||
-            line.source.toLowerCase().includes(query))
-      ),
+      !errorOnly && !query
+        ? data.lines
+        : data.lines.filter(
+            (line) =>
+              (!errorOnly || line.error) &&
+              (!query ||
+                line.text.toLowerCase().includes(query) ||
+                line.source.toLowerCase().includes(query))
+          ),
     [data, query, errorOnly]
   );
-  const viewport = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(0);
-  const [height, setHeight] = useState(600);
-  const live = follow && !query && !errorOnly;
-  useLayoutEffect(() => {
-    const el = viewport.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setHeight(el.clientHeight));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
-    if (live) el.scrollTop = el.scrollHeight;
-
-    setTop(el.scrollTop);
-  }, [live, query, errorOnly, height, lines.length]);
-  useLayoutEffect(() => {
-    if ((query || errorOnly) && viewport.current) {
-      viewport.current.scrollTop = 0;
-      setTop(0);
+  // Assign from the run, never from arrival order or the filtered window.
+  const stageColors = useMemo(() => {
+    const colors = new Map<string, string>();
+    for (const name of nodesByStep(run).keys()) {
+      colors.set(name, seriesInk(colors.size));
     }
-  }, [query, errorOnly]);
-  const start = Math.max(0, Math.floor(top / rowHeight) - 12);
-  const visible = lines.slice(
-    start,
-    start + Math.ceil(height / rowHeight) + 25
-  );
+    return colors;
+  }, [run]);
+  const live = follow && !query && !errorOnly;
+  const { viewport, setTop, narrow, start, visible, height, paddingTop } =
+    useConsoleWindow(lines, wrap, live, query, errorOnly);
+
   const download = async () => {
+    if (downloading || busy || data.unavailable.length) return;
+    const controller = new AbortController();
+    exportRequest.current = controller;
+    setDownloading(true);
     setDownloadFailed(false);
     try {
+      // Filters affect the view only. Re-read discarded pages on demand.
+      const snapshot =
+        data.trimmed || active
+          ? await new ConsoleSession(client, remoteNode, null).refresh(
+              run,
+              controller.signal
+            )
+          : data;
+      if (controller.signal.aborted) return;
+      if (snapshot.unavailable.length || !snapshot.lines.length) throw Error();
       await downloadBlob(
         new Blob(
-          data.lines.map((l) => formatConsoleLine(l) + '\n'),
+          snapshot.lines.map((l) => formatConsoleLine(l) + '\n'),
           { type: 'text/plain;charset=utf-8' }
         ),
         run.name + '-' + run.dagRunId + '.log'
       );
     } catch {
-      setDownloadFailed(true);
+      if (!controller.signal.aborted) setDownloadFailed(true);
+    } finally {
+      if (!controller.signal.aborted) setDownloading(false);
     }
   };
   const estimated = ts('Step or run time when line time is unavailable');
   return (
-    <div className="flex h-full min-w-0 flex-col" data-testid="run-console">
+    <div
+      className="flex h-full min-h-0 min-w-0 flex-col"
+      data-testid="run-console"
+    >
       <div className="flex flex-wrap items-center gap-1 border-b bg-card px-2 py-1 text-xs">
-        <label className="flex min-w-24 flex-1 items-center gap-2 px-1.5 text-muted-foreground">
+        <span className="border-r px-2 font-medium">{ts('Full run')}</span>
+        <label className="flex h-7 min-w-28 flex-1 items-center gap-2 rounded-md px-1.5 text-muted-foreground focus-within:ring-1 focus-within:ring-ring">
           <Search size={14} />
           <input
             type="search"
@@ -150,10 +183,10 @@ function ConsoleBody({
             placeholder={ts('Search in loaded lines...')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-foreground"
+            className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
           />
         </label>
-        <span className="px-1 font-mono tabular-nums text-muted-foreground">
+        <span className="whitespace-nowrap px-1 font-mono tabular-nums text-muted-foreground">
           {lines.length} / {data.lines.length}
         </span>
         {busy && <span role="status">{ts('Loading logs...')}</span>}
@@ -165,25 +198,38 @@ function ConsoleBody({
         >
           {ts('Error')}
         </Button>
+        <LogFollowButton
+          active={active}
+          following={follow}
+          disabled={!!query || errorOnly}
+          onFollow={setFollow}
+          viewport={viewport}
+        />
         <Button
           size="xs"
-          variant={live ? 'secondary' : 'ghost'}
-          aria-pressed={live}
-          disabled={!!query || errorOnly}
-          onClick={() => setFollow(!follow)}
+          variant={wrap ? 'secondary' : 'ghost'}
+          aria-label={ts('Wrap lines')}
+          title={ts('Wrap lines')}
+          aria-pressed={wrap}
+          onClick={() => updatePreference('logWrap', !wrap)}
         >
-          <ArrowDownToLine />
-          {ts('Live')}
+          <WrapText />
         </Button>
         <Button
           size="xs"
           variant="ghost"
           aria-label={ts('Download full log')}
           title={ts('Download full log')}
-          disabled={busy || !data.lines.length || !!data.unavailable.length}
+          disabled={
+            downloading ||
+            busy ||
+            !data.lines.length ||
+            !!data.unavailable.length
+          }
+          aria-busy={downloading}
           onClick={download}
         >
-          <Download />
+          {downloading ? <Spinner /> : <Download />}
         </Button>
         {fileName && (
           <LogPageLink
@@ -194,13 +240,20 @@ function ConsoleBody({
           />
         )}
       </div>
+      {data.trimmed && (
+        <div className="border-b bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
+          {ts(
+            'Only recent lines are shown and searched. Download the full log for earlier output.'
+          )}
+        </div>
+      )}
       {(!!data.unavailable.length || downloadFailed) && (
         <div
           role="alert"
           className="flex items-center gap-2 border-b px-3 text-xs text-destructive"
         >
           <span className="truncate" title={data.unavailable.join(', ')}>
-            {downloadFailed
+            {downloadFailed && !data.unavailable.length
               ? ts('Download failed')
               : ts('Some logs are unavailable') +
                 ' · ' +
@@ -210,7 +263,7 @@ function ConsoleBody({
             size="xs"
             variant="ghost"
             onClick={() => {
-              if (downloadFailed) void download();
+              if (downloadFailed && !data.unavailable.length) void download();
               else {
                 setBusy(true);
                 setRetry((n) => n + 1);
@@ -226,7 +279,7 @@ function ConsoleBody({
         role="region"
         aria-label={ts('Console')}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto bg-background font-mono text-xs [overflow-anchor:none]"
+        className="min-h-0 flex-1 overflow-auto console-log bg-background font-mono text-xs [overflow-anchor:none]"
         onScroll={(e) => {
           const box = e.currentTarget;
           setTop(box.scrollTop);
@@ -247,14 +300,9 @@ function ConsoleBody({
             )}
           </div>
         ) : (
-          <div
-            style={{
-              height: lines.length * rowHeight,
-              paddingTop: start * rowHeight,
-            }}
-            className="w-max min-w-full"
-          >
+          <div style={{ height, paddingTop }} className="w-full">
             {visible.map((line, i) => {
+              const ink = line.stage && stageColors.get(line.stage);
               const date = new Date(line.time / 1000);
               const time = line.time
                 ? date.toTimeString().slice(0, 8) +
@@ -264,25 +312,41 @@ function ConsoleBody({
               return (
                 <div
                   key={start + i}
-                  className="flex items-center gap-3 whitespace-pre px-3 hover:bg-muted/60"
-                  style={{ height: rowHeight }}
+                  data-line-index={start + i}
+                  className={
+                    'grid items-start gap-x-3 px-3 leading-[22px] hover:bg-muted/60 ' +
+                    (narrow
+                      ? 'grid-cols-[13ch_minmax(0,1fr)]'
+                      : 'grid-cols-[13ch_min(22%,18ch)_minmax(0,1fr)]')
+                  }
                 >
                   <span
-                    className="select-none text-muted-foreground tabular-nums"
+                    className="select-none whitespace-pre text-muted-foreground tabular-nums"
                     title={line.estimated ? estimated : date.toISOString()}
                   >
                     {line.estimated ? '~' : ' '}
                     {time}
                   </span>
                   <bdi
-                    className="max-w-60 truncate font-medium text-primary"
+                    className={
+                      'my-0.5 w-fit max-w-full truncate border-s-[3px] px-1.5 leading-[18px] ' +
+                      (ink
+                        ? 'rounded-e-sm border-current bg-current/8 dark:bg-transparent font-semibold ' +
+                          ink
+                        : 'border-transparent text-muted-foreground')
+                    }
                     title={line.source}
                   >
-                    [{line.source}]
+                    {line.source}
                   </bdi>
                   <span
                     className={
-                      line.error ? 'text-destructive' : 'text-foreground'
+                      'min-h-[22px] ' +
+                      (narrow ? 'col-span-2 ' : '') +
+                      (wrap
+                        ? 'whitespace-pre-wrap [overflow-wrap:anywhere] '
+                        : 'whitespace-pre ') +
+                      (line.error ? 'text-destructive' : 'text-foreground')
                     }
                   >
                     {line.text}

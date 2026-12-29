@@ -343,7 +343,10 @@ describe('WorkflowBar run identity', () => {
       );
       expect(dot).not.toHaveClass('hidden');
       expect(dot).toHaveTextContent('3m');
-      expect(dot.querySelector('svg')).toBeNull();
+      expect(dot.querySelector('.lucide-x')).toBeInTheDocument();
+      expect(
+        dot.querySelector('[data-testid="ww-bar-compact-pin-slot"] svg')
+      ).toBeNull();
     });
 
     // The URL always names the shown run: a ?run of the latest run is no pin.
@@ -351,7 +354,9 @@ describe('WorkflowBar run identity', () => {
       withRun();
       renderBar('/dags/etl?run=run-9');
       const dot = screen.getByRole('button', { name: 'Run status: Failed' });
-      expect(dot.querySelector('svg')).toBeNull();
+      expect(
+        dot.querySelector('[data-testid="ww-bar-compact-pin-slot"] svg')
+      ).toBeNull();
     });
 
     it('adds a pin when the shown run is not the latest', () => {
@@ -361,7 +366,9 @@ describe('WorkflowBar run identity', () => {
       const dot = screen.getByRole('button', {
         name: 'Run status: Failed. Pinned run',
       });
-      const pin = dot.querySelector('svg');
+      const pin = dot.querySelector(
+        '[data-testid="ww-bar-compact-pin-slot"] svg'
+      );
       expect(pin).not.toBeNull();
       // From a bar of 896px the back-to-latest icon marks the pinned run.
       expect(pin!.parentElement).toHaveClass('@4xl:hidden');

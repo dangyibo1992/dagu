@@ -391,8 +391,8 @@ describe('StepSubRuns as a list', () => {
       'Failed',
       'Succeeded',
     ]);
-    expect(dots[0]).toHaveClass('bg-[var(--status-running)]');
-    expect(dots[1]).toHaveClass('bg-[var(--status-error)]');
-    expect(dots[2]).toHaveClass('bg-[var(--status-success)]');
+    expect(dots[0]).toHaveClass('text-[var(--series-1)]');
+    expect(dots[1]).toHaveClass('text-[var(--status-error)]');
+    expect(dots[2]).toHaveClass('text-muted-foreground');
   });
 });

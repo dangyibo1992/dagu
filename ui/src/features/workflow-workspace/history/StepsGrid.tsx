@@ -578,6 +578,7 @@ export function StepsGrid({
                   )}
                 >
                   <StatusDot
+                    compact
                     kind="run"
                     status={run.status}
                     decorative

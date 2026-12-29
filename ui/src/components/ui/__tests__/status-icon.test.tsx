@@ -22,14 +22,14 @@ describe('StatusIcon', () => {
     expect(icon).not.toHaveTextContent(/\S/);
   });
 
-  it('spins only while the run is running', () => {
+  it('uses the same running and success shapes as the step list', () => {
     const { container, rerender } = render(
       <StatusIcon status={Status.Running} />
     );
-    expect(container.querySelector('svg')).toHaveClass('animate-spin');
+    expect(container.querySelector('svg')).toHaveClass('lucide-play');
 
     rerender(<StatusIcon status={Status.Success} />);
-    expect(container.querySelector('svg')).not.toHaveClass('animate-spin');
+    expect(container.querySelector('svg')).toHaveClass('lucide-check');
   });
 
   it('renders nothing without a status', () => {
@@ -44,9 +44,9 @@ describe('StatusIcon', () => {
     const icon = screen.getByRole('img', { name: 'Healthy' });
     expect(icon).toHaveAttribute('title', 'Healthy');
     expect(icon).toHaveAttribute('data-status', String(Status.Running));
-    expect(icon.style.color).toBe('var(--status-success)');
+    expect(icon).toHaveClass('text-[var(--status-success)]');
     const svg = container.querySelector('svg');
-    expect(svg).toHaveClass('motion-safe:animate-pulse');
+    expect(svg).toHaveClass('lucide-heart-pulse');
     expect(svg).not.toHaveClass('animate-spin');
   });
 

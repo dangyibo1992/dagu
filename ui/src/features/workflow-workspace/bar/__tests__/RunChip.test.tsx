@@ -203,7 +203,7 @@ describe('RunChip status', () => {
     state.run = makeRun(runDetails('r3', [node('a')], Status.Aborted));
     renderChip();
     const icon = screen.getByRole('img', { name: 'Aborted' });
-    expect(icon.style.color).toBe('var(--status-aborted)');
+    expect(icon).toHaveClass('text-[var(--status-aborted)]');
   });
 
   it('announces a status change in a polite live region', () => {

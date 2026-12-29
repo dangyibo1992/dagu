@@ -27,8 +27,6 @@ export const statusMeta: Record<
     section: string;
     /** What the status means, in a few words. */
     hint: string;
-    /** The colour of its dot. */
-    dot: string;
     /** The colours of its tag. */
     tag: string;
   }
@@ -37,35 +35,30 @@ export const statusMeta: Record<
     label: 'Conflict',
     section: 'Conflicts',
     hint: 'Changed here and in the repository',
-    dot: 'bg-[var(--status-error)]',
     tag: 'bg-[var(--status-error)]/10 text-[var(--status-error)]',
   },
   [SyncStatus.modified]: {
     label: 'Modified',
     section: 'Modified',
     hint: 'Changed here since the last sync',
-    dot: 'bg-warning',
     tag: 'bg-warning/10 text-warning',
   },
   [SyncStatus.untracked]: {
     label: 'Untracked',
     section: 'Untracked',
     hint: 'Not in the repository yet',
-    dot: 'bg-[var(--status-running)]',
     tag: 'bg-[var(--status-running)]/10 text-[var(--status-running)]',
   },
   [SyncStatus.missing]: {
     label: 'Missing',
     section: 'Missing',
     hint: 'Deleted here, still in the repository',
-    dot: 'bg-muted-foreground',
     tag: 'bg-muted text-muted-foreground',
   },
   [SyncStatus.synced]: {
     label: 'Synced',
     section: 'Synced',
     hint: 'Same as the repository',
-    dot: 'bg-success',
     tag: 'bg-success/10 text-success',
   },
 };

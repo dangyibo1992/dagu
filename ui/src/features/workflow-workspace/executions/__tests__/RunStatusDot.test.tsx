@@ -12,15 +12,15 @@ describe('RunStatusDot', () => {
     render(<RunStatusDot status={Status.Aborted} />);
 
     const dot = screen.getByRole('img', { name: 'Aborted' });
-    expect(dot).toHaveClass('bg-[var(--status-aborted)]');
+    expect(dot).toHaveClass('text-[var(--status-aborted)]');
     expect(dot).toHaveAttribute('title', 'Aborted');
     expect(dot).toHaveAttribute('data-status', String(Status.Aborted));
   });
 
   it.each([
-    [Status.Success, 'Succeeded', 'bg-[var(--status-success)]'],
-    [Status.Failed, 'Failed', 'bg-[var(--status-error)]'],
-    [Status.Queued, 'Queued', 'bg-[var(--status-neutral)]'],
+    [Status.Success, 'Succeeded', 'text-muted-foreground'],
+    [Status.Failed, 'Failed', 'text-[var(--status-error)]'],
+    [Status.Queued, 'Queued', 'text-muted-foreground'],
   ])('colours status %s as its tone', (status, name, colour) => {
     render(<RunStatusDot status={status} />);
 
@@ -31,7 +31,7 @@ describe('RunStatusDot', () => {
     render(<RunStatusDot status={Status.Waiting} />);
 
     expect(screen.getByRole('img', { name: 'Waiting' })).toHaveClass(
-      'bg-[var(--status-warning)]',
+      'text-[var(--status-warning)]',
       'motion-safe:animate-pulse'
     );
   });

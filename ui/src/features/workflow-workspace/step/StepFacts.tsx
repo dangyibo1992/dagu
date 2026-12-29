@@ -124,12 +124,6 @@ function StatusChip({ node }: { node: ApiNode }) {
         colours.text
       )}
     >
-      <StatusDot
-        kind="step"
-        status={node.status}
-        decorative
-        className="h-1.5 w-1.5"
-      />
       {ts(nodeStatusText(node.status))}
     </span>
   );

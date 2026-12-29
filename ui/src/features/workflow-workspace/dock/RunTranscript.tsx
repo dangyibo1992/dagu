@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownToLine, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { LogFollowButton } from './LogFollowButton';
 import { NodeStatus, Stream } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
@@ -52,7 +53,13 @@ function StepLines({
   };
   const options = { refreshInterval: live ? 2000 : 0, revalidateOnFocus: live };
   const out = useStepLogQuery(source, { stream: Stream.stdout, tail }, options);
-  const err = useStepLogQuery(source, { stream: Stream.stderr, tail }, options);
+  // A merged stream shares the stdout query and renders only once.
+  const merged = !!node.stderr && node.stderr === node.stdout;
+  const err = useStepLogQuery(
+    source,
+    { stream: merged ? Stream.stdout : Stream.stderr, tail },
+    options
+  );
   const wasLive = useRef(live);
   const refreshOut = out.mutate;
   const refreshErr = err.mutate;
@@ -60,10 +67,10 @@ function StepLines({
   useEffect(() => {
     if (wasLive.current && !live) {
       void refreshOut();
-      void refreshErr();
+      if (!merged) void refreshErr();
     }
     wasLive.current = live;
-  }, [live, refreshOut, refreshErr]);
+  }, [live, refreshOut, refreshErr, merged]);
   const failed =
     node.status === NodeStatus.Failed || node.status === NodeStatus.Aborted;
   const query = (label + ' ' + step).toLowerCase().includes(filter.query)
@@ -80,14 +87,14 @@ function StepLines({
     return lines.join('\n').trimEnd();
   }
   const stdout = filter.errors && !failed ? '' : visible(out.data?.content);
-  const stderr = visible(err.data?.content);
+  const stderr = merged ? '' : visible(err.data?.content);
   const message = visible(node.error);
   if ((query || (filter.errors && !failed)) && !stdout && !stderr && !message)
     return null;
   const truncated = out.data?.hasMore || err.data?.hasMore;
   return (
     <section className="border-b border-border" data-testid="transcript-step">
-      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border/50 bg-muted px-3 py-1 text-xs">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/50 bg-muted px-3 py-1 text-xs">
         <span
           className="max-w-[35%] truncate font-mono text-muted-foreground"
           title={label}
@@ -119,7 +126,7 @@ function StepLines({
               remoteNode,
               step,
               stream:
-                filter.errors || (!stdout && stderr)
+                stderr && (filter.errors || !stdout)
                   ? Stream.stderr
                   : Stream.stdout,
             })}
@@ -323,7 +330,7 @@ export function RunTranscript({
   const [raw, setRaw] = useState(false);
   const [text, setText] = useState('');
   const [errors, setErrors] = useState(false);
-  const [following, follow] = useState(true);
+  const [following, follow] = useState(isRunActive(run));
   const viewport = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -343,8 +350,14 @@ export function RunTranscript({
   const filter = { query: text.trim().toLowerCase(), errors };
   const nodes = node ? [node] : started(run.nodes ?? []);
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="run-transcript">
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+    <div
+      className="flex h-full min-h-0 min-w-0 flex-col"
+      data-testid="run-transcript"
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-card px-2 py-1 text-xs">
+        {!raw && (
+          <span className="border-r px-2 font-medium">{ts('By step')}</span>
+        )}
         <Button
           variant="ghost"
           size="xs"
@@ -355,11 +368,11 @@ export function RunTranscript({
         </Button>
         {!raw && (
           <>
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
+            <label className="flex h-7 min-w-28 flex-1 items-center gap-2 rounded-md px-1.5 text-muted-foreground focus-within:ring-1 focus-within:ring-ring">
               <Search size={13} />
               <input
                 type="search"
-                className="min-w-0 flex-1 bg-transparent text-foreground"
+                className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
                 placeholder={ts('Search in loaded lines...')}
                 aria-label={ts('Search')}
                 value={text}
@@ -374,16 +387,13 @@ export function RunTranscript({
             >
               {ts('Error')}
             </Button>
-            <Button
-              size="xs"
-              variant={following ? 'secondary' : 'ghost'}
-              aria-pressed={following}
+            <LogFollowButton
+              active={isRunActive(run)}
+              following={following}
               disabled={!!text || errors}
-              onClick={() => follow(!following)}
-            >
-              <ArrowDownToLine size={14} />
-              {ts('Live')}
-            </Button>
+              onFollow={follow}
+              viewport={viewport}
+            />
           </>
         )}
       </div>
@@ -405,7 +415,13 @@ export function RunTranscript({
             ))}
           </div>
           <div className="hidden p-4 text-xs text-muted-foreground peer-empty:block">
-            {ts(text || errors ? 'No matches' : 'Waiting for execution...')}
+            {ts(
+              text || errors
+                ? 'No matches'
+                : isRunActive(run)
+                  ? 'Waiting for execution...'
+                  : '<No log output>'
+            )}
           </div>
         </div>
       )}

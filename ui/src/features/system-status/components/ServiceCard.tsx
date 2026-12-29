@@ -51,18 +51,12 @@ function InstanceRow({
     <li className="px-3 py-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <bdi className="min-w-0 font-mono font-medium">{address}</bdi>
-        <span className="inline-flex items-center gap-1.5 rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium">
-          <span
-            aria-hidden
-            className={cn(
-              'size-1.5 shrink-0 rounded-full',
-              status === 'active'
-                ? 'bg-success'
-                : status === 'inactive'
-                  ? 'bg-warning'
-                  : 'bg-muted-foreground'
-            )}
-          />
+        <span
+          className={cn(
+            'text-[11px] font-medium',
+            status !== 'active' && 'text-muted-foreground'
+          )}
+        >
           {ts(
             status === 'active'
               ? 'Active'

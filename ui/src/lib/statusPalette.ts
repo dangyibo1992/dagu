@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { NodeStatus, Status } from '@/api/v1/schema';
+import { seriesInk } from './seriesPalette';
 
 /** The colour group of a run or step status. */
 export type StatusTone =
@@ -151,3 +152,16 @@ export const GRAPH_TONE_COLORS: Record<
     neutral: '#8a8d99',
   },
 };
+
+/** Quiet completed rows in dense lists. Reserve attention for actionable states. */
+export function statusMarkText(tone: StatusTone): string {
+  switch (tone) {
+    case 'success':
+    case 'neutral':
+      return 'text-muted-foreground';
+    case 'running':
+      return seriesInk(0);
+    default:
+      return toneClasses(tone).text;
+  }
+}

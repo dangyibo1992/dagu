@@ -247,7 +247,7 @@ describe('StartBackfillDialog', () => {
     renderDialog({ kind: 'range', from: '2026-10-01T00:00:00Z' });
 
     fireEvent.click(await screen.findByRole('button', { name: /^Options/ }));
-    const region = screen.getByLabelText(/region/);
+    const region = screen.getByRole('textbox', { name: /region/ });
     expect(region).toHaveValue('us');
     await replan();
     await waitFor(() => expect(lastBody()).toMatchObject({ dryRun: true }));
@@ -277,7 +277,7 @@ describe('StartBackfillDialog', () => {
     renderDialog({ kind: 'range', from: '2026-10-01T00:00:00Z' });
 
     fireEvent.click(await screen.findByRole('button', { name: /^Options/ }));
-    fireEvent.change(screen.getByLabelText(/size/), {
+    fireEvent.change(screen.getByRole('textbox', { name: /size/ }), {
       target: { value: 'large' },
     });
     await replan();
