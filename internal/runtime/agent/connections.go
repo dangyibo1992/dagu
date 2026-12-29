@@ -18,6 +18,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/connection/broker"
+	"github.com/dagucloud/dagu/v2/internal/connection/kubeconfig"
 	"github.com/dagucloud/dagu/v2/internal/connection/toolcatalog"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
@@ -169,6 +170,7 @@ func (c *storeConnectionChecker) Connections(workspace string) runtime.Connectio
 // connection it reads, so it reads each record once; a run names only the
 // connections its DAG declares.
 type storeConnections struct {
+	secrets   kubeconfig.SecretResolver
 	checker   *storeConnectionChecker
 	workspace string
 
@@ -187,7 +189,11 @@ func (s *storeConnections) Kubernetes(ctx context.Context, name string) (*connec
 	if err != nil {
 		return nil, err
 	}
-	return connection.LoadKubernetes(ctx, s.checker.store, conn)
+	k, err := connection.LoadKubernetes(ctx, s.checker.store, conn)
+	if err != nil {
+		return nil, err
+	}
+	return kubeconfig.ResolveSecret(ctx, s.secrets, k)
 }
 
 func (s *storeConnections) Connection(ctx context.Context, name string) (*connection.Connection, error) {
@@ -363,14 +369,21 @@ func (a *Agent) newRunConnections() runtime.Connections {
 		!slices.Contains(spec.ConnectionConsumers(a.dag), spec.ConnectionConsumerModel) {
 		return nil
 	}
+	connections := func(owner string) runtime.Connections {
+		source := a.connectionChecker.Connections(owner)
+		if local, ok := source.(*storeConnections); ok {
+			local.secrets = a.secretReferenceResolver
+		}
+		return source
+	}
 	if project := a.dagRunMgr.Project(); project != "" {
-		return a.connectionChecker.Connections(project)
+		return connections(project)
 	}
 	name, state := workspace.WorkspaceLabelFromLabels(a.dag.Labels)
 	if state == workspace.WorkspaceLabelInvalid {
 		return refusedConnections{err: errNoWorkspace}
 	}
-	return a.connectionChecker.Connections(name)
+	return connections(name)
 }
 
 // checkConnections checks every connection the DAG declares, except those

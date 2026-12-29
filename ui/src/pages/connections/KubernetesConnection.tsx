@@ -12,9 +12,10 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { useIsAdmin } from '@/contexts/AuthContext';
-import { useClient } from '@/hooks/api';
+import { whenEnabled } from '@/hooks/queryUtils';
+import { useClient, useQuery } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
-import { useEffect, useRef, useState } from 'react';
+import { useId, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   connectionsPath,
@@ -86,8 +87,19 @@ export function KubernetesConnection({
   const broken = !!connection && !connection.kubernetes?.server;
   const existing = connection?.kubernetes;
   const [name, setName] = useState(connection?.name ?? '');
-  const [mode, setMode] = useState(
-    existing?.mode === Mode.inCluster ? Mode.inCluster : Mode.kubeconfig
+  const initial = existing?.secretRef
+    ? 'secretRef'
+    : existing?.mode === Mode.inCluster
+      ? Mode.inCluster
+      : Mode.kubeconfig;
+  const [mode, setMode] = useState<Mode | 'secretRef'>(initial);
+  const [secretRef, setRef] = useState(existing?.secretRef ?? '');
+  const listId = useId();
+  const { data: registry } = useQuery(
+    '/secrets',
+    whenEnabled(manage && mode === 'secretRef', {
+      params: { query: { workspace, remoteNode: LOCAL_NODE, limit: 500 } },
+    })
   );
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<Settings | undefined>(
@@ -133,7 +145,8 @@ export function KubernetesConnection({
   }
   async function draft(context?: string): Promise<Draft> {
     return {
-      mode,
+      mode: mode === 'secretRef' ? Mode.kubeconfig : mode,
+      secretRef: mode === 'secretRef' ? secretRef.trim() : undefined,
       context,
       kubeconfig:
         mode === Mode.kubeconfig && file ? await file.text() : undefined,
@@ -259,10 +272,11 @@ export function KubernetesConnection({
                   className={clusterSelect}
                   value={mode}
                   onChange={(e) => {
-                    const next = e.target.value as Mode;
+                    const next = e.target.value as typeof mode;
                     setMode(next);
                     setFile(undefined);
-                    setPreview(next === existing?.mode ? existing : undefined);
+                    setRef(existing?.secretRef ?? '');
+                    setPreview(next === initial ? existing : undefined);
                     setError('');
                     setResult(undefined);
                   }}
@@ -270,11 +284,40 @@ export function KubernetesConnection({
                   <option value={Mode.kubeconfig}>
                     {ts('Import kubeconfig')}
                   </option>
+                  <option value="secretRef">Dagu Secret (secretRef)</option>
                   <option value={Mode.inCluster}>
                     {ts('In-cluster ServiceAccount')}
                   </option>
                 </select>
               </label>
+              {mode === 'secretRef' && (
+                <label className={field}>
+                  secretRef · kubeconfig
+                  <Input
+                    list={listId}
+                    placeholder="clusters/production"
+                    value={secretRef}
+                    onChange={(e) => {
+                      setRef(e.target.value);
+                      setPreview(undefined);
+                      setResult(undefined);
+                      setError('');
+                    }}
+                  />
+                  <datalist id={listId}>
+                    {registry?.secrets
+                      .filter(
+                        (s) =>
+                          s.status !== 'disabled' &&
+                          s.hasValue &&
+                          s.providerType === 'dagu-managed'
+                      )
+                      .map((s) => (
+                        <option key={s.id} value={s.ref} />
+                      ))}
+                  </datalist>
+                </label>
+              )}
               {mode === Mode.kubeconfig && (
                 <label className={field}>
                   kubeconfig
@@ -285,14 +328,17 @@ export function KubernetesConnection({
                       const f = e.target.files?.[0];
                       setFile(f);
                       setPreview(
-                        !f && existing?.mode === mode ? existing : undefined
+                        !f && initial === mode && existing
+                          ? existing
+                          : undefined
                       );
                       setError('');
                       setResult(undefined);
                     }}
                   />
                   <span className={hint}>
-                    {existing?.mode === mode &&
+                    {initial === mode &&
+                      existing &&
                       ts(
                         'Keep the current credentials by leaving the file empty.'
                       )}{' '}
@@ -311,7 +357,11 @@ export function KubernetesConnection({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={mode === Mode.kubeconfig && (!file || large)}
+                  disabled={
+                    mode === 'secretRef'
+                      ? !secretRef.trim()
+                      : mode === Mode.kubeconfig && (!file || large)
+                  }
                   onClick={() => inspect()}
                 >
                   {ts('Preview cluster')}

@@ -19,6 +19,7 @@ type KubernetesCredential struct {
 	Disabled                                bool
 	CA, Certificate, Key                    []byte
 	Token                                   string
+	SecretRef                               string `json:",omitempty"`
 }
 
 type KubernetesSource interface {

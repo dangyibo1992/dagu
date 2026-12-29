@@ -47,12 +47,33 @@ func (a *API) kubernetesConnection(ctx context.Context, name string, ws *string)
 }
 
 func kubernetesSettings(k *connection.KubernetesCredential, id string, contexts []string) *api.KubernetesSettings {
-	return &api.KubernetesSettings{Id: id, Mode: k.Mode, Context: k.Context, Contexts: nonNil(contexts), Server: k.Server, DefaultNamespace: k.DefaultNamespace, AllowedNamespaces: nonNil(k.AllowedNamespaces), Disabled: k.Disabled}
+	var ref *string
+	if k.SecretRef != "" {
+		ref = &k.SecretRef
+	}
+	return &api.KubernetesSettings{SecretRef: ref, Id: id, Mode: k.Mode, Context: k.Context, Contexts: nonNil(contexts), Server: k.Server, DefaultNamespace: k.DefaultNamespace, AllowedNamespaces: nonNil(k.AllowedNamespaces), Disabled: k.Disabled}
 }
 
-func parseKubernetesDraft(body *api.KubernetesDraft) (*connection.KubernetesCredential, []string, error) {
+func (a *API) clusterSecrets(ws string) *secret.ReferenceResolver {
+	if a.connectionProject() != "" {
+		return secret.NewProjectReferenceResolver(a.secretStore)
+	}
+	return secret.NewReferenceResolver(a.secretStore, ws)
+}
+
+func (a *API) parseKubernetesDraft(ctx context.Context, ws string, body *api.KubernetesDraft) (*connection.KubernetesCredential, []string, error) {
 	if body == nil {
 		return nil, nil, badConnectionRequest("missing Kubernetes configuration")
+	}
+	if body.SecretRef != nil {
+		if body.Kubeconfig != nil || string(body.Mode) != kubeconfig.Imported {
+			return nil, nil, badConnectionRequest("secretRef requires kubeconfig mode without a file")
+		}
+		k, names, err := kubeconfig.FromSecret(ctx, a.clusterSecrets(ws), *body.SecretRef, valueOf(body.Context))
+		if err != nil {
+			return nil, nil, badConnectionRequest(err.Error())
+		}
+		return k, names, nil
 	}
 	switch string(body.Mode) {
 	case kubeconfig.Imported:
@@ -76,10 +97,11 @@ func parseKubernetesDraft(body *api.KubernetesDraft) (*connection.KubernetesCred
 }
 
 func (a *API) PreviewKubernetesConnection(ctx context.Context, r api.PreviewKubernetesConnectionRequestObject) (api.PreviewKubernetesConnectionResponseObject, error) {
-	if _, err := a.kubernetesOwner(ctx, r.Params.Workspace); err != nil {
+	ws, err := a.kubernetesOwner(ctx, r.Params.Workspace)
+	if err != nil {
 		return nil, err
 	}
-	k, contexts, err := parseKubernetesDraft(r.Body)
+	k, contexts, err := a.parseKubernetesDraft(ctx, ws, r.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +130,7 @@ func (a *API) SaveKubernetesConnection(ctx context.Context, r api.SaveKubernetes
 		if c.ID != *b.Id {
 			return nil, errKubernetesChanged
 		}
-		if b.Kubeconfig == nil {
+		if b.Kubeconfig == nil && b.SecretRef == nil {
 			s, err := a.connectionStore.TokenState(ctx, c)
 			if err != nil || s.Kubernetes == nil {
 				return nil, badConnectionRequest("Kubernetes connection is unavailable")
@@ -127,7 +149,7 @@ func (a *API) SaveKubernetesConnection(ctx context.Context, r api.SaveKubernetes
 	}
 	if k == nil {
 		var contexts []string
-		k, contexts, err = parseKubernetesDraft(b)
+		k, contexts, err = a.parseKubernetesDraft(ctx, ws, b)
 		if len(contexts) > 1 && valueOf(b.Context) == "" {
 			return nil, badConnectionRequest("select a kubeconfig context")
 		}
@@ -180,6 +202,9 @@ func (a *API) TestKubernetesConnection(ctx context.Context, r api.TestKubernetes
 		return nil, badConnectionRequest("missing Kubernetes check options")
 	}
 	k, err := connection.LoadKubernetes(ctx, a.connectionStore, c)
+	if err == nil && k.SecretRef != "" {
+		k, err = kubeconfig.ResolveSecret(ctx, a.clusterSecrets(c.Workspace), k)
+	}
 	if err != nil {
 		return nil, badConnectionRequest(err.Error())
 	}

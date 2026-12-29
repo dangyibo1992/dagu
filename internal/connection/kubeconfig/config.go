@@ -23,6 +23,8 @@ import (
 
 	"github.com/dagucloud/dagu/v2/internal/cmn/masking"
 	"github.com/dagucloud/dagu/v2/internal/connection"
+	"github.com/dagucloud/dagu/v2/internal/secret"
+	secretref "github.com/dagucloud/dagu/v2/internal/secret/ref"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
@@ -37,6 +39,45 @@ const (
 )
 
 var ErrInvalid = errors.New("invalid Kubernetes configuration: use HTTPS, embedded CA and token or client certificate, without plugins, paths, impersonation or proxies")
+
+type SecretResolver interface {
+	ResolveReference(context.Context, secretref.Ref) (string, error)
+}
+
+var errReference = errors.New("Kubernetes secretRef is unavailable or invalid")
+
+func readSecret(ctx context.Context, r SecretResolver, ref, selected string) (*connection.KubernetesCredential, []string, error) {
+	if r == nil || secret.ValidateRef(ref) != nil {
+		return nil, nil, errReference
+	}
+	value, err := r.ResolveReference(ctx, secretref.Ref{Name: "KUBECONFIG", Ref: ref})
+	if err != nil {
+		return nil, nil, errReference
+	}
+	return Import([]byte(value), selected)
+}
+
+// FromSecret returns only the metadata and policy safe to persist.
+func FromSecret(ctx context.Context, r SecretResolver, ref, selected string) (*connection.KubernetesCredential, []string, error) {
+	k, names, err := readSecret(ctx, r, ref, selected)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &connection.KubernetesCredential{Mode: Imported, SecretRef: ref, Server: k.Server, Context: k.Context, DefaultNamespace: k.DefaultNamespace}, names, nil
+}
+
+// ResolveSecret reads rotated credentials without changing the approved endpoint or policy.
+func ResolveSecret(ctx context.Context, r SecretResolver, saved *connection.KubernetesCredential) (*connection.KubernetesCredential, error) {
+	if saved.SecretRef == "" {
+		return saved, nil
+	}
+	k, _, err := readSecret(ctx, r, saved.SecretRef, saved.Context)
+	if err != nil || k.Server != saved.Server || k.Context != saved.Context || saved.Mode != Imported {
+		return nil, errReference
+	}
+	k.DefaultNamespace, k.AllowedNamespaces, k.Disabled = saved.DefaultNamespace, saved.AllowedNamespaces, saved.Disabled
+	return k, nil
+}
 
 func validServer(raw string) bool {
 	u, err := url.Parse(raw)

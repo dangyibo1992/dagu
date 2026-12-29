@@ -142,6 +142,9 @@ func (h *Handler) ResolveConnectionToken(ctx context.Context, req *coordinatorv1
 			return nil, status.Error(codes.PermissionDenied, "Kubernetes credentials cannot be exported")
 		}
 		k, err := connection.LoadKubernetes(ctx, h.connectionStore, conn)
+		if err == nil && k.SecretRef != "" {
+			k, err = kubeconfig.ResolveSecret(ctx, h.secretReferenceResolver(ctx, owner), k)
+		}
 		if err != nil {
 			return nil, connectionRPCError(err, codes.PermissionDenied)
 		}

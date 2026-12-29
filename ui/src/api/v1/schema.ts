@@ -11896,6 +11896,8 @@ export interface components {
             /** @enum {string} */
             mode: KubernetesDraftMode;
             kubeconfig?: string;
+            /** @description Dagu Secret containing a complete kubeconfig. Mutually exclusive with kubeconfig. */
+            secretRef?: string;
             context?: string;
             defaultNamespace?: string;
             allowedNamespaces?: string[];
@@ -11907,6 +11909,7 @@ export interface components {
         };
         KubernetesSettings: {
             mode: string;
+            secretRef?: string;
             server: string;
             defaultNamespace: string;
             allowedNamespaces: string[];

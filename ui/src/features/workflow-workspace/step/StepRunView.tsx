@@ -1,6 +1,12 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { useState } from 'react';
+import { StepProgressPanel } from '@/features/dags/components/step-details/StepProgressPanel';
+import { hasStepProgress } from '@/features/dags/lib/hasStepProgress';
+import DAGPagination from '@/features/dags/components/common/DAGPagination';
+import { NODE_RUNS_PER_PAGE, useNodeRuns } from '../nodes/nodeRuns';
+import { useDockHidden } from '../dock/FreezeWhenHidden';
 import { NodeStatus } from '@/api/v1/schema';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import {
@@ -124,7 +130,7 @@ export function StepRunView({ target, variant, onOpenLogs }: StepRunViewProps) {
       className={variant === 'logs' ? 'h-full min-h-0' : undefined}
     >
       {variant === 'logs' ? (
-        <StepLogPane target={target} holder={holder} node={node} />
+        <ParentLogs target={target} holder={holder} node={node} />
       ) : (
         <div className="space-y-3">
           {/* What waits for a person comes before what the step is. */}
@@ -145,6 +151,160 @@ export function StepRunView({ target, variant, onOpenLogs }: StepRunViewProps) {
           <StepChat holder={holder} node={node} />
         </div>
       )}
+    </div>
+  );
+}
+
+type LogProps = {
+  target: StepRunTarget;
+  holder: ApiDAGRunDetails;
+  node: ApiNode;
+};
+type Source = { id: string; name: string; label: string };
+
+function ParentLogs({
+  target,
+  holder,
+  node,
+}: {
+  target: StepRunTarget;
+  holder: ApiDAGRunDetails | null;
+  node?: ApiNode;
+}) {
+  const hidden = useDockHidden();
+  if (!holder || !node || target.subRun || target.foreach || hidden)
+    return <StepLogPane target={target} holder={holder} node={node} />;
+  const props = { target, holder, node };
+  if (node.nodeRuns?.total) return <NodeLogs {...props} />;
+  const children = [...(node.subRuns ?? []), ...(node.subRunsRepeated ?? [])];
+  if (!children.length) return <StepLogPane {...props} />;
+  return (
+    <SourceLogs
+      {...props}
+      sources={children.map((c) => ({
+        id: c.dagRunId,
+        name: c.dagName ?? node.step.call ?? '',
+        label: (c.dagName ?? node.step.call ?? '') + ' · ' + c.dagRunId,
+      }))}
+    />
+  );
+}
+
+function NodeLogs(props: LogProps) {
+  const [page, setPage] = useState(1);
+  const { data } = useNodeRuns(props.holder, { failedOnly: false, page });
+  const sources: Source[] = [];
+  for (const row of data?.items ?? []) {
+    const run = row.runs.find((r) => r.step === props.target.step);
+    if (run?.dagRunId)
+      sources.push({
+        id: run.dagRunId,
+        name: run.dagName ?? '',
+        label: row.node,
+      });
+  }
+  const pages = data?.pagination?.totalPages ?? 1;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {pages > 1 && (
+        <DAGPagination
+          page={page}
+          totalPages={pages}
+          pageLimit={NODE_RUNS_PER_PAGE}
+          pageChange={setPage}
+        />
+      )}
+      <div className="min-h-0 flex-1">
+        <SourceLogs key={page} {...props} sources={sources} />
+      </div>
+    </div>
+  );
+}
+
+const selectClass =
+  'h-6 min-w-0 max-w-[45%] rounded border border-input bg-background px-1 text-xs';
+function SourceLogs({ sources, ...props }: LogProps & { sources: Source[] }) {
+  const { ts } = useI18n();
+  const [selection, setSelection] = useState<string>();
+  const [pinned, setPinned] = useState('');
+  const source =
+    selection === undefined
+      ? sources[0]
+      : sources.find((s) => s.id === selection);
+  const { holder: child } = useTargetRun({
+    step: pinned,
+    subRun: source
+      ? { dagName: source.name, subDAGRunId: source.id }
+      : undefined,
+  });
+  const steps =
+    source && child?.dagRunId === source.id ? (child.nodes ?? []) : [];
+  const automatic =
+    steps.find((n) => n.status === NodeStatus.Running) ??
+    steps.find((n) => n.status === NodeStatus.Failed) ??
+    [...steps].reverse().find((n) => n.stdout || n.stderr);
+  const current = steps.find((n) => n.step.name === pinned) ?? automatic;
+  if (!sources.length) return <StepLogPane {...props} />;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-2 px-3 py-1">
+        <select
+          className={selectClass}
+          aria-label={ts('Run')}
+          value={source?.id ?? ''}
+          onChange={(e) => {
+            setSelection(e.target.value);
+            setPinned('');
+          }}
+        >
+          <option value="">
+            {ts('Parent:')} {props.target.step}
+          </option>
+          {sources.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+        {source && (
+          <select
+            className={selectClass}
+            aria-label={ts('Step')}
+            value={pinned}
+            onChange={(e) => setPinned(e.target.value)}
+          >
+            <option value="">
+              {ts('Auto')} · {automatic?.step.name}
+            </option>
+            {steps.map((n) => (
+              <option key={n.step.name} value={n.step.name}>
+                {n.step.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {source && child && current && hasStepProgress(current) && (
+        <div className="max-h-[35%] overflow-auto px-3">
+          <StepProgressPanel run={child} node={current} />
+        </div>
+      )}
+      <div className="min-h-0 flex-1">
+        {source && child && current ? (
+          <StepLogPane
+            key={source.id + ':' + current.step.name}
+            holder={child}
+            node={current}
+            target={{
+              step: current.step.name,
+              subRun: { dagName: child.name, subDAGRunId: source.id },
+              stream: props.target.stream,
+            }}
+          />
+        ) : (
+          <StepLogPane {...props} />
+        )}
+      </div>
     </div>
   );
 }

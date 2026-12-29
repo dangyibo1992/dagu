@@ -28060,6 +28060,7 @@ components:
       properties:
         mode: { type: string, enum: [inCluster, kubeconfig] }
         kubeconfig: { type: string, writeOnly: true, maxLength: 1048576 }
+        secretRef: { type: string, description: "Dagu Secret containing a complete kubeconfig. Mutually exclusive with kubeconfig." }
         context: { type: string }
         defaultNamespace: { type: string }
         allowedNamespaces: { type: array, items: { type: string }, maxItems: 64 }
@@ -28072,6 +28073,7 @@ components:
       required: [mode, server, defaultNamespace, allowedNamespaces, disabled, context, contexts, id]
       properties:
         mode: { type: string }
+        secretRef: { type: string }
         server: { type: string }
         defaultNamespace: { type: string }
         allowedNamespaces: { type: array, items: { type: string } }

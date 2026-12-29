@@ -51,6 +51,7 @@ const SUB_RUN_PATH = '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}';
 const api = vi.hoisted(() => ({
   log: undefined as unknown,
   outputs: undefined as unknown,
+  nodeRuns: undefined as unknown,
   subRun: undefined as unknown,
   foreachList: undefined as unknown,
   foreachItems: {} as Record<string, unknown>,
@@ -72,6 +73,8 @@ vi.mock('@/hooks/api', () => ({
       api.calls.push([path, init]);
       if (path === '/dag-runs/{name}/{dagRunId}/sub-dag-runs/{subDAGRunId}') {
         data = api.subRun;
+      } else if (path.endsWith('/node-runs')) {
+        data = api.nodeRuns;
       } else if (path.endsWith('/outputs')) {
         data = api.outputs;
       } else if (path.endsWith('/foreach')) {
@@ -275,6 +278,7 @@ beforeEach(() => {
     hasMore: false,
   };
   api.outputs = undefined;
+  api.nodeRuns = undefined;
   api.subRun = undefined;
   api.foreachList = undefined;
   api.foreachItems = {};
@@ -929,6 +933,53 @@ describe('StepRunView logs', () => {
     expect(screen.queryByTestId('step-log-mount')).not.toBeInTheDocument();
   });
 
+  it.each([true, false])(
+    'follows a live child in parent logs (nodes %s)',
+    (byNode) => {
+      api.subRun = {
+        dagRunDetails: details(
+          [node('setup'), node('scan', { status: NodeStatus.Running })],
+          { name: 'child', dagRunId: 'sub-1' }
+        ),
+      };
+      api.nodeRuns = {
+        items: [
+          {
+            node: 'controller',
+            runs: [{ step: 'build', dagRunId: 'sub-1', dagName: 'child' }],
+          },
+        ],
+      };
+      const parent = node(
+        'build',
+        byNode
+          ? { nodeRuns: { total: 1 } as Node['nodeRuns'] }
+          : { subRuns: [{ dagRunId: 'sub-1', dagName: 'child' }] }
+      );
+      renderView(
+        details([parent]),
+        <StepRunView target={{ step: 'build' }} variant="logs" />
+      );
+      expect(screen.getByTestId('step-log-mount')).toHaveAttribute(
+        'data-step',
+        'scan'
+      );
+      fireEvent.change(screen.getByRole('combobox', { name: 'Step' }), {
+        target: { value: 'setup' },
+      });
+      expect(screen.getByTestId('step-log-mount')).toHaveAttribute(
+        'data-step',
+        'setup'
+      );
+      fireEvent.change(screen.getByRole('combobox', { name: 'Run' }), {
+        target: { value: '' },
+      });
+      expect(screen.getByTestId('step-log-mount')).toHaveAttribute(
+        'data-step',
+        'build'
+      );
+    }
+  );
   it('reads the step of a sub run through the sub-run query', () => {
     api.subRun = {
       dagRunDetails: details([node('inner')], {

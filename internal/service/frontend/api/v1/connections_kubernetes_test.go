@@ -4,7 +4,11 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/dagucloud/dagu/v2/internal/connection/kubeconfig"
+	"github.com/dagucloud/dagu/v2/internal/secret"
+	apiv1 "github.com/dagucloud/dagu/v2/internal/service/frontend/api/v1"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,4 +101,69 @@ func TestKubernetesConnectionLifecycle(t *testing.T) {
 	_, err = f.api.DeleteKubernetesConnection(ctx, apigen.DeleteKubernetesConnectionRequestObject{Name: name, Params: apigen.DeleteKubernetesConnectionParams{Workspace: ws, Id: c.ID}})
 	require.NoError(t, err)
 	require.ErrorIs(t, connection.Admit(ctx, f.store, "ops", name, users, nil, nil), connection.ErrNotFound)
+}
+
+type clusterStore struct {
+	secret.Store
+	value string
+}
+
+func (s *clusterStore) GetByRef(_ context.Context, ws, ref string) (*secret.Secret, error) {
+	if ws != "ops" || ref != "clusters/ci" {
+		return nil, secret.ErrNotFound
+	}
+	return &secret.Secret{ID: "cluster", ProviderType: secret.ProviderDaguManaged}, nil
+}
+func (s *clusterStore) ResolveValue(_ context.Context, id string) (string, *secret.VersionMetadata, error) {
+	if id != "cluster" {
+		return "", nil, secret.ErrNotFound
+	}
+	return s.value, nil, nil
+}
+
+func TestKubernetesSecretRef(t *testing.T) {
+	store := &clusterStore{value: clusterDoc}
+	f := newConnectionsFixture(t, apiv1.WithSecretStore(store))
+	ctx := f.admin()
+	ws := new("ops")
+	body := &apigen.KubernetesDraft{Mode: "kubeconfig", SecretRef: new("clusters/ci"), DefaultNamespace: new("locked")}
+	preview := apigen.PreviewKubernetesConnectionRequestObject{Params: apigen.PreviewKubernetesConnectionParams{Workspace: ws}, Body: body}
+	result, err := f.api.PreviewKubernetesConnection(ctx, preview)
+	require.NoError(t, err)
+	require.Equal(t, "pipeline", result.(apigen.PreviewKubernetesConnection200JSONResponse).Context)
+	body.Kubeconfig = new(clusterDoc)
+	_, err = f.api.PreviewKubernetesConnection(ctx, preview)
+	require.Error(t, err)
+	body.Kubeconfig = nil
+	body.Mode = "inCluster"
+	_, err = f.api.PreviewKubernetesConnection(ctx, preview)
+	require.Error(t, err)
+	body.Mode = "kubeconfig"
+	req := apigen.SaveKubernetesConnectionRequestObject{Name: "build", Params: apigen.SaveKubernetesConnectionParams{Workspace: ws}, Body: body}
+	result2, err := f.api.SaveKubernetesConnection(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, body.SecretRef, result2.(apigen.SaveKubernetesConnection200JSONResponse).Kubernetes.SecretRef)
+	conn, err := f.store.Get(ctx, connection.Key{Workspace: *ws, Name: "build"})
+	require.NoError(t, err)
+	saved, err := connection.LoadKubernetes(ctx, f.store, conn)
+	require.NoError(t, err)
+	require.Empty(t, saved.Token)
+	require.Empty(t, saved.Key)
+	require.Empty(t, saved.Certificate)
+	require.Empty(t, saved.CA)
+	resolver := secret.NewReferenceResolver(store, *ws)
+	store.value = strings.Replace(clusterDoc, "test-cluster-secret", "new-token", 1)
+	k, err := kubeconfig.ResolveSecret(ctx, resolver, saved)
+	require.NoError(t, err)
+	require.Equal(t, "new-token", k.Token)
+	require.Equal(t, "locked", k.DefaultNamespace)
+	_, err = kubeconfig.ResolveSecret(ctx, secret.NewReferenceResolver(store, "other"), saved)
+	require.Error(t, err)
+	store.value = strings.Replace(clusterDoc, "kube.example.org", "other.example.org", 1)
+	_, err = kubeconfig.ResolveSecret(ctx, resolver, saved)
+	require.Error(t, err)
+	store.value = "malformed-sensitive-data"
+	_, err = f.api.PreviewKubernetesConnection(ctx, preview)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), store.value)
 }
