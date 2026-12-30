@@ -27,7 +27,9 @@ describe('getBreadcrumbItems', () => {
           {
             label: translate(
               locale,
-              page === 'roles' ? 'administration.roles' : 'navigation.settings'
+              page === 'roles'
+                ? 'administration.roles'
+                : 'administration.integrations'
             ),
             to: path,
           },

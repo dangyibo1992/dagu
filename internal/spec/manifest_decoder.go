@@ -62,6 +62,9 @@ func (d *manifestDecoder) Decode(input map[string]any) (*dag, error) {
 	if err := validateManifestAliases(input); err != nil {
 		return nil, err
 	}
+	if value, ok := input["cloudtools"]; ok && value == nil {
+		return nil, fmt.Errorf("cloudtools requires a role")
+	}
 
 	decoded := new(dag)
 	mapDecoder, err := d.newMapDecoder(decoded)

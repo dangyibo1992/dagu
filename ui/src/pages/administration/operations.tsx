@@ -31,7 +31,7 @@ export default function OperationsPage({
   useLeaveGuardLinks({ dirty: atRisk, baseHref, guard });
 
   React.useEffect(() => {
-    setTitle(t('navigation.settings'));
+    setTitle(t('administration.integrations'));
   }, [setTitle, t]);
 
   if (config.authMode !== 'builtin' || selectedRemoteNode !== 'local') {
@@ -44,7 +44,7 @@ export default function OperationsPage({
       className="flex w-full min-w-0 max-w-6xl flex-col gap-4 pb-8"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Title className="text-xl">{t('navigation.settings')}</Title>
+        <Title className="text-xl">{t('administration.integrations')}</Title>
         <nav
           aria-label={t('navigation.administration')}
           className="flex flex-wrap gap-1 rounded-lg border bg-muted/50 p-1 text-xs text-muted-foreground [&>a]:rounded-md [&>a]:px-2 [&>a]:py-1 [&>a:hover]:bg-card [&>a:hover]:text-foreground [&>a:focus-visible]:ring-2"

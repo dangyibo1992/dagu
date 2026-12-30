@@ -2,19 +2,25 @@
 import { defineMessages } from './define';
 export default defineMessages({
   en: {
+    'Single sign-on (OIDC)': 'Single sign-on (OIDC)',
+    'One shared value. For versioned secrets, use Profiles & Secrets.':
+      'One shared value. For versioned secrets, use Profiles & Secrets.',
+    'Git revision pin': 'Git revision pin',
+    'Notification webhook': 'Notification webhook',
+    'Test account': 'Test account',
+    'Test secret path': 'Test secret path',
+    'Test secret field': 'Test secret field',
+    'Refresh roles': 'Refresh roles',
+    'Copy usage example for {role}': 'Copy usage example for {role}',
+    'Could not copy the example.': 'Could not copy the example.',
+    'Maximum lifetime': 'Maximum lifetime',
+    'Loading roles…': 'Loading roles…',
+    'Refresh failed. Showing previous results.':
+      'Refresh failed. Showing previous results.',
     Operations: 'Operations',
     'Operations settings': 'Operations settings',
     'Revision {revision}': 'Revision {revision}',
-    'Manage authentication, secret providers, and operational integrations.':
-      'Manage authentication, secret providers, and operational integrations.',
-    'Cloud tools': 'Cloud tools',
-    'Request temporary credentials using the Kubernetes service account.':
-      'Request temporary credentials using the Kubernetes service account.',
-    'Enter the HTTPS service origin without an API path.':
-      'Enter the HTTPS service origin without an API path.',
     'List roles': 'List roles',
-    'Listing roles does not issue cloud credentials or save changes.':
-      'Listing roles does not issue cloud credentials or save changes.',
     'Available roles': 'Available roles',
     'No roles available.': 'No roles available.',
     'Max {seconds}s': 'Max {seconds}s',
@@ -24,15 +30,7 @@ export default defineMessages({
       'Could not load CloudTools roles. Check the service URL, projected token and role trust.',
     'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
       'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment',
-    'Connect to the cloud tools service with a test account.':
-      'Connect to the cloud tools service with a test account.',
     'Service URL': 'Service URL',
-    'The account name used when testing the connection.':
-      'The account name used when testing the connection.',
-    'Testing uses the account above. It does not save this form.':
-      'Testing uses the account above. It does not save this form.',
-    'Resolve a secret field through Vault AppRole authentication.':
-      'Resolve a secret field through Vault AppRole authentication.',
     'Vault URL': 'Vault URL',
     'Secret path': 'Secret path',
     'Secret field': 'Secret field',
@@ -40,12 +38,8 @@ export default defineMessages({
     'Secret ID': 'Secret ID',
     'Testing does not save this form.': 'Testing does not save this form.',
     'Custom secret': 'Custom secret',
-    'Expose one named value as a custom secret provider.':
-      'Expose one named value as a custom secret provider.',
     'Secret value': 'Secret value',
     'Test provider': 'Test provider',
-    'Saved as enabled': 'Saved as enabled',
-    'Saved as disabled': 'Saved as disabled',
     'A value is stored. Leave blank to retain it, or enter a replacement.':
       'A value is stored. Leave blank to retain it, or enter a replacement.',
     'The destination changed. Enter the credentials again.':
@@ -92,19 +86,24 @@ export default defineMessages({
       'use an HTTPS endpoint without embedded credentials, query or fragment',
   },
   'zh-CN': {
+    'Single sign-on (OIDC)': '单点登录（OIDC）',
+    'One shared value. For versioned secrets, use Profiles & Secrets.':
+      '仅保存一个共享值。需要版本管理时请使用「配置与密钥」。',
+    'Git revision pin': 'Git 发布版本',
+    'Notification webhook': '通知 Webhook',
+    'Test account': '测试账号',
+    'Test secret path': '测试密钥路径',
+    'Test secret field': '测试密钥字段',
+    'Refresh roles': '刷新角色',
+    'Copy usage example for {role}': '复制 {role} 的使用示例',
+    'Could not copy the example.': '无法复制示例。',
+    'Maximum lifetime': '最长有效期',
+    'Loading roles…': '正在加载角色…',
+    'Refresh failed. Showing previous results.': '刷新失败，显示上次的结果。',
     Operations: '运维设置',
     'Operations settings': '运维设置',
     'Revision {revision}': '修订版 {revision}',
-    'Manage authentication, secret providers, and operational integrations.':
-      '管理身份验证、凭据提供方和运维集成。',
-    'Cloud tools': '云工具',
-    'Request temporary credentials using the Kubernetes service account.':
-      '使用 Kubernetes 服务账号申请临时凭证。',
-    'Enter the HTTPS service origin without an API path.':
-      '填写 HTTPS 服务地址，省略 API 路径。',
     'List roles': '查询角色',
-    'Listing roles does not issue cloud credentials or save changes.':
-      '查询角色不会签发云凭证或保存更改。',
     'Available roles': '可用角色',
     'No roles available.': '暂无可用角色。',
     'Max {seconds}s': '最长 {seconds} 秒',
@@ -114,15 +113,7 @@ export default defineMessages({
       '无法获取 CloudTools 角色，请检查服务地址、挂载的令牌和角色信任配置。',
     'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
       '请仅填写 HTTPS 服务地址，去掉路径、凭证、查询参数和片段。',
-    'Connect to the cloud tools service with a test account.':
-      '使用测试账号连接云工具服务。',
     'Service URL': '服务地址',
-    'The account name used when testing the connection.':
-      '测试连接时使用的账号名。',
-    'Testing uses the account above. It does not save this form.':
-      '使用上面的账号测试连接，不会保存更改。',
-    'Resolve a secret field through Vault AppRole authentication.':
-      '通过 Vault AppRole 身份验证读取指定密钥字段。',
     'Vault URL': 'Vault 地址',
     'Secret path': '密钥路径',
     'Secret field': '密钥字段',
@@ -130,12 +121,8 @@ export default defineMessages({
     'Secret ID': '密钥 ID',
     'Testing does not save this form.': '测试不会保存更改。',
     'Custom secret': '自定义凭据',
-    'Expose one named value as a custom secret provider.':
-      '保存一个具名凭据，供工作流按名称引用。',
     'Secret value': '密钥值',
     'Test provider': '测试提供方',
-    'Saved as enabled': '已保存 · 启用',
-    'Saved as disabled': '已保存 · 停用',
     'A value is stored. Leave blank to retain it, or enter a replacement.':
       '已保存凭据。留空保留原值，输入新值可替换。',
     'The destination changed. Enter the credentials again.':
@@ -179,19 +166,25 @@ export default defineMessages({
       '请使用 HTTPS 地址，且不要包含凭据、查询参数或片段',
   },
   ja: {
+    'Single sign-on (OIDC)': 'シングルサインオン（OIDC）',
+    'One shared value. For versioned secrets, use Profiles & Secrets.':
+      '共有値は 1 件です。バージョン管理には「環境とシークレット」を使います。',
+    'Git revision pin': 'Git リビジョン固定',
+    'Notification webhook': '通知 Webhook',
+    'Test account': 'テスト用アカウント',
+    'Test secret path': 'テスト用シークレットパス',
+    'Test secret field': 'テスト用シークレット項目',
+    'Refresh roles': 'ロールを更新',
+    'Copy usage example for {role}': '{role} の使用例をコピー',
+    'Could not copy the example.': '使用例をコピーできませんでした。',
+    'Maximum lifetime': '最長有効期間',
+    'Loading roles…': 'ロールを読み込み中…',
+    'Refresh failed. Showing previous results.':
+      '更新に失敗したため、前回の結果を表示しています。',
     Operations: '運用設定',
     'Operations settings': '運用設定',
     'Revision {revision}': 'リビジョン {revision}',
-    'Manage authentication, secret providers, and operational integrations.':
-      '認証、シークレットプロバイダー、運用連携を管理します。',
-    'Cloud tools': 'クラウドツール',
-    'Request temporary credentials using the Kubernetes service account.':
-      'Kubernetes サービスアカウントで一時認証情報を取得します。',
-    'Enter the HTTPS service origin without an API path.':
-      'API パスを除く HTTPS サービス URL を入力してください。',
     'List roles': 'ロールを取得',
-    'Listing roles does not issue cloud credentials or save changes.':
-      '認証情報は発行されず、変更は保存されません。',
     'Available roles': '利用可能なロール',
     'No roles available.': '利用可能なロールはありません。',
     'Max {seconds}s': '最長 {seconds} 秒',
@@ -201,15 +194,7 @@ export default defineMessages({
       'サービス URL、トークンとロールの信頼設定を確認してください。',
     'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
       'パス、認証情報、クエリ、フラグメントを除く HTTPS URL を入力してください。',
-    'Connect to the cloud tools service with a test account.':
-      'テストアカウントでクラウドツールに接続します。',
     'Service URL': 'サービス URL',
-    'The account name used when testing the connection.':
-      '接続テスト用のアカウント名です。',
-    'Testing uses the account above. It does not save this form.':
-      '上のアカウントでテストします。変更は保存されません。',
-    'Resolve a secret field through Vault AppRole authentication.':
-      'Vault AppRole 認証でシークレットのフィールドを取得します。',
     'Vault URL': 'Vault の URL',
     'Secret path': 'シークレットのパス',
     'Secret field': 'シークレットのフィールド',
@@ -217,12 +202,8 @@ export default defineMessages({
     'Secret ID': 'シークレット ID',
     'Testing does not save this form.': 'テストでは変更を保存しません。',
     'Custom secret': 'カスタムシークレット',
-    'Expose one named value as a custom secret provider.':
-      'ワークフローで名前を指定して使えるシークレットを保存します。',
     'Secret value': 'シークレット値',
     'Test provider': 'プロバイダーをテスト',
-    'Saved as enabled': '保存済み・有効',
-    'Saved as disabled': '保存済み・無効',
     'A value is stored. Leave blank to retain it, or enter a replacement.':
       '保存済みです。空欄で保持し、新しい値を入力すると置き換えます。',
     'The destination changed. Enter the credentials again.':
@@ -266,19 +247,25 @@ export default defineMessages({
       '認証情報、クエリ、フラグメントを含まない HTTPS URL を指定してください',
   },
   de: {
+    'Single sign-on (OIDC)': 'Single Sign-on (OIDC)',
+    'One shared value. For versioned secrets, use Profiles & Secrets.':
+      'Ein gemeinsamer Wert. Versionierte Geheimnisse unter „Profile & Geheimnisse“ verwalten.',
+    'Git revision pin': 'Git-Revision festlegen',
+    'Notification webhook': 'Benachrichtigungs-Webhook',
+    'Test account': 'Testkonto',
+    'Test secret path': 'Test-Geheimnispfad',
+    'Test secret field': 'Test-Geheimnisfeld',
+    'Refresh roles': 'Rollen aktualisieren',
+    'Copy usage example for {role}': 'Beispiel für {role} kopieren',
+    'Could not copy the example.': 'Beispiel konnte nicht kopiert werden.',
+    'Maximum lifetime': 'Maximale Gültigkeit',
+    'Loading roles…': 'Rollen werden geladen…',
+    'Refresh failed. Showing previous results.':
+      'Aktualisierung fehlgeschlagen. Vorherige Ergebnisse werden angezeigt.',
     Operations: 'Betrieb',
     'Operations settings': 'Betriebseinstellungen',
     'Revision {revision}': 'Versionsstand {revision}',
-    'Manage authentication, secret providers, and operational integrations.':
-      'Authentifizierung, Geheimnisanbieter und Integrationen verwalten.',
-    'Cloud tools': 'Cloud-Tools',
-    'Request temporary credentials using the Kubernetes service account.':
-      'Temporäre Anmeldedaten über das Kubernetes-Dienstkonto anfordern.',
-    'Enter the HTTPS service origin without an API path.':
-      'HTTPS-Adresse ohne API-Pfad eingeben.',
     'List roles': 'Rollen abrufen',
-    'Listing roles does not issue cloud credentials or save changes.':
-      'Beim Abruf werden keine Zugangsdaten ausgestellt oder Änderungen gespeichert.',
     'Available roles': 'Verfügbare Rollen',
     'No roles available.': 'Keine Rollen verfügbar.',
     'Max {seconds}s': 'Max. {seconds} s',
@@ -288,15 +275,7 @@ export default defineMessages({
       'Dienst-URL, Token und Rollenvertrauen prüfen.',
     'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
       'HTTPS-Adresse ohne Pfad, Anmeldedaten, Abfrage oder Fragment eingeben.',
-    'Connect to the cloud tools service with a test account.':
-      'Cloud-Dienst mit einem Testkonto verbinden.',
     'Service URL': 'Dienst-URL',
-    'The account name used when testing the connection.':
-      'Kontoname für den Verbindungstest.',
-    'Testing uses the account above. It does not save this form.':
-      'Testet mit dem obigen Konto, ohne Änderungen zu speichern.',
-    'Resolve a secret field through Vault AppRole authentication.':
-      'Geheimnisfeld über Vault AppRole abrufen.',
     'Vault URL': 'Vault-URL',
     'Secret path': 'Pfad zum Geheimnis',
     'Secret field': 'Geheimnisfeld',
@@ -304,12 +283,8 @@ export default defineMessages({
     'Secret ID': 'Geheimnis-ID',
     'Testing does not save this form.': 'Der Test speichert keine Änderungen.',
     'Custom secret': 'Eigenes Geheimnis',
-    'Expose one named value as a custom secret provider.':
-      'Ein benanntes Geheimnis für Workflows bereitstellen.',
     'Secret value': 'Geheimniswert',
     'Test provider': 'Anbieter testen',
-    'Saved as enabled': 'Aktiv gespeichert',
-    'Saved as disabled': 'Inaktiv gespeichert',
     'A value is stored. Leave blank to retain it, or enter a replacement.':
       'Ein Wert ist gespeichert. Zum Beibehalten leer lassen oder einen neuen Wert eingeben.',
     'The destination changed. Enter the credentials again.':
@@ -358,19 +333,25 @@ export default defineMessages({
       'HTTPS-URL ohne Zugangsdaten, Abfrage oder Fragment verwenden',
   },
   fr: {
+    'Single sign-on (OIDC)': 'Authentification unique (OIDC)',
+    'One shared value. For versioned secrets, use Profiles & Secrets.':
+      'Une seule valeur partagée. Pour gérer les versions, utilisez « Profils et secrets ».',
+    'Git revision pin': 'Révision Git fixe',
+    'Notification webhook': 'Webhook de notification',
+    'Test account': 'Compte de test',
+    'Test secret path': 'Chemin du secret de test',
+    'Test secret field': 'Champ du secret de test',
+    'Refresh roles': 'Actualiser les rôles',
+    'Copy usage example for {role}': 'Copier l’exemple pour {role}',
+    'Could not copy the example.': 'Impossible de copier l’exemple.',
+    'Maximum lifetime': 'Durée maximale',
+    'Loading roles…': 'Chargement des rôles…',
+    'Refresh failed. Showing previous results.':
+      'Échec de l’actualisation. Résultats précédents affichés.',
     Operations: 'Exploitation',
     'Operations settings': 'Paramètres d’exploitation',
     'Revision {revision}': 'Révision {revision}',
-    'Manage authentication, secret providers, and operational integrations.':
-      'Gérez l’authentification, les fournisseurs de secrets et les intégrations.',
-    'Cloud tools': 'Outils cloud',
-    'Request temporary credentials using the Kubernetes service account.':
-      'Demander des identifiants temporaires avec le compte de service Kubernetes.',
-    'Enter the HTTPS service origin without an API path.':
-      'Saisissez une URL HTTPS sans chemin API.',
     'List roles': 'Lister les rôles',
-    'Listing roles does not issue cloud credentials or save changes.':
-      'La consultation ne crée aucun identifiant et ne sauvegarde aucune modification.',
     'Available roles': 'Rôles disponibles',
     'No roles available.': 'Aucun rôle disponible.',
     'Max {seconds}s': 'Max. {seconds} s',
@@ -380,15 +361,7 @@ export default defineMessages({
       'Vérifiez l’URL, le jeton projeté et la relation de confiance des rôles.',
     'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
       'Indiquez une URL HTTPS sans chemin, identifiants, paramètres ou fragment.',
-    'Connect to the cloud tools service with a test account.':
-      'Connectez le service cloud avec un compte de test.',
     'Service URL': 'URL du service',
-    'The account name used when testing the connection.':
-      'Nom du compte pour le test de connexion.',
-    'Testing uses the account above. It does not save this form.':
-      'Teste le compte ci-dessus sans enregistrer les modifications.',
-    'Resolve a secret field through Vault AppRole authentication.':
-      'Lisez un champ secret avec l’authentification Vault AppRole.',
     'Vault URL': 'URL de Vault',
     'Secret path': 'Chemin du secret',
     'Secret field': 'Champ du secret',
@@ -397,12 +370,8 @@ export default defineMessages({
     'Testing does not save this form.':
       'Le test n’enregistre aucune modification.',
     'Custom secret': 'Secret personnalisé',
-    'Expose one named value as a custom secret provider.':
-      'Enregistrez un secret que les workflows peuvent référencer par son nom.',
     'Secret value': 'Valeur du secret',
     'Test provider': 'Tester le fournisseur',
-    'Saved as enabled': 'Activé à l’enregistrement',
-    'Saved as disabled': 'Désactivé à l’enregistrement',
     'A value is stored. Leave blank to retain it, or enter a replacement.':
       'Une valeur est enregistrée. Laissez le champ vide pour la conserver ou saisissez une nouvelle valeur.',
     'The destination changed. Enter the credentials again.':

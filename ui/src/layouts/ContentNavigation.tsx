@@ -301,7 +301,7 @@ export function getBreadcrumbItems(
         label: t(
           normalized === '/administration/roles'
             ? 'administration.roles'
-            : 'navigation.settings'
+            : 'administration.integrations'
         ),
         to: normalized,
       });

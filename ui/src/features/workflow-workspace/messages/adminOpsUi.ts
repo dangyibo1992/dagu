@@ -8,8 +8,6 @@ export default defineMessages({
     'Search administration': 'Search administration',
     'Manage sign-in access for SSO accounts.':
       'Manage sign-in access for SSO accounts.',
-    'Saved configurations · {count}/{total}':
-      'Saved configurations · {count}/{total}',
     'Search SSO by username or ID': 'Search SSO by username or ID',
     'Only other non-admin SSO accounts are listed. Disabling an account ends its sessions.':
       'Only other non-admin SSO accounts are listed. Disabling an account ends its sessions.',
@@ -28,7 +26,6 @@ export default defineMessages({
   'zh-CN': {
     'Search administration': '搜索管理功能',
     'Manage sign-in access for SSO accounts.': '管理单点登录账号的登录权限。',
-    'Saved configurations · {count}/{total}': '已保存配置 · {count}/{total}',
     'Search SSO by username or ID': '按用户名或 ID 搜索单点登录账号',
     'Only other non-admin SSO accounts are listed. Disabling an account ends its sessions.':
       '仅显示其他非管理员的单点登录账号。禁用账号会结束该账号的所有会话。',
@@ -47,7 +44,6 @@ export default defineMessages({
     'Search administration': '管理機能を検索',
     'Manage sign-in access for SSO accounts.':
       'SSO アカウントのログイン権限を管理します。',
-    'Saved configurations · {count}/{total}': '保存済み設定 · {count}/{total}',
     'Search SSO by username or ID': 'ユーザー名または ID で SSO を検索',
     'Only other non-admin SSO accounts are listed. Disabling an account ends its sessions.':
       '自分と管理者を除く SSO アカウントが表示されます。無効にするとそのアカウントの全セッションが終了します。',
@@ -67,8 +63,6 @@ export default defineMessages({
     'Search administration': 'Verwaltung durchsuchen',
     'Manage sign-in access for SSO accounts.':
       'Anmeldezugriff für SSO-Konten verwalten.',
-    'Saved configurations · {count}/{total}':
-      'Gespeicherte Konfigurationen · {count}/{total}',
     'Search SSO by username or ID': 'SSO nach Benutzername oder ID suchen',
     'Only other non-admin SSO accounts are listed. Disabling an account ends its sessions.':
       'Ihr Konto und Administratorkonten sind ausgeblendet. Beim Deaktivieren eines SSO-Kontos werden alle seine Sitzungen beendet.',
@@ -89,8 +83,6 @@ export default defineMessages({
     'Search administration': 'Rechercher dans l’administration',
     'Manage sign-in access for SSO accounts.':
       'Gérez les droits de connexion des comptes SSO.',
-    'Saved configurations · {count}/{total}':
-      'Configurations enregistrées · {count}/{total}',
     'Search SSO by username or ID': 'Rechercher un compte SSO par nom ou ID',
     'Only other non-admin SSO accounts are listed. Disabling an account ends its sessions.':
       'Votre compte et les comptes administrateurs sont masqués. Désactiver un compte SSO met fin à toutes ses sessions.',

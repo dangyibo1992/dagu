@@ -15,7 +15,7 @@ func (d *DAG) HasAgentRunStep() bool {
 		return false
 	}
 	found := false
-	d.walkSteps(func(step *Step) {
+	d.WalkSteps(func(step *Step) {
 		if step.AgentRun != nil {
 			found = true
 		}
@@ -34,7 +34,7 @@ func (d *DAG) HasSecretStepScope() bool {
 		return true
 	}
 	found := false
-	d.walkSteps(func(step *Step) {
+	d.WalkSteps(func(step *Step) {
 		if len(step.Secrets) > 0 {
 			found = true
 		}
@@ -127,9 +127,9 @@ func (d *DAG) handlerSteps() []*Step {
 	}
 }
 
-// walkSteps calls visit for each step, each handler and each step in the
-// body of a foreach step.
-func (d *DAG) walkSteps(visit func(*Step)) {
+// WalkSteps visits steps, handlers and foreach bodies in this DAG.
+// Local DAGs are separate documents and are not visited.
+func (d *DAG) WalkSteps(visit func(*Step)) {
 	var walk func(*Step)
 	walk = func(step *Step) {
 		if step == nil {

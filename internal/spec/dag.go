@@ -1512,6 +1512,7 @@ func (d *dag) build(ctx buildContext) (*ir.DAG, error) {
 	state.resolveQueue()
 	state.markEnvEvaluated()
 	state.buildActionGraph()
+	state.bindCloudToolsRole()
 	state.collectCredentialRefs()
 	state.collectConnections()
 	state.collectWarnings()
@@ -3900,6 +3901,38 @@ func buildCloudToolsRole(_ buildContext, d *dag) (string, error) {
 		return "", fmt.Errorf("role must be a non-empty literal CloudTools role ID")
 	}
 	return role, nil
+}
+
+// Bind only after composing the document. A workflow can override the base
+// role while keeping its secrets, Kubernetes steps or handlers.
+func (s *dagBuildState) bindCloudToolsRole() {
+	role := s.result.CloudToolsRole
+	if role == "" || s.ctx.opts.Has(buildFlagBaseDefinition) {
+		return
+	}
+	for i := range s.result.Secrets {
+		ref := &s.result.Secrets[i]
+		if ref.Provider != "cloudtools" {
+			continue
+		}
+		opts := make(map[string]string, len(ref.Options)+1)
+		maps.Copy(opts, ref.Options)
+		opts["role"] = role
+		ref.Provider = secretref.ProviderCloudToolsOIDC
+		ref.Options = opts
+	}
+	s.result.WalkSteps(func(step *ir.Step) {
+		cfg := &step.ExecutorConfig
+		// The executor checks for CloudTools on the decoded config. Matching
+		// raw keys here could disagree with its case-insensitive decoder.
+		if !isKubernetesExecutorType(cfg.Type) {
+			return
+		}
+		if cfg.Metadata == nil {
+			cfg.Metadata = make(map[string]any)
+		}
+		cfg.Metadata["cloudtoolsRole"] = role
+	})
 }
 
 func buildSecrets(ctx buildContext, d *dag) ([]secretref.Ref, error) {

@@ -50,6 +50,124 @@ steps:
 	}
 }
 
+func TestCloudToolsBaseRole(t *testing.T) {
+	const secrets = `
+secrets:
+  - name: CLOUD
+    provider: cloudtools
+    key: billing
+    options: {field: ak}
+  - name: OTHER
+    provider: env
+    key: VALUE
+`
+	const steps = `
+steps:
+  - name: check
+    action: kubernetes.run
+    with:
+      image: alpine
+      active_deadline: 300
+      cloudtools: {tag: purpose, key: example, platform: aws, min_ttl_seconds: 600}
+`
+	const handler = `
+handler_on:
+  failure:
+    action: k8s.run
+    with:
+      image: alpine
+      active_deadline: 300
+      cloudtools: {tag: purpose, key: example, platform: aws, min_ttl_seconds: 600}
+`
+	const baseRole = "cloudtools: {role: Base}\n"
+	const childRole = "cloudtools: {role: Child}\n"
+	for _, tt := range []struct{ name, base, child, want string }{
+		{"InheritedSecrets", secrets, childRole + steps, "Child"},
+		{"InheritedRole", baseRole, secrets + steps, "Base"},
+		{"Override", baseRole + secrets, childRole + steps, "Child"},
+		{"InheritedSteps", baseRole + steps, childRole + secrets, "Child"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dag, err := spec.LoadYAML(t.Context(), []byte(tt.child), spec.WithBaseConfigContent([]byte(tt.base+handler)))
+			require.NoError(t, err)
+			require.Len(t, dag.Secrets, 2)
+			assert.Equal(t, "cloudtools_oidc", dag.Secrets[0].Provider)
+			assert.Equal(t, map[string]string{"field": "ak", "role": tt.want}, dag.Secrets[0].Options)
+			assert.Equal(t, "env", dag.Secrets[1].Provider)
+			assert.Empty(t, dag.Secrets[1].Options)
+			require.Len(t, dag.Steps, 1)
+			assert.Equal(t, tt.want, dag.Steps[0].ExecutorConfig.Metadata["cloudtoolsRole"])
+			require.NotNil(t, dag.HandlerOn.Failure)
+			assert.Equal(t, tt.want, dag.HandlerOn.Failure.ExecutorConfig.Metadata["cloudtoolsRole"])
+		})
+	}
+}
+
+func TestCloudToolsRoleOnKubernetes(t *testing.T) {
+	// The executor decides whether it needs CloudTools after decoding with.
+	dag, err := spec.LoadYAML(t.Context(), []byte(`
+cloudtools: {role: Reader}
+steps:
+  - action: kubernetes.run
+    with: {image: alpine}
+  - run: echo ok
+`))
+	require.NoError(t, err)
+	require.Len(t, dag.Steps, 2)
+	assert.Equal(t, "Reader", dag.Steps[0].ExecutorConfig.Metadata["cloudtoolsRole"])
+	assert.NotContains(t, dag.Steps[1].ExecutorConfig.Metadata, "cloudtoolsRole")
+}
+
+func TestCloudToolsRoleSource(t *testing.T) {
+	for _, provider := range []string{"cloudtools", "cloudtools_oidc"} {
+		for _, header := range []string{"", "cloudtools: {role: Reader}\n"} {
+			_, err := spec.LoadYAML(t.Context(), []byte(header+`
+secrets:
+  - name: CLOUD
+    provider: `+provider+`
+    key: billing
+    options: {role: Other}
+steps:
+  - run: echo ok
+`))
+			assert.ErrorContains(t, err, "cloudtools.role", "provider=%s header=%q", provider, header)
+		}
+	}
+	_, err := spec.LoadYAML(t.Context(), []byte("steps:\n  - run: echo ok\n"), spec.WithBaseConfigContent([]byte("cloudtools: null\n")))
+	require.ErrorContains(t, err, "cloudtools")
+}
+
+func TestCloudToolsLocalRoleOverride(t *testing.T) {
+	const yaml = `
+steps:
+  - action: dag.run
+    with: {dag: child}
+---
+name: child
+cloudtools: {role: Child}
+steps:
+  - run: echo ok
+`
+	const base = `
+cloudtools: {role: Parent}
+secrets:
+  - name: CLOUD
+    provider: cloudtools
+    key: billing
+`
+	dag, err := spec.LoadYAML(t.Context(), []byte(yaml), spec.WithBaseConfigContent([]byte(base)))
+	require.NoError(t, err)
+	child := dag.LocalDAGs["child"]
+	require.NotNil(t, child)
+	require.Len(t, child.Secrets, 1)
+	require.Len(t, dag.Secrets, 1)
+	assert.Equal(t, "Parent", dag.Secrets[0].Options["role"])
+	assert.Equal(t, "Child", child.Secrets[0].Options["role"])
+	rebuilt, err := spec.LoadYAML(t.Context(), child.YamlData, spec.WithBaseConfigContent(child.BaseConfigData))
+	require.NoError(t, err)
+	assert.Equal(t, child.Secrets, rebuilt.Secrets)
+}
+
 func TestCloudToolsLocalDAGRole(t *testing.T) {
 	const yaml = `
 cloudtools: {role: RoleReadOnlyAll}

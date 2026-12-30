@@ -1,6 +1,6 @@
 # Operations settings
 
-Open **Administration → Security → Settings** (`/administration/operations`) on the local node with a built-in administrator session. The server checks the current account and role on every request. User and role changes use the existing Users page. Remote nodes and external authorization deployments are outside this feature.
+Open **Administration → Security → Identity and integrations** (`/administration/operations`) on the local node with a built-in administrator session. The server checks the current account and role on every request. User and role changes use the existing Users page. Remote nodes and external authorization deployments are outside this feature.
 
 ## Storage and execution
 
@@ -13,7 +13,7 @@ The server and local workers need the same mounted paths. Tasks run as the proce
 ## Sign-in
 
 1. Register an OIDC confidential client with authorization code flow and PKCE. Copy the displayed redirect URI into the provider. It must match the public HTTPS URL of this server followed by /personal-oidc/callback.
-2. Enter the issuer, client ID and client secret. Open **Administration → Role management** to create named roles with independently selectable permissions (view, execute, edit, delete, calendar management and SSO user administration). Save the role before assigning it. On the OIDC tab, add a rule matching an exact group from the verified groups array or an individual subject (sub). Select a built-in or saved role. An individual rule overrides group grants. Custom group permissions combine. If built-in group roles also match, the highest built-in role takes precedence.
+2. Enter the issuer, client ID and client secret. Open **Administration → Role management** to create named roles with independently selectable permissions (view, execute, edit, delete, calendar management and SSO user administration). Save the role before assigning it. On the **Single sign-on (OIDC)** tab, add a rule matching an exact group from the verified groups array or an individual subject (sub). Select a built-in or saved role. An individual rule overrides group grants. Custom group permissions combine. If built-in group roles also match, the highest built-in role takes precedence.
 
    A matched identity receives a passwordless account keyed by issuer and subject. An unmatched identity cannot sign in or create an account. Saving OIDC settings or roles invalidates sessions issued by this UI policy. Custom roles are restricted to supported local REST operations. Enable View to browse DAGs. Editing or deleting still requires server write access. User management allows listing and enabling or disabling other non-admin SSO accounts under /users. It never grants credential, password, role or full administrator access. Disable the account for immediate denial. Explicit local bindings are optional and retain their local permissions. With rules configured, a built-in role must match the bound account. Use unbound identities for custom roles. Remove references before deleting a role.
 3. Use **Access preview** with a sample subject (`sub`) and exact group names, one per line. You can preview unsaved rules and local bindings even with OIDC disabled or unconfigured. The preview uses saved custom roles and shows which rules contribute, their combined permissions, and any binding conflict. For example, if group `ops` grants Operator and subject `alice` grants Viewer, previewing `alice` in `ops` shows only Viewer. Enter the issuer to include checks for existing disabled SSO accounts. Project and server restrictions still apply.
@@ -48,7 +48,11 @@ current session immediately, disable that SSO account in Dagu.
 
 ## Task integration
 
-CloudTools uses the full HTTPS credentials endpoint. Vault AppRole uses the HTTPS Vault origin. Tests perform a real lookup and return only success or failure. See [CloudTools](cloudtools.md) and [Vault](vault-approle.md) for DAG examples. A single custom credential can be selected by name.
+- **CloudTools → V2** uses a Kubernetes service account when the workflow has an effective `cloudtools.role`. The service URL is the HTTPS origin. The role list refreshes when the enabled tab opens and on request.
+- **CloudTools → V1** uses the full HTTPS credentials endpoint for workflows without a role. Both [CloudTools](cloudtools.md) modes can be configured at once.
+- **Vault AppRole** uses the HTTPS Vault origin. The test path and field are only used to check access. Workflows select their own [Vault](vault-approle.md) paths.
+- **Profiles & Secrets** manages named secret references and runtime profiles. Choose a managed reference for new values that need versioning or rotation.
+- **Custom secret** provides one shared value by name to existing workflows using `provider: custom`.
 
 ```yaml
 secrets:
@@ -57,6 +61,6 @@ secrets:
     key: team-api
 ```
 
-The Git tab selects a local checkout under DAGU_OPS_REPOS and a full commit SHA containing a dags directory. Provision the checkout separately. Run `dagpublish --configured --out /path/to/releases` from a trusted release job, following [Git publishing](git-publish.md). Saving does not change the active DAGs directory.
+The **Git revision pin** tab selects a local checkout under DAGU_OPS_REPOS and a full commit SHA containing a dags directory. Provision the checkout separately. Run `dagpublish --configured --out /path/to/releases` from a trusted release job, following [Git publishing](git-publish.md). Saving does not change the active DAGs directory.
 
-The Webhook test sends a real HTTPS POST. Use `printf '%s' 'Job complete' | opsnotify` from a task to send a JSON object with a text field. Avoid including credentials or raw logs. Saving does not subscribe to events.
+The **Notification webhook** test sends a real HTTPS POST. Use `printf '%s' 'Job complete' | opsnotify` from a task to send a JSON object with a text field. Avoid including credentials or raw logs. Saving does not subscribe to events.

@@ -96,7 +96,37 @@ afterEach(() => {
 });
 
 describe('OperationsSettings', () => {
-  it('lists workload roles independently of the saved Cloud tools token', async () => {
+  it('shows only unsaved changes and leaves the enabled state to the switch', async () => {
+    installFetch(
+      jsonResponse(
+        snapshot({
+          items: [
+            item('oidc', oidcFields(), {
+              enabled: true,
+              configured: ['client_secret'],
+            }),
+          ],
+        })
+      )
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    const toggle = screen.getByRole('switch', { name: 'Enable' });
+    expect(toggle).toBeChecked();
+    expect(screen.queryByText(/Saved configurations/)).toBeNull();
+    expect(screen.queryByTestId('ops-dirty-count')).toBeNull();
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByTestId('ops-dirty-count')).toHaveTextContent(
+      'Unsaved changes'
+    );
+    expect(screen.queryByText(/Saved as (enabled|disabled)/)).toBeNull();
+    await user.click(toggle);
+    expect(screen.queryByTestId('ops-dirty-count')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Vault AppRole' }));
+    expect(screen.queryByText('Not configured')).toBeNull();
+  });
+  it('lists workload roles independently of the saved V1 token', async () => {
     const origin = 'https://cloud.example';
     const mock = installFetch(
       jsonResponse(
@@ -124,9 +154,10 @@ describe('OperationsSettings', () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'CloudTools OIDC' }));
+    await user.click(screen.getByRole('tab', { name: 'CloudTools' }));
     expect(screen.queryByLabelText('Token')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'List roles' }));
+    expect(screen.queryByText(/cloudtools\.role/i)).toBeNull();
+    expect(screen.queryByText(/without an API path/)).toBeNull();
     expect(await screen.findByText('RoleReadOnlyAll')).toBeVisible();
     expect(screen.getByText('View resources')).toBeVisible();
     expect(bodyOf(mock, 1)).toEqual({
@@ -140,10 +171,93 @@ describe('OperationsSettings', () => {
     });
     await user.clear(screen.getByLabelText('Service URL'));
     expect(screen.queryByText('RoleReadOnlyAll')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.click(screen.getByRole('tab', { name: 'V1' }));
     expect(screen.getByLabelText('Service URL')).toHaveValue(
       'https://legacy.example'
     );
+  });
+  it('discovers roles on each visit but never on a URL edit', async () => {
+    const url = 'https://cloud.example.test';
+    const fetchMock = installFetch(
+      jsonResponse(
+        snapshot({
+          items: [item('cloudtools_oidc', { url }, { enabled: true })],
+        })
+      ),
+      jsonResponse({ roles: [] }),
+      jsonResponse({ roles: [] })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'CloudTools' }));
+    expect(await screen.findByText('No roles available.')).toBeVisible();
+    expect(screen.queryByText('Saved as enabled')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'V1' }));
+    await user.click(screen.getByRole('tab', { name: 'V2' }));
+    expect(await screen.findByText('No roles available.')).toBeVisible();
+    await user.type(screen.getByLabelText('Service URL'), '/draft');
+    expect(screen.queryByText('No roles available.')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it('keeps version drafts separate and saves only the active CloudTools version', async () => {
+    const v1 = item(
+      'cloudtools',
+      { url: 'https://v1.example', account: '' },
+      { enabled: true, configured: ['token'] }
+    );
+    const v2 = item('cloudtools_oidc', { url: 'https://v2.example' });
+    const request = installFetch(
+      jsonResponse(snapshot({ items: [v1, v2] })),
+      jsonResponse(
+        snapshot({
+          revision: 2,
+          items: [v1, { ...v2, fields: { url: 'https://v2.example/new' } }],
+        })
+      )
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    const outer = screen.getByRole('tab', { name: 'CloudTools' });
+    await user.click(outer);
+    const first = screen.getByRole('tab', { name: 'V1' });
+    const second = screen.getByRole('tab', { name: 'V2' });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('switch')).not.toBeChecked();
+    await user.click(first);
+    expect(screen.getByRole('switch')).toBeChecked();
+    await user.type(screen.getByLabelText('Token'), 'private-draft');
+    await user.click(first);
+    await user.keyboard('{ArrowRight}');
+    expect(second).toHaveFocus();
+    expect(screen.queryByLabelText('Token')).toBeNull();
+    expect(first).toHaveAccessibleDescription('Unsaved changes');
+    expect(outer).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('Service URL')).toHaveValue(
+      'https://v2.example'
+    );
+    await user.type(screen.getByLabelText('Service URL'), '/new');
+    expect(screen.getByTestId('ops-dirty-count')).toHaveTextContent('2');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Revision 2');
+    expect(bodyOf(request, 1)).toEqual({
+      revision: 1,
+      item: {
+        kind: 'cloudtools_oidc',
+        fields: { url: 'https://v2.example/new' },
+        enabled: false,
+        secrets: {},
+      },
+    });
+    expect(screen.getByTestId('ops-dirty-count')).toHaveTextContent('1');
+    expect(second).not.toHaveAccessibleDescription('Unsaved changes');
+    await user.click(screen.getByRole('tab', { name: 'Vault AppRole' }));
+    expect(outer).toHaveAccessibleDescription('Unsaved changes');
+    await user.click(outer);
+    await user.click(screen.getByRole('tab', { name: 'V1' }));
+    expect(screen.getByLabelText('Token')).toHaveValue('private-draft');
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByTestId('ops-dirty-count')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
   });
   it('keeps another tab’s draft private and intact when saving', async () => {
     const mock = installFetch(
@@ -158,7 +272,8 @@ describe('OperationsSettings', () => {
     const user = userEvent.setup();
     await renderLoaded();
     await user.type(screen.getByLabelText('Client ID'), 'client-abc');
-    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.click(screen.getByRole('tab', { name: 'CloudTools' }));
+    await user.click(screen.getByRole('tab', { name: 'V1' }));
     await user.type(
       screen.getByLabelText('Service URL'),
       'https://example.test'
@@ -166,7 +281,9 @@ describe('OperationsSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Revision 2')).toBeVisible();
     expect(JSON.stringify(bodyOf(mock, 1))).not.toContain('client-abc');
-    await user.click(screen.getByRole('tab', { name: 'OIDC' }));
+    await user.click(
+      screen.getByRole('tab', { name: 'Single sign-on (OIDC)' })
+    );
     expect(screen.getByLabelText('Client ID')).toHaveValue('client-abc');
     expect(
       screen.getByRole('button', { name: 'Discard changes' })
@@ -176,7 +293,9 @@ describe('OperationsSettings', () => {
     installFetch(jsonResponse({ error: 'Unavailable' }, 503));
     render(<OperationsSettings basePath="/base" />);
     await screen.findByText('Unavailable');
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Git' }));
+    await userEvent
+      .setup()
+      .click(screen.getByRole('tab', { name: 'Git revision pin' }));
     expect(screen.getByRole('button', { name: 'Reload' })).toBeEnabled();
     expect(screen.queryByText('Revision 0')).toBeNull();
   });
@@ -197,7 +316,7 @@ describe('OperationsSettings', () => {
       )
     );
     await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.click(screen.getByRole('tab', { name: 'CloudTools' }));
     await user.type(screen.getByLabelText('Service URL'), '/new');
     expect(
       screen.getByText('The destination changed. Enter the credentials again.')
@@ -258,17 +377,17 @@ describe('OperationsSettings', () => {
     expect(screen.getByLabelText('Redirect URI')).toHaveValue(
       `${window.location.origin}/base/personal-oidc/callback`
     );
-    for (const tab of [
-      'OIDC',
-      'Cloud tools',
-      'CloudTools OIDC',
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Single sign-on (OIDC)',
+      'CloudTools',
       'Vault AppRole',
       'Custom secret',
-      'Git',
-      'Webhook',
-    ]) {
-      expect(screen.getByRole('tab', { name: tab })).toBeVisible();
-    }
+      'Git revision pin',
+      'Notification webhook',
+      'Feishu approvals',
+      'Role management',
+      'Audit',
+    ]);
 
     expect(screen.queryByRole('tab', { name: 'Huawei Cloud' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Users & roles' })).toBeNull();
@@ -505,7 +624,7 @@ describe('OperationsSettings', () => {
       screen.getByLabelText('Client secret'),
       'replacement-secret'
     );
-    await user.click(screen.getByRole('switch', { name: 'Enabled' }));
+    await user.click(screen.getByRole('switch', { name: 'Enable' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -553,7 +672,7 @@ describe('OperationsSettings', () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.click(screen.getByRole('tab', { name: 'CloudTools' }));
 
     expect(screen.getByLabelText('Token')).toHaveValue('');
     expect(
@@ -579,7 +698,7 @@ describe('OperationsSettings', () => {
 
     await user.type(screen.getByLabelText('Name'), 'deployment-token');
     await user.type(screen.getByLabelText('Secret value'), 'draft-secret');
-    await user.click(screen.getByRole('switch', { name: 'Enabled' }));
+    await user.click(screen.getByRole('switch', { name: 'Enable' }));
     await user.click(screen.getByRole('button', { name: 'Test provider' }));
 
     await screen.findByText('Provider is available.');
@@ -613,7 +732,7 @@ describe('OperationsSettings', () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    await user.click(screen.getByRole('tab', { name: 'CloudTools' }));
     await user.clear(screen.getByLabelText('Service URL'));
     await user.type(
       screen.getByLabelText('Service URL'),
@@ -663,13 +782,9 @@ describe('OperationsSettings', () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'Git' }));
+    await user.click(screen.getByRole('tab', { name: 'Git revision pin' }));
 
-    expect(
-      screen.getByText(
-        /Publishing is performed by an external scheduled command/
-      )
-    ).toBeVisible();
+    expect(screen.getByText(/Saving does not publish/)).toBeVisible();
     await user.click(
       screen.getByRole('button', { name: 'Delete configuration' })
     );
@@ -677,7 +792,9 @@ describe('OperationsSettings', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'DELETE' });
     expect(bodyOf(fetchMock, 1)).toEqual({ revision: 9, kind: 'git' });
-    expect(await screen.findByText('Git configuration deleted.')).toBeVisible();
+    expect(
+      await screen.findByText('Git revision pin configuration deleted.')
+    ).toBeVisible();
     expect(screen.getByLabelText('Repository')).toHaveValue('');
   });
 
@@ -688,7 +805,7 @@ describe('OperationsSettings', () => {
     );
     const user = userEvent.setup();
     await renderLoaded();
-    await user.click(screen.getByRole('tab', { name: 'Webhook' }));
+    await user.click(screen.getByRole('tab', { name: 'Notification webhook' }));
 
     const url = screen.getByLabelText('Webhook URL');
     expect(url).toHaveAttribute('type', 'password');
@@ -831,7 +948,7 @@ describe('OperationsSettings Feishu', () => {
       jsonResponse({ projects: [] })
     );
     await screen.findByText(/This project ID is no longer available/);
-    await user.click(screen.getByRole('switch', { name: 'Enabled' }));
+    await user.click(screen.getByRole('switch', { name: 'Enable' }));
     respondToRouteSave(mock);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Feishu approvals saved.');
@@ -1000,7 +1117,7 @@ describe('OperationsSettings Feishu', () => {
       'type',
       'password'
     );
-    expect(screen.getByRole('switch', { name: 'Enabled' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Enable' })).not.toBeChecked();
     expect(screen.getByLabelText('App ID')).toHaveValue('');
   });
 
@@ -1265,7 +1382,7 @@ describe('OperationsSettings Feishu', () => {
       screen.getByText(/A value is stored. Leave blank to retain it/)
     ).toBeVisible();
 
-    await user.click(screen.getByRole('switch', { name: 'Enabled' }));
+    await user.click(screen.getByRole('switch', { name: 'Enable' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Feishu approvals saved.');
     expect(bodyOf(fetchMock, 2)).toEqual({

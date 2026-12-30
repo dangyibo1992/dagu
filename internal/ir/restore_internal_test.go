@@ -33,12 +33,12 @@ var restoredFields = map[string]bool{
 	"Harness":            true,
 	"Harnesses":          true,
 	"Kubernetes":         true,
+	"CloudToolsRole":     true,
 	"WorkingDirExplicit": true,
 }
 
-// The classification guard above proves every field is assigned a side, but not
-// that either side is honoured. This covers that: one configuration field must
-// cross, and the build outcome must not.
+// Check that a rebuild restores configuration while preserving the run's
+// original build outcome.
 func TestRestoreUnpersistedFromLeavesBuildOutcomeBehind(t *testing.T) {
 	t.Parallel()
 
@@ -51,10 +51,11 @@ func TestRestoreUnpersistedFromLeavesBuildOutcomeBehind(t *testing.T) {
 
 	// Stands in for the same DAG rebuilt from its source.
 	src := &DAG{
-		SSH:           &SSHConfig{Host: "ssh.example.com"},
-		EnvEvaluated:  false,
-		BuildErrors:   []error{errors.New("outcome of rebuilding")},
-		BuildWarnings: []string{"warning from rebuilding"},
+		SSH:            &SSHConfig{Host: "ssh.example.com"},
+		CloudToolsRole: "Reader",
+		EnvEvaluated:   false,
+		BuildErrors:    []error{errors.New("outcome of rebuilding")},
+		BuildWarnings:  []string{"warning from rebuilding"},
 	}
 
 	dst.RestoreUnpersistedFrom(src)
@@ -62,6 +63,7 @@ func TestRestoreUnpersistedFromLeavesBuildOutcomeBehind(t *testing.T) {
 	// Configuration kept off disk exists only on the rebuilt DAG.
 	require.NotNil(t, dst.SSH)
 	assert.Equal(t, "ssh.example.com", dst.SSH.Host)
+	assert.Equal(t, "Reader", dst.CloudToolsRole)
 
 	// The rebuild's outcome describes the rebuild, not the run being restored.
 	assert.True(t, dst.EnvEvaluated)

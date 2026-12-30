@@ -680,9 +680,6 @@ func loadDAGsFromData(ctx buildContext, data []byte, filePath string, base *base
 				doc.data["cloudtools"] = defaults
 			}
 		}
-		if value, ok := doc.data["cloudtools"]; ok && value == nil {
-			return nil, documentError(docs, doc.index, fmt.Errorf("cloudtools requires a role"))
-		}
 		dag, err := processDAGDocument(buildDocumentContext(ctx, doc.index), doc.data, docBase, filePath, data)
 		if err == nil && ctx.opts.Has(buildFlagGivenSkills) && !ctx.opts.Has(buildFlagSkipSkillRead) {
 			err = checkGivenSkills(dag, ctx.opts.Skills)

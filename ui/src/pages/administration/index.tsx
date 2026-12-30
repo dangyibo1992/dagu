@@ -142,7 +142,7 @@ export default function AdministrationPage(): React.ReactElement {
               {
                 to: '/administration/operations',
                 icon: SlidersHorizontal,
-                label: t('navigation.settings'),
+                label: t('administration.integrations'),
                 description: t('administration.operationsDescription'),
               },
             ]

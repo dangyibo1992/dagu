@@ -2400,12 +2400,6 @@ func buildStepExecutor(ctx stepBuildContext, s *step, result *ir.Step) error {
 	if isKubernetesExecutorType(result.ExecutorConfig.Type) && ctx.dag != nil && ctx.dag.Kubernetes != nil {
 		result.ExecutorConfig.Config = mergeKubernetesExecutorConfig(ctx.dag.Kubernetes, result.ExecutorConfig.Config)
 	}
-	if isKubernetesExecutorType(result.ExecutorConfig.Type) && ctx.dag != nil && ctx.dag.CloudToolsRole != "" && result.ExecutorConfig.Config["cloudtools"] != nil {
-		if result.ExecutorConfig.Metadata == nil {
-			result.ExecutorConfig.Metadata = make(map[string]any)
-		}
-		result.ExecutorConfig.Metadata["cloudtoolsRole"] = ctx.dag.CloudToolsRole
-	}
 	if result.ExecutorConfig.Type != "" && !isBuiltinStepTypeName(result.ExecutorConfig.Type) {
 		return ir.NewValidationError(
 			"type",

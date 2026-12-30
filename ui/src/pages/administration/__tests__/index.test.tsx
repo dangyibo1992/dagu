@@ -86,11 +86,13 @@ describe('AdministrationPage', () => {
       );
       await screen.findByText('Revision 1');
       await user.type(screen.getByLabelText('Client ID'), 'draft');
-      await user.click(screen.getByRole('tab', { name: 'Git' }));
+      await user.click(screen.getByRole('tab', { name: 'Git revision pin' }));
       await user.click(screen.getByRole('link', { name: 'Users' }));
       const dialog = await screen.findByRole('dialog');
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-      await user.click(screen.getByRole('tab', { name: 'OIDC' }));
+      await user.click(
+        screen.getByRole('tab', { name: 'Single sign-on (OIDC)' })
+      );
       expect(screen.getByLabelText('Client ID')).toHaveValue('draft');
       await user.click(screen.getByRole('button', { name: 'Discard changes' }));
       await user.click(screen.getByRole('link', { name: 'Users' }));
@@ -106,7 +108,7 @@ describe('AdministrationPage', () => {
       screen.getByRole('heading', { name: /administration/i })
     ).toBeVisible();
     expect(
-      screen.getByRole('link', { name: /^settings.*SSO/i })
+      screen.getByRole('link', { name: /^identity and integrations.*SSO/i })
     ).toHaveAttribute('href', '/administration/operations');
     expect(
       screen.getByRole('link', { name: /^role management/i })
@@ -153,13 +155,17 @@ describe('AdministrationPage', () => {
 
   it('hides local operations on remote nodes', () => {
     renderPage({}, false, 'remote');
-    expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: /^identity and integrations/i })
+    ).toBeNull();
     expect(screen.queryByRole('link', { name: /^SSO users/ })).toBeNull();
   });
 
   it('hides operations without builtin authentication', () => {
     renderPage({ authMode: 'none' });
-    expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: /^identity and integrations/i })
+    ).toBeNull();
     expect(screen.queryByRole('link', { name: /^SSO users/ })).toBeNull();
   });
 

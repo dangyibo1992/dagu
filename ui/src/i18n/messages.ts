@@ -296,6 +296,7 @@ export const messages = {
     'home.terminalDescription': 'Open a server-side shell.',
     'home.licenseDescription':
       'License, Dagu Cloud connection, monitoring, and remote MCP.',
+    'administration.integrations': 'Identity and integrations',
     'administration.operationsDescription':
       'Configure SSO, credentials, Git and webhooks. View the audit log.',
     'administration.roles': 'Role management',
@@ -629,6 +630,7 @@ export const messages = {
     'home.remoteNodesDescription': '配置分布式执行目标。',
     'home.terminalDescription': '打开服务器端 Shell。',
     'home.licenseDescription': '许可证、Dagu Cloud 连接、监控和远程 MCP。',
+    'administration.integrations': '身份与集成',
     'administration.operationsDescription':
       '配置 SSO、凭证、Git 和 Webhook 通知，查看审计记录。',
     'administration.roles': '角色管理',
@@ -973,6 +975,7 @@ export const messages = {
     'home.terminalDescription': 'サーバー側のシェルを開きます。',
     'home.licenseDescription':
       'ライセンス、Dagu Cloud との接続、監視、リモート MCP。',
+    'administration.integrations': '認証と連携',
     'administration.operationsDescription':
       'SSO、認証情報、Git、Webhook を設定し、監査ログを確認します。',
     'administration.roles': 'ロール管理',
@@ -1327,6 +1330,7 @@ export const messages = {
     'home.terminalDescription': 'Shell auf dem Server öffnen.',
     'home.licenseDescription':
       'Lizenz, Verbindung zu Dagu Cloud, Überwachung und Remote-MCP.',
+    'administration.integrations': 'Identität und Integrationen',
     'administration.operationsDescription':
       'SSO, Anmeldedaten, Git und Webhooks konfigurieren und Audit-Protokoll ansehen.',
     'administration.roles': 'Rollenverwaltung',
@@ -1692,6 +1696,7 @@ export const messages = {
     'home.terminalDescription': 'Ouvrir un shell sur le serveur.',
     'home.licenseDescription':
       'Licence, connexion à Dagu Cloud, supervision et MCP distant.',
+    'administration.integrations': 'Identité et intégrations',
     'administration.operationsDescription':
       'Configurer le SSO, les identifiants, Git et les webhooks. Consulter le journal d’audit.',
     'administration.roles': 'Gestion des rôles',

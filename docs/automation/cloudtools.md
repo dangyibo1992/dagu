@@ -6,12 +6,18 @@ only the account and the credential it wants. The endpoint's address and the
 token for it belong to the administrator who runs Dagu, so a workflow cannot
 point the provider at another endpoint.
 
-## Workload OIDC
+## V2 · Workload OIDC
 
-In **Operations → CloudTools OIDC**, enter the HTTPS service origin, for example
-`https://cloudtools.example.org`. Choose **List roles** to check access without
-issuing cloud credentials. Enable and save this integration separately from
-**Cloud tools**, which retains its batch endpoint and API token.
+In **Administration → Identity and integrations → CloudTools → V2**,
+enter the HTTPS service origin, for example `https://cloudtools.example.org`.
+Opening this tab loads roles for the saved, enabled service. Use the refresh
+button to try an edited address or reload the list. Discovery does not issue
+credentials. Copy a role's YAML example to use it in a workflow.
+
+**V1** keeps its own batch endpoint and token. Both versions can be
+enabled together. Switching tabs keeps unsaved edits. Save, discard and
+delete apply only to the active version. **Single sign-on (OIDC)** controls
+user sign-in separately.
 
 Mount a projected Kubernetes service account token at
 `/var/run/dagu-cloudtools/token` in each Dagu process that resolves credentials
@@ -55,6 +61,11 @@ steps:
     run: test -n "$CLOUD"
 ```
 
+Set the role once in `cloudtools.role`. A workflow override also applies
+to credentials and steps inherited from the base configuration. Always
+use `provider: cloudtools`. The internal provider name `cloudtools_oidc` and
+per-secret `options.role` are rejected in workflow YAML.
+
 The role applies to named and tag-based secrets and to `with.cloudtools`
 on Kubernetes steps. Local sub-DAGs in the same YAML inherit it unless they
 declare their own role. Separate DAG files declare their own authentication.
@@ -74,9 +85,11 @@ All workflows sharing this identity can request any trusted role. Only allow
 trusted authors to edit workflows. Local commands running as Dagu can read its
 mounted token. Limit the roles and accounts trusted by CloudTools accordingly.
 
-## Configure the batch API token
+## V1 · Batch API token
 
-Use Administration → Security → Settings to save the full batch credentials URL and token. Alternatively, set two environment variables on the Dagu process, for example in the
+Use **Administration → Identity and integrations → CloudTools → V1**
+to save the full batch credentials URL and token. Alternatively, set two
+environment variables on the Dagu process, for example in the
 systemd unit or container of the server, scheduler, and each worker that
 runs DAGs with `cloudtools` secrets:
 

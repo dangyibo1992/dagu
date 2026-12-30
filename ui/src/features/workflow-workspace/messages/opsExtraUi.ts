@@ -44,16 +44,15 @@ export default defineMessages({
     'Commit SHA': 'Commit SHA',
     '40 hexadecimal characters': '40 hexadecimal characters',
     'Validate local pin': 'Validate local pin',
-    'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.':
-      'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.',
+    'A scheduled command publishes the pinned commit. Saving does not publish.':
+      'A scheduled command publishes the pinned commit. Saving does not publish.',
     'Store an HTTPS endpoint for operational notifications.':
       'Store an HTTPS endpoint for operational notifications.',
     'Webhook URL': 'Webhook URL',
     'The notification endpoint must use HTTPS.':
       'The notification endpoint must use HTTPS.',
     'Send test notification': 'Send test notification',
-    'Testing explicitly sends a notification to this endpoint. It does not save this form.':
-      'Testing explicitly sends a notification to this endpoint. It does not save this form.',
+    'Testing sends a real notification.': 'Testing sends a real notification.',
     'Feishu approvals': 'Feishu approvals',
     'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.':
       'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.',
@@ -230,15 +229,14 @@ export default defineMessages({
     'Commit SHA': '提交 SHA',
     '40 hexadecimal characters': '40 个十六进制字符',
     'Validate local pin': '验证本地提交',
-    'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.':
-      '测试仅验证本地固定的提交。发布由外部定时命令完成，测试或保存均不会发布。',
+    'A scheduled command publishes the pinned commit. Saving does not publish.':
+      '保存后由定时命令发布，不会立即发布。',
     'Store an HTTPS endpoint for operational notifications.':
       '保存接收运维通知的 HTTPS 地址。',
     'Webhook URL': 'Webhook 地址',
     'The notification endpoint must use HTTPS.': '通知地址必须使用 HTTPS。',
     'Send test notification': '发送测试通知',
-    'Testing explicitly sends a notification to this endpoint. It does not save this form.':
-      '测试会向此地址发送一条通知，不保存表单。',
+    'Testing sends a real notification.': '测试将实际发送一条通知。',
     'Feishu approvals': '飞书审批',
     'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.':
       '通过企业自建应用、机器人和长连接，在飞书或 Lark 中处理 Dagu 审批。仅明确允许的工作流步骤会发送卡片。',
@@ -411,16 +409,15 @@ export default defineMessages({
     'Commit SHA': 'コミット SHA',
     '40 hexadecimal characters': '16 進数 40 桁',
     'Validate local pin': 'ローカルの固定先を検証',
-    'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.':
-      'テストはローカルの固定先を検証します。公開は外部の定期コマンドが行います。テストや保存では公開されません。',
+    'A scheduled command publishes the pinned commit. Saving does not publish.':
+      '保存後、定期コマンドが指定のコミットを公開します。',
     'Store an HTTPS endpoint for operational notifications.':
       '運用通知用の HTTPS エンドポイントを保存します。',
     'Webhook URL': 'Webhook の URL',
     'The notification endpoint must use HTTPS.':
       '通知先には HTTPS が必要です。',
     'Send test notification': 'テスト通知を送信',
-    'Testing explicitly sends a notification to this endpoint. It does not save this form.':
-      'この通知先に実際にテスト通知を送信します。フォームは保存しません。',
+    'Testing sends a real notification.': 'テスト通知が実際に送信されます。',
     'Feishu approvals': 'Feishu 承認',
     'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.':
       '企業のカスタムアプリとそのボット、常時接続を使い、Feishu または Lark で Dagu の承認を処理します。明示的に許可したワークフローのステップのみがカードを送信します。',
@@ -598,16 +595,16 @@ export default defineMessages({
     'Commit SHA': 'Commit-SHA',
     '40 hexadecimal characters': '40 Hexadezimalzeichen',
     'Validate local pin': 'Lokalen Commit prüfen',
-    'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.':
-      'Prüft den festgelegten lokalen Commit. Nur ein externer geplanter Befehl veröffentlicht Änderungen. Testen und Speichern lösen keine Veröffentlichung aus.',
+    'A scheduled command publishes the pinned commit. Saving does not publish.':
+      'Der geplante Befehl veröffentlicht den Commit erst nach dem Speichern.',
     'Store an HTTPS endpoint for operational notifications.':
       'HTTPS-Endpunkt für Betriebsbenachrichtigungen speichern.',
     'Webhook URL': 'Webhook-URL',
     'The notification endpoint must use HTTPS.':
       'Der Benachrichtigungsendpunkt muss HTTPS verwenden.',
     'Send test notification': 'Testbenachrichtigung senden',
-    'Testing explicitly sends a notification to this endpoint. It does not save this form.':
-      'Sendet eine Benachrichtigung an diesen Endpunkt, ohne das Formular zu speichern.',
+    'Testing sends a real notification.':
+      'Der Test sendet eine echte Benachrichtigung.',
     'Feishu approvals': 'Feishu-Freigaben',
     'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.':
       'Dagu-Freigaben in Feishu oder Lark über eine eigene Unternehmens-App, ihren Bot und eine dauerhafte Verbindung bearbeiten. Nur ausdrücklich zugelassene Workflow-Schritte lösen Karten aus.',
@@ -786,16 +783,16 @@ export default defineMessages({
     'Commit SHA': 'SHA du commit',
     '40 hexadecimal characters': '40 caractères hexadécimaux',
     'Validate local pin': 'Vérifier le commit local',
-    'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.':
-      'Le test vérifie le commit local choisi. Seule une commande externe planifiée publie les changements. Le test et l’enregistrement ne publient rien.',
+    'A scheduled command publishes the pinned commit. Saving does not publish.':
+      'La publication est effectuée par une commande planifiée après l’enregistrement.',
     'Store an HTTPS endpoint for operational notifications.':
       'Enregistrer un point de terminaison HTTPS pour les notifications d’exploitation.',
     'Webhook URL': 'URL du webhook',
     'The notification endpoint must use HTTPS.':
       'Le point de terminaison de notification doit utiliser HTTPS.',
     'Send test notification': 'Envoyer une notification de test',
-    'Testing explicitly sends a notification to this endpoint. It does not save this form.':
-      'Le test envoie une notification à cette adresse sans enregistrer le formulaire.',
+    'Testing sends a real notification.':
+      'Le test envoie une notification réelle.',
     'Feishu approvals': 'Approbations Feishu',
     'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.':
       'Gérer les approbations Dagu dans Feishu ou Lark à l’aide d’une application interne, de son bot et d’une connexion persistante. Seules les étapes de workflow explicitement autorisées déclenchent l’envoi de cartes.',

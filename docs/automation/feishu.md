@@ -16,7 +16,7 @@ before acting on the card again.
 
 ## Configure and verify
 
-1. Sign in as a local administrator. Open **Administration → Security → Settings → Feishu approvals** at `/administration/operations`.
+1. Sign in as a local administrator. Open **Administration → Security → Identity and integrations → Feishu approvals** at `/administration/operations`.
 2. Choose the platform and enter the identifiers and the app secret. Leave **Default approval chat ID (optional)** blank to use [explicit channel routes](feishu-channels.md) only. The secret is write-only. Leave the field blank to retain it on edits, and supply a replacement when changing the platform, app or tenant. Use **Validate settings** to check the draft. The credential probe sends no chat message.
 3. Choose a project, enter the exact workflow and approval-step names, and add each identity mapping. Keep the allowlist empty until each prompt has been reviewed for display to the whole chat. A group can read its cards even if only one member may decide.
 4. Save and enable the integration. Check the connection status. Use a new, harmless waiting workflow for a rollout check after deployment is authorized. Check the prompt, confirmation, destination, run link and Dagu audit actor. Test rejection and a new request before considering workflows with side effects.

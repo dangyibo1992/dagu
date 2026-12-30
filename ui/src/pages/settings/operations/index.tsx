@@ -2,8 +2,7 @@ import { useProjects } from '@/contexts/ProjectContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
   Check,
-  CircleCheck,
-  CircleMinus,
+  Cloud,
   Pencil,
   Search,
   KeyRound,
@@ -13,7 +12,6 @@ import {
   Trash2,
   Undo2,
   ShieldCheck,
-  Server,
   Vault,
   GitBranch,
   Webhook,
@@ -21,6 +19,7 @@ import {
   UserCog,
   History,
 } from 'lucide-react';
+import { CloudToolsRoles } from './CloudToolsRoles';
 import { Roles, definitions, validateRoles } from './Roles';
 import { RoleGrants, readGrants, validateGrants } from './RoleGrants';
 import { OidcPreview } from './OidcPreview';
@@ -94,11 +93,11 @@ type FieldDefinition = {
 type ProviderDefinition = {
   kind: OperationKind;
   name: string;
-  description: string;
+  description?: string;
   fields: FieldDefinition[];
   secrets: FieldDefinition[];
-  testLabel: string;
-  testHelp: string;
+  testLabel?: string;
+  testHelp?: string;
 };
 
 type Draft = {
@@ -130,13 +129,18 @@ type FeishuStatusPayload = {
   chatID?: string;
 };
 type Tab = OperationKind | 'audit';
+type Section = Exclude<Tab, 'cloudtools_oidc'>;
+const CLOUD_VERSIONS = [
+  { id: 'cloudtools', label: 'V1' },
+  { id: 'cloudtools_oidc', label: 'V2' },
+] as const;
+type CloudVersion = (typeof CLOUD_VERSIONS)[number]['id'];
 type Action = 'save' | 'test' | 'delete';
 
 const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
   {
     kind: 'oidc',
-    name: 'OIDC',
-    description: 'Configure OpenID Connect sign-in and role assignments.',
+    name: 'Single sign-on (OIDC)',
     fields: [
       { key: 'issuer', label: 'Issuer URL', type: 'url' },
       { key: 'client_id', label: 'Client ID' },
@@ -144,76 +148,63 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     ],
     secrets: [{ key: 'client_secret', label: 'Client secret' }],
     testLabel: 'Test discovery',
-    testHelp:
-      'Discovery checks the issuer and HTTPS endpoints. Verify sign-in separately after saving.',
   },
   {
     kind: 'cloudtools',
-    name: 'Cloud tools',
-    description: 'Connect to the cloud tools service with a test account.',
+    name: 'CloudTools V1',
     fields: [
       { key: 'url', label: 'Service URL', type: 'url' },
       {
         key: 'account',
-        label: 'Account',
-        help: 'The account name used when testing the connection.',
+        label: 'Test account',
       },
     ],
     secrets: [{ key: 'token', label: 'Token' }],
     testLabel: 'Test connection',
-    testHelp: 'Testing uses the account above. It does not save this form.',
   },
   {
     kind: 'cloudtools_oidc',
-    name: 'CloudTools OIDC',
-    description:
-      'Request temporary credentials using the Kubernetes service account.',
+    name: 'CloudTools V2',
     fields: [
       {
         key: 'url',
         label: 'Service URL',
         type: 'url',
-        help: 'Enter the HTTPS service origin without an API path.',
+        placeholder: 'https://cloud.example.org',
       },
     ],
     secrets: [],
-    testLabel: 'List roles',
-    testHelp: 'Listing roles does not issue cloud credentials or save changes.',
   },
   {
     kind: 'vault_approle',
     name: 'Vault AppRole',
-    description: 'Resolve a secret field through Vault AppRole authentication.',
     fields: [
       { key: 'url', label: 'Vault URL', type: 'url' },
-      { key: 'path', label: 'Secret path' },
-      { key: 'field', label: 'Secret field' },
+      { key: 'path', label: 'Test secret path' },
+      { key: 'field', label: 'Test secret field' },
     ],
     secrets: [
       { key: 'role_id', label: 'Role ID' },
       { key: 'secret_id', label: 'Secret ID' },
     ],
     testLabel: 'Test connection',
-    testHelp: 'Testing does not save this form.',
   },
   {
     kind: 'custom',
     name: 'Custom secret',
-    description: 'Expose one named value as a custom secret provider.',
+    description:
+      'One shared value. For versioned secrets, use Profiles & Secrets.',
     fields: [{ key: 'name', label: 'Name' }],
     secrets: [{ key: 'value', label: 'Secret value' }],
     testLabel: 'Test provider',
-    testHelp: 'Testing does not save this form.',
   },
   {
     kind: 'git',
-    name: 'Git',
-    description: 'Pin a local repository name to an exact commit.',
+    name: 'Git revision pin',
     fields: [
       {
         key: 'repo',
         label: 'Repository',
-        help: 'The local repository name, not a remote URL.',
       },
       {
         key: 'sha',
@@ -224,40 +215,33 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     secrets: [],
     testLabel: 'Validate local pin',
     testHelp:
-      'Testing validates the local pin. Publishing is performed by an external scheduled command; neither testing nor saving publishes.',
+      'A scheduled command publishes the pinned commit. Saving does not publish.',
   },
   {
     kind: 'webhook',
-    name: 'Webhook',
-    description: 'Store an HTTPS endpoint for operational notifications.',
+    name: 'Notification webhook',
     fields: [],
     secrets: [
       {
         key: 'url',
         label: 'Webhook URL',
         placeholder: 'https://example.test/hooks/dagu',
-        help: 'The notification endpoint must use HTTPS.',
       },
     ],
     testLabel: 'Send test notification',
-    testHelp:
-      'Testing explicitly sends a notification to this endpoint. It does not save this form.',
+    testHelp: 'Testing sends a real notification.',
   },
   {
     kind: 'feishu',
     name: 'Feishu approvals',
-    description:
-      'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.',
     fields: [
       {
         key: 'app_id',
         label: 'App ID',
-        help: 'The app ID of the enterprise self-built application that sends the cards.',
       },
       {
         key: 'tenant_key',
         label: 'Tenant key',
-        help: 'The tenant the app belongs to. Every card is bound to this tenant.',
       },
       {
         key: 'chat_id',
@@ -273,14 +257,10 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
       },
     ],
     testLabel: 'Validate settings',
-    testHelp:
-      'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.',
   },
   {
     kind: 'roles',
     name: 'Role management',
-    description:
-      'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.',
     fields: [],
     secrets: [],
     testLabel: 'Validate roles',
@@ -289,15 +269,18 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
   },
 ];
 
-const TABS: { id: Tab; label: string }[] = [
-  ...PROVIDERS.map((provider) => ({ id: provider.kind, label: provider.name })),
+const TABS: { id: Section; label: string }[] = [
+  ...PROVIDERS.flatMap(({ kind, name }) =>
+    kind === 'cloudtools_oidc'
+      ? []
+      : [{ id: kind, label: kind === 'cloudtools' ? 'CloudTools' : name }]
+  ),
   { id: 'audit', label: 'Audit' },
 ];
 
 const tabIcons = {
   oidc: ShieldCheck,
-  cloudtools: Server,
-  cloudtools_oidc: ShieldCheck,
+  cloudtools: Cloud,
   vault_approle: Vault,
   custom: KeyRound,
   git: GitBranch,
@@ -309,22 +292,6 @@ const tabIcons = {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-type CloudRole = {
-  id: string;
-  name: string;
-  description: string;
-  maxDurationSeconds: number;
-};
-function isCloudRole(value: unknown): value is CloudRole {
-  return (
-    isObject(value) &&
-    typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    typeof value.description === 'string' &&
-    typeof value.maxDurationSeconds === 'number'
-  );
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
@@ -1565,11 +1532,20 @@ export default function OperationsSettings({
   const [drafts, setDrafts] = React.useState<Record<OperationKind, Draft>>(() =>
     makeDrafts(basePath)
   );
-  const [selected, setSelected] = React.useState<Tab>(initialTab);
-  const [cloudRoles, setCloudRoles] = React.useState<CloudRole[] | null>(null);
+  const [section, setSection] = React.useState<Section>(
+    initialTab === 'cloudtools_oidc' ? 'cloudtools' : initialTab
+  );
+  const [version, setVersion] = React.useState<CloudVersion | null>(
+    initialTab === 'cloudtools_oidc' || initialTab === 'cloudtools'
+      ? initialTab
+      : null
+  );
+  const selected =
+    section === 'cloudtools' ? (version ?? 'cloudtools_oidc') : section;
   const [busy, setBusy] = React.useState<Action | 'load' | null>('load');
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
+  const [announcement, setAnnouncement] = React.useState('');
   const feedbackAnchor = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (error || notice)
@@ -1588,6 +1564,15 @@ export default function OperationsSettings({
     (payload: unknown, applied?: OperationKind) => {
       const next = readSettings(payload);
       setData(next);
+      // Keep the current version across saves and visits to other sections.
+      setVersion(
+        (current) =>
+          current ??
+          (next.items.some((item) => item.kind === 'cloudtools') &&
+          !next.items.some((item) => item.kind === 'cloudtools_oidc')
+            ? 'cloudtools'
+            : 'cloudtools_oidc')
+      );
       // A write updates exactly one provider. Rebuild its write-only inputs
       // and retain unrelated drafts in memory until an explicit reload.
       const fresh = makeDrafts(basePath, next.items);
@@ -1702,9 +1687,6 @@ export default function OperationsSettings({
     return () => onDirtyChange?.(false);
   }, [hasDrafts, onDirtyChange]);
   const changed = dirty.has(kind);
-  const configured = PROVIDERS.filter((provider) =>
-    data?.items.some((item) => item.kind === provider.kind)
-  ).length;
   // The server binds stored credentials to their original destination.
   const destinationChanged =
     savedItem &&
@@ -1733,7 +1715,6 @@ export default function OperationsSettings({
   const disabled = busy !== null || data === null || stale || loadFailed;
 
   const editDraft = (update: (current: Draft) => Draft) => {
-    if (kind === 'cloudtools_oidc') setCloudRoles(null);
     setDrafts((current) => ({
       ...current,
       [kind]: update(current[kind]),
@@ -1778,7 +1759,7 @@ export default function OperationsSettings({
       }
     }
 
-    if (kind === 'cloudtools_oidc') setCloudRoles(null);
+    setAnnouncement('');
     setBusy(action);
     setError(null);
     setNotice(null);
@@ -1812,16 +1793,6 @@ export default function OperationsSettings({
         );
       }
       if (isTest) {
-        if (kind === 'cloudtools_oidc') {
-          if (
-            !isObject(payload) ||
-            !Array.isArray(payload.roles) ||
-            !payload.roles.every(isCloudRole)
-          ) {
-            throw new Error('Invalid CloudTools role list.');
-          }
-          setCloudRoles(payload.roles);
-        }
         setNotice(
           isObject(payload) && typeof payload.message === 'string'
             ? feedback(payload.message, 'Test completed.')
@@ -1830,13 +1801,17 @@ export default function OperationsSettings({
         if (kind === 'feishu') void loadFeishuStatus();
       } else {
         acceptSettings(payload, kind);
-        setNotice(
-          action === 'save'
-            ? ts('{provider} saved.', { provider: ts(provider.name) })
-            : ts('{provider} configuration deleted.', {
-                provider: ts(provider.name),
-              })
-        );
+        if (action === 'save') {
+          setAnnouncement(
+            ts('{provider} saved.', { provider: ts(provider.name) })
+          );
+        } else {
+          setNotice(
+            ts('{provider} configuration deleted.', {
+              provider: ts(provider.name),
+            })
+          );
+        }
       }
     } catch (cause) {
       if (cause instanceof RequestError && cause.status === 409) setStale(true);
@@ -1851,28 +1826,44 @@ export default function OperationsSettings({
     }
   };
 
-  const selectTab = (tab: Tab) => {
-    setSelected(tab);
-    setCloudRoles(null);
+  const selectTab = (tab: Section) => {
+    setSection(tab);
     if (!loadFailed && !stale) setError(null);
     setNotice(null);
   };
 
-  const handleTabKey = (event: React.KeyboardEvent, index: number) => {
-    let next = index;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
-      next = (index + 1) % TABS.length;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
-      next = (index - 1 + TABS.length) % TABS.length;
+  const selectVersion = (id: CloudVersion) => {
+    setVersion(id);
+    selectTab('cloudtools');
+  };
+
+  function handleTabKey<T extends string>(
+    event: React.KeyboardEvent,
+    index: number,
+    tabs: readonly { id: T }[],
+    prefix: 'version' | 'tab',
+    select: (id: T) => void
+  ) {
+    let next: number;
+    if (
+      event.key === 'ArrowRight' ||
+      (prefix === 'tab' && event.key === 'ArrowDown')
+    )
+      next = (index + 1) % tabs.length;
+    else if (
+      event.key === 'ArrowLeft' ||
+      (prefix === 'tab' && event.key === 'ArrowUp')
+    )
+      next = (index - 1 + tabs.length) % tabs.length;
     else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = TABS.length - 1;
+    else if (event.key === 'End') next = tabs.length - 1;
     else return;
     event.preventDefault();
-    const target = TABS[next];
+    const target = tabs[next];
     if (!target) return;
-    selectTab(target.id);
-    document.getElementById(`${instanceId}-tab-${target.id}`)?.focus();
-  };
+    select(target.id);
+    document.getElementById(`${instanceId}-${prefix}-${target.id}`)?.focus();
+  }
 
   return (
     <section
@@ -1889,12 +1880,6 @@ export default function OperationsSettings({
               <Badge variant="outline">
                 {ts('Revision {revision}', { revision: data.revision })}
               </Badge>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {ts('Saved configurations · {count}/{total}', {
-                  count: configured,
-                  total: PROVIDERS.length,
-                })}
-              </span>
               {dirty.size > 0 && (
                 <span
                   data-testid="ops-dirty-count"
@@ -1907,13 +1892,11 @@ export default function OperationsSettings({
             </>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">
-          {ts(
-            'Manage authentication, secret providers, and operational integrations.'
-          )}
-        </p>
       </header>
 
+      <span className="sr-only" aria-live="polite">
+        {announcement}
+      </span>
       <div ref={feedbackAnchor} className="space-y-2 empty:hidden">
         {error && (
           <Alert variant="destructive" className="p-3">
@@ -1977,7 +1960,7 @@ export default function OperationsSettings({
           </p>
         )}
       </div>
-      <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <div
           role="tablist"
           aria-label={ts('Operations settings')}
@@ -1985,359 +1968,367 @@ export default function OperationsSettings({
         >
           {TABS.map((tab, index) => {
             const Icon = tabIcons[tab.id];
-            const item = data?.items.find((item) => item.kind === tab.id);
-            const pending = dirty.has(tab.id);
-            const status = pending
-              ? ts('Unsaved changes')
-              : item
-                ? ts(item.enabled ? 'Saved as enabled' : 'Saved as disabled')
-                : undefined;
-            const Mark = pending
-              ? Pencil
-              : item?.enabled
-                ? CircleCheck
-                : CircleMinus;
+            const pending =
+              dirty.has(tab.id) ||
+              (tab.id === 'cloudtools' && dirty.has('cloudtools_oidc'));
+            const status = pending ? ts('Unsaved changes') : undefined;
             return (
               <button
                 key={tab.id}
                 id={`${instanceId}-tab-${tab.id}`}
                 type="button"
                 role="tab"
-                aria-selected={selected === tab.id}
+                aria-selected={section === tab.id}
                 aria-description={status}
                 title={status}
                 aria-controls={`${instanceId}-panel-${tab.id}`}
-                tabIndex={selected === tab.id ? 0 : -1}
+                tabIndex={section === tab.id ? 0 : -1}
                 disabled={busy !== null}
                 onClick={() => selectTab(tab.id)}
-                onKeyDown={(event) => handleTabKey(event, index)}
-                className="flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-selected:bg-foreground aria-selected:text-background lg:px-2.5 lg:text-[13px]"
+                onKeyDown={(event) =>
+                  handleTabKey(event, index, TABS, 'tab', selectTab)
+                }
+                className="flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-selected:bg-muted aria-selected:text-foreground aria-selected:font-semibold lg:px-2.5 lg:text-[13px]"
               >
                 <Icon aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   {ts(tab.label)}
                 </span>
                 {status && (
-                  <Mark aria-hidden className="ml-auto size-3.5 shrink-0" />
+                  <Pencil aria-hidden className="ml-auto size-3.5 shrink-0" />
                 )}
               </button>
             );
           })}
         </div>
 
-        {PROVIDERS.map((itemProvider) => {
-          if (itemProvider.kind !== selected) return null;
-          const isCurrent = itemProvider.kind === kind;
-          return (
-            <div
-              key={itemProvider.kind}
-              id={`${instanceId}-panel-${itemProvider.kind}`}
-              role="tabpanel"
-              aria-labelledby={`${instanceId}-tab-${itemProvider.kind}`}
-              className="min-w-0 rounded-lg border bg-card p-3 sm:p-4"
+        {section !== 'audit' && (
+          <div
+            key={section}
+            id={`${instanceId}-panel-${section}`}
+            role="tabpanel"
+            aria-labelledby={`${instanceId}-tab-${section}`}
+            className="min-w-0 rounded-lg border bg-card p-3 sm:p-4"
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void runAction('save');
+              }}
+              noValidate
+              autoComplete="off"
+              className="space-y-3"
             >
-              {isCurrent && (
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void runAction('save');
-                  }}
-                  noValidate
-                  autoComplete="off"
-                  className="space-y-3"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
-                    <div className="min-w-0 flex-1 basis-60 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-semibold">
-                          {ts(provider.name)}
-                        </h3>
-                        {data && kind !== 'roles' && (
-                          <Badge variant="outline">
-                            {ts(
-                              !savedItem
-                                ? 'Not configured'
-                                : savedItem.enabled
-                                  ? 'Saved as enabled'
-                                  : 'Saved as disabled'
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
+                <div className="min-w-0 flex-1 basis-60 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-semibold">
+                      {section === 'cloudtools'
+                        ? 'CloudTools'
+                        : ts(provider.name)}
+                    </h3>
+                    {section === 'cloudtools' && (
+                      <div
+                        role="tablist"
+                        aria-label="CloudTools"
+                        className="inline-flex rounded-md bg-muted p-0.5"
+                      >
+                        {CLOUD_VERSIONS.map(({ id, label }, index) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            id={`${instanceId}-version-${id}`}
+                            aria-selected={selected === id}
+                            aria-controls={`${instanceId}-version-panel`}
+                            aria-description={
+                              dirty.has(id) ? ts('Unsaved changes') : undefined
+                            }
+                            tabIndex={selected === id ? 0 : -1}
+                            disabled={busy !== null}
+                            className="inline-flex h-7 items-center gap-1.5 rounded px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-selected:bg-card aria-selected:text-foreground aria-selected:shadow-sm"
+                            onClick={() => selectVersion(id)}
+                            onKeyDown={(event) =>
+                              handleTabKey(
+                                event,
+                                index,
+                                CLOUD_VERSIONS,
+                                'version',
+                                selectVersion
+                              )
+                            }
+                          >
+                            {label}
+                            {dirty.has(id) && (
+                              <Pencil aria-hidden className="size-3" />
                             )}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {ts(provider.description)}
-                      </p>
-                    </div>
-                    {kind !== 'roles' && (
-                      <div className="flex items-center gap-2">
-                        <label
-                          htmlFor={`${instanceId}-${kind}-enabled`}
-                          className="text-xs font-medium"
-                        >
-                          {ts('Enabled')}
-                        </label>
-                        <Switch
-                          id={`${instanceId}-${kind}-enabled`}
-                          checked={draft.enabled}
-                          disabled={disabled}
-                          onCheckedChange={(enabled) =>
-                            editDraft((current) => ({ ...current, enabled }))
-                          }
-                        />
+                          </button>
+                        ))}
                       </div>
                     )}
                   </div>
-
-                  <fieldset
-                    disabled={disabled}
-                    className="grid min-w-0 gap-4 sm:grid-cols-2"
-                  >
-                    {kind === 'roles' && (
-                      <Roles
-                        used={assigned}
-                        value={draft.fields.definitions}
-                        onChange={(definitions) =>
-                          editDraft((current) => ({
-                            ...current,
-                            fields: { definitions },
-                          }))
-                        }
-                      />
-                    )}
-                    {kind === 'feishu' && (
-                      <label className="block space-y-1.5 text-xs font-medium">
-                        <span>{ts('Platform')}</span>
-                        <FieldSelect
-                          className="h-9 w-full px-3 text-sm"
-                          aria-label={ts('Platform')}
-                          disabled={disabled}
-                          value={draft.fields.platform || 'feishu'}
-                          onValueChange={(platform) => {
-                            editDraft((current) => ({
-                              ...current,
-                              fields: { ...current.fields, platform },
-                              secrets: { ...current.secrets, app_secret: '' },
-                            }));
-                          }}
-                          options={[
-                            { value: 'feishu', label: 'Feishu' },
-                            { value: 'lark', label: 'Lark' },
-                          ]}
-                        />
-                      </label>
-                    )}
-                    {provider.fields.map((field) => (
-                      <FieldEditor
-                        key={field.key}
-                        id={`${instanceId}-${kind}-${field.key}`}
-                        definition={field}
-                        value={draft.fields[field.key] ?? ''}
-                        disabled={disabled}
-                        onChange={(value) =>
-                          editDraft((current) => ({
-                            ...current,
-                            fields: { ...current.fields, [field.key]: value },
-                          }))
-                        }
-                      />
-                    ))}
-
-                    {kind === 'feishu' && (
-                      <>
-                        <FeishuRoutes
-                          directory={directory}
-                          value={draft.fields.allowlist ?? ''}
-                          disabled={disabled}
-                          onChange={(allowlist) =>
-                            editDraft((current) => ({
-                              ...current,
-                              fields: { ...current.fields, allowlist },
-                            }))
-                          }
-                        />
-                        <FeishuBindings
-                          value={draft.fields.bindings ?? ''}
-                          users={data?.users ?? []}
-                          disabled={disabled}
-                          onChange={(bindings) =>
-                            editDraft((current) => ({
-                              ...current,
-                              fields: { ...current.fields, bindings },
-                            }))
-                          }
-                        />
-                      </>
-                    )}
-                  </fieldset>
-                  {kind === 'cloudtools_oidc' && cloudRoles !== null && (
-                    <section
-                      className="min-w-0 rounded-lg border p-3 text-sm"
-                      aria-label={ts('Available roles')}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-medium">{ts('Available roles')}</h4>
-                        <Badge variant="outline">{cloudRoles.length}</Badge>
-                      </div>
-                      {cloudRoles.length === 0 && (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          {ts('No roles available.')}
-                        </p>
-                      )}
-                      {cloudRoles.map((role) => (
-                        <div
-                          key={role.id}
-                          className="mt-3 space-y-1 border-t pt-3 [overflow-wrap:anywhere]"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <code className="text-xs font-semibold">
-                              {role.id}
-                            </code>
-                            <span className="text-xs text-muted-foreground">
-                              {role.name !== role.id && role.name + ' · '}
-                              {ts('Max {seconds}s', {
-                                seconds: role.maxDurationSeconds,
-                              })}
-                            </span>
-                          </div>
-                          {role.description && (
-                            <p className="text-xs text-muted-foreground">
-                              {role.description}
-                            </p>
-                          )}
-                          <pre className="select-all whitespace-pre-wrap text-xs">
-                            {'cloudtools: { role: ' +
-                              JSON.stringify(role.id) +
-                              ' }'}
-                          </pre>
-                        </div>
-                      ))}
-                    </section>
+                  {provider.description && (
+                    <p className="text-xs text-muted-foreground">
+                      {ts(provider.description)}
+                    </p>
                   )}
-                  {provider.secrets.length > 0 && (
-                    <fieldset
+                </div>
+                {kind !== 'roles' && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor={`${instanceId}-${kind}-enabled`}
+                      className="text-xs font-medium"
+                    >
+                      {ts('Enable')}
+                    </label>
+                    <Switch
+                      id={`${instanceId}-${kind}-enabled`}
+                      checked={draft.enabled}
                       disabled={disabled}
-                      className="grid min-w-0 gap-4 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2"
-                    >
-                      <legend className="sr-only">{ts('Credentials')}</legend>
-                      {provider.secrets.map((secret) => {
-                        const configured =
-                          !appChanged &&
-                          (savedItem?.configured.includes(secret.key) ?? false);
-                        const help =
-                          configured && destinationChanged
-                            ? 'The destination changed. Enter the credentials again.'
-                            : configured
-                              ? 'A value is stored. Leave blank to retain it, or enter a replacement.'
-                              : (secret.help ??
-                                'Secret values are write-only and are never returned.');
-                        return (
-                          <div
-                            key={secret.key}
-                            className={
-                              provider.secrets.length === 1
-                                ? 'min-w-0 space-y-1.5 sm:col-span-2'
-                                : 'min-w-0 space-y-1.5'
-                            }
-                          >
-                            <label
-                              htmlFor={`${instanceId}-${kind}-${secret.key}`}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
-                            >
-                              <LockKeyhole aria-hidden className="size-3.5" />
-                              {ts(secret.label)}
-                            </label>
-                            <Input
-                              id={`${instanceId}-${kind}-${secret.key}`}
-                              type="password"
-                              value={draft.secrets[secret.key] ?? ''}
-                              disabled={disabled}
-                              onChange={(event) =>
-                                editDraft((current) => ({
-                                  ...current,
-                                  secrets: {
-                                    ...current.secrets,
-                                    [secret.key]: event.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder={secret.placeholder}
-                              autoComplete="new-password"
-                              spellCheck={false}
-                              aria-describedby={`${instanceId}-${kind}-${secret.key}-help`}
-                              className="h-8 bg-background px-2.5 text-xs"
-                            />
-                            <p
-                              id={`${instanceId}-${kind}-${secret.key}-help`}
-                              className="text-xs text-muted-foreground"
-                            >
-                              {ts(help)}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </fieldset>
-                  )}
+                      onCheckedChange={(enabled) =>
+                        editDraft((current) => ({ ...current, enabled }))
+                      }
+                    />
+                  </div>
+                )}
+              </div>
 
-                  {kind === 'oidc' && (
-                    <fieldset className="min-w-0 space-y-3" disabled={disabled}>
-                      <RoleGrants
-                        custom={custom}
-                        value={draft.fields.grants ?? ''}
-                        disabled={disabled}
-                        onChange={(grants) =>
-                          editDraft((current) => ({
-                            ...current,
-                            fields: { ...current.fields, grants },
-                          }))
-                        }
-                      />
-                      <AccountMappings
-                        value={draft.fields.accounts ?? ''}
-                        users={data?.users.filter((user) => !user.oidc) ?? []}
-                        disabled={disabled}
-                        onChange={(accounts) =>
-                          editDraft((current) => ({
-                            ...current,
-                            fields: { ...current.fields, accounts },
-                          }))
-                        }
-                      />
-                    </fieldset>
-                  )}
-
-                  {kind === 'feishu' && (
-                    <FeishuConnectionPanel
-                      status={feishuStatus}
-                      error={feishuStatusError}
-                      disabled={busy !== null || feishuStatusBusy}
-                      onReload={() => void loadFeishuStatus()}
+              <div
+                key={kind}
+                className="space-y-3"
+                {...(section === 'cloudtools' && {
+                  role: 'tabpanel',
+                  id: `${instanceId}-version-panel`,
+                  'aria-labelledby': `${instanceId}-version-${kind}`,
+                })}
+              >
+                <fieldset
+                  disabled={disabled}
+                  className={
+                    kind === 'cloudtools_oidc'
+                      ? 'grid min-w-0 gap-3'
+                      : 'grid min-w-0 gap-3 sm:grid-cols-2'
+                  }
+                >
+                  {kind === 'roles' && (
+                    <Roles
+                      used={assigned}
+                      value={draft.fields.definitions}
+                      onChange={(definitions) =>
+                        editDraft((current) => ({
+                          ...current,
+                          fields: { definitions },
+                        }))
+                      }
                     />
                   )}
-
-                  {kind === 'oidc' && savedItem?.enabled && (
-                    <a
-                      href={`${basePath}/personal-oidc/start`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex font-medium text-primary underline underline-offset-4"
-                    >
-                      {ts('Open OIDC login')}
-                    </a>
+                  {kind === 'feishu' && (
+                    <label className="block space-y-1.5 text-xs font-medium">
+                      <span>{ts('Platform')}</span>
+                      <FieldSelect
+                        className="h-8 w-full px-2.5 text-xs"
+                        aria-label={ts('Platform')}
+                        disabled={disabled}
+                        value={draft.fields.platform || 'feishu'}
+                        onValueChange={(platform) => {
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, platform },
+                            secrets: { ...current.secrets, app_secret: '' },
+                          }));
+                        }}
+                        options={[
+                          { value: 'feishu', label: 'Feishu' },
+                          { value: 'lark', label: 'Lark' },
+                        ]}
+                      />
+                    </label>
                   )}
+                  {provider.fields.map((field) => (
+                    <FieldEditor
+                      key={field.key}
+                      id={`${instanceId}-${kind}-${field.key}`}
+                      definition={field}
+                      value={draft.fields[field.key] ?? ''}
+                      disabled={disabled}
+                      onChange={(value) =>
+                        editDraft((current) => ({
+                          ...current,
+                          fields: { ...current.fields, [field.key]: value },
+                        }))
+                      }
+                    />
+                  ))}
 
+                  {kind === 'feishu' && (
+                    <>
+                      <FeishuRoutes
+                        directory={directory}
+                        value={draft.fields.allowlist ?? ''}
+                        disabled={disabled}
+                        onChange={(allowlist) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, allowlist },
+                          }))
+                        }
+                      />
+                      <FeishuBindings
+                        value={draft.fields.bindings ?? ''}
+                        users={data?.users ?? []}
+                        disabled={disabled}
+                        onChange={(bindings) =>
+                          editDraft((current) => ({
+                            ...current,
+                            fields: { ...current.fields, bindings },
+                          }))
+                        }
+                      />
+                    </>
+                  )}
+                </fieldset>
+                {kind === 'cloudtools_oidc' && data && (
+                  <CloudToolsRoles
+                    basePath={basePath}
+                    revision={data.revision}
+                    url={draft.fields.url ?? ''}
+                    enabled={draft.enabled}
+                    autoLoad={
+                      !!savedItem?.enabled &&
+                      savedItem.fields.url === draft.fields.url
+                    }
+                    disabled={disabled}
+                    onStale={() => setStale(true)}
+                  />
+                )}
+                {provider.secrets.length > 0 && (
+                  <fieldset
+                    disabled={disabled}
+                    className="grid min-w-0 gap-3 sm:grid-cols-2"
+                  >
+                    <legend className="sr-only">{ts('Credentials')}</legend>
+                    {provider.secrets.map((secret) => {
+                      const configured =
+                        !appChanged &&
+                        (savedItem?.configured.includes(secret.key) ?? false);
+                      const help =
+                        configured && destinationChanged
+                          ? 'The destination changed. Enter the credentials again.'
+                          : configured
+                            ? 'A value is stored. Leave blank to retain it, or enter a replacement.'
+                            : (secret.help ??
+                              'Secret values are write-only and are never returned.');
+                      return (
+                        <div
+                          key={secret.key}
+                          className={
+                            provider.secrets.length === 1
+                              ? 'min-w-0 space-y-1.5 sm:col-span-2'
+                              : 'min-w-0 space-y-1.5'
+                          }
+                        >
+                          <label
+                            htmlFor={`${instanceId}-${kind}-${secret.key}`}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
+                          >
+                            <LockKeyhole aria-hidden className="size-3.5" />
+                            {ts(secret.label)}
+                          </label>
+                          <Input
+                            id={`${instanceId}-${kind}-${secret.key}`}
+                            type="password"
+                            value={draft.secrets[secret.key] ?? ''}
+                            disabled={disabled}
+                            onChange={(event) =>
+                              editDraft((current) => ({
+                                ...current,
+                                secrets: {
+                                  ...current.secrets,
+                                  [secret.key]: event.target.value,
+                                },
+                              }))
+                            }
+                            placeholder={secret.placeholder}
+                            autoComplete="new-password"
+                            spellCheck={false}
+                            aria-describedby={`${instanceId}-${kind}-${secret.key}-help`}
+                            className="h-8 bg-background px-2.5 text-xs"
+                          />
+                          <p
+                            id={`${instanceId}-${kind}-${secret.key}-help`}
+                            className="text-xs text-muted-foreground"
+                          >
+                            {ts(help)}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </fieldset>
+                )}
+
+                {kind === 'oidc' && (
+                  <fieldset className="min-w-0 space-y-3" disabled={disabled}>
+                    <RoleGrants
+                      custom={custom}
+                      value={draft.fields.grants ?? ''}
+                      disabled={disabled}
+                      onChange={(grants) =>
+                        editDraft((current) => ({
+                          ...current,
+                          fields: { ...current.fields, grants },
+                        }))
+                      }
+                    />
+                    <AccountMappings
+                      value={draft.fields.accounts ?? ''}
+                      users={data?.users.filter((user) => !user.oidc) ?? []}
+                      disabled={disabled}
+                      onChange={(accounts) =>
+                        editDraft((current) => ({
+                          ...current,
+                          fields: { ...current.fields, accounts },
+                        }))
+                      }
+                    />
+                  </fieldset>
+                )}
+
+                {kind === 'feishu' && (
+                  <FeishuConnectionPanel
+                    status={feishuStatus}
+                    error={feishuStatusError}
+                    disabled={busy !== null || feishuStatusBusy}
+                    onReload={() => void loadFeishuStatus()}
+                  />
+                )}
+
+                {kind === 'oidc' && savedItem?.enabled && (
+                  <a
+                    href={`${basePath}/personal-oidc/start`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex font-medium text-primary underline underline-offset-4"
+                  >
+                    {ts('Open OIDC login')}
+                  </a>
+                )}
+
+                {provider.testHelp && (
                   <p className="text-xs text-muted-foreground">
                     {ts(provider.testHelp)}
                   </p>
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      disabled={disabled}
-                    >
-                      <Save aria-hidden />
-                      {ts('Save')}
-                    </Button>
+                )}
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={disabled}
+                  >
+                    <Save aria-hidden />
+                    {ts('Save')}
+                  </Button>
+                  {provider.testLabel && (
                     <Button
                       type="button"
                       size="sm"
@@ -2348,58 +2339,58 @@ export default function OperationsSettings({
                       <FlaskConical aria-hidden />
                       {ts(provider.testLabel)}
                     </Button>
-                    {changed && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={disabled}
-                        onClick={() => editDraft(() => original[kind])}
-                      >
-                        <Undo2 aria-hidden />
-                        {ts('Discard changes')}
-                      </Button>
-                    )}
-                    {kind !== 'roles' && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="sm:ml-auto text-muted-foreground hover:text-destructive"
-                        disabled={disabled || !savedItem}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              ts(
-                                'Delete the configuration and stored credentials for {provider}? Server defaults will apply again.',
-                                { provider: ts(provider.name) }
-                              )
+                  )}
+                  {changed && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => editDraft(() => original[kind])}
+                    >
+                      <Undo2 aria-hidden />
+                      {ts('Discard changes')}
+                    </Button>
+                  )}
+                  {kind !== 'roles' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="sm:ml-auto text-muted-foreground hover:text-destructive"
+                      disabled={disabled || !savedItem}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            ts(
+                              'Delete the configuration and stored credentials for {provider}? Server defaults will apply again.',
+                              { provider: ts(provider.name) }
                             )
                           )
-                            void runAction('delete');
-                        }}
-                      >
-                        <Trash2 aria-hidden />
-                        {ts('Delete configuration')}
-                      </Button>
-                    )}
-                  </div>
-                </form>
-              )}
-              {isCurrent && kind === 'oidc' && data && (
-                <OidcPreview
-                  basePath={basePath}
-                  revision={data.revision}
-                  policy={previewPolicy(draft.fields)}
-                  savedEnabled={savedItem?.enabled}
-                  custom={custom}
-                  disabled={disabled}
-                  onStale={() => setStale(true)}
-                />
-              )}
-            </div>
-          );
-        })}
+                        )
+                          void runAction('delete');
+                      }}
+                    >
+                      <Trash2 aria-hidden />
+                      {ts('Delete configuration')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </form>
+            {kind === 'oidc' && data && (
+              <OidcPreview
+                basePath={basePath}
+                revision={data.revision}
+                policy={previewPolicy(draft.fields)}
+                savedEnabled={savedItem?.enabled}
+                custom={custom}
+                disabled={disabled}
+                onStale={() => setStale(true)}
+              />
+            )}
+          </div>
+        )}
 
         {selected === 'audit' && (
           <div

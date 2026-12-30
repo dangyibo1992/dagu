@@ -42,6 +42,7 @@ export const RefreshButton: React.FC<RefreshButtonProps> = ({
 
   return (
     <Button
+      type="button"
       size="icon"
       onClick={handleRefresh}
       disabled={disabled || busy}
