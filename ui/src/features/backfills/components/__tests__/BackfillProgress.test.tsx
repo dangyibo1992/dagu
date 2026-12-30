@@ -24,6 +24,21 @@ const backfill = {
 };
 
 describe('BackfillProgress', () => {
+  it('distinguishes waiting, skipped and unexecuted slots', () => {
+    render(
+      <BackfillProgress
+        backfill={{
+          ...backfill,
+          counts: { waiting: 1, skipped: 1, [BackfillSlotState.not_run]: 1 },
+        }}
+      />
+    );
+    const legend = screen.getByRole('list', { name: 'Slot states' });
+    expect(legend.querySelector('.lucide-hourglass')).toBeInTheDocument();
+    expect(legend.querySelector('.lucide-skip-forward')).toBeInTheDocument();
+    expect(legend.querySelector('.lucide-minus')).toBeInTheDocument();
+  });
+
   // The state that the slot list shows can run out as the backfill goes on;
   // its button stays, so that the filter can be cleared.
   it('keeps the selected state in the legend at zero', () => {
@@ -36,6 +51,10 @@ describe('BackfillProgress', () => {
       />
     );
 
+    const running = screen.getByRole('button', { name: /1\s*Running/ });
+    expect(running.querySelector('svg')).toHaveClass(
+      'motion-safe:animate-spin'
+    );
     const pending = screen.getByRole('button', { name: /0\s*Pending/ });
     expect(pending).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(pending);

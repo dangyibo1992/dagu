@@ -176,10 +176,10 @@
     --status-success: #178a44;
     --status-error: #c8382f;
     --error-muted: color-mix(in srgb, var(--status-error) 10%, transparent);
-    --status-running: #5d4fe0;
+    /* Match the Nordic ink of the running mark (--series-1). */
+    --status-running: #395f86;
     --status-neutral: #80808b;
     --status-warning: #9a5d0b;
-    /* Magenta, away from the violet of a running step. */
     --status-aborted: #a8208a;
 
     --node-line: #85858f;
@@ -193,7 +193,7 @@
        src/lib/statusPalette.ts, which the export and Mermaid draw with. */
     --graph-success: #178a44;
     --graph-error: #c8382f;
-    --graph-running: #5d4fe0;
+    --graph-running: #395f86;
     --graph-warning: #9a5d0b;
     --graph-aborted: #a8208a;
     --graph-neutral: #80808b;
@@ -285,14 +285,14 @@
     --status-success: #22c55e;
     --status-error: #ef5350;
     --error-muted: color-mix(in srgb, var(--status-error) 15%, transparent);
-    --status-running: #a89ff8;
+    --status-running: #91bcdf;
     --status-neutral: #8a8d99;
     --status-warning: #d9a03c;
     --status-aborted: #e57ac8;
 
     --graph-success: #22c55e;
     --graph-error: #ef5350;
-    --graph-running: #a89ff8;
+    --graph-running: #91bcdf;
     --graph-warning: #d9a03c;
     --graph-aborted: #e57ac8;
     --graph-neutral: #8a8d99;

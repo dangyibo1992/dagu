@@ -138,7 +138,7 @@ export const GRAPH_TONE_COLORS: Record<
   light: {
     success: '#178a44',
     error: '#c8382f',
-    running: '#5d4fe0',
+    running: '#395f86',
     warning: '#9a5d0b',
     aborted: '#a8208a',
     neutral: '#80808b',
@@ -146,7 +146,7 @@ export const GRAPH_TONE_COLORS: Record<
   dark: {
     success: '#22c55e',
     error: '#ef5350',
-    running: '#a89ff8',
+    running: '#91bcdf',
     warning: '#d9a03c',
     aborted: '#e57ac8',
     neutral: '#8a8d99',

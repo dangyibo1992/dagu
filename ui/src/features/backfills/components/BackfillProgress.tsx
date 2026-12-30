@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { BackfillSlotState } from '@/api/v1/schema';
+import { BackfillSlotState } from '@/api/v1/schema';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
 import {
@@ -76,7 +76,11 @@ export function BackfillProgress({
             const content = (
               <>
                 <Icon
-                  className="h-3.5 w-3.5 shrink-0"
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0',
+                    state === BackfillSlotState.running &&
+                      'motion-safe:animate-spin'
+                  )}
                   style={{ color: look.color }}
                   aria-hidden="true"
                 />

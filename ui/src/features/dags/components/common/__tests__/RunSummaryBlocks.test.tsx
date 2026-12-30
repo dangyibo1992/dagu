@@ -189,14 +189,15 @@ describe('RunSummaryBlocks', () => {
     expect(screen.queryByTestId('runtime-conditions')).not.toBeInTheDocument();
   });
 
-  it.each<[Status, string]>([
-    [Status.Running, 'Execution in progress'],
-    [Status.Queued, 'DAGRun is queued for execution'],
-    [Status.Aborted, 'Execution was aborted'],
-    [Status.Waiting, 'Waiting for manual action'],
-    [Status.Rejected, 'Execution was rejected'],
-  ])('gives the message of status %s', (status, message) => {
-    render(<RunStatusMessage status={status} />);
+  it.each<[Status, string, string]>([
+    [Status.Running, 'Execution in progress', 'animate-spin'],
+    [Status.Queued, 'DAGRun is queued for execution', 'lucide-clock-3'],
+    [Status.Aborted, 'Execution was aborted', 'lucide-square'],
+    [Status.Waiting, 'Waiting for manual action', 'lucide-hourglass'],
+    [Status.Rejected, 'Execution was rejected', 'lucide-ban'],
+  ])('pairs status %s with its icon and message', (status, message, glyph) => {
+    const { container } = render(<RunStatusMessage status={status} />);
+    expect(container.querySelector('svg')).toHaveClass(glyph);
     expect(screen.getByText(message)).toBeInTheDocument();
   });
 

@@ -1,18 +1,11 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { CircleDashed, type LucideIcon } from 'lucide-react';
+import { runGlyph, stepGlyph } from '@/lib/statusGlyph';
 import {
-  Ban,
-  CheckCircle2,
-  CircleDashed,
-  Clock,
-  Loader2,
-  type LucideIcon,
-  MinusCircle,
-  PauseCircle,
-  XCircle,
-} from 'lucide-react';
-import {
+  Status,
+  NodeStatus,
   BackfillOnFailure,
   BackfillRerun,
   BackfillSlotState,
@@ -22,6 +15,21 @@ import {
 
 export type Backfill = components['schemas']['Backfill'];
 export type BackfillSlot = components['schemas']['BackfillSlot'];
+
+/** The run status whose color a backfill status takes, and its label. */
+export const BACKFILL_STATUS_LOOK: Record<
+  BackfillStatus,
+  { status: Status; label: string }
+> = {
+  [BackfillStatus.running]: { status: Status.Running, label: 'Running' },
+  [BackfillStatus.waiting_for_scheduler]: {
+    status: Status.Waiting,
+    label: 'Waiting',
+  },
+  [BackfillStatus.succeeded]: { status: Status.Success, label: 'Succeeded' },
+  [BackfillStatus.failed]: { status: Status.Failed, label: 'Failed' },
+  [BackfillStatus.cancelled]: { status: Status.Aborted, label: 'Cancelled' },
+};
 
 /**
  * How a slot state reads: a static message, a status color, and an icon, so
@@ -37,27 +45,27 @@ export const SLOT_STATE_LOOK: Record<BackfillSlotState, SlotStateLook> = {
   [BackfillSlotState.succeeded]: {
     label: 'Succeeded',
     color: 'var(--status-success)',
-    icon: CheckCircle2,
+    icon: runGlyph(Status.Success),
   },
   [BackfillSlotState.failed]: {
     label: 'Failed',
     color: 'var(--status-error)',
-    icon: XCircle,
+    icon: runGlyph(Status.Failed),
   },
   [BackfillSlotState.running]: {
     label: 'Running',
     color: 'var(--status-running)',
-    icon: Loader2,
+    icon: runGlyph(Status.Running),
   },
   [BackfillSlotState.waiting]: {
     label: 'Waiting',
     color: 'var(--status-warning)',
-    icon: PauseCircle,
+    icon: runGlyph(Status.Waiting),
   },
   [BackfillSlotState.queued]: {
     label: 'Queued',
     color: 'var(--status-neutral)',
-    icon: Clock,
+    icon: runGlyph(Status.Queued),
   },
   [BackfillSlotState.pending]: {
     label: 'Pending',
@@ -67,17 +75,17 @@ export const SLOT_STATE_LOOK: Record<BackfillSlotState, SlotStateLook> = {
   [BackfillSlotState.skipped]: {
     label: 'Skipped',
     color: 'var(--status-neutral)',
-    icon: MinusCircle,
+    icon: stepGlyph(NodeStatus.Skipped),
   },
   [BackfillSlotState.not_run]: {
     label: 'Not run',
     color: 'var(--status-aborted)',
-    icon: Ban,
+    icon: runGlyph(Status.NotStarted),
   },
   [BackfillSlotState.cancelled]: {
     label: 'Cancelled',
     color: 'var(--status-aborted)',
-    icon: Ban,
+    icon: runGlyph(Status.Aborted),
   },
 };
 

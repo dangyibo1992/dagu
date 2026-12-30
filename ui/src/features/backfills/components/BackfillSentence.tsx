@@ -1,13 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Loader2,
-  type LucideIcon,
-  XCircle,
-} from 'lucide-react';
+import { StatusDot } from '@/components/ui/status-dot';
 import { Link } from 'react-router-dom';
 import { BackfillStatus } from '@/api/v1/schema';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -15,16 +9,9 @@ import { formatRoughDurationMs } from '@/lib/formatDuration';
 import { runPath } from '../lib/backfillLinks';
 import {
   type Backfill,
+  BACKFILL_STATUS_LOOK,
   summarizeBackfill,
-  type SummaryTone,
 } from '../lib/backfillState';
-
-const TONE: Record<SummaryTone, { icon: LucideIcon; color: string }> = {
-  running: { icon: Loader2, color: 'var(--status-running)' },
-  success: { icon: CheckCircle2, color: 'var(--status-success)' },
-  error: { icon: XCircle, color: 'var(--status-error)' },
-  warning: { icon: AlertTriangle, color: 'var(--status-warning)' },
-};
 
 /**
  * Where a backfill stands in one sentence, with about how long a running
@@ -41,8 +28,6 @@ export function BackfillSentence({
 }) {
   const { ts } = useI18n();
   const summary = summarizeBackfill(backfill);
-  const tone = TONE[summary.tone];
-  const Icon = tone.icon;
   const why =
     backfill.status === BackfillStatus.waiting_for_scheduler
       ? ts('No scheduler is running, so the backfill queues no run.')
@@ -50,10 +35,11 @@ export function BackfillSentence({
   return (
     <div className="flex flex-col gap-0.5">
       <p className="flex items-center gap-2 text-sm font-medium">
-        <Icon
-          className="h-4 w-4 shrink-0"
-          style={{ color: tone.color }}
-          aria-hidden="true"
+        <StatusDot
+          kind="run"
+          status={BACKFILL_STATUS_LOOK[backfill.status].status}
+          decorative
+          className="size-4"
         />
         {ts(summary.message, summary.values)}
         {backfill.status === BackfillStatus.running &&

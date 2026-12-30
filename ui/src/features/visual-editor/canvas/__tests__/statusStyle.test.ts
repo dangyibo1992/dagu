@@ -67,6 +67,7 @@ describe('status classes', () => {
     'gives each graph token in %s its status colour',
     (selector, theme) => {
       const tokens = themeTokens(selector);
+      expect(tokens.get('--status-running')).toBe(tokens.get('--series-1'));
       for (const [tone, color] of Object.entries(GRAPH_TONE_COLORS[theme])) {
         expect(tokens.get(`--graph-${tone}`), `--graph-${tone}`).toBe(color);
         expect(tokens.get(`--status-${tone}`), `--status-${tone}`).toBe(color);

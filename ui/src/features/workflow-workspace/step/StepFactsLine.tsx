@@ -1,17 +1,6 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import {
-  AlertTriangle,
-  Ban,
-  CheckCircle2,
-  Circle,
-  Hourglass,
-  MinusCircle,
-  RotateCw,
-  XCircle,
-  type LucideIcon,
-} from 'lucide-react';
 import { useMemo } from 'react';
 import { NodeStatus } from '@/api/v1/schema';
 import { ELAPSED_SLOT, useStepElapsed } from '@/hooks/useStepElapsed';
@@ -19,25 +8,12 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { RepeatBadge } from '@/components/ui/repeat-badge';
 import { readRepeatPolicy } from '@/components/ui/repeat-summary';
 import { RetryCount } from '@/components/ui/retry-count';
-import { Spinner } from '@/components/ui/spinner';
+import { StatusGlyph } from '@/components/ui/status-dot';
 import { nodeStatusText } from '@/lib/status-utils';
 import { statusClasses } from '@/lib/statusPalette';
 import { cn } from '@/lib/utils';
 import type { ApiNode } from '../contracts';
 import { RepeatRule } from './RepeatRule';
-
-const ICONS: Record<NodeStatus, LucideIcon | typeof Spinner> = {
-  [NodeStatus.NotStarted]: Circle,
-  [NodeStatus.Running]: Spinner,
-  [NodeStatus.Failed]: XCircle,
-  [NodeStatus.Aborted]: Ban,
-  [NodeStatus.Success]: CheckCircle2,
-  [NodeStatus.Skipped]: MinusCircle,
-  [NodeStatus.PartialSuccess]: AlertTriangle,
-  [NodeStatus.Waiting]: Hourglass,
-  [NodeStatus.Rejected]: XCircle,
-  [NodeStatus.Retrying]: RotateCw,
-};
 
 /**
  * The exit code of a failed step. The API has no field for it: the error
@@ -72,7 +48,6 @@ export function StepFactsLine({
 function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
   const { ts } = useI18n();
   const duration = useStepElapsed(node);
-  const Icon = ICONS[node.status] ?? Circle;
   const exitCode = exitCodeOf(node);
   const repeat = useMemo(
     () => readRepeatPolicy(node.step.repeatPolicy),
@@ -90,10 +65,7 @@ function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
           statusClasses(node.status).text
         )}
       >
-        <Icon
-          aria-hidden="true"
-          className="size-3.5 shrink-0 motion-reduce:animate-none"
-        />
+        <StatusGlyph kind="step" status={node.status} className="size-3.5" />
         {ts(nodeStatusText(node.status))}
       </span>
       {duration && (

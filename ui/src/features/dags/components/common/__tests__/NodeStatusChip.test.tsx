@@ -1,73 +1,29 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { act, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NodeStatus, NodeStatusLabel } from '@/api/v1/schema';
+import { render } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { NodeStatus } from '@/api/v1/schema';
 import NodeStatusChip from '../NodeStatusChip';
 
-function preferReducedMotion(matches: boolean) {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn().mockImplementation((query: string) => ({
-      matches,
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
-  );
-}
-
-// The spinner frame before and after `ms` of the clock.
-function spinnerFrames(ms: number): [string, string] {
-  const { container } = render(
-    <NodeStatusChip status={NodeStatus.Retrying}>
-      {NodeStatusLabel.retrying}
-    </NodeStatusChip>
-  );
-  const spinner = container.querySelector('[aria-hidden="true"]')!;
-  const before = spinner.textContent ?? '';
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
-  return [before, spinner.textContent ?? ''];
-}
-
-describe('NodeStatusChip spinner', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('shows a running ring and a static waiting hourglass', () => {
-    preferReducedMotion(false);
-    const { container, rerender } = render(
-      <NodeStatusChip status={NodeStatus.Running}>running</NodeStatusChip>
+describe('NodeStatusChip', () => {
+  it.each([
+    [NodeStatus.Running, 'animate-spin'],
+    [NodeStatus.Waiting, 'lucide-hourglass'],
+    [NodeStatus.Retrying, 'lucide-rotate-cw'],
+    [NodeStatus.Skipped, 'lucide-skip-forward'],
+    [NodeStatus.NotStarted, 'lucide-minus'],
+  ])('uses the shared decorative status shape for %i', (status, glyph) => {
+    const { container } = render(
+      <NodeStatusChip status={status}>{NodeStatus[status]}</NodeStatusChip>
     );
-    expect(container.querySelector('svg')).toHaveClass(
-      'animate-spin',
-      'motion-reduce:animate-none'
-    );
-    rerender(
-      <NodeStatusChip status={NodeStatus.Waiting}>waiting</NodeStatusChip>
-    );
-    expect(container.querySelector('svg')).toHaveClass('lucide-hourglass');
-    expect(container.querySelector('svg')).not.toHaveClass('animate-spin');
-  });
-
-  it('steps through its frames', () => {
-    preferReducedMotion(false);
-    const [before, after] = spinnerFrames(80);
-    expect(after).not.toBe(before);
-  });
-
-  it('stays still when the user asks for reduced motion', () => {
-    preferReducedMotion(true);
-    const [before, after] = spinnerFrames(80);
-    expect(after).toBe(before);
+    const icon = container.querySelector('svg');
+    expect(icon).toHaveClass(glyph);
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    if (status === NodeStatus.Running) {
+      expect(icon).toHaveClass('motion-reduce:animate-none');
+    } else {
+      expect(icon).not.toHaveClass('animate-spin');
+    }
   });
 });

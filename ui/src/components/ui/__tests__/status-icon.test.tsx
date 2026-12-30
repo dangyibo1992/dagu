@@ -26,7 +26,10 @@ describe('StatusIcon', () => {
     const { container, rerender } = render(
       <StatusIcon status={Status.Running} />
     );
-    expect(container.querySelector('svg')).toHaveClass('lucide-play');
+    expect(container.querySelector('svg')).toHaveClass(
+      'animate-spin',
+      'motion-reduce:animate-none'
+    );
 
     rerender(<StatusIcon status={Status.Success} />);
     expect(container.querySelector('svg')).toHaveClass('lucide-check');

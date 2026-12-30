@@ -1,20 +1,8 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import {
-  Ban,
-  Check,
-  Clock3,
-  HeartPulse,
-  Hourglass,
-  Minus,
-  Play,
-  RotateCw,
-  SkipForward,
-  Square,
-  TriangleAlert,
-  X,
-} from 'lucide-react';
+import { HeartPulse, Loader2 } from 'lucide-react';
+import { runGlyph, stepGlyph } from '@/lib/statusGlyph';
 import type { ReactElement } from 'react';
 import { NodeStatus, Status } from '@/api/v1/schema';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -52,51 +40,34 @@ interface StatusDotCommon {
   className?: string;
 }
 
-export type StatusDotProps = StatusDotCommon &
-  ({ kind: 'run'; status: Status } | { kind: 'step'; status: NodeStatus });
+type StatusValue =
+  | { kind: 'run'; status: Status }
+  | { kind: 'step'; status: NodeStatus };
 
-/** A running step already spins unless it is a compact history mark. */
-function pulses(
-  props: Pick<StatusDotProps, 'kind' | 'status' | 'compact'>
-): boolean {
-  if (props.kind === 'run') {
-    return props.status === Status.Running || props.status === Status.Waiting;
-  }
+export type StatusDotProps = StatusDotCommon & StatusValue;
+
+/** Compact history marks have no spinner, so only those pulse while running. */
+function pulses(props: StatusDotProps): boolean {
   return (
-    (props.status === NodeStatus.Running && !!props.compact) ||
+    (props.status === Status.Running && !!props.compact) ||
     props.status === NodeStatus.Retrying ||
-    props.status === NodeStatus.Waiting
+    props.status === Status.Waiting
   );
 }
 
-function statusGlyph({ kind, status }: StatusDotProps) {
-  // Step and run statuses share wire values but use different glyphs.
-  if (kind === 'step') {
-    if (status === NodeStatus.Running) return Spinner;
-    if (status === NodeStatus.Skipped) return SkipForward;
-  }
-  switch (status) {
-    case Status.Success:
-      return Check;
-    case Status.Running:
-      return Play;
-    case Status.Queued:
-      return Clock3;
-    case Status.Waiting:
-      return Hourglass;
-    case Status.PartialSuccess:
-      return TriangleAlert;
-    case Status.Failed:
-      return X;
-    case Status.Rejected:
-      return Ban;
-    case Status.Aborted:
-      return Square;
-    case NodeStatus.Retrying:
-      return RotateCw;
-    default:
-      return Minus;
-  }
+/** The decorative icon used inside a labelled status, badge or canvas node. */
+export function StatusGlyph(
+  props: StatusValue & { healthy?: boolean; className?: string }
+) {
+  const Icon =
+    props.kind === 'step'
+      ? stepGlyph(props.status)
+      : props.healthy
+        ? HeartPulse
+        : runGlyph(props.status);
+  const className = cn('shrink-0 motion-reduce:animate-none', props.className);
+  if (Icon === Loader2) return <Spinner className={className} />;
+  return <Icon aria-hidden="true" className={className} strokeWidth={2.5} />;
 }
 
 /** Named status glyph, with compact data marks for grids and reused outputs. */
@@ -114,7 +85,6 @@ export function StatusDot(props: StatusDotProps): ReactElement {
   const { ts } = useI18n();
   const isHealthy = healthy && kind === 'run';
   const reuse = kind === 'step' ? reused : undefined;
-  const Icon = isHealthy ? HeartPulse : statusGlyph(props);
   const compact = props.compact || !!reuse;
   const tone = reuse
     ? reuse === 'success'
@@ -171,13 +141,7 @@ export function StatusDot(props: StatusDotProps): ReactElement {
         className
       )}
     >
-      {!compact && (
-        <Icon
-          aria-hidden="true"
-          className="size-full motion-reduce:animate-none"
-          strokeWidth={2.5}
-        />
-      )}
+      {!compact && <StatusGlyph {...props} className="size-full" />}
     </span>
   );
 }

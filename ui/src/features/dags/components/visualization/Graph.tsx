@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { components, NodeStatus } from '../../../../api/v1/schema';
+import { StatusDot } from '@/components/ui/status-dot';
 import Mermaid from '@/components/ui/mermaid';
 import { exportGraphPng, exportGraphSvg } from './exportGraph';
 import {
@@ -877,13 +878,7 @@ function FallbackNodeContent({ node }: { node: FallbackNode }) {
 
   return (
     <>
-      <span
-        aria-hidden="true"
-        className={cn(
-          'h-2.5 w-2.5 flex-shrink-0 rounded-full',
-          fallbackStatusDotClassName(node.status)
-        )}
-      />
+      <StatusDot kind="step" status={node.status} />
       <span className="min-w-0 flex-1 whitespace-normal break-words font-medium">
         {node.label}
       </span>
@@ -938,26 +933,6 @@ function fallbackStatusBorderClassName(status: NodeStatus): string {
       return 'border-l-4 border-l-primary';
     default:
       return 'border-l-4 border-l-muted-foreground/60';
-  }
-}
-
-function fallbackStatusDotClassName(status: NodeStatus): string {
-  switch (status) {
-    case NodeStatus.Success:
-      return 'bg-success';
-    case NodeStatus.Running:
-      return 'bg-[var(--status-running)] animate-pulse';
-    case NodeStatus.Retrying:
-    case NodeStatus.Waiting:
-    case NodeStatus.PartialSuccess:
-      return 'bg-warning';
-    case NodeStatus.Failed:
-    case NodeStatus.Rejected:
-      return 'bg-destructive';
-    case NodeStatus.Aborted:
-      return 'bg-primary';
-    default:
-      return 'bg-muted-foreground/60';
   }
 }
 

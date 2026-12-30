@@ -516,6 +516,20 @@ describe('DashboardPage', () => {
     expect(peek.open).toHaveBeenCalledWith({ dag: 'nightly' });
   });
 
+  it('uses the same running icon in the counts and the active list', () => {
+    const run = { ...backfillRun, startedAt: NOW - 60 };
+    mockActivity({ activity: makeActivity({ runs: [run], active: [run] }) });
+    renderPage();
+
+    const counts = within(screen.getByTestId('activity-counts'));
+    const running = counts.getByRole('link', { name: /^1\s*running$/ });
+    expect(running.querySelector('svg')).toHaveClass('animate-spin');
+    const badge = screen
+      .getByRole('status', { name: 'Running' })
+      .closest('[data-slot="badge"]');
+    expect(badge?.querySelector('svg')).toHaveClass('animate-spin');
+  });
+
   it('counts the runs and links each status to the window’s runs', () => {
     mockActivity({ activity: busyActivity });
 

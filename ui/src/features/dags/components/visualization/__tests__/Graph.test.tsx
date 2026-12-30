@@ -112,7 +112,7 @@ describe('Graph', () => {
     }
     const definition = firstCall[1] as string;
     expect(definition).toContain(
-      'classDef running color:#111114,fill:#efedfc,stroke:#5d4fe0'
+      'classDef running color:#111114,fill:#ebeff3,stroke:#395f86'
     );
     expect(definition).not.toContain('#81c784');
   });
@@ -144,7 +144,7 @@ describe('Graph', () => {
     expect(doneNode).toHaveAttribute('stroke', '#178a44');
     expect(doneNode).toHaveAttribute('stroke-width', '2px');
     expect(doneNode).toHaveAttribute('rx', '6');
-    expect(runningNode).toHaveAttribute('stroke', '#5d4fe0');
+    expect(runningNode).toHaveAttribute('stroke', '#395f86');
     expect(runningNode).toHaveAttribute('stroke-width', '2px');
   });
 
@@ -168,7 +168,7 @@ describe('Graph', () => {
 
     expect(await screen.findByTestId('running-node')).toHaveAttribute(
       'stroke',
-      '#a89ff8'
+      '#91bcdf'
     );
     const definition = mermaidRenderMock.mock.calls[0]?.[1] as string;
     expect(definition).toContain(
@@ -233,6 +233,8 @@ describe('Graph', () => {
     const fallback = await screen.findByTestId('graph-fallback');
     expect(fallback).toHaveTextContent('extract (source)');
     expect(fallback).toHaveTextContent('load:warehouse');
+    expect(fallback.querySelector('.lucide-check')).toBeInTheDocument();
+    expect(fallback.querySelector('.lucide-minus')).toBeInTheDocument();
     expect(
       screen.queryByText(/Error rendering diagram/i)
     ).not.toBeInTheDocument();

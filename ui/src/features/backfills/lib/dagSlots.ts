@@ -1,8 +1,9 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { CheckCircle2, CircleDashed, Loader2, XCircle } from 'lucide-react';
-import { DAGSlotStatus, type components } from '@/api/v1/schema';
+import { CircleDashed } from 'lucide-react';
+import { DAGSlotStatus, Status, type components } from '@/api/v1/schema';
+import { runGlyph } from '@/lib/statusGlyph';
 import type { SlotStateLook } from './backfillState';
 
 export type DAGSlot = components['schemas']['DAGSlot'];
@@ -17,17 +18,17 @@ export const DAG_SLOT_LOOK: Record<DAGSlotStatus, SlotStateLook> = {
   [DAGSlotStatus.succeeded]: {
     label: 'Succeeded',
     color: 'var(--status-success)',
-    icon: CheckCircle2,
+    icon: runGlyph(Status.Success),
   },
   [DAGSlotStatus.failed]: {
     label: 'Failed',
     color: 'var(--status-error)',
-    icon: XCircle,
+    icon: runGlyph(Status.Failed),
   },
   [DAGSlotStatus.active]: {
     label: 'Active',
     color: 'var(--status-running)',
-    icon: Loader2,
+    icon: runGlyph(Status.Running),
   },
 };
 

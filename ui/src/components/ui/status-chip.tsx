@@ -2,7 +2,7 @@ import React from 'react';
 
 import { Status } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
-import { MatrixText } from '@/components/ui/matrix-text';
+import { StatusGlyph } from './status-dot';
 import { useI18n } from '@/i18n/I18nProvider';
 import { getStatusClass, statusLabelText } from '@/lib/status-utils';
 import { cn } from '@/lib/utils';
@@ -50,12 +50,20 @@ function StatusChip({
         sizeClasses[size]
       )}
     >
-      <span className="font-medium break-keep text-nowrap whitespace-nowrap">
-        {isRunning && typeof label === 'string' ? (
-          <MatrixText text={label} />
-        ) : (
-          label
-        )}
+      {status !== undefined && typeof label === 'string' && (
+        <StatusGlyph
+          kind="run"
+          status={status}
+          healthy={healthy}
+          className="size-[1em]"
+        />
+      )}
+      <span
+        role={isRunning ? 'status' : undefined}
+        aria-label={isRunning && typeof label === 'string' ? label : undefined}
+        className="font-medium break-keep text-nowrap whitespace-nowrap"
+      >
+        {label}
       </span>
     </Badge>
   );

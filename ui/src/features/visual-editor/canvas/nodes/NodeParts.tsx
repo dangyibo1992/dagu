@@ -2,22 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
-  Ban,
   Check,
-  Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleMinus,
-  CircleStop,
-  CircleX,
   Copy,
   CopyPlus,
-  Hourglass,
   PanelRightOpen,
   Play,
-  RotateCw,
   Trash2,
-  type LucideIcon,
 } from 'lucide-react';
 import {
   useEffect,
@@ -29,7 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 import { NodeStatus } from '@/api/v1/schema';
-import { Spinner } from '@/components/ui/spinner';
+import { StatusGlyph } from '@/components/ui/status-dot';
 import { Badge } from '@/components/ui/badge';
 import {
   NodeRunCounts,
@@ -296,19 +286,6 @@ function hostStatusLabel(run: NonNullable<CanvasNode['run']>) {
   return label && statusLabelText(label) === label ? label : undefined;
 }
 
-const statusIcons: Record<NodeStatus, LucideIcon | typeof Spinner> = {
-  [NodeStatus.NotStarted]: Circle,
-  [NodeStatus.Running]: Spinner,
-  [NodeStatus.Failed]: CircleX,
-  [NodeStatus.Aborted]: CircleStop,
-  [NodeStatus.Success]: CircleCheck,
-  [NodeStatus.Skipped]: CircleMinus,
-  [NodeStatus.PartialSuccess]: CircleAlert,
-  [NodeStatus.Waiting]: Hourglass,
-  [NodeStatus.Rejected]: Ban,
-  [NodeStatus.Retrying]: RotateCw,
-};
-
 /** Pair the semantic border with a glyph and a translated, accessible label. */
 export function RunStatus({
   run,
@@ -336,10 +313,6 @@ export function RunStatus({
     : reuseFailed
       ? NodeStatus.Failed
       : run.status;
-  const Icon = statusIcons[status] ?? Circle;
-  const badge =
-    !noBadge &&
-    (isSkipped(run, reuseOutline) || run.status === NodeStatus.Waiting);
   return (
     <>
       <span
@@ -354,12 +327,7 @@ export function RunStatus({
           readableToneText(statusTone(status))
         )}
       >
-        {!badge && (
-          <Icon
-            aria-hidden="true"
-            className="size-4 motion-reduce:animate-none"
-          />
-        )}
+        <StatusGlyph kind="step" status={status} className="size-4" />
         <span className="sr-only">{text}</span>
       </span>
       {!noBadge && isSkipped(run, reuseOutline) && (

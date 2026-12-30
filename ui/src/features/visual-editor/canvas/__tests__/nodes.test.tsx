@@ -440,6 +440,21 @@ describe('StepNode issues and run', () => {
     expect(queryByLabelText(/Warnings/)).toBeNull();
   });
 
+  it.each([
+    [NodeStatus.Running, 'animate-spin'],
+    [NodeStatus.Skipped, 'lucide-skip-forward'],
+    [NodeStatus.NotStarted, 'lucide-minus'],
+    [NodeStatus.Waiting, 'lucide-hourglass'],
+    [NodeStatus.Failed, 'lucide-x'],
+  ])('uses the step list icon for status %i', (status, glyph) => {
+    const node = makeNode({
+      run: { status, statusLabel: '', retryCount: 0, doneCount: 0 },
+    });
+    const { getByTestId } = renderIn(<StepNode {...nodeProps(node)} />);
+    const marker = getByTestId('ve-canvas-node-status');
+    expect(marker.querySelector('svg')).toHaveClass(glyph);
+  });
+
   it('shows a status glyph, duration and retries on a neutral surface', () => {
     const node = makeNode({
       run: {

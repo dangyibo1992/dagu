@@ -18,6 +18,20 @@ describe('StatusChip', () => {
     expect(screen.queryByText('not_started')).toBeNull();
   });
 
+  it.each([
+    [Status.NotStarted, 'lucide-minus'],
+    [Status.Running, 'animate-spin'],
+    [Status.Waiting, 'lucide-hourglass'],
+    [Status.Queued, 'lucide-clock-3'],
+  ])('pairs the run label with a decorative icon for %i', (status, glyph) => {
+    const { container } = render(
+      <StatusChip status={status}>{Status[status]}</StatusChip>
+    );
+    const icon = container.querySelector('svg');
+    expect(icon).toHaveClass(glyph);
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('renders custom content unchanged', () => {
     render(
       <StatusChip status={Status.Failed}>

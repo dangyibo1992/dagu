@@ -15,15 +15,8 @@ import { I18nProps } from '@/i18n/I18nProps';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { statusLabelText } from '@/lib/status-utils';
-import {
-  AlertCircle,
-  Clock,
-  Info,
-  LucideIcon,
-  PlayCircle,
-  StopCircle,
-  Terminal,
-} from 'lucide-react';
+import { StatusDot } from '@/components/ui/status-dot';
+import { AlertCircle, Info, Terminal } from 'lucide-react';
 import React, { useMemo } from 'react';
 import {
   components,
@@ -57,45 +50,13 @@ const NODE_STATUS_CONFIG: NodeStatusConfig[] = [
   { key: NodeStatusLabel.rejected, colorClass: 'bg-[var(--status-error)]' },
 ];
 
-type ExecutionStatusConfig = {
-  status: Status;
-  icon: LucideIcon;
-  iconClass: string;
-  message: string;
+const EXECUTION_MESSAGES: Partial<Record<Status, string>> = {
+  [Status.Running]: 'Execution in progress',
+  [Status.Queued]: 'DAGRun is queued for execution',
+  [Status.Aborted]: 'Execution was aborted',
+  [Status.Waiting]: 'Waiting for manual action',
+  [Status.Rejected]: 'Execution was rejected',
 };
-
-const EXECUTION_STATUS_CONFIG: ExecutionStatusConfig[] = [
-  {
-    status: Status.Running,
-    icon: PlayCircle,
-    iconClass: 'text-[var(--status-running)]',
-    message: 'Execution in progress',
-  },
-  {
-    status: Status.Queued,
-    icon: Clock,
-    iconClass: 'text-[var(--status-neutral)]',
-    message: 'DAGRun is queued for execution',
-  },
-  {
-    status: Status.Aborted,
-    icon: StopCircle,
-    iconClass: 'text-[var(--status-aborted)]',
-    message: 'Execution was aborted',
-  },
-  {
-    status: Status.Waiting,
-    icon: Clock,
-    iconClass: 'text-[var(--status-warning)]',
-    message: 'Waiting for manual action',
-  },
-  {
-    status: Status.Rejected,
-    icon: StopCircle,
-    iconClass: 'text-[var(--status-error)]',
-    message: 'Execution was rejected',
-  },
-];
 
 type RunNodeProgressProps = {
   nodes?: components['schemas']['Node'][];
@@ -194,14 +155,13 @@ export function RunStatusMessage({
 }: {
   status: Status;
 }): React.JSX.Element | null {
-  const config = EXECUTION_STATUS_CONFIG.find((c) => c.status === status);
-  if (!config) return null;
-  const Icon = config.icon;
+  const message = EXECUTION_MESSAGES[status];
+  if (!message) return null;
   return (
     <div className="flex items-center gap-1 text-xs text-muted-foreground">
-      <Icon className={`h-3 w-3 ${config.iconClass}`} />
+      <StatusDot kind="run" status={status} decorative className="size-3" />
       <span>
-        <I18nText text={config.message} />
+        <I18nText text={message} />
       </span>
     </div>
   );

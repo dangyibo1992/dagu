@@ -318,9 +318,9 @@ This document outlines the design principles and guidelines for the Dagu UI base
   tinted overlays and chart area fills. Use a narrow rule and the stage name
   for identity. Reserve red log text for errors even when a stage has its own ink.
 - Use the shared status mark in dense run and step lists. A muted check means
-  success, a blue play icon means running, a red cross means failure, and amber
-  retry and hourglass icons distinguish retrying from waiting. Keep skipped,
-  queued and unstarted items distinct through shape. Give standalone marks a
+  success, a blue spinner means running, a red cross means failure, and amber
+  retry and hourglass icons distinguish retrying from waiting. Use skip-forward for skipped,
+  a clock for queued and a minus for unstarted. Reserve play for actions. Give standalone marks a
   localized accessible name and hide decorative duplicates from screen readers.
 - Avoid decorative dots, especially repeated green dots or pulsing success
   indicators next to text. Keep compact marks where position conveys data,

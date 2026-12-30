@@ -81,7 +81,8 @@ describe('StatusDot', () => {
 
   it('pulses active marks without doubling the spinner animation', () => {
     const cases: Array<[ReactElement, boolean]> = [
-      [<StatusDot key="a" kind="run" status={Status.Running} />, true],
+      [<StatusDot key="a" kind="run" status={Status.Running} />, false],
+      [<StatusDot key="ac" kind="run" status={Status.Running} compact />, true],
       [<StatusDot key="b" kind="run" status={Status.Waiting} />, true],
       [<StatusDot key="c" kind="run" status={Status.Queued} />, false],
       [<StatusDot key="d" kind="step" status={NodeStatus.Running} />, false],
