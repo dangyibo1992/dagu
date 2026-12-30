@@ -8,6 +8,22 @@ export default defineMessages({
     'Manage authentication, secret providers, and operational integrations.':
       'Manage authentication, secret providers, and operational integrations.',
     'Cloud tools': 'Cloud tools',
+    'Request temporary credentials using the Kubernetes service account.':
+      'Request temporary credentials using the Kubernetes service account.',
+    'Enter the HTTPS service origin without an API path.':
+      'Enter the HTTPS service origin without an API path.',
+    'List roles': 'List roles',
+    'Listing roles does not issue cloud credentials or save changes.':
+      'Listing roles does not issue cloud credentials or save changes.',
+    'Available roles': 'Available roles',
+    'No roles available.': 'No roles available.',
+    'Max {seconds}s': 'Max {seconds}s',
+    'CloudTools roles loaded.': 'CloudTools roles loaded.',
+    'Invalid CloudTools role list.': 'Invalid CloudTools role list.',
+    'Could not load CloudTools roles. Check the service URL, projected token and role trust.':
+      'Could not load CloudTools roles. Check the service URL, projected token and role trust.',
+    'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
+      'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment',
     'Connect to the cloud tools service with a test account.':
       'Connect to the cloud tools service with a test account.',
     'Service URL': 'Service URL',
@@ -82,6 +98,22 @@ export default defineMessages({
     'Manage authentication, secret providers, and operational integrations.':
       '管理身份验证、凭据提供方和运维集成。',
     'Cloud tools': '云工具',
+    'Request temporary credentials using the Kubernetes service account.':
+      '使用 Kubernetes 服务账号申请临时凭证。',
+    'Enter the HTTPS service origin without an API path.':
+      '填写 HTTPS 服务地址，省略 API 路径。',
+    'List roles': '查询角色',
+    'Listing roles does not issue cloud credentials or save changes.':
+      '查询角色不会签发云凭证或保存更改。',
+    'Available roles': '可用角色',
+    'No roles available.': '暂无可用角色。',
+    'Max {seconds}s': '最长 {seconds} 秒',
+    'CloudTools roles loaded.': '已获取 CloudTools 角色。',
+    'Invalid CloudTools role list.': 'CloudTools 角色列表格式无效。',
+    'Could not load CloudTools roles. Check the service URL, projected token and role trust.':
+      '无法获取 CloudTools 角色，请检查服务地址、挂载的令牌和角色信任配置。',
+    'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
+      '请仅填写 HTTPS 服务地址，去掉路径、凭证、查询参数和片段。',
     'Connect to the cloud tools service with a test account.':
       '使用测试账号连接云工具服务。',
     'Service URL': '服务地址',
@@ -153,6 +185,22 @@ export default defineMessages({
     'Manage authentication, secret providers, and operational integrations.':
       '認証、シークレットプロバイダー、運用連携を管理します。',
     'Cloud tools': 'クラウドツール',
+    'Request temporary credentials using the Kubernetes service account.':
+      'Kubernetes サービスアカウントで一時認証情報を取得します。',
+    'Enter the HTTPS service origin without an API path.':
+      'API パスを除く HTTPS サービス URL を入力してください。',
+    'List roles': 'ロールを取得',
+    'Listing roles does not issue cloud credentials or save changes.':
+      '認証情報は発行されず、変更は保存されません。',
+    'Available roles': '利用可能なロール',
+    'No roles available.': '利用可能なロールはありません。',
+    'Max {seconds}s': '最長 {seconds} 秒',
+    'CloudTools roles loaded.': 'CloudTools ロールを取得しました。',
+    'Invalid CloudTools role list.': '無効な CloudTools ロール一覧です。',
+    'Could not load CloudTools roles. Check the service URL, projected token and role trust.':
+      'サービス URL、トークンとロールの信頼設定を確認してください。',
+    'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
+      'パス、認証情報、クエリ、フラグメントを除く HTTPS URL を入力してください。',
     'Connect to the cloud tools service with a test account.':
       'テストアカウントでクラウドツールに接続します。',
     'Service URL': 'サービス URL',
@@ -224,6 +272,22 @@ export default defineMessages({
     'Manage authentication, secret providers, and operational integrations.':
       'Authentifizierung, Geheimnisanbieter und Integrationen verwalten.',
     'Cloud tools': 'Cloud-Tools',
+    'Request temporary credentials using the Kubernetes service account.':
+      'Temporäre Anmeldedaten über das Kubernetes-Dienstkonto anfordern.',
+    'Enter the HTTPS service origin without an API path.':
+      'HTTPS-Adresse ohne API-Pfad eingeben.',
+    'List roles': 'Rollen abrufen',
+    'Listing roles does not issue cloud credentials or save changes.':
+      'Beim Abruf werden keine Zugangsdaten ausgestellt oder Änderungen gespeichert.',
+    'Available roles': 'Verfügbare Rollen',
+    'No roles available.': 'Keine Rollen verfügbar.',
+    'Max {seconds}s': 'Max. {seconds} s',
+    'CloudTools roles loaded.': 'CloudTools-Rollen geladen.',
+    'Invalid CloudTools role list.': 'Ungültige CloudTools-Rollenliste.',
+    'Could not load CloudTools roles. Check the service URL, projected token and role trust.':
+      'Dienst-URL, Token und Rollenvertrauen prüfen.',
+    'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
+      'HTTPS-Adresse ohne Pfad, Anmeldedaten, Abfrage oder Fragment eingeben.',
     'Connect to the cloud tools service with a test account.':
       'Cloud-Dienst mit einem Testkonto verbinden.',
     'Service URL': 'Dienst-URL',
@@ -300,6 +364,22 @@ export default defineMessages({
     'Manage authentication, secret providers, and operational integrations.':
       'Gérez l’authentification, les fournisseurs de secrets et les intégrations.',
     'Cloud tools': 'Outils cloud',
+    'Request temporary credentials using the Kubernetes service account.':
+      'Demander des identifiants temporaires avec le compte de service Kubernetes.',
+    'Enter the HTTPS service origin without an API path.':
+      'Saisissez une URL HTTPS sans chemin API.',
+    'List roles': 'Lister les rôles',
+    'Listing roles does not issue cloud credentials or save changes.':
+      'La consultation ne crée aucun identifiant et ne sauvegarde aucune modification.',
+    'Available roles': 'Rôles disponibles',
+    'No roles available.': 'Aucun rôle disponible.',
+    'Max {seconds}s': 'Max. {seconds} s',
+    'CloudTools roles loaded.': 'Rôles CloudTools chargés.',
+    'Invalid CloudTools role list.': 'Liste de rôles CloudTools invalide.',
+    'Could not load CloudTools roles. Check the service URL, projected token and role trust.':
+      'Vérifiez l’URL, le jeton projeté et la relation de confiance des rôles.',
+    'CloudTools OIDC requires an HTTPS service origin without a path, credentials, query or fragment':
+      'Indiquez une URL HTTPS sans chemin, identifiants, paramètres ou fragment.',
     'Connect to the cloud tools service with a test account.':
       'Connectez le service cloud avec un compte de test.',
     'Service URL': 'URL du service',

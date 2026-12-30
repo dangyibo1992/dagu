@@ -302,6 +302,8 @@ type DAG struct {
 	// Steps with type: k8s or type: kubernetes inherit this configuration.
 	// Excluded from JSON: may contain secret references.
 	Kubernetes KubernetesConfig `json:"-"`
+	// CloudToolsRole selects OIDC for this document's CloudTools references.
+	CloudToolsRole string `json:"-"`
 	// Secrets contains references to external secrets to be resolved at runtime.
 	Secrets []secretref.Ref `json:"secrets,omitempty"`
 	// CredentialRefs lists the registry refs that SSH connections read their

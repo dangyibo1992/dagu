@@ -25,6 +25,19 @@ func (s settingsUsers) ListUsers(context.Context) ([]*model.User, error) {
 	return []*model.User{s.user}, nil
 }
 
+func TestCloudToolsOIDCSettings(t *testing.T) {
+	op := &operations{}
+	item := opssettings.Item{Kind: "cloudtools_oidc", Fields: map[string]string{"url": "https://cloud.example/"}}
+	prepare := func() error { return op.prepare(&item, opssettings.Item{}, opssettings.Item{}, nil, true) }
+	require.NoError(t, prepare())
+	require.Equal(t, "https://cloud.example", item.Fields["url"])
+	item.Secrets = map[string]string{"token": "old"}
+	require.Error(t, prepare())
+	item.Secrets = nil
+	item.Fields["url"] = "https://cloud.example/api/credentials"
+	require.Error(t, prepare())
+}
+
 func TestOperationsSettings(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "key")

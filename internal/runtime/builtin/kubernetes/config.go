@@ -109,6 +109,7 @@ type Config struct {
 
 // CloudToolsConfig selects one short-lived credential at Job creation.
 type CloudToolsConfig struct {
+	role     string // Compiled from the DAG, never supplied by the Job.
 	Tag      string `mapstructure:"tag"`
 	Key      string `mapstructure:"key"`
 	Platform string `mapstructure:"platform"`

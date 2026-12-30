@@ -424,6 +424,15 @@
       ],
       "description": "Environment variables available to all steps in the DAG. Supports three formats: 1) Map format: env: {KEY: value}, 2) Array of maps: env: [{KEY: value}], 3) Array of Key=Value strings: env: ['KEY=value'] (Docker/docker-compose compatible). Entries are evaluated in YAML source order, and names must match ^[A-Za-z_][A-Za-z0-9_]*$. Values can use ${env.NAME}, ${NAME}, $NAME, shell-style environment expressions, or command substitutions (`cmd`). Note: These won't be stored in execution history data for security."
     },
+    "cloudtools": {
+      "type": "object",
+      "description": "Use workload OIDC for CloudTools secrets and Kubernetes Jobs in this DAG.",
+      "additionalProperties": false,
+      "required": ["role"],
+      "properties": {
+        "role": { "type": "string", "minLength": 1, "description": "Literal CloudTools federated role ID." }
+      }
+    },
     "secrets": {
       "type": "array",
       "items": {

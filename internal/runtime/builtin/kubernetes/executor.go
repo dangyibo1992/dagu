@@ -295,6 +295,13 @@ func newKubernetes(ctx context.Context, step ir.Step) (executor.Executor, error)
 		return nil, fmt.Errorf("failed to load kubernetes config: %w", err)
 	}
 
+	if role, ok := execCfg.Metadata["cloudtoolsRole"]; ok && cfg.CloudTools != nil {
+		id, ok := role.(string)
+		if !ok || id == "" {
+			return nil, fmt.Errorf("invalid cloudtools role")
+		}
+		cfg.CloudTools.role = id
+	}
 	cfg.Kubeconfig = workpath.Resolve(runtime.GetEnv(ctx).WorkingDir, cfg.Kubeconfig)
 
 	return &kubernetesExecutor{

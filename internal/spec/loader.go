@@ -673,6 +673,16 @@ func loadDAGsFromData(ctx buildContext, data []byte, filePath string, base *base
 			}
 		}
 
+		// Keep local sub-DAGs on the same authentication path, including when
+		// the runner serializes a child as a standalone YAML document.
+		if _, explicit := doc.data["cloudtools"]; !explicit && doc.index != 0 {
+			if defaults, ok := docs[0].data["cloudtools"]; ok {
+				doc.data["cloudtools"] = defaults
+			}
+		}
+		if value, ok := doc.data["cloudtools"]; ok && value == nil {
+			return nil, documentError(docs, doc.index, fmt.Errorf("cloudtools requires a role"))
+		}
 		dag, err := processDAGDocument(buildDocumentContext(ctx, doc.index), doc.data, docBase, filePath, data)
 		if err == nil && ctx.opts.Has(buildFlagGivenSkills) && !ctx.opts.Has(buildFlagSkipSkillRead) {
 			err = checkGivenSkills(dag, ctx.opts.Skills)

@@ -96,6 +96,55 @@ afterEach(() => {
 });
 
 describe('OperationsSettings', () => {
+  it('lists workload roles independently of the saved Cloud tools token', async () => {
+    const origin = 'https://cloud.example';
+    const mock = installFetch(
+      jsonResponse(
+        snapshot({
+          items: [
+            item(
+              'cloudtools',
+              { url: 'https://legacy.example' },
+              { enabled: true, configured: ['token'] }
+            ),
+            item('cloudtools_oidc', { url: origin }, { enabled: true }),
+          ],
+        })
+      ),
+      jsonResponse({
+        roles: [
+          {
+            id: 'RoleReadOnlyAll',
+            name: 'Read only',
+            maxDurationSeconds: 3600,
+            description: 'View resources',
+          },
+        ],
+      })
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'CloudTools OIDC' }));
+    expect(screen.queryByLabelText('Token')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'List roles' }));
+    expect(await screen.findByText('RoleReadOnlyAll')).toBeVisible();
+    expect(screen.getByText('View resources')).toBeVisible();
+    expect(bodyOf(mock, 1)).toEqual({
+      revision: 1,
+      item: {
+        kind: 'cloudtools_oidc',
+        enabled: true,
+        fields: { url: origin },
+        secrets: {},
+      },
+    });
+    await user.clear(screen.getByLabelText('Service URL'));
+    expect(screen.queryByText('RoleReadOnlyAll')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Cloud tools' }));
+    expect(screen.getByLabelText('Service URL')).toHaveValue(
+      'https://legacy.example'
+    );
+  });
   it('keeps another tab’s draft private and intact when saving', async () => {
     const mock = installFetch(
       jsonResponse(snapshot()),
@@ -212,6 +261,7 @@ describe('OperationsSettings', () => {
     for (const tab of [
       'OIDC',
       'Cloud tools',
+      'CloudTools OIDC',
       'Vault AppRole',
       'Custom secret',
       'Git',

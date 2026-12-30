@@ -44,14 +44,15 @@ type opsRequest struct {
 type schema struct{ fields, secrets []string }
 
 var schemas = map[string]schema{
-	"roles":         {[]string{"definitions"}, nil},
-	"oidc":          {[]string{"issuer", "client_id", "redirect_uri", "accounts", "grants"}, []string{"client_secret"}},
-	"cloudtools":    {[]string{"url", "account"}, []string{"token"}},
-	"vault_approle": {[]string{"url", "path", "field"}, []string{"role_id", "secret_id"}},
-	"custom":        {[]string{"name"}, []string{"value"}},
-	"git":           {[]string{"repo", "sha"}, nil},
-	"webhook":       {nil, []string{"url"}},
-	"feishu":        {[]string{"app_id", "tenant_key", "chat_id", "allowlist", "bindings", "platform"}, []string{"app_secret"}},
+	"roles":           {[]string{"definitions"}, nil},
+	"oidc":            {[]string{"issuer", "client_id", "redirect_uri", "accounts", "grants"}, []string{"client_secret"}},
+	"cloudtools":      {[]string{"url", "account"}, []string{"token"}},
+	"cloudtools_oidc": {[]string{"url"}, nil},
+	"vault_approle":   {[]string{"url", "path", "field"}, []string{"role_id", "secret_id"}},
+	"custom":          {[]string{"name"}, []string{"value"}},
+	"git":             {[]string{"repo", "sha"}, nil},
+	"webhook":         {nil, []string{"url"}},
+	"feishu":          {[]string{"app_id", "tenant_key", "chat_id", "allowlist", "bindings", "platform"}, []string{"app_secret"}},
 }
 
 func (o *operations) routes(r chi.Router) {
@@ -203,11 +204,17 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var cloudRoles []providers.CloudToolsRole
 	if r.Method == "POST" {
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
 		action = "test"
-		if err := o.test(ctx, item, st.Items["roles"]); err != nil {
+		if item.Kind == "cloudtools_oidc" {
+			cloudRoles, err = providers.ListCloudToolsRoles(ctx, item.Fields["url"])
+		} else {
+			err = o.test(ctx, item, st.Items["roles"])
+		}
+		if err != nil {
 			action = "test_failed"
 		}
 	}
@@ -220,8 +227,17 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		opsError(w, 503, "Settings could not be saved")
 		return
 	}
+	if action == "test_failed" && item.Kind == "cloudtools_oidc" {
+		opsError(w, 422, "Could not load CloudTools roles. Check the service URL, projected token and role trust.")
+		return
+	}
 	if action == "test_failed" {
 		opsError(w, 422, "Test failed. Check the endpoint, credentials, permissions and test target.")
+		return
+	}
+	if action == "test" && item.Kind == "cloudtools_oidc" {
+		w.Header().Set("Cache-Control", "no-store")
+		replyOps(w, 200, map[string]any{"message": "CloudTools roles loaded.", "roles": cloudRoles})
 		return
 	}
 	if action == "test" {
@@ -328,6 +344,12 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 				return errors.New("map each subject to an active local user")
 			}
 		}
+	case "cloudtools_oidc":
+		origin, err := providers.CloudToolsOIDCOrigin(f["url"])
+		if err != nil {
+			return err
+		}
+		f["url"] = origin
 	case "cloudtools", "vault_approle":
 		u, err := url.Parse(f["url"])
 		if err != nil || !opssettings.HTTPS(f["url"]) || u.RawQuery != "" || u.ForceQuery || v.Kind == "vault_approle" && u.Path != "" && u.Path != "/" {

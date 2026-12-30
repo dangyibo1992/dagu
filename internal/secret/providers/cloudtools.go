@@ -164,6 +164,16 @@ func (r *cloudtoolsResolver) Resolve(ctx context.Context, ref secretref.Ref) (st
 
 // ResolveBatch groups named accounts and reuses each tagged snapshot within the batch.
 func (r *cloudtoolsResolver) ResolveBatch(ctx context.Context, refs []secretref.Ref) ([]string, error) {
+	return resolveCloudtoolsBatch(ctx, r, refs)
+}
+
+type cloudtoolsSource interface {
+	fetch(context.Context, []string) (map[string]cloudtoolsCredentials, error)
+	fetchTagged(context.Context, cloudtoolsSelector) (cloudtoolsCredentials, error)
+}
+
+// The caller has already selected one authentication method and one identity.
+func resolveCloudtoolsBatch(ctx context.Context, r cloudtoolsSource, refs []secretref.Ref) ([]string, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}
@@ -300,6 +310,10 @@ func (r *cloudtoolsResolver) request(ctx context.Context, request, response any)
 	if err != nil {
 		return fmt.Errorf("failed to create cloudtools request: %w", err)
 	}
+	return sendCloudtoolsRequest(req, token, r.transport, response)
+}
+
+func sendCloudtoolsRequest(req *http.Request, token string, transport http.RoundTripper, response any) error {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -308,7 +322,7 @@ func (r *cloudtoolsResolver) request(ctx context.Context, request, response any)
 	// holds: a redirect is never followed, so the bearer token reaches the
 	// configured endpoint only, and cloudtoolsTimeout bounds the request.
 	client := &http.Client{
-		Transport: r.transport,
+		Transport: transport,
 		Timeout:   cloudtoolsTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -321,7 +335,7 @@ func (r *cloudtoolsResolver) request(ctx context.Context, request, response any)
 	defer func() { _ = resp.Body.Close() }()
 
 	// A response holds credentials, so no error below reports any of it.
-	body, err = io.ReadAll(io.LimitReader(resp.Body, cloudtoolsMaxResponse+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, cloudtoolsMaxResponse+1))
 	if err != nil {
 		return fmt.Errorf("failed to read cloudtools response: %w", err)
 	}
@@ -347,12 +361,17 @@ type cloudtoolsSelector struct {
 }
 
 // Fetch only the selected platform. A refresh must keep the same account.
-func (r *cloudtoolsResolver) fetchTagged(ctx context.Context, sel cloudtoolsSelector) (cloudtoolsCredentials, error) {
+func (sel cloudtoolsSelector) filter() ([]string, map[string]any) {
 	platforms := []string{sel.platform}
 	if sel.platform == "volcengine" {
 		platforms = append(platforms, "volc")
 	}
 	filter := map[string]any{"tags": map[string][]string{sel.tag: {sel.value}}, "platforms": platforms}
+	return platforms, filter
+}
+
+func (r *cloudtoolsResolver) fetchTagged(ctx context.Context, sel cloudtoolsSelector) (cloudtoolsCredentials, error) {
+	platforms, filter := sel.filter()
 	var previousName, previousID string
 	for _, refresh := range []bool{false, true} {
 		var response struct {

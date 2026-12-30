@@ -6,7 +6,75 @@ only the account and the credential it wants. The endpoint's address and the
 token for it belong to the administrator who runs Dagu, so a workflow cannot
 point the provider at another endpoint.
 
-## Configure
+## Workload OIDC
+
+In **Operations → CloudTools OIDC**, enter the HTTPS service origin, for example
+`https://cloudtools.example.org`. Choose **List roles** to check access without
+issuing cloud credentials. Enable and save this integration separately from
+**Cloud tools**, which retains its batch endpoint and API token.
+
+Mount a projected Kubernetes service account token at
+`/var/run/dagu-cloudtools/token` in each Dagu process that resolves credentials
+or lists roles. Match the issuer, audience and service account subject to the
+trust configured in CloudTools. For example, a Pod using service account
+`dagu-cloudtools` in namespace `dagu` has subject
+`system:serviceaccount:dagu:dagu-cloudtools`. The following Pod spec excerpt
+uses the audience `dagu`.
+
+```yaml
+serviceAccountName: dagu-cloudtools
+automountServiceAccountToken: false
+containers:
+  - name: dagu
+    volumeMounts:
+      - name: cloudtools-oidc
+        mountPath: /var/run/dagu-cloudtools
+        readOnly: true
+volumes:
+  - name: cloudtools-oidc
+    projected:
+      defaultMode: 288
+      sources:
+        - serviceAccountToken:
+            audience: dagu
+            expirationSeconds: 3600
+            path: token
+```
+
+Choose a literal role ID in the DAG.
+
+```yaml
+cloudtools:
+  role: RoleReadOnlyAll
+secrets:
+  - name: CLOUD
+    provider: cloudtools
+    key: team-a-production
+steps:
+  - name: check
+    run: test -n "$CLOUD"
+```
+
+The role applies to named and tag-based secrets and to `with.cloudtools`
+on Kubernetes steps. Local sub-DAGs in the same YAML inherit it unless they
+declare their own role. Separate DAG files declare their own authentication.
+Without a role declaration the existing batch integration continues to apply.
+A failed OIDC request never retries with the batch token.
+
+Dagu reopens the projected token on each request. Role discovery uses
+`GET /api/sts/available-roles/`. Credential requests use
+`POST /api/sts/assume-role-with-oidc/`; the service checks the requested role
+and accounts at issuance. The output includes `ak`, `sk`, `securityToken` and
+`expiresAt` (Unix milliseconds as a string). `accountId` is included only when
+the service returns it. Insufficient remaining lifetime fails the step before
+the Job starts. The batch endpoint's force-refresh option is unavailable on
+this STS route.
+
+All workflows sharing this identity can request any trusted role. Only allow
+trusted authors to edit workflows. Local commands running as Dagu can read its
+mounted token. Limit the roles and accounts trusted by CloudTools accordingly.
+
+## Configure the batch API token
 
 Use Administration → Security → Settings to save the full batch credentials URL and token. Alternatively, set two environment variables on the Dagu process, for example in the
 systemd unit or container of the server, scheduler, and each worker that

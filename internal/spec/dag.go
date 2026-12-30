@@ -206,6 +206,9 @@ type dag struct {
 	// Kubernetes is the default Kubernetes configuration for explicit k8s steps in this DAG.
 	// Steps can override this configuration by specifying their own with fields.
 	Kubernetes map[string]any `yaml:"kubernetes,omitempty"`
+	CloudTools *struct {
+		Role string `yaml:"role"`
+	} `yaml:"cloudtools,omitempty"`
 	// Secrets contains references to external secrets.
 	Secrets []secretRef `yaml:"secrets,omitempty"`
 	// Tools contains DAG-level CLI tool dependencies.
@@ -665,6 +668,7 @@ var fullExecutionDefaultsStage = transformStage{
 	dagField("harnesses", buildHarnesses, func(out *ir.DAG, v ir.HarnessDefinitions) { out.Harnesses = v }),
 	dagField("harness", buildHarness, func(out *ir.DAG, v *ir.HarnessConfig) { out.Harness = v }),
 	dagField("kubernetes", buildKubernetes, func(out *ir.DAG, v ir.KubernetesConfig) { out.Kubernetes = v }),
+	dagField("cloudtools", buildCloudToolsRole, func(out *ir.DAG, v string) { out.CloudToolsRole = v }),
 	dagField("secrets", buildSecrets, func(out *ir.DAG, v []secretref.Ref) { out.Secrets = v }),
 	dagField("tools", buildTools, func(out *ir.DAG, v *ir.ToolConfig) { out.Tools = v }),
 	dagField("dotenv", buildDotenv, func(out *ir.DAG, v []string) { out.Dotenv = v }),
@@ -3885,6 +3889,17 @@ func buildHarness(ctx buildContext, d *dag) (*ir.HarnessConfig, error) {
 		Config:   config,
 		Fallback: fallbacks,
 	}, nil
+}
+
+func buildCloudToolsRole(_ buildContext, d *dag) (string, error) {
+	if d.CloudTools == nil {
+		return "", nil
+	}
+	role := d.CloudTools.Role
+	if strings.TrimSpace(role) == "" || strings.TrimSpace(role) != role || strings.ContainsAny(role, "$\x60\r\n") {
+		return "", fmt.Errorf("role must be a non-empty literal CloudTools role ID")
+	}
+	return role, nil
 }
 
 func buildSecrets(ctx buildContext, d *dag) ([]secretref.Ref, error) {

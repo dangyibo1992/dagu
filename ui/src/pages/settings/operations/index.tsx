@@ -45,6 +45,7 @@ import { getAuthHeaders } from '@/lib/authHeaders';
 type OperationKind =
   | 'oidc'
   | 'cloudtools'
+  | 'cloudtools_oidc'
   | 'vault_approle'
   | 'custom'
   | 'git'
@@ -163,6 +164,23 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     testHelp: 'Testing uses the account above. It does not save this form.',
   },
   {
+    kind: 'cloudtools_oidc',
+    name: 'CloudTools OIDC',
+    description:
+      'Request temporary credentials using the Kubernetes service account.',
+    fields: [
+      {
+        key: 'url',
+        label: 'Service URL',
+        type: 'url',
+        help: 'Enter the HTTPS service origin without an API path.',
+      },
+    ],
+    secrets: [],
+    testLabel: 'List roles',
+    testHelp: 'Listing roles does not issue cloud credentials or save changes.',
+  },
+  {
     kind: 'vault_approle',
     name: 'Vault AppRole',
     description: 'Resolve a secret field through Vault AppRole authentication.',
@@ -279,6 +297,7 @@ const TABS: { id: Tab; label: string }[] = [
 const tabIcons = {
   oidc: ShieldCheck,
   cloudtools: Server,
+  cloudtools_oidc: ShieldCheck,
   vault_approle: Vault,
   custom: KeyRound,
   git: GitBranch,
@@ -290,6 +309,22 @@ const tabIcons = {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+type CloudRole = {
+  id: string;
+  name: string;
+  description: string;
+  maxDurationSeconds: number;
+};
+function isCloudRole(value: unknown): value is CloudRole {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.description === 'string' &&
+    typeof value.maxDurationSeconds === 'number'
+  );
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
@@ -1531,6 +1566,7 @@ export default function OperationsSettings({
     makeDrafts(basePath)
   );
   const [selected, setSelected] = React.useState<Tab>(initialTab);
+  const [cloudRoles, setCloudRoles] = React.useState<CloudRole[] | null>(null);
   const [busy, setBusy] = React.useState<Action | 'load' | null>('load');
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -1697,6 +1733,7 @@ export default function OperationsSettings({
   const disabled = busy !== null || data === null || stale || loadFailed;
 
   const editDraft = (update: (current: Draft) => Draft) => {
+    if (kind === 'cloudtools_oidc') setCloudRoles(null);
     setDrafts((current) => ({
       ...current,
       [kind]: update(current[kind]),
@@ -1741,6 +1778,7 @@ export default function OperationsSettings({
       }
     }
 
+    if (kind === 'cloudtools_oidc') setCloudRoles(null);
     setBusy(action);
     setError(null);
     setNotice(null);
@@ -1774,6 +1812,16 @@ export default function OperationsSettings({
         );
       }
       if (isTest) {
+        if (kind === 'cloudtools_oidc') {
+          if (
+            !isObject(payload) ||
+            !Array.isArray(payload.roles) ||
+            !payload.roles.every(isCloudRole)
+          ) {
+            throw new Error('Invalid CloudTools role list.');
+          }
+          setCloudRoles(payload.roles);
+        }
         setNotice(
           isObject(payload) && typeof payload.message === 'string'
             ? feedback(payload.message, 'Test completed.')
@@ -1805,6 +1853,7 @@ export default function OperationsSettings({
 
   const selectTab = (tab: Tab) => {
     setSelected(tab);
+    setCloudRoles(null);
     if (!loadFailed && !stale) setError(null);
     setNotice(null);
   };
@@ -2120,6 +2169,50 @@ export default function OperationsSettings({
                       </>
                     )}
                   </fieldset>
+                  {kind === 'cloudtools_oidc' && cloudRoles !== null && (
+                    <section
+                      className="min-w-0 rounded-lg border p-3 text-sm"
+                      aria-label={ts('Available roles')}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-medium">{ts('Available roles')}</h4>
+                        <Badge variant="outline">{cloudRoles.length}</Badge>
+                      </div>
+                      {cloudRoles.length === 0 && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {ts('No roles available.')}
+                        </p>
+                      )}
+                      {cloudRoles.map((role) => (
+                        <div
+                          key={role.id}
+                          className="mt-3 space-y-1 border-t pt-3 [overflow-wrap:anywhere]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <code className="text-xs font-semibold">
+                              {role.id}
+                            </code>
+                            <span className="text-xs text-muted-foreground">
+                              {role.name !== role.id && role.name + ' · '}
+                              {ts('Max {seconds}s', {
+                                seconds: role.maxDurationSeconds,
+                              })}
+                            </span>
+                          </div>
+                          {role.description && (
+                            <p className="text-xs text-muted-foreground">
+                              {role.description}
+                            </p>
+                          )}
+                          <pre className="select-all whitespace-pre-wrap text-xs">
+                            {'cloudtools: { role: ' +
+                              JSON.stringify(role.id) +
+                              ' }'}
+                          </pre>
+                        </div>
+                      ))}
+                    </section>
+                  )}
                   {provider.secrets.length > 0 && (
                     <fieldset
                       disabled={disabled}

@@ -25,10 +25,15 @@ const deadlineEnv = "DAGU_CLOUD_JOB_SECONDS"
 const cloudEnv = "DAGU_CLOUD_CREDENTIALS"
 
 func (ct *CloudToolsConfig) prepare(ctx context.Context, job *batchv1.Job) (*corev1.Secret, error) {
-	value, err := providers.NewRegistry().Resolve(ctx, secretref.Ref{
+	ref := secretref.Ref{
 		Name: cloudEnv, Provider: "cloudtools", Key: ct.Key,
 		Options: map[string]string{"tag": ct.Tag, "platform": ct.Platform, "min_ttl_seconds": strconv.FormatInt(ct.MinTTL, 10)},
-	})
+	}
+	if ct.role != "" {
+		ref.Provider = secretref.ProviderCloudToolsOIDC
+		ref.Options["role"] = ct.role
+	}
+	value, err := providers.NewRegistry().Resolve(ctx, ref)
 	if err != nil {
 		return nil, err
 	}

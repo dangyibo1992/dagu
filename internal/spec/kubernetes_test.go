@@ -13,6 +13,73 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCloudToolsRole(t *testing.T) {
+	const body = `
+secrets:
+  - name: CLOUD
+    provider: cloudtools
+    key: billing
+steps:
+  - name: example
+    action: kubernetes.run
+    with:
+      image: alpine
+      active_deadline: 300
+      cloudtools: {tag: purpose, key: example, platform: aws, min_ttl_seconds: 600}
+`
+	for _, role := range []string{"RoleReadOnlyAll", ""} {
+		header := ""
+		if role != "" {
+			header = "cloudtools: {role: " + role + "}\n"
+		}
+		dag, err := spec.LoadYAML(t.Context(), []byte(header+body))
+		require.NoError(t, err)
+		require.Len(t, dag.Secrets, 1)
+		assert.Equal(t, role, dag.Secrets[0].Options["role"])
+		if role == "" {
+			assert.Equal(t, "cloudtools", dag.Secrets[0].Provider)
+			assert.NotContains(t, dag.Steps[0].ExecutorConfig.Metadata, "cloudtoolsRole")
+		} else {
+			assert.Equal(t, "cloudtools_oidc", dag.Secrets[0].Provider)
+			assert.Equal(t, role, dag.Steps[0].ExecutorConfig.Metadata["cloudtoolsRole"])
+		}
+	}
+	for _, invalid := range []string{"{}", "{role: ''}", "{role: reader, url: x}", "{role: '${params.role}'}"} {
+		_, err := spec.LoadYAML(t.Context(), []byte("cloudtools: "+invalid+"\n"+body))
+		require.Error(t, err, invalid)
+	}
+}
+
+func TestCloudToolsLocalDAGRole(t *testing.T) {
+	const yaml = `
+cloudtools: {role: RoleReadOnlyAll}
+steps:
+  - name: dispatch
+    action: dag.run
+    with: {dag: child}
+---
+name: child
+secrets:
+  - name: CLOUD
+    provider: cloudtools
+    key: sandbox
+steps:
+  - name: inspect
+    run: echo ok
+`
+	dag, err := spec.LoadYAML(t.Context(), []byte(yaml))
+	require.NoError(t, err)
+	child := dag.LocalDAGs["child"]
+	require.NotNil(t, child)
+	require.Equal(t, "cloudtools_oidc", child.Secrets[0].Provider)
+	require.Equal(t, "RoleReadOnlyAll", child.Secrets[0].Options["role"])
+	rebuilt, err := spec.LoadYAML(t.Context(), child.YamlData)
+	require.NoError(t, err)
+	require.Equal(t, child.Secrets, rebuilt.Secrets)
+	_, err = spec.LoadYAML(t.Context(), []byte("cloudtools: null\nsteps:\n  - run: echo ok\n"))
+	require.Error(t, err)
+}
+
 func TestKubernetesInheritance(t *testing.T) {
 	t.Parallel()
 

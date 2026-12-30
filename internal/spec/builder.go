@@ -326,6 +326,18 @@ func parseSecretRefs(_ buildContext, d *dag) ([]secretref.Ref, error) {
 			return nil, ir.NewValidationError("secrets", def, fmt.Errorf("secret %q: registry ref must be a slash-separated lowercase slug path", def.Name))
 		}
 
+		if def.Provider == "cloudtools" && d.CloudTools != nil {
+			opts := make(map[string]string, len(def.Options)+1)
+			for key, value := range def.Options {
+				if key == "role" {
+					return nil, fmt.Errorf("set the role in cloudtools.role only")
+				}
+				opts[key] = value
+			}
+			opts["role"] = d.CloudTools.Role
+			def.Options = opts
+			def.Provider = secretref.ProviderCloudToolsOIDC
+		}
 		secrets = append(secrets, secretref.Ref{
 			Name:     def.Name,
 			Ref:      def.Ref,

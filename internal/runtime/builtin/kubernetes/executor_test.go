@@ -23,6 +23,25 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
+func TestCloudToolsRoleOnJob(t *testing.T) {
+	dag, err := spec.LoadYAML(t.Context(), []byte(`
+cloudtools: {role: RoleReadOnlyAll}
+steps:
+  - name: inspect
+    action: kubernetes.run
+    with:
+      image: alpine
+      active_deadline: 300
+      cloudtools: {tag: purpose, key: inspect, platform: aws, min_ttl_seconds: 600}
+`))
+	require.NoError(t, err)
+	exec, err := newKubernetes(t.Context(), dag.Steps[0])
+	require.NoError(t, err)
+	ct := exec.(*kubernetesExecutor).cfg.CloudTools
+	require.NotNil(t, ct)
+	require.Equal(t, "RoleReadOnlyAll", ct.role)
+}
+
 type stubJobClient struct {
 	createJob             func(ctx context.Context, stepName string, command []string) error
 	waitForPod            func(ctx context.Context) (string, error)
