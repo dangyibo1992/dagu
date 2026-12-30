@@ -325,6 +325,16 @@ describe('StepRunTabs with the selected run', () => {
     expect(props.run).toBe(value.run);
   });
 
+  it('marks a waiting step with an hourglass', () => {
+    const merge = node('merge', NodeStatus.Waiting, {
+      statusLabel: NodeStatusLabel.waiting,
+    });
+    setup('r2', selected(run('r2', [merge], Status.Waiting)));
+    const mark = screen.getByTestId('ww-step-facts-status');
+    expect(mark).toHaveTextContent('Waiting');
+    expect(mark.querySelector('svg')).toHaveClass('lucide-hourglass');
+  });
+
   it('shows the facts of the step above the tabs', () => {
     const merge = node('merge', NodeStatus.Failed, {
       retryCount: 2,

@@ -22,6 +22,7 @@ import { HATCH_PATTERN } from '@/lib/hatchPattern';
 import { nodeStatusText, runStatusText } from '@/lib/status-utils';
 import { statusTone, statusMarkText, toneClasses } from '@/lib/statusPalette';
 import { cn } from '@/lib/utils';
+import { Spinner } from './spinner';
 
 interface StatusDotCommon {
   /**
@@ -54,21 +55,26 @@ interface StatusDotCommon {
 export type StatusDotProps = StatusDotCommon &
   ({ kind: 'run'; status: Status } | { kind: 'step'; status: NodeStatus });
 
-/** A running, retrying or waiting item pulses when motion is allowed. */
-function pulses(props: Pick<StatusDotProps, 'kind' | 'status'>): boolean {
+/** A running step already spins unless it is a compact history mark. */
+function pulses(
+  props: Pick<StatusDotProps, 'kind' | 'status' | 'compact'>
+): boolean {
   if (props.kind === 'run') {
     return props.status === Status.Running || props.status === Status.Waiting;
   }
   return (
-    props.status === NodeStatus.Running ||
+    (props.status === NodeStatus.Running && !!props.compact) ||
     props.status === NodeStatus.Retrying ||
     props.status === NodeStatus.Waiting
   );
 }
 
 function statusGlyph({ kind, status }: StatusDotProps) {
-  // Queued and Skipped have the same wire value.
-  if (kind === 'step' && status === NodeStatus.Skipped) return SkipForward;
+  // Step and run statuses share wire values but use different glyphs.
+  if (kind === 'step') {
+    if (status === NodeStatus.Running) return Spinner;
+    if (status === NodeStatus.Skipped) return SkipForward;
+  }
   switch (status) {
     case Status.Success:
       return Check;
@@ -166,7 +172,11 @@ export function StatusDot(props: StatusDotProps): ReactElement {
       )}
     >
       {!compact && (
-        <Icon aria-hidden="true" className="size-full" strokeWidth={2.5} />
+        <Icon
+          aria-hidden="true"
+          className="size-full motion-reduce:animate-none"
+          strokeWidth={2.5}
+        />
       )}
     </span>
   );

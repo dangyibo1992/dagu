@@ -66,12 +66,29 @@ describe('StatusDot', () => {
     );
   });
 
-  it('pulses on Running, Retrying and Waiting only', () => {
+  it('distinguishes a running step from a waiting step', () => {
+    const { rerender } = render(
+      <StatusDot kind="step" status={NodeStatus.Running} />
+    );
+    expect(
+      screen.getByRole('img', { name: 'Running' }).querySelector('svg')
+    ).toHaveClass('animate-spin', 'motion-reduce:animate-none');
+    rerender(<StatusDot kind="step" status={NodeStatus.Waiting} />);
+    expect(
+      screen.getByRole('img', { name: 'Waiting' }).querySelector('svg')
+    ).toHaveClass('lucide-hourglass');
+  });
+
+  it('pulses active marks without doubling the spinner animation', () => {
     const cases: Array<[ReactElement, boolean]> = [
       [<StatusDot key="a" kind="run" status={Status.Running} />, true],
       [<StatusDot key="b" kind="run" status={Status.Waiting} />, true],
       [<StatusDot key="c" kind="run" status={Status.Queued} />, false],
-      [<StatusDot key="d" kind="step" status={NodeStatus.Running} />, true],
+      [<StatusDot key="d" kind="step" status={NodeStatus.Running} />, false],
+      [
+        <StatusDot key="h" kind="step" status={NodeStatus.Running} compact />,
+        true,
+      ],
       [<StatusDot key="e" kind="step" status={NodeStatus.Retrying} />, true],
       [<StatusDot key="f" kind="step" status={NodeStatus.Waiting} />, true],
       [<StatusDot key="g" kind="step" status={NodeStatus.Success} />, false],

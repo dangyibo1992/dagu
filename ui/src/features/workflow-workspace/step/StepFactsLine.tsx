@@ -6,9 +6,8 @@ import {
   Ban,
   CheckCircle2,
   Circle,
-  Loader2,
+  Hourglass,
   MinusCircle,
-  PauseCircle,
   RotateCw,
   XCircle,
   type LucideIcon,
@@ -27,15 +26,15 @@ import { cn } from '@/lib/utils';
 import type { ApiNode } from '../contracts';
 import { RepeatRule } from './RepeatRule';
 
-const ICONS: Record<NodeStatus, LucideIcon> = {
+const ICONS: Record<NodeStatus, LucideIcon | typeof Spinner> = {
   [NodeStatus.NotStarted]: Circle,
-  [NodeStatus.Running]: Loader2,
+  [NodeStatus.Running]: Spinner,
   [NodeStatus.Failed]: XCircle,
   [NodeStatus.Aborted]: Ban,
   [NodeStatus.Success]: CheckCircle2,
   [NodeStatus.Skipped]: MinusCircle,
   [NodeStatus.PartialSuccess]: AlertTriangle,
-  [NodeStatus.Waiting]: PauseCircle,
+  [NodeStatus.Waiting]: Hourglass,
   [NodeStatus.Rejected]: XCircle,
   [NodeStatus.Retrying]: RotateCw,
 };
@@ -91,11 +90,10 @@ function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
           statusClasses(node.status).text
         )}
       >
-        {node.status === NodeStatus.Running ? (
-          <Spinner className="shrink-0" />
-        ) : (
-          <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-        )}
+        <Icon
+          aria-hidden="true"
+          className="size-3.5 shrink-0 motion-reduce:animate-none"
+        />
         {ts(nodeStatusText(node.status))}
       </span>
       {duration && (

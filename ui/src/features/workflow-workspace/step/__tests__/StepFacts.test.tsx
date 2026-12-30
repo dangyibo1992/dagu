@@ -210,9 +210,9 @@ describe('StepFacts colours and durations', () => {
     );
 
     const duration = screen.getByText('1m 5s');
-    expect(
-      duration.parentElement?.querySelector('[aria-hidden="true"]')
-    ).toHaveClass('text-[var(--series-1)]', 'motion-safe:animate-pulse');
+    const mark = duration.parentElement?.querySelector('[aria-hidden="true"]');
+    expect(mark).toHaveClass('text-[var(--series-1)]');
+    expect(mark?.querySelector('svg')).toHaveClass('animate-spin');
     act(() => {
       vi.advanceTimersByTime(1000);
     });

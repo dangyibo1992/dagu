@@ -3,12 +3,10 @@
  *
  * @module features/dags/components/common
  */
+import { Hourglass } from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
-import {
-  getStatusClass,
-  isActiveNodeStatus,
-  statusLabelText,
-} from '@/lib/status-utils';
+import { getStatusClass, statusLabelText } from '@/lib/status-utils';
 import { useClock } from '@/hooks/useClock';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -62,9 +60,12 @@ function NodeStatusChip({ status, children, size = 'md' }: Props) {
   };
 
   const isRunning = status === NodeStatus.Running;
-  const isActive = isActiveNodeStatus(status);
+  const ActivityIcon = isRunning
+    ? Spinner
+    : status === NodeStatus.Waiting
+      ? Hourglass
+      : null;
 
-  // Render a minimal badge - animated spinner for active states, matrix text only for running
   return (
     <div
       className={cn(
@@ -73,7 +74,13 @@ function NodeStatusChip({ status, children, size = 'md' }: Props) {
         sizeClasses[size]
       )}
     >
-      {isActive && (
+      {ActivityIcon && (
+        <ActivityIcon
+          aria-hidden="true"
+          className="mr-1.5 size-[1em] shrink-0 motion-reduce:animate-none"
+        />
+      )}
+      {status === NodeStatus.Retrying && (
         <span className="mr-1.5 inline-flex" aria-hidden="true">
           <BrailleSpinner />
         </span>

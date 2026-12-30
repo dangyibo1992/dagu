@@ -194,7 +194,7 @@ describe('RunStepList', () => {
     expect(within(rowOf('bad')).queryByTestId('run-step-aborted')).toBeNull();
   });
 
-  it('pulses the dot of a running step and gives skipped the neutral colour', () => {
+  it('spins the icon of a running step and gives skipped the neutral colour', () => {
     renderList(
       run(
         'run-1',
@@ -203,9 +203,9 @@ describe('RunStepList', () => {
       )
     );
 
-    expect(
-      within(rowOf('live')).getByRole('img', { name: 'Running' })
-    ).toHaveClass('text-[var(--series-1)]', 'motion-safe:animate-pulse');
+    const mark = within(rowOf('live')).getByRole('img', { name: 'Running' });
+    expect(mark).toHaveClass('text-[var(--series-1)]');
+    expect(mark.querySelector('svg')).toHaveClass('animate-spin');
     expect(
       within(rowOf('skip')).getByRole('img', { name: 'Skipped' })
     ).toHaveClass('text-muted-foreground');

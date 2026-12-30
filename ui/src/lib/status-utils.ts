@@ -236,7 +236,7 @@ export function getNodeStatusIcon(status: NodeStatus): string {
     case NodeStatus.Aborted:
       return '■';
     case NodeStatus.Running:
-      return ''; // Running uses BrailleSpinner
+      return ''; // Running uses Spinner
     default:
       return '○';
   }

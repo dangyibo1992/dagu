@@ -43,6 +43,22 @@ describe('NodeStatusChip spinner', () => {
     vi.useRealTimers();
   });
 
+  it('shows a running ring and a static waiting hourglass', () => {
+    preferReducedMotion(false);
+    const { container, rerender } = render(
+      <NodeStatusChip status={NodeStatus.Running}>running</NodeStatusChip>
+    );
+    expect(container.querySelector('svg')).toHaveClass(
+      'animate-spin',
+      'motion-reduce:animate-none'
+    );
+    rerender(
+      <NodeStatusChip status={NodeStatus.Waiting}>waiting</NodeStatusChip>
+    );
+    expect(container.querySelector('svg')).toHaveClass('lucide-hourglass');
+    expect(container.querySelector('svg')).not.toHaveClass('animate-spin');
+  });
+
   it('steps through its frames', () => {
     preferReducedMotion(false);
     const [before, after] = spinnerFrames(80);
