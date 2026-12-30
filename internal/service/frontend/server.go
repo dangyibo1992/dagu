@@ -57,6 +57,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/remotenode"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	"github.com/dagucloud/dagu/v2/internal/schedulerstate"
+	"github.com/dagucloud/dagu/v2/internal/secret"
 	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/service/authmapping"
 	"github.com/dagucloud/dagu/v2/internal/service/chatbridge"
@@ -184,6 +185,7 @@ type Server struct {
 	eventService         *eventstore.Service
 	feishu               *feishudagu.Runtime
 	approvalProjects     project.Registry
+	hookSecrets          secret.Store
 	operations           *operations
 	feishuCancel         context.CancelFunc
 	feishuDone           <-chan struct{}
@@ -959,6 +961,7 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 		newNotificationLease: stores.NewNotificationLease,
 		syncService:          syncSvc,
 		gitSources:           sources,
+		hookSecrets:          stores.Secret,
 		projectSyncs:         projectGitSyncs,
 		metricsRegistry:      mr,
 		dagRepository:        dr,
@@ -1679,6 +1682,13 @@ func (srv *Server) setupRoutes(ctx context.Context, r *chi.Mux) error {
 		op := &operations{users: srv.authService, session: srv, base: basePath, public: srv.config.Server.PublicURL}
 		if srv.feishu != nil {
 			op.feishu = srv.feishu
+		}
+		if srv.syncService != nil || srv.projectSyncs != nil || srv.gitSources != nil {
+			hooks, err := newGitLabHooks(srv.gitLabTarget)
+			if err != nil {
+				return err
+			}
+			op.gitlab = hooks
 		}
 		srv.operations = op
 		op.routes(r)
@@ -2502,12 +2512,18 @@ func (srv *Server) stopFeishu(ctx context.Context) error {
 func (srv *Server) shutdownActions(ctx context.Context) shutdownActions {
 	actions := shutdownActions{stopFeishu: srv.stopFeishu}
 
-	if srv.syncService != nil || srv.projectSyncs != nil {
+	if srv.syncService != nil || srv.projectSyncs != nil || srv.gitSources != nil {
 		actions.stopSync = func() error {
+			if srv.operations != nil && srv.operations.gitlab != nil {
+				srv.operations.gitlab.queue.Close()
+			}
 			srv.gitSources.stop()
 			// The projects' syncs start and stop git_sync.
 			if srv.projectSyncs != nil {
 				srv.projectSyncs.stop()
+				return nil
+			}
+			if srv.syncService == nil {
 				return nil
 			}
 			if err := srv.syncService.Stop(); err != nil {

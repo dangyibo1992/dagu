@@ -39,6 +39,39 @@ such as `con`, `nul` and `com1` are reserved. Choose a unique ID in the
 project. You can edit the repository settings later, but the ID and
 local folder stay fixed.
 
+## Pull on a GitLab push
+
+Each repository can receive push events independently. The hook is off by
+default. It requests the same pull as the **Pull** button. It never publishes
+changes or starts a DAG. Scheduled pulls continue as configured.
+
+Use the local node with a built-in administrator session, the encrypted
+[operations settings store](operations-settings.md) and a reachable public
+HTTPS URL. Configure a single writer for the settings store.
+
+1. Create a dedicated managed secret in the selected Dagu project. Use a
+   random token distinct from the Git credentials.
+2. In **Git Sync**, select the project repository and choose **Webhook**.
+   Check the displayed branch, turn on **Pull on push**, enter the numeric
+   GitLab project ID and select the secret reference. Save and copy the URL.
+3. In GitLab, add a webhook with that URL and select **Push events**. Use
+   the secret value as the **Secret token**. Keep TLS verification on.
+4. Push a change to the displayed branch. Check the delivery in GitLab
+   and the last synced commit in Dagu. A 202 means queued. The pull result
+   appears in the server log. A 204 means the delivery was ignored.
+
+The receiver requires `X-Gitlab-Token`, `X-Gitlab-Event: Push Hook` and
+`X-Gitlab-Event-UUID`. The maximum body size is 1 MiB. Other projects,
+branches, tags and branch deletions do not cause pulls. Each server process
+remembers up to 4,096 event IDs for ten minutes, scoped to a saved binding.
+A burst during a pull schedules one follow-up pull. Keep scheduled pulls
+enabled to catch up after outages or missed deliveries.
+
+Dagu reads the current secret on every delivery. When rotating it, update
+GitLab as well. Disabling the hook invalidates its URL. After changing
+repository, branch or sync path, enable the hook again and update the URL
+in GitLab.
+
 ## What gets synced
 
 - Each repository has a separate checkout outside the DAG directory.

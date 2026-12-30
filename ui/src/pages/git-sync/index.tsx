@@ -87,6 +87,7 @@ import {
   type SyncItemActions,
 } from './SyncItemPanel';
 import { SourcePicker, type SyncSource } from './SourcePicker';
+import { GitLabWebhook } from './GitLabWebhook';
 import { SyncSettingsDialog } from './SyncSettingsDialog';
 import {
   createSyncKindCounts,
@@ -1145,6 +1146,14 @@ function RepositoryView({
             busy={isRefreshing}
             onClick={() => void handleRefresh()}
           />
+          {isAdmin && remoteNode === 'local' && (
+            <GitLabWebhook
+              project={project || DEFAULT_PROJECT_NAME}
+              sourceId={sourceId || 'default'}
+              repository={repoName}
+              branch={branch}
+            />
+          )}
           {isAdmin && (
             <IconButton
               icon={Settings}

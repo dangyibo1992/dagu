@@ -6,6 +6,32 @@ import { defineMessages } from '@/features/workflow-workspace/messages/define';
 /** The static messages of the Git Sync page and its settings. */
 export const gitSyncMessages = defineMessages({
   en: {
+    'Repository changed. Refresh Git Sync.':
+      'Repository changed. Refresh Git Sync.',
+    'Cannot load webhook settings.': 'Cannot load webhook settings.',
+    'Enter a valid GitLab project ID.': 'Enter a valid GitLab project ID.',
+    'Choose an active Dagu secret.': 'Choose an active Dagu secret.',
+    'Settings changed. Reopen this dialog.':
+      'Settings changed. Reopen this dialog.',
+    'Cannot save webhook settings.': 'Cannot save webhook settings.',
+    'Select the callback URL and copy it manually.':
+      'Select the callback URL and copy it manually.',
+    'Pull on push': 'Pull on push',
+    'Sync this branch only. Scheduled pulls are unchanged.':
+      'Sync this branch only. Scheduled pulls are unchanged.',
+    'GitLab project ID': 'GitLab project ID',
+    'e.g. 1284': 'e.g. 1284',
+    'Secret reference': 'Secret reference',
+    'Select a Dagu secret': 'Select a Dagu secret',
+    'Create a managed secret in this project first.':
+      'Create a managed secret in this project first.',
+    'Callback URL': 'Callback URL',
+    'In GitLab, select Push events and enter the selected secret\u2019s value as the Secret token.':
+      'In GitLab, select Push events and enter the selected secret’s value as the Secret token.',
+    'Disabling invalidates this URL.': 'Disabling invalidates this URL.',
+    'Enable and save to get the callback URL.':
+      'Enable and save to get the callback URL.',
+    Saved: 'Saved',
     'Loading the settings...': 'Loading the settings...',
     'Git sync settings': 'Git sync settings',
     'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.':
@@ -229,6 +255,30 @@ export const gitSyncMessages = defineMessages({
     'Some files were not published': 'Some files were not published',
   },
   'zh-CN': {
+    'Repository changed. Refresh Git Sync.':
+      '仓库已更改，请刷新 Git 同步页面。',
+    'Cannot load webhook settings.': '无法加载 Webhook 设置。',
+    'Enter a valid GitLab project ID.': '请输入有效的 GitLab 项目 ID。',
+    'Choose an active Dagu secret.': '请选择已启用的 Dagu Secret。',
+    'Settings changed. Reopen this dialog.': '设置已更改，请重新打开弹窗。',
+    'Cannot save webhook settings.': '无法保存 Webhook 设置。',
+    'Select the callback URL and copy it manually.':
+      '请选中回调地址并手动复制。',
+    'Pull on push': '推送后自动拉取',
+    'Sync this branch only. Scheduled pulls are unchanged.':
+      '仅拉取当前分支，定时同步设置不变。',
+    'GitLab project ID': 'GitLab 项目 ID',
+    'e.g. 1284': '例如 1284',
+    'Secret reference': 'Secret 引用',
+    'Select a Dagu secret': '选择 Dagu Secret',
+    'Create a managed secret in this project first.':
+      '请先在当前项目中创建 Dagu 托管的 Secret。',
+    'Callback URL': '回调地址',
+    'In GitLab, select Push events and enter the selected secret\u2019s value as the Secret token.':
+      '在 GitLab 中选择 Push events，Secret token 填入所选 Secret 的值。',
+    'Disabling invalidates this URL.': '停用后，原回调地址将失效。',
+    'Enable and save to get the callback URL.': '启用并保存后可复制回调地址。',
+    Saved: '已保存',
     'Loading the settings...': '正在加载设置...',
     'Git sync settings': 'Git 同步设置',
     'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.':
@@ -442,6 +492,35 @@ export const gitSyncMessages = defineMessages({
     'Some files were not published': '部分文件未发布',
   },
   ja: {
+    'Repository changed. Refresh Git Sync.':
+      'リポジトリが変更されました。Git 同期を更新してください。',
+    'Cannot load webhook settings.': 'Webhook 設定を読み込めません。',
+    'Enter a valid GitLab project ID.':
+      '有効な GitLab プロジェクト ID を入力してください。',
+    'Choose an active Dagu secret.':
+      '有効な Dagu シークレットを選んでください。',
+    'Settings changed. Reopen this dialog.':
+      '設定が変更されました。ダイアログを開き直してください。',
+    'Cannot save webhook settings.': 'Webhook 設定を保存できません。',
+    'Select the callback URL and copy it manually.':
+      'コールバック URL を選択してコピーしてください。',
+    'Pull on push': 'プッシュ時にプル',
+    'Sync this branch only. Scheduled pulls are unchanged.':
+      'このブランチのみ同期します。定期同期は変更しません。',
+    'GitLab project ID': 'GitLab プロジェクト ID',
+    'e.g. 1284': '例 1284',
+    'Secret reference': 'シークレット参照',
+    'Select a Dagu secret': 'Dagu シークレットを選択',
+    'Create a managed secret in this project first.':
+      '先にこのプロジェクトに管理対象のシークレットを作成してください。',
+    'Callback URL': 'コールバック URL',
+    'In GitLab, select Push events and enter the selected secret\u2019s value as the Secret token.':
+      'GitLab で Push events を選び、Secret token にシークレットの値を入力します。',
+    'Disabling invalidates this URL.':
+      '無効にするとこの URL は使えなくなります。',
+    'Enable and save to get the callback URL.':
+      '有効にして保存するとコールバック URL が表示されます。',
+    Saved: '保存済み',
     'Loading the settings...': '設定を読み込んでいます...',
     'Git sync settings': 'Git 同期の設定',
     'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.':
@@ -668,6 +747,35 @@ export const gitSyncMessages = defineMessages({
     'Some files were not published': '一部のファイルを公開できませんでした',
   },
   de: {
+    'Repository changed. Refresh Git Sync.':
+      'Repository geändert. Git-Synchronisierung aktualisieren.',
+    'Cannot load webhook settings.':
+      'Webhook-Einstellungen konnten nicht geladen werden.',
+    'Enter a valid GitLab project ID.': 'Gültige GitLab-Projekt-ID eingeben.',
+    'Choose an active Dagu secret.': 'Aktives Dagu-Secret auswählen.',
+    'Settings changed. Reopen this dialog.':
+      'Einstellungen geändert. Dialog erneut öffnen.',
+    'Cannot save webhook settings.':
+      'Webhook-Einstellungen konnten nicht gespeichert werden.',
+    'Select the callback URL and copy it manually.':
+      'Callback-URL auswählen und manuell kopieren.',
+    'Pull on push': 'Bei Push abrufen',
+    'Sync this branch only. Scheduled pulls are unchanged.':
+      'Nur diesen Branch synchronisieren. Der Zeitplan bleibt unverändert.',
+    'GitLab project ID': 'GitLab-Projekt-ID',
+    'e.g. 1284': 'z. B. 1284',
+    'Secret reference': 'Secret-Referenz',
+    'Select a Dagu secret': 'Dagu-Secret auswählen',
+    'Create a managed secret in this project first.':
+      'Zuerst ein verwaltetes Secret in diesem Projekt erstellen.',
+    'Callback URL': 'Callback-URL',
+    'In GitLab, select Push events and enter the selected secret\u2019s value as the Secret token.':
+      'In GitLab Push events auswählen und den Secret-Wert als Secret token eingeben.',
+    'Disabling invalidates this URL.':
+      'Eine Deaktivierung macht diese URL ungültig.',
+    'Enable and save to get the callback URL.':
+      'Aktivieren und speichern, um die Callback-URL zu erhalten.',
+    Saved: 'Gespeichert',
     'Loading the settings...': 'Einstellungen werden geladen …',
     'Git sync settings': 'Git-Sync-Einstellungen',
     'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.':
@@ -901,6 +1009,35 @@ export const gitSyncMessages = defineMessages({
       'Einige Dateien wurden nicht veröffentlicht',
   },
   fr: {
+    'Repository changed. Refresh Git Sync.':
+      'Le dépôt a changé. Actualisez la synchronisation Git.',
+    'Cannot load webhook settings.':
+      'Impossible de charger les paramètres du webhook.',
+    'Enter a valid GitLab project ID.':
+      'Saisissez un ID de projet GitLab valide.',
+    'Choose an active Dagu secret.': 'Sélectionnez un secret Dagu actif.',
+    'Settings changed. Reopen this dialog.':
+      'Les paramètres ont changé. Rouvrez cette fenêtre.',
+    'Cannot save webhook settings.':
+      'Impossible d’enregistrer les paramètres du webhook.',
+    'Select the callback URL and copy it manually.':
+      'Sélectionnez et copiez manuellement l’URL de rappel.',
+    'Pull on push': 'Récupérer à chaque push',
+    'Sync this branch only. Scheduled pulls are unchanged.':
+      'Seule cette branche est synchronisée. La planification reste inchangée.',
+    'GitLab project ID': 'ID du projet GitLab',
+    'e.g. 1284': 'Ex. 1284',
+    'Secret reference': 'Référence du secret',
+    'Select a Dagu secret': 'Choisir un secret Dagu',
+    'Create a managed secret in this project first.':
+      'Créez d’abord un secret géré dans ce projet.',
+    'Callback URL': 'URL de rappel',
+    'In GitLab, select Push events and enter the selected secret\u2019s value as the Secret token.':
+      'Dans GitLab, cochez Push events et saisissez la valeur du secret dans Secret token.',
+    'Disabling invalidates this URL.': 'La désactivation invalide cette URL.',
+    'Enable and save to get the callback URL.':
+      'Activez et enregistrez pour obtenir l’URL de rappel.',
+    Saved: 'Enregistré',
     'Loading the settings...': 'Chargement des réglages…',
     'Git sync settings': 'Réglages de synchronisation Git',
     'Syncs DAGs and Wiki pages with a Git repository. A save takes effect at once, and credentials are stored encrypted.':

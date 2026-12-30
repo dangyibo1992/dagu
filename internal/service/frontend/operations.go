@@ -34,6 +34,7 @@ type operations struct {
 	revision     int64
 	cached       *auth.PersonalLogin
 	feishu       feishuLink
+	gitlab       *gitLabHooks
 }
 type opsRequest struct {
 	Revision *int64           `json:"revision"`
@@ -57,6 +58,11 @@ func (o *operations) routes(r chi.Router) {
 	path := pathutil.BuildPublicEndpointPath(o.base, "ops-settings")
 	for _, method := range []string{"GET", "PUT", "DELETE"} {
 		r.Method(method, path, o)
+	}
+	if o.gitlab != nil {
+		r.Get(path+"/gitlab-push", o.gitLabSettings)
+		r.Put(path+"/gitlab-push", o.gitLabSettings)
+		r.Post(pathutil.BuildPublicEndpointPath(o.base, gitLabPath)+"/{id}", o.gitlab.receive)
 	}
 	r.Post(path+"/test", o.ServeHTTP)
 	r.Post(path+"/oidc/preview", o.previewOIDC)

@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -453,10 +454,26 @@ func WithTokenSource(tokens TokenSource) ServiceOption {
 	}
 }
 
+type pullTargetKey struct{}
+
+// PullTarget identifies a repository selection without persisting a clone URL.
+func (c *Config) PullTarget() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Repository+"\x00"+c.Branch+"\x00"+c.Path+"\x00"+c.InventoryPath)))
+}
+
+// WithPullTarget binds a deferred pull to the repository that authorized it.
+// Check under the pull lock so a concurrent settings change cannot redirect it.
+func WithPullTarget(ctx context.Context, target string) context.Context {
+	return context.WithValue(ctx, pullTargetKey{}, target)
+}
+
 // Pull fetches and merges changes from the remote repository.
 func (s *serviceImpl) Pull(ctx context.Context) (*SyncResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if target, ok := ctx.Value(pullTargetKey{}).(string); ok && target != s.cfg.PullTarget() {
+		return nil, errors.New("git sync target changed")
+	}
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
 	}
