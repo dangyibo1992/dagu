@@ -107,6 +107,39 @@ func (t gitLabTarget) token(ctx context.Context, ref string) (string, error) {
 	return token, nil
 }
 
+// Server configuration can change the default project's repositories
+// outside storedUpdate. Retire stale callbacks before accepting requests,
+// even if no event arrives before the next configuration change.
+func retireChangedGitLabHooks(primary *gitsync.Config, sources *sourceSet) error {
+	if !opssettings.Configured() {
+		return nil
+	}
+	state, err := opssettings.Read()
+	if err != nil {
+		return err
+	}
+	for kind, item := range state.Items {
+		if !item.Enabled || !strings.HasPrefix(kind, gitLabPrefix) || !strings.EqualFold(item.Fields["project"], project.DefaultName) {
+			continue
+		}
+		cfg := primary
+		if id := item.Fields["source"]; id != "default" {
+			cfg = nil
+			if source := (*sources.index.Load())[id]; source != nil {
+				cfg = source.Config
+			}
+		}
+		if cfg != nil && cfg.PullTarget() == item.Fields["target"] {
+			continue
+		}
+		state, err = opssettings.Commit(state.Revision, "system", "delete", opssettings.Item{Kind: kind})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type gitLabDraft struct {
 	Revision  *int64 `json:"revision"`
 	Enabled   *bool  `json:"enabled"`
@@ -145,6 +178,10 @@ func (o *operations) gitLabSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	pin := cfg.PullTarget()
 	item := st.Items[target.kind]
+	if item.Fields["target"] != pin {
+		// Do not prefill credentials from a former repository.
+		item = opssettings.Item{}
+	}
 	if r.Method == http.MethodPut {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -168,7 +205,7 @@ func (o *operations) gitLabSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			callback = item.Fields["callback"]
-			if callback == "" || item.Fields["target"] != pin {
+			if callback == "" {
 				callback = uuid.NewString()
 			}
 		} else {
@@ -207,7 +244,7 @@ func (o *operations) gitLabSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	f := item.Fields
 	projectID, _ := strconv.ParseInt(f["projectID"], 10, 64)
-	enabled := item.Enabled && f["target"] == pin
+	enabled := item.Enabled && cfg.IsValid()
 	callback := ""
 	if enabled {
 		callback = pathutil.BuildPublicEndpointPath(o.base, gitLabPath) + "/" + f["callback"]
@@ -231,10 +268,17 @@ func (h *gitLabHooks) find(ctx context.Context, field, value string) (opssetting
 			continue
 		}
 		t, err := h.resolve(ctx, item.Fields["project"], item.Fields["source"])
-		if err == nil && t.kind == kind {
-			return item, t, nil
+		if err != nil || t.kind != kind {
+			break
 		}
-		break
+		cfg, err := t.svc.GetConfig(ctx)
+		if err != nil {
+			return opssettings.Item{}, gitLabTarget{}, err
+		}
+		if cfg == nil || !cfg.IsValid() || cfg.PullTarget() != item.Fields["target"] {
+			break
+		}
+		return item, t, nil
 	}
 	return opssettings.Item{}, gitLabTarget{}, project.ErrNotFound
 }
@@ -306,9 +350,16 @@ func (h *gitLabHooks) pull(ctx context.Context, generation int64) error {
 	defer cancel()
 	item, t, err := h.find(ctx, "generation", strconv.FormatInt(generation, 10))
 	if err != nil {
+		logger.Warn(ctx, "GitLab push binding unavailable", tag.String("generation", strconv.FormatInt(generation, 10)))
 		return err
 	}
-	result, err := t.svc.Pull(gitsync.WithPullTarget(ctx, item.Fields["target"]))
+	// A pull can wait behind an unrelated Git operation. Check the saved
+	// generation again at the point the service is ready to start.
+	current := func() bool {
+		latest, ok, err := opssettings.Lookup(item.Kind)
+		return err == nil && ok && latest.Enabled && latest.Fields["generation"] == item.Fields["generation"]
+	}
+	result, err := t.svc.Pull(gitsync.WithPullTarget(ctx, item.Fields["target"], current))
 	if err != nil || result == nil || !result.Success {
 		logger.Warn(ctx, "GitLab push pull failed", tag.String("binding", item.Kind))
 		return errors.New("git sync failed")

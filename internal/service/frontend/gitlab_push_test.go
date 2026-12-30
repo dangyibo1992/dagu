@@ -156,7 +156,93 @@ func TestGitLabPush(t *testing.T) {
 	require.Error(t, hooks.pull(t.Context(), 1))
 	require.EqualValues(t, 2, main.calls.Load())
 	store.sec.Status = secret.StatusActive
-	require.NotEqual(t, callback, put("default", 3, true, pin, 200))
+	current := put("default", 3, true, pin, 200)
+	require.NotEqual(t, callback, current)
+
+	// Pausing sync retains the binding but cannot accept events.
+	main.cfg.Enabled = false
+	require.Contains(t, get("default", 200), `"callback":""`)
+	post(current, body, store.token, "paused", 404)
+	require.Error(t, hooks.pull(t.Context(), 4))
+	main.cfg.Enabled = true
+	require.Contains(t, get("default", 200), current)
+
+	// Switching away and back must not resurrect a callback or queued pull.
+	for _, branch := range []string{"release", "main"} {
+		require.NoError(t, storedUpdate(func(c *gitsync.Config) error {
+			c.Branch = branch
+			return nil
+		})(&main.cfg))
+		require.Contains(t, get("default", 200), `"enabled":false`)
+		post(current, body, store.token, "stale", 404)
+		require.Error(t, hooks.pull(t.Context(), 4))
+	}
+	require.EqualValues(t, 2, main.calls.Load())
+	put("default", 4, true, pin, 409)
+	require.NotEqual(t, current, put("default", 4, true, main.cfg.PullTarget(), 200))
+	post(second, body, store.token, "unaffected", 202)
+	hooks.queue.Wait()
+	require.EqualValues(t, 2, infra.calls.Load())
+}
+
+func TestGitLabTargetChanges(t *testing.T) {
+	old := gitsync.Config{Enabled: true, Repository: testSyncRepo, Branch: "main"}
+	for field, change := range map[string]func(*gitsync.Config){
+		"repository": func(c *gitsync.Config) { c.Repository += "-other" },
+		"branch":     func(c *gitsync.Config) { c.Branch = "dev" },
+		"path":       func(c *gitsync.Config) { c.Path = "infra" },
+		"inventory":  func(c *gitsync.Config) { c.InventoryPath = "nodes.json" },
+	} {
+		t.Run(field, func(t *testing.T) {
+			cfg := old
+			require.NoError(t, storedUpdate(func(c *gitsync.Config) error {
+				change(c)
+				return nil
+			})(&cfg))
+			require.NoError(t, storedUpdate(func(c *gitsync.Config) error {
+				*c = old
+				return nil
+			})(&cfg))
+			require.NotEqual(t, old.PullTarget(), cfg.PullTarget())
+			pin := cfg.PullTarget()
+			require.NoError(t, storedUpdate(func(c *gitsync.Config) error {
+				c.PushEnabled = true
+				c.Auth.Token = "new-token"
+				return nil
+			})(&cfg))
+			require.Equal(t, pin, cfg.PullTarget())
+		})
+	}
+}
+
+func TestGitLabConfigReload(t *testing.T) {
+	setupHookSettings(t)
+	cfg := &gitsync.Config{Repository: testSyncRepo, Branch: "main", FromConfigFile: true}
+	var rev int64
+	for _, key := range []string{"default/default", "default/infra", "default/apps", "ops/default"} {
+		name, id, _ := strings.Cut(key, "/")
+		_, err := opssettings.Commit(rev, "admin", "save", opssettings.Item{
+			Kind: gitLabPrefix + key, Enabled: true, Fields: map[string]string{
+				"project": name, "source": id, "target": cfg.PullTarget(),
+			},
+		})
+		require.NoError(t, err)
+		rev++
+	}
+	// The main repository changed branches, infra was removed and apps
+	// was only paused. Other projects are unaffected by server config.
+	primary := *cfg
+	primary.Branch = "release"
+	sources := &sourceSet{}
+	sources.index.Store(&sourceIndex{"apps": {Source: gitsync.Source{Config: cfg}}})
+	require.NoError(t, retireChangedGitLabHooks(&primary, sources))
+	require.NoError(t, retireChangedGitLabHooks(cfg, sources))
+	state, err := opssettings.Read()
+	require.NoError(t, err)
+	require.NotContains(t, state.Items, gitLabPrefix+"default/default")
+	require.NotContains(t, state.Items, gitLabPrefix+"default/infra")
+	require.True(t, state.Items[gitLabPrefix+"default/apps"].Enabled)
+	require.True(t, state.Items[gitLabPrefix+"ops/default"].Enabled)
 }
 
 func TestGitLabProjectBinding(t *testing.T) {

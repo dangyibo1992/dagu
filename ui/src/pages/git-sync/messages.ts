@@ -6,6 +6,7 @@ import { defineMessages } from '@/features/workflow-workspace/messages/define';
 /** The static messages of the Git Sync page and its settings. */
 export const gitSyncMessages = defineMessages({
   en: {
+    'GitLab Push Webhook': 'GitLab Push Webhook',
     'Repository changed. Refresh Git Sync.':
       'Repository changed. Refresh Git Sync.',
     'Cannot load webhook settings.': 'Cannot load webhook settings.',
@@ -255,11 +256,12 @@ export const gitSyncMessages = defineMessages({
     'Some files were not published': 'Some files were not published',
   },
   'zh-CN': {
+    'GitLab Push Webhook': 'GitLab 推送 Webhook',
     'Repository changed. Refresh Git Sync.':
       '仓库已更改，请刷新 Git 同步页面。',
     'Cannot load webhook settings.': '无法加载 Webhook 设置。',
     'Enter a valid GitLab project ID.': '请输入有效的 GitLab 项目 ID。',
-    'Choose an active Dagu secret.': '请选择已启用的 Dagu Secret。',
+    'Choose an active Dagu secret.': '请选择已启用的 Dagu 密钥。',
     'Settings changed. Reopen this dialog.': '设置已更改，请重新打开弹窗。',
     'Cannot save webhook settings.': '无法保存 Webhook 设置。',
     'Select the callback URL and copy it manually.':
@@ -269,13 +271,13 @@ export const gitSyncMessages = defineMessages({
       '仅拉取当前分支，定时同步设置不变。',
     'GitLab project ID': 'GitLab 项目 ID',
     'e.g. 1284': '例如 1284',
-    'Secret reference': 'Secret 引用',
-    'Select a Dagu secret': '选择 Dagu Secret',
+    'Secret reference': '密钥引用',
+    'Select a Dagu secret': '选择 Dagu 密钥',
     'Create a managed secret in this project first.':
-      '请先在当前项目中创建 Dagu 托管的 Secret。',
+      '请先在当前项目中创建由 Dagu 托管的密钥。',
     'Callback URL': '回调地址',
     'In GitLab, select Push events and enter the selected secret\u2019s value as the Secret token.':
-      '在 GitLab 中选择 Push events，Secret token 填入所选 Secret 的值。',
+      '在 GitLab 中选择 Push events，并将所选密钥的值填入 Secret token。',
     'Disabling invalidates this URL.': '停用后，原回调地址将失效。',
     'Enable and save to get the callback URL.': '启用并保存后可复制回调地址。',
     Saved: '已保存',
@@ -492,6 +494,7 @@ export const gitSyncMessages = defineMessages({
     'Some files were not published': '部分文件未发布',
   },
   ja: {
+    'GitLab Push Webhook': 'GitLab プッシュ Webhook',
     'Repository changed. Refresh Git Sync.':
       'リポジトリが変更されました。Git 同期を更新してください。',
     'Cannot load webhook settings.': 'Webhook 設定を読み込めません。',
@@ -747,6 +750,7 @@ export const gitSyncMessages = defineMessages({
     'Some files were not published': '一部のファイルを公開できませんでした',
   },
   de: {
+    'GitLab Push Webhook': 'GitLab-Push-Webhook',
     'Repository changed. Refresh Git Sync.':
       'Repository geändert. Git-Synchronisierung aktualisieren.',
     'Cannot load webhook settings.':
@@ -1009,6 +1013,7 @@ export const gitSyncMessages = defineMessages({
       'Einige Dateien wurden nicht veröffentlicht',
   },
   fr: {
+    'GitLab Push Webhook': 'Webhook de push GitLab',
     'Repository changed. Refresh Git Sync.':
       'Le dépôt a changé. Actualisez la synchronisation Git.',
     'Cannot load webhook settings.':

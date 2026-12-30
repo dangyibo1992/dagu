@@ -46,6 +46,8 @@ func TestProjectSourceIsolation(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(running.stores.Paths.DAGsDir, "verify.yaml"))
 	_, err = svc.Publish(ctx, "verify", "publish", true)
 	require.Error(t, err)
+	before, err := svc.GetConfig(ctx)
+	require.NoError(t, err)
 	require.NoError(t, ops.DeleteSource(ctx, "infra"))
 	require.FileExists(t, file)
 	_, err = svc.Pull(ctx)
@@ -55,6 +57,13 @@ func TestProjectSourceIsolation(t *testing.T) {
 	require.NoError(t, ops.CreateSource(ctx, "infra", update))
 	_, err = svc.Pull(context.Background())
 	require.Error(t, err)
+	recreated, err := ops.OpenSource(ctx, "infra")
+	require.NoError(t, err)
+	after, err := recreated.GetConfig(ctx)
+	require.NoError(t, err)
+	require.NotEqual(t, before.PullTarget(), after.PullTarget())
+	_, err = recreated.Pull(gitsync.WithPullTarget(ctx, before.PullTarget()))
+	require.EqualError(t, err, "git sync target changed")
 }
 
 func TestSourceRestart(t *testing.T) {
@@ -86,6 +95,10 @@ func TestSourceRestart(t *testing.T) {
 		return nil
 	}
 	require.NoError(t, sources.CreateSource(ctx, "apps", update))
+	created, err := sources.OpenSource(ctx, "apps")
+	require.NoError(t, err)
+	initial, err := created.GetConfig(ctx)
+	require.NoError(t, err)
 	require.Error(t, sources.DeleteSource(ctx, "infra"))
 	infra, err := sources.OpenSource(ctx, "infra")
 	require.NoError(t, err)
@@ -105,7 +118,7 @@ func TestSourceRestart(t *testing.T) {
 	require.Len(t, list, 2)
 	apps, err := sources.OpenSource(ctx, "apps")
 	require.NoError(t, err)
-	_, err = apps.Pull(ctx)
+	_, err = apps.Pull(gitsync.WithPullTarget(ctx, initial.PullTarget()))
 	require.NoError(t, err)
 	status, err := main.GetStatus(ctx)
 	require.NoError(t, err)

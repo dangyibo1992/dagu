@@ -229,6 +229,9 @@ type serviceImpl struct {
 	stateManager *StateManager
 	gitClient    *GitClient
 	mu           sync.Mutex
+	// A config read for a webhook must not wait behind a network pull.
+	// Replacing the immutable config pointer holds both mu and cfgMu.
+	cfgMu sync.Mutex
 	// loopMu guards stopCh and running apart from mu, so Stop does not
 	// wait for an operation in flight to take them.
 	loopMu  sync.Mutex
@@ -456,23 +459,40 @@ func WithTokenSource(tokens TokenSource) ServiceOption {
 
 type pullTargetKey struct{}
 
+type pullTarget struct {
+	pin    string
+	checks []func() bool
+}
+
 // PullTarget identifies a repository selection without persisting a clone URL.
 func (c *Config) PullTarget() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Repository+"\x00"+c.Branch+"\x00"+c.Path+"\x00"+c.InventoryPath)))
+	target := c.Repository + "\x00" + c.Branch + "\x00" + c.Path + "\x00" + c.InventoryPath
+	if c.BindingID != "" {
+		target += "\x00" + c.BindingID
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(target)))
 }
 
 // WithPullTarget binds a deferred pull to the repository that authorized it.
-// Check under the pull lock so a concurrent settings change cannot redirect it.
-func WithPullTarget(ctx context.Context, target string) context.Context {
-	return context.WithValue(ctx, pullTargetKey{}, target)
+// The target and any additional authorization checks are evaluated under
+// the pull lock. Checks must not re-enter the service.
+func WithPullTarget(ctx context.Context, target string, checks ...func() bool) context.Context {
+	return context.WithValue(ctx, pullTargetKey{}, pullTarget{pin: target, checks: checks})
 }
 
 // Pull fetches and merges changes from the remote repository.
 func (s *serviceImpl) Pull(ctx context.Context) (*SyncResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if target, ok := ctx.Value(pullTargetKey{}).(string); ok && target != s.cfg.PullTarget() {
-		return nil, errors.New("git sync target changed")
+	if target, ok := ctx.Value(pullTargetKey{}).(pullTarget); ok {
+		if target.pin != s.cfg.PullTarget() {
+			return nil, errors.New("git sync target changed")
+		}
+		for _, check := range target.checks {
+			if !check() {
+				return nil, errors.New("git sync pull no longer authorized")
+			}
+		}
 	}
 	if err := s.validateEnabled(); err != nil {
 		return nil, err
@@ -2964,8 +2984,8 @@ func (s *serviceImpl) fetchRemoteContent(itemID string, kind SyncItemKind, fileE
 // It is a copy, so a caller that changes it changes nothing until
 // UpdateConfig.
 func (s *serviceImpl) GetConfig(_ context.Context) (*Config, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	cfg := *s.cfg
 	return &cfg, nil
 }
@@ -2995,7 +3015,9 @@ func (s *serviceImpl) UpdateConfig(ctx context.Context, cfg *Config) error {
 			return fmt.Errorf("set aside the clone of the previous repository or branch: %w", err)
 		}
 	}
+	s.cfgMu.Lock()
 	s.cfg = cfg
+	s.cfgMu.Unlock()
 	s.gitClient = NewGitClient(cfg, filepath.Join(s.dataDir, "gitsync", "repo"))
 	s.gitClient.tokens = s.tokens
 	// A start in flight, which read the previous settings, ends here. Its

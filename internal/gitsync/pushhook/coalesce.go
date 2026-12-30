@@ -48,13 +48,20 @@ type dedupKey struct {
 }
 
 type dedupEntry struct {
-	seen time.Time
-	seq  uint64
+	seen  time.Time
+	seq   uint64
+	batch *pullBatch
+}
+
+// All deliveries covered by one pull share its outcome under Coalescer.mu.
+// No UUID list is needed, and evicted entries can be replaced independently.
+type pullBatch struct {
+	failed bool
 }
 
 type projectState struct {
-	running  bool
-	trailing bool
+	running  *pullBatch
+	trailing *pullBatch
 }
 
 // Coalescer bounds concurrent pull work, deduplicates push events per project
@@ -104,8 +111,9 @@ func NewCoalescer(opts Options) (*Coalescer, error) {
 }
 
 // Submit records a validated push event for projectID. It never blocks on pull
-// work. Duplicate UUIDs within the dedup TTL are ignored; events arriving for a
-// project with an active pull are merged into at most one trailing pull.
+// work. Replays within the dedup TTL are ignored unless their pull failed.
+// Events arriving for a project with an active pull are merged into at most
+// one trailing pull.
 func (c *Coalescer) Submit(projectID int64, eventUUID string) SubmitStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -120,23 +128,24 @@ func (c *Coalescer) Submit(projectID int64, eventUUID string) SubmitStatus {
 	now := c.opts.Now()
 	key := dedupKey{projectID: projectID, uuid: eventUUID}
 	if entry, ok := c.dedup[key]; ok {
-		if now.Sub(entry.seen) < c.opts.DedupTTL {
+		if !entry.batch.failed && now.Sub(entry.seen) < c.opts.DedupTTL {
 			return SubmitDuplicate
 		}
 		delete(c.dedup, key)
 	}
-	c.recordDedupLocked(key, now)
 
-	st := c.projects[projectID]
-	if st != nil && st.running {
-		st.trailing = true
+	if st := c.projects[projectID]; st != nil {
+		if st.trailing == nil {
+			st.trailing = &pullBatch{}
+		}
+		c.recordDedupLocked(key, now, st.trailing)
 		return SubmitQueued
 	}
-	if st == nil {
-		st = &projectState{}
-		c.projects[projectID] = st
-	}
-	c.startLocked(projectID, st)
+	st := &projectState{running: &pullBatch{}}
+	c.projects[projectID] = st
+	c.recordDedupLocked(key, now, st.running)
+	c.wg.Add(1)
+	go c.worker(projectID, st)
 	return SubmitStarted
 }
 
@@ -158,10 +167,10 @@ func (c *Coalescer) Close() {
 	c.wg.Wait()
 }
 
-func (c *Coalescer) recordDedupLocked(key dedupKey, now time.Time) {
+func (c *Coalescer) recordDedupLocked(key dedupKey, now time.Time, batch *pullBatch) {
 	if len(c.dedup) >= c.opts.MaxDedup {
 		for k, entry := range c.dedup {
-			if now.Sub(entry.seen) >= c.opts.DedupTTL {
+			if entry.batch.failed || now.Sub(entry.seen) >= c.opts.DedupTTL {
 				delete(c.dedup, k)
 			}
 		}
@@ -179,43 +188,23 @@ func (c *Coalescer) recordDedupLocked(key dedupKey, now time.Time) {
 		}
 	}
 	c.seq++
-	c.dedup[key] = dedupEntry{seen: now, seq: c.seq}
-}
-
-func (c *Coalescer) startLocked(projectID int64, st *projectState) {
-	st.running = true
-	c.wg.Add(1)
-	go c.worker(projectID, st)
+	c.dedup[key] = dedupEntry{seen: now, seq: c.seq, batch: batch}
 }
 
 func (c *Coalescer) worker(projectID int64, st *projectState) {
 	defer c.wg.Done()
 	for {
-		_ = c.pullOnce(projectID)
+		err := c.pullOnce(projectID)
 
 		c.mu.Lock()
-		if c.closed || c.ctx.Err() != nil {
-			st.running = false
-			st.trailing = false
-			c.dropProjectLocked(projectID, st)
+		st.running.failed = err != nil
+		if c.closed || st.trailing == nil {
+			delete(c.projects, projectID)
 			c.mu.Unlock()
 			return
 		}
-		if st.trailing {
-			st.trailing = false
-			c.mu.Unlock()
-			continue
-		}
-		st.running = false
-		c.dropProjectLocked(projectID, st)
+		st.running, st.trailing = st.trailing, nil
 		c.mu.Unlock()
-		return
-	}
-}
-
-func (c *Coalescer) dropProjectLocked(projectID int64, st *projectState) {
-	if cur, ok := c.projects[projectID]; ok && cur == st {
-		delete(c.projects, projectID)
 	}
 }
 

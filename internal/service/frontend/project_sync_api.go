@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/google/uuid"
+
 	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
@@ -139,8 +141,15 @@ func (s projectSyncService) UpdateConfig(ctx context.Context, update func(*gitsy
 // so their SSH key is the key itself, never a file on the server.
 func storedUpdate(update func(*gitsync.Config) error) func(*gitsync.Config) error {
 	return func(cfg *gitsync.Config) error {
+		previous := *cfg
 		if err := update(cfg); err != nil {
 			return err
+		}
+		// Persist a new identity with the same atomic settings write. Returning
+		// to a previous target or re-creating a mount cannot revive its hook.
+		cfg.BindingID = previous.BindingID
+		if cfg.PullTarget() != previous.PullTarget() {
+			cfg.BindingID = uuid.NewString()
 		}
 		if cfg.Auth.SSHKeyPath != "" {
 			return &gitsync.ValidationError{Field: "auth.sshKeyPath",

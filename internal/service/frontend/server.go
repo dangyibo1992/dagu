@@ -616,6 +616,9 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	if err := sources.load(gitSync, cfg.GitSync.Repositories); err != nil {
 		return nil, fmt.Errorf("load Git repositories: %w", err)
 	}
+	if err := retireChangedGitLabHooks(gitSync, sources); err != nil {
+		logger.Warn(ctx, "Could not retire stale GitLab webhooks", tag.Error(err))
+	}
 	if projectGitSyncs != nil {
 		projectGitSyncs.sources = sources
 	}

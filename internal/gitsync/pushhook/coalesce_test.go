@@ -170,14 +170,145 @@ func TestCoalescerRecoversFromFailure(t *testing.T) {
 		t.Fatalf("pulls after failure = %d", n)
 	}
 
-	if got := c.Submit(1, "e3"); got != SubmitStarted {
-		t.Fatalf("Submit after failure = %v", got)
+	if got := c.Submit(1, "e2"); got != SubmitDuplicate {
+		t.Fatalf("replay of successful trailing event = %v", got)
+	}
+	if got := c.Submit(1, "e1"); got != SubmitStarted {
+		t.Fatalf("replay of failed event = %v", got)
 	}
 	<-started
 	gate <- struct{}{}
 	c.Wait()
 	if n := atomic.LoadInt32(&calls); n != 3 {
 		t.Fatalf("pulls after recovery = %d", n)
+	}
+	if got := c.Submit(1, "e1"); got != SubmitDuplicate {
+		t.Fatalf("replay after recovery = %v", got)
+	}
+}
+
+func TestCoalescerReplayAfterPanic(t *testing.T) {
+	var calls int
+	c, err := NewCoalescer(Options{
+		MaxDedup: 2,
+		Pull: func(context.Context, int64) error {
+			calls++
+			if calls == 2 {
+				panic("pull interrupted")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.Submit(1, "a")
+	c.Wait()
+	c.Submit(2, "a")
+	c.Wait()
+	if got := c.Submit(1, "a"); got != SubmitDuplicate {
+		t.Fatalf("replay in unaffected project = %v", got)
+	}
+	if got := c.Submit(2, "a"); got != SubmitStarted {
+		t.Fatalf("replay after panic = %v", got)
+	}
+	c.Wait()
+	if got := c.Submit(2, "a"); got != SubmitDuplicate {
+		t.Fatalf("replay after success = %v", got)
+	}
+}
+
+func TestCoalescerTrailingFailure(t *testing.T) {
+	gate := make(chan struct{})
+	var calls int
+	c, err := NewCoalescer(Options{
+		Pull: func(ctx context.Context, _ int64) error {
+			calls++
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if calls == 2 {
+				return errors.New("trailing pull failed")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if got := c.Submit(1, "a"); got != SubmitStarted {
+		t.Fatalf("first Submit = %v", got)
+	}
+	for _, id := range []string{"b", "c"} {
+		if got := c.Submit(1, id); got != SubmitQueued {
+			t.Fatalf("trailing Submit %q = %v", id, got)
+		}
+		if got := c.Submit(1, id); got != SubmitDuplicate {
+			t.Fatalf("queued replay %q = %v", id, got)
+		}
+	}
+	close(gate)
+	c.Wait()
+	if calls != 2 {
+		t.Fatalf("pulls = %d, want 2", calls)
+	}
+	if got := c.Submit(1, "a"); got != SubmitDuplicate {
+		t.Fatalf("successful event replay = %v", got)
+	}
+	for _, id := range []string{"b", "c"} {
+		if got := c.Submit(1, id); got != SubmitStarted {
+			t.Fatalf("failed trailing replay %q = %v", id, got)
+		}
+		c.Wait()
+	}
+}
+
+// A failed pull must not invalidate a newer delivery with the same UUID.
+func TestCoalescerReplacedEvent(t *testing.T) {
+	for _, tc := range []string{"expiry", "eviction"} {
+		t.Run(tc, func(t *testing.T) {
+			now := time.Unix(1_700_000_000, 0)
+			gate := make(chan struct{})
+			var calls int
+			c, err := NewCoalescer(Options{
+				MaxDedup: 1,
+				Now:      func() time.Time { return now },
+				Pull: func(ctx context.Context, _ int64) error {
+					calls++
+					if calls == 1 {
+						select {
+						case <-gate:
+							return errors.New("first pull failed")
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			c.Submit(1, "a")
+			if tc == "expiry" {
+				now = now.Add(time.Hour)
+			} else {
+				c.Submit(1, "b")
+			}
+			if got := c.Submit(1, "a"); got != SubmitQueued {
+				t.Fatalf("replacement = %v", got)
+			}
+			close(gate)
+			c.Wait()
+			if got := c.Submit(1, "a"); got != SubmitDuplicate {
+				t.Fatalf("replacement replay = %v", got)
+			}
+		})
 	}
 }
 

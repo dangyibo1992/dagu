@@ -64,13 +64,19 @@ The receiver requires `X-Gitlab-Token`, `X-Gitlab-Event: Push Hook` and
 `X-Gitlab-Event-UUID`. The maximum body size is 1 MiB. Other projects,
 branches, tags and branch deletions do not cause pulls. Each server process
 remembers up to 4,096 event IDs for ten minutes, scoped to a saved binding.
-A burst during a pull schedules one follow-up pull. Keep scheduled pulls
+A burst during a pull schedules one follow-up pull. If a pull fails, you
+can redeliver the same event ID once the failed pull finishes. Dagu does
+not automatically retry a failed webhook pull. Keep scheduled pulls
 enabled to catch up after outages or missed deliveries.
 
 Dagu reads the current secret on every delivery. When rotating it, update
-GitLab as well. Disabling the hook invalidates its URL. After changing
-repository, branch or sync path, enable the hook again and update the URL
-in GitLab.
+GitLab as well. Pausing Git sync stops deliveries but preserves the hook
+for the same repository. Disabling the hook invalidates its URL.
+
+Changing the repository, branch, sync path or inventory path invalidates
+the old URL and queued deliveries. This also applies when you unlink and
+recreate a source with the same ID or switch back to the original branch.
+Enable the hook again and update its URL in GitLab.
 
 ## What gets synced
 

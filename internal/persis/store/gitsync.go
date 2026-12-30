@@ -53,6 +53,7 @@ type gitSyncRecord struct {
 	Path          string `json:"path,omitempty"`
 	PushEnabled   bool   `json:"pushEnabled,omitempty"`
 	InventoryPath string `json:"inventoryPath,omitempty"`
+	BindingID     string `json:"bindingId,omitempty"`
 
 	AuthType         string `json:"authType,omitempty"`
 	AuthConnection   string `json:"authConnection,omitempty"`
@@ -98,6 +99,7 @@ func (s *GitSyncStore) decode(rec *gitSyncRecord) (*gitsync.Config, error) {
 		Path:          rec.Path,
 		PushEnabled:   rec.PushEnabled,
 		InventoryPath: rec.InventoryPath,
+		BindingID:     rec.BindingID,
 		Auth:          gitsync.AuthConfig{Type: rec.AuthType, Connection: rec.AuthConnection},
 		AutoSync: gitsync.AutoSyncConfig{
 			Enabled:   rec.AutoSyncEnabled,
@@ -254,6 +256,7 @@ func (s *GitSyncStore) encode(cfg *gitsync.Config) (*gitSyncRecord, error) {
 		Path:              cfg.Path,
 		PushEnabled:       cfg.PushEnabled,
 		InventoryPath:     cfg.InventoryPath,
+		BindingID:         cfg.BindingID,
 		AuthType:          cfg.Auth.Type,
 		AuthConnection:    cfg.Auth.Connection,
 		AutoSyncEnabled:   cfg.AutoSync.Enabled,

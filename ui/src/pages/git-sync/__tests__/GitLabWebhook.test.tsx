@@ -3,6 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
+import { loadStaticMessages, translateStatic } from '@/i18n/translateStatic';
 import { chooseOption } from '@/test/chooseOption';
 import userEvent from '@/test/userEvent';
 import { GitLabWebhook } from '../GitLabWebhook';
@@ -51,6 +52,20 @@ function show() {
     </ConfigContext.Provider>
   );
 }
+it.each([
+  ['zh-CN', 'GitLab 推送 Webhook', '密钥引用'],
+  ['ja', 'GitLab プッシュ Webhook', 'シークレット参照'],
+  ['de', 'GitLab-Push-Webhook', 'Secret-Referenz'],
+  ['fr', 'Webhook de push GitLab', 'Référence du secret'],
+] as const)(
+  'localizes the webhook title and secret label in %s',
+  async (locale, title, label) => {
+    await loadStaticMessages(locale);
+    expect(translateStatic(locale, 'GitLab Push Webhook')).toBe(title);
+    expect(translateStatic(locale, 'Secret reference')).toBe(label);
+  }
+);
+
 it('saves only the reference for the selected source, copies its URL, then disables it', async () => {
   const fetch = vi
     .fn()
@@ -60,8 +75,16 @@ it('saves only the reference for the selected source, copies its URL, then disab
   vi.stubGlobal('fetch', fetch);
   const user = userEvent.setup();
   show();
-  await user.click(screen.getByRole('button', { name: 'Webhook' }));
-  const toggle = await screen.findByRole('switch');
+  const trigger = screen.getByRole('button', { name: 'Webhook' });
+  expect(trigger).toHaveAttribute('title', 'GitLab Push Webhook');
+  await user.click(trigger);
+  expect(
+    screen.getByRole('dialog', { name: 'GitLab Push Webhook' })
+  ).toBeVisible();
+  const toggle = await screen.findByRole('switch', { name: 'Pull on push' });
+  expect(toggle).toHaveAccessibleDescription(
+    'Sync this branch only. Scheduled pulls are unchanged.'
+  );
   expect(toggle).not.toBeChecked();
   expect(fetch).toHaveBeenCalledWith(
     endpoint,
@@ -79,6 +102,7 @@ it('saves only the reference for the selected source, copies its URL, then disab
   );
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await user.click(await screen.findByRole('button', { name: 'Copy' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Saved');
   expect(copyText).toHaveBeenCalledWith(
     window.location.origin + active.callback
   );

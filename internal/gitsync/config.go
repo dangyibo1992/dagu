@@ -49,6 +49,10 @@ type Config struct {
 	// inventories alone.
 	InventoryPath string
 
+	// BindingID distinguishes successive selections of the same repository.
+	// Older settings and config-file repositories have an empty ID.
+	BindingID string
+
 	// FromConfigFile reports that git_sync in the server's config.yaml, or
 	// its environment variables, set the settings, which the API then does
 	// not change.
