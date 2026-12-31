@@ -76,95 +76,104 @@ export type AliasMap = Readonly<Record<string, readonly string[]>>;
 /** How well an entry matches a query. A lower value comes first. */
 export const MatchRank = {
   exactName: 0,
-  namePrefix: 1,
-  titleWord: 2,
-  alias: 3,
-  text: 4,
+  exactAlias: 1,
+  namePrefix: 2,
+  titleWord: 3,
+  alias: 4,
+  text: 5,
 } as const;
 export type MatchRank = (typeof MatchRank)[keyof typeof MatchRank];
 
-function titleWords(title: string): string[] {
-  return title
+function normalize(value: string) {
+  return value
     .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
 }
 
-/**
- * The rank of an entry for a query, or null when it does not match. The rank
- * is the best of: the exact name, a name that starts with the query, title
- * words that start with each query word, an alias that starts with the query,
- * and the text match of `filterCatalog`.
- */
+function prepareSearch(query: string, aliases: AliasMap) {
+  const text = normalize(query);
+  const terms = text.split(/\s+/).filter(Boolean);
+  const joined = terms.join('');
+  const exact = new Map<string, number>();
+  const prefix = new Map<string, number>();
+  for (const [alias, names] of Object.entries(aliases)) {
+    const key = normalize(alias).replace(/\s+/g, '');
+    if (!key.startsWith(joined)) continue;
+    const positions = key === joined ? exact : prefix;
+    names.forEach((name, i) => {
+      if (!positions.has(name)) positions.set(name, i);
+    });
+  }
+
+  function rank(
+    entry: ActionCatalogEntry,
+    description?: string
+  ): MatchRank | null {
+    if (!terms.length) return null;
+    const name = normalize(entry.name);
+    if (name === text) return MatchRank.exactName;
+    if (exact.has(entry.name)) return MatchRank.exactAlias;
+    if (name.startsWith(text)) return MatchRank.namePrefix;
+    const title = normalize(entry.title);
+    const words = title.split(/[^\p{L}\p{N}]+/u);
+    if (terms.every((term) => words.some((word) => word.startsWith(term))))
+      return MatchRank.titleWord;
+    if (prefix.has(entry.name)) return MatchRank.alias;
+    const haystack = [
+      name,
+      title,
+      normalize(entry.namespace),
+      normalize(description ?? entry.description ?? ''),
+    ].join(' ');
+    // Short ASCII tokens such as "if" should not match the middle of "artifact".
+    const tokens = terms.some((term) => /^[a-z0-9]{1,2}$/.test(term))
+      ? haystack.split(/[^\p{L}\p{N}]+/u)
+      : [];
+    return terms.every((term) =>
+      /^[a-z0-9]{1,2}$/.test(term)
+        ? tokens.some(
+            (word) => word === term || (!exact.size && word.startsWith(term))
+          )
+        : haystack.includes(term)
+    )
+      ? MatchRank.text
+      : null;
+  }
+  return { rank, exact, prefix };
+}
+
 export function matchRank(
   entry: ActionCatalogEntry,
   query: string,
   aliases: AliasMap = {}
 ): MatchRank | null {
-  const text = query.trim().toLowerCase();
-  const terms = text.split(/\s+/).filter(Boolean);
-  if (terms.length === 0) {
-    return null;
-  }
-  const name = entry.name.toLowerCase();
-  if (name === text) {
-    return MatchRank.exactName;
-  }
-  if (name.startsWith(text)) {
-    return MatchRank.namePrefix;
-  }
-  const words = titleWords(entry.title);
-  if (terms.every((term) => words.some((word) => word.startsWith(term)))) {
-    return MatchRank.titleWord;
-  }
-  if (aliasPosition(entry, text, aliases) !== null) {
-    return MatchRank.alias;
-  }
-  return filterCatalog([entry], text).length > 0 ? MatchRank.text : null;
+  return prepareSearch(query, aliases).rank(entry);
 }
 
-// The place of the entry in the targets of the first alias that the query
-// starts, or null.
-function aliasPosition(
-  entry: ActionCatalogEntry,
-  text: string,
-  aliases: AliasMap
-): number | null {
-  for (const [alias, targets] of Object.entries(aliases)) {
-    const position = targets.indexOf(entry.name);
-    if (position >= 0 && alias.toLowerCase().startsWith(text)) {
-      return position;
-    }
-  }
-  return null;
-}
-
-/**
- * Keep the entries that match the query, best match first. Alias matches
- * follow the order of the alias targets. Other entries of the same rank keep
- * the catalog order. An empty query returns all entries.
- */
+/** Exact identifiers precede task shortcuts. Ties preserve catalog order. */
 export function rankCatalog(
   catalog: ActionCatalogEntry[],
   query: string,
-  aliases: AliasMap = {}
+  aliases: AliasMap = {},
+  searchText?: (entry: ActionCatalogEntry) => string
 ): ActionCatalogEntry[] {
-  if (query.trim() === '') {
-    return catalog;
-  }
+  if (!query.trim()) return catalog;
+  const { rank, exact, prefix } = prepareSearch(query, aliases);
   return catalog
-    .map((entry, index) => {
-      const rank = matchRank(entry, query, aliases);
+    .flatMap((entry) => {
+      const score = rank(entry, searchText?.(entry));
+      if (score === null) return [];
       const target =
-        rank === MatchRank.alias
-          ? (aliasPosition(entry, query.trim().toLowerCase(), aliases) ?? 0)
-          : 0;
-      return { entry, index, rank, target };
+        score === MatchRank.exactAlias
+          ? exact.get(entry.name)
+          : score === MatchRank.alias
+            ? prefix.get(entry.name)
+            : 0;
+      return [{ entry, score, target: target ?? 0 }];
     })
-    .filter(
-      (item): item is typeof item & { rank: MatchRank } => item.rank !== null
-    )
-    .sort((a, b) => a.rank - b.rank || a.target - b.target || a.index - b.index)
+    .sort((a, b) => a.score - b.score || a.target - b.target)
     .map((item) => item.entry);
 }
 

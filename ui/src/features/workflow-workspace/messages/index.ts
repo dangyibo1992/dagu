@@ -160,6 +160,7 @@ import workflowParamsUi from './workflowParamsUi';
 import stepCommandUi from './stepCommandUi';
 import stepInspectorUi from './stepInspectorUi';
 import stepParamsUi from './stepParamsUi';
+import addStepCatalog from './addStepCatalog';
 import yamlEditorUi from './yamlEditorUi';
 import yamlIssuesUi from './yamlIssuesUi';
 import projectListUi from './projectListUi';
@@ -339,6 +340,7 @@ export const workspaceModules = {
   stepCommandUi,
   stepInspectorUi,
   stepParamsUi,
+  addStepCatalog,
   yamlEditorUi,
   yamlIssuesUi,
   projectListUi,
@@ -520,6 +522,7 @@ export const workspaceMessages = {
     ...stepCommandUi.en,
     ...stepInspectorUi.en,
     ...stepParamsUi.en,
+    ...addStepCatalog.en,
     ...yamlEditorUi.en,
     ...yamlIssuesUi.en,
     ...projectListUi.en,
@@ -699,6 +702,7 @@ export const workspaceMessages = {
     ...stepCommandUi['zh-CN'],
     ...stepInspectorUi['zh-CN'],
     ...stepParamsUi['zh-CN'],
+    ...addStepCatalog['zh-CN'],
     ...yamlEditorUi['zh-CN'],
     ...yamlIssuesUi['zh-CN'],
     ...projectListUi['zh-CN'],
@@ -878,6 +882,7 @@ export const workspaceMessages = {
     ...stepCommandUi.ja,
     ...stepInspectorUi.ja,
     ...stepParamsUi.ja,
+    ...addStepCatalog.ja,
     ...yamlEditorUi.ja,
     ...yamlIssuesUi.ja,
     ...projectListUi.ja,
@@ -1057,6 +1062,7 @@ export const workspaceMessages = {
     ...stepCommandUi.de,
     ...stepInspectorUi.de,
     ...stepParamsUi.de,
+    ...addStepCatalog.de,
     ...yamlEditorUi.de,
     ...yamlIssuesUi.de,
     ...projectListUi.de,
@@ -1236,6 +1242,7 @@ export const workspaceMessages = {
     ...stepCommandUi.fr,
     ...stepInspectorUi.fr,
     ...stepParamsUi.fr,
+    ...addStepCatalog.fr,
     ...yamlEditorUi.fr,
     ...yamlIssuesUi.fr,
     ...projectListUi.fr,

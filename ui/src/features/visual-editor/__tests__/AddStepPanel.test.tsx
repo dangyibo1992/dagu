@@ -55,9 +55,9 @@ const TITLES = { recent: 'Recently used', popular: 'Popular' };
 // parity:add-step-entry-points parity:add-step-panel parity:action-catalog
 describe('buildSections', () => {
   // An action shows once: the popular ones leave their namespace.
-  it('lists the popular actions, then the namespaces of the others', () => {
+  it('lists the popular actions, then the task groups of the others', () => {
     const sections = buildSections(catalog, '', [], TITLES);
-    expect(sections.map((s) => s.id)).toEqual(['popular', 'archive']);
+    expect(sections.map((s) => s.id)).toEqual(['popular', 'files']);
     expect(sections[0]?.entries.map((e) => e.name)).toEqual([
       'run',
       'http.request',
@@ -106,7 +106,7 @@ describe('buildSections', () => {
 
   it('shows no recent section while the user searches', () => {
     const sections = buildSections(catalog, 'json', ['run'], TITLES);
-    expect(sections.map((s) => s.id)).toEqual(['jq']);
+    expect(sections.map((s) => s.id)).toEqual(['data']);
   });
 });
 
@@ -162,9 +162,9 @@ describe('AddStepPanel', () => {
     expect(within(printer).getAllByText('toString')).toHaveLength(2);
   });
 
-  // The namespace `dag` reads as "workflow", in the language of the user,
+  // The flow-control group is shown, in the language of the user,
   // and so do the lines that the panel writes for the actions.
-  it('translates the title of the workflow section and the action lines', () => {
+  it('translates the title of the flow-control section and the action lines', () => {
     localStorage.setItem('user_preferences', JSON.stringify({ locale: 'ja' }));
     try {
       render(
@@ -183,7 +183,7 @@ describe('AddStepPanel', () => {
       fireEvent.change(screen.getByRole('combobox'), {
         target: { value: 'dag.run' },
       });
-      expect(screen.getByText('ワークフロー')).toBeInTheDocument();
+      expect(screen.getByText('フロー制御')).toBeInTheDocument();
       // The line of an action of a group is translated too.
       fireEvent.change(screen.getByRole('combobox'), {
         target: { value: 'archive.create' },
@@ -224,12 +224,12 @@ describe('AddStepPanel', () => {
     ).toBeInTheDocument();
     const log = screen.getAllByRole('option', { name: /Log write/ })[0]!;
     expect(
-      within(log).getByText('Write a message to the log.')
+      within(log).getByText('Write a message to the run log.')
     ).toBeInTheDocument();
     // One line each, with the full text in the title.
-    const line = within(log).getByText('Write a message to the log.');
+    const line = within(log).getByText('Write a message to the run log.');
     expect(line).toHaveClass('truncate');
-    expect(line).toHaveAttribute('title', 'Write a message to the log.');
+    expect(line).toHaveAttribute('title', 'Write a message to the run log.');
     const bare = screen.getByRole('option', { name: /Bare/ });
     expect(within(bare).getAllByText('custom.bare')).toHaveLength(2);
   });
@@ -355,7 +355,7 @@ describe('buildSections with favourites', () => {
       'favourites',
       'recent',
       'popular',
-      'archive',
+      'files',
     ]);
     expect(sections[0]).toMatchObject({ title: 'Favourites' });
     expect(sections[0]?.entries.map((e) => e.name)).toEqual(['jq.filter']);
@@ -365,7 +365,7 @@ describe('buildSections with favourites', () => {
     const sections = buildSections(catalog, 'json', [], TITLES, {
       favourites: ['jq.filter'],
     });
-    expect(sections.map((s) => s.id)).toEqual(['jq']);
+    expect(sections.map((s) => s.id)).toEqual(['data']);
   });
 
   it('finds an action by an alias', () => {

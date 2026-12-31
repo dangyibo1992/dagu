@@ -102,9 +102,8 @@ describe('the ranked search of the panel', () => {
 
   it('shows the group of the best match first', () => {
     expect(buildSections(catalog, 'log', [], TITLES).map((s) => s.id)).toEqual([
-      'log',
-      'audit',
-      'echo',
+      'state',
+      'other',
     ]);
   });
 
@@ -130,5 +129,100 @@ describe('the ranked search of the panel', () => {
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'http.request' })
     );
+  });
+});
+
+describe('finding steps by task', () => {
+  const search = (query: string) =>
+    buildSections(realCatalog(), query, [], TITLES, {
+      aliases: ADD_STEP_ALIASES,
+    }).flatMap((s) => s.entries.map((e) => e.name));
+  it('lists each action once in the task groups, after shortcuts', () => {
+    const actions = realCatalog();
+    const sections = buildSections(actions, '', ['run', 'run'], TITLES, {
+      favourites: ['http.request', 'http.request'],
+    });
+    expect(sections.map((s) => s.id)).toEqual([
+      'favourites',
+      'recent',
+      'popular',
+      'execution',
+      'flow',
+      'network',
+      'databases',
+      'files',
+      'data',
+      'automation',
+      'state',
+    ]);
+    expect(
+      sections.flatMap((s) => s.entries.map((e) => e.name)).sort()
+    ).toEqual(actions.map((e) => e.name).sort());
+  });
+  it('prioritizes common tasks and finds localized terms and combined words', () => {
+    expect(search('Excel')).toHaveLength(11);
+    expect(search('Excel').slice(0, 2)).toEqual(['xlsx.read', 'xlsx.write']);
+    expect(search('工作流').slice(0, 2)).toEqual(['dag.run', 'dag.enqueue']);
+    expect(search('SQL').slice(0, 3)).toEqual([
+      'postgres.query',
+      'sqlite.query',
+      'clickhouse.query',
+    ]);
+    expect(search('if')).toEqual(['router.route', 'decision.evaluate']);
+    expect(search('S3 上传')).toEqual(['s3.upload']);
+    expect(search('sub workflow')[0]).toBe('dag.run');
+    expect(search('k8s.run')[0]).toBe('k8s.run');
+    expect(search('delai')[0]).toBe('wait.duration');
+  });
+  it('keeps unclassified and custom actions, even if their names are object keys', () => {
+    const extra: ActionCatalogEntry = {
+      name: 'future.run',
+      namespace: 'future',
+      source: 'builtin',
+      title: 'Future',
+      template: { action: 'future.run' },
+    };
+    const custom: ActionCatalogEntry = {
+      ...extra,
+      name: 'constructor',
+      title: 'Deploy',
+      source: 'custom',
+      namespace: 'custom',
+      description: 'Stage a new build.',
+      template: { action: 'constructor' },
+    };
+    const catalog = [custom, extra];
+    expect(buildSections(catalog, '', [], TITLES).map((s) => s.id)).toEqual([
+      'other',
+      'custom',
+    ]);
+    expect(buildSections(catalog, 'stage', [], TITLES)[0]?.entries[0]).toBe(
+      custom
+    );
+  });
+  it('keeps global ranking when categories alternate', () => {
+    const names = ['file.write', 'http.request', 'file.read'];
+    const sections = buildSections(realCatalog(), 'mixed', [], TITLES, {
+      aliases: { mixed: names },
+    });
+    expect(sections.map((s) => s.id)).toEqual(['results']);
+    expect(sections.flatMap((s) => s.entries.map((e) => e.name))).toEqual(
+      names
+    );
+  });
+  it('focuses with slash and clears without closing or picking', () => {
+    const { search, onPick } = renderPanel(realCatalog());
+    search.blur();
+    fireEvent.keyDown(document, { key: '/' });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: '审批' } });
+    expect(
+      screen.getByText(/Step approval is a separate setting/)
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('human.task');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue('');
+    expect(onPick).not.toHaveBeenCalled();
   });
 });
