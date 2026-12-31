@@ -183,6 +183,7 @@ func clearOIDCStateCookies(w http.ResponseWriter, r *http.Request) {
 
 // BuiltinOIDCConfig holds configuration for OIDC under builtin auth mode.
 type BuiltinOIDCConfig struct {
+	issuer         string
 	Provider       *oidc.Provider
 	Verifier       *oidc.IDTokenVerifier
 	OAuth2Config   *oauth2.Config
@@ -192,6 +193,12 @@ type BuiltinOIDCConfig struct {
 	// InitialSetupComplete reports whether builtin administrator bootstrap has completed.
 	InitialSetupComplete func(context.Context) (bool, error)
 	LoginBasePath        string // Base path for login page redirect
+}
+
+// AllowsApprovalIssuer checks the issuer and the same SSO gate used at login.
+func (cfg *BuiltinOIDCConfig) AllowsApprovalIssuer(issuer string) bool {
+	return cfg != nil && cfg.Provider != nil && issuer != "" && cfg.issuer == issuer &&
+		(cfg.LicenseChecker == nil || cfg.LicenseChecker.IsFeatureEnabled(license.FeatureSSO))
 }
 
 // InitBuiltinOIDCConfig initializes OIDC for builtin auth mode.
@@ -216,6 +223,7 @@ func InitBuiltinOIDCConfig(ctx context.Context, cfg config.AuthOIDC, authSvc *au
 	}
 
 	return &BuiltinOIDCConfig{
+		issuer:       cfg.Issuer,
 		Provider:     result.Provider,
 		Verifier:     result.Verifier,
 		OAuth2Config: result.OAuth2Config,
@@ -324,6 +332,10 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: nonce mismatch")
 			return
 		}
+		if strings.TrimSpace(idToken.Subject) == "" {
+			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: missing subject")
+			return
+		}
 
 		// Extract typed claims
 		var claims oidcprovision.OIDCClaims
@@ -341,24 +353,31 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 			return
 		}
 		claims.RawClaims = rawClaims
+		emailVerified, _ := rawClaims["email_verified"].(bool)
 
 		// Get userinfo for email (may not be in ID token)
 		userInfo, err := cfg.Provider.UserInfo(ctx, oauth2.StaticTokenSource(oauth2Token))
 		if err != nil {
 			logger.Warn(ctx, "Failed to get userinfo, using ID token claims", tag.Error(err))
 			// Continue with ID token claims if userinfo fails
+		} else if userInfo.Subject != idToken.Subject {
+			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: subject mismatch")
+			return
 		} else {
-			// Prefer userinfo email
+			var userInfoClaims map[string]any
+			if err := userInfo.Claims(&userInfoClaims); err != nil {
+				redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not read user info")
+				return
+			}
+			// A verified token email never vouches for a replacement from UserInfo.
 			if userInfo.Email != "" {
 				claims.Email = userInfo.Email
+				emailVerified, _ = userInfoClaims["email_verified"].(bool)
 			}
 			// Merge userinfo claims into raw claims for role mapping
-			var userInfoClaims map[string]any
-			if err := userInfo.Claims(&userInfoClaims); err == nil {
-				for k, v := range userInfoClaims {
-					if _, exists := claims.RawClaims[k]; !exists {
-						claims.RawClaims[k] = v
-					}
+			for k, v := range userInfoClaims {
+				if _, exists := claims.RawClaims[k]; !exists {
+					claims.RawClaims[k] = v
 				}
 			}
 		}
@@ -366,11 +385,26 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Process login (create/lookup user)
 		user, isNewUser, err := cfg.Provision.ProcessLogin(ctx, claims)
 		if err != nil {
+			if errors.Is(err, oidcprovision.ErrEmailNotAllowed) || errors.Is(err, oidcprovision.ErrEmailRequired) ||
+				errors.Is(err, oidcprovision.ErrNoRoleFound) || errors.Is(err, authservice.ErrUserDisabled) {
+				if revokeErr := cfg.AuthService.RevokePersonalOIDC(ctx, cfg.issuer, idToken.Subject); revokeErr != nil {
+					logger.Error(ctx, "Could not revoke OIDC access", tag.Error(revokeErr))
+				}
+			}
 			logger.Warn(ctx, "OIDC provisioning failed",
 				slog.String("email_domain", stringutil.ExtractEmailDomain(claims.Email)),
 				slog.String("subject", claims.Subject),
 				tag.Error(err))
 			redirectWithError(w, r, cfg.LoginBasePath, err.Error())
+			return
+		}
+		verifiedEmail := ""
+		if emailVerified {
+			verifiedEmail = claims.Email
+		}
+		if err := cfg.AuthService.RefreshBuiltinOIDC(ctx, user, verifiedEmail); err != nil {
+			logger.Error(ctx, "Could not refresh OIDC approval identity", tag.Error(err))
+			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not create session")
 			return
 		}
 

@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/auth"
 )
@@ -15,7 +16,7 @@ var unsafeOIDCName = regexp.MustCompile("[^a-zA-Z0-9._-]+")
 
 // ProvisionPersonalOIDC uses only the verified issuer and subject as identity.
 // A username is a display hint, never a lookup key for linking accounts.
-func (s *Service) ProvisionPersonalOIDC(ctx context.Context, issuer, subject, hint string, role auth.Role) (*auth.User, error) {
+func (s *Service) ProvisionPersonalOIDC(ctx context.Context, issuer, subject, hint string, role auth.Role, grant auth.OIDCApproval) (*auth.User, error) {
 	if !role.Valid() || issuer == "" || strings.TrimSpace(subject) == "" {
 		return nil, auth.ErrInvalidRole
 	}
@@ -54,16 +55,21 @@ func (s *Service) ProvisionPersonalOIDC(ctx context.Context, issuer, subject, hi
 		if u.IsDisabled {
 			return ErrUserDisabled
 		}
-		if u.Role != role {
-			if err = auth.ValidateAccess(role, u.WorkspaceAccess, u.ProjectGrants); err != nil {
-				return err
+		grant = s.approvalGrant(grant.Email, grant.AccessRevision, false)
+		if u.Role != role || u.OIDCApproval != grant {
+			patch := auth.UserPatch{OIDCApproval: &grant}
+			if u.Role != role {
+				if err = auth.ValidateAccess(role, u.WorkspaceAccess, u.ProjectGrants); err != nil {
+					return err
+				}
+				// Invalidate sessions minted for a different role. OIDC users have no password.
+				empty := ""
+				patch.Role, patch.PasswordHash = &role, &empty
 			}
 			if err = held(); err != nil {
 				return err
 			}
-			empty := ""
-			// Invalidate sessions minted for a different role. OIDC users have no password.
-			u, err = s.store.Patch(ctx, u.ID, auth.UserPatch{Role: &role, PasswordHash: &empty})
+			u, err = s.store.Patch(ctx, u.ID, patch)
 			if err != nil {
 				return err
 			}
@@ -98,6 +104,62 @@ func canAdoptMailbox(u *auth.User, hint string) bool {
 	}
 	addr, err := mail.ParseAddress(hint)
 	return err == nil && addr.Address == hint
+}
+
+// Approval evidence never outlives the local session that established it.
+func (s *Service) approvalGrant(email string, revision int64, builtin bool) auth.OIDCApproval {
+	if !auth.ValidOIDCEmail(email) {
+		return auth.OIDCApproval{}
+	}
+	return auth.OIDCApproval{Email: email, AccessRevision: revision, Builtin: builtin, ExpiresAt: time.Now().Add(s.config.TokenTTL).Unix()}
+}
+
+// RefreshBuiltinOIDC records the verified address of the signed-in subject.
+func (s *Service) RefreshBuiltinOIDC(ctx context.Context, user *auth.User, verifiedEmail string) error {
+	if user == nil || !user.IsOIDCUser() || user.OIDCIssuer == "" || user.OIDCSubject == "" {
+		return ErrInvalidToken
+	}
+	return s.userLock.Do(ctx, func(held func() error) error {
+		u, err := s.store.GetByOIDCIdentity(ctx, user.OIDCIssuer, user.OIDCSubject)
+		if err != nil {
+			return err
+		}
+		if !u.IsOIDCUser() || u.ID != user.ID || u.IsDisabled || u.Role != user.Role {
+			return ErrInvalidToken
+		}
+		grant := s.approvalGrant(verifiedEmail, 0, true)
+		if grant == u.OIDCApproval {
+			return nil
+		}
+		if err = held(); err != nil {
+			return err
+		}
+		_, err = s.store.Patch(ctx, u.ID, auth.UserPatch{OIDCApproval: &grant})
+		return err
+	})
+}
+
+// RevokePersonalOIDC invalidates previous sessions and card access when a
+// verified identity no longer qualifies. Local bindings are never modified.
+func (s *Service) RevokePersonalOIDC(ctx context.Context, issuer, subject string) error {
+	return s.userLock.Do(ctx, func(held func() error) error {
+		u, err := s.store.GetByOIDCIdentity(ctx, issuer, subject)
+		if errors.Is(err, auth.ErrOIDCIdentityNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !u.IsOIDCUser() || u.OIDCIssuer != issuer || u.OIDCSubject != subject {
+			return ErrInvalidToken
+		}
+		if err = held(); err != nil {
+			return err
+		}
+		empty := ""
+		_, err = s.store.Patch(ctx, u.ID, auth.UserPatch{OIDCApproval: &auth.OIDCApproval{}, PasswordHash: &empty})
+		return err
+	})
 }
 
 // SetSSODisabled does not delegate role, credential or administrator management.

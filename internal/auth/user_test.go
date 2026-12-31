@@ -12,6 +12,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestApprovalEmailIsPrivate(t *testing.T) {
+	u := NewUser("alice", "", RoleOperator)
+	u.OIDCApproval = OIDCApproval{Email: "private@example.org", AccessRevision: 12, ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	data, err := json.Marshal(u)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), u.OIDCApproval.Email)
+	data, err = json.Marshal(u.ToStorage())
+	require.NoError(t, err)
+	var record UserForStorage
+	require.NoError(t, json.Unmarshal(data, &record))
+	require.Equal(t, u.OIDCApproval, record.ToUser().OIDCApproval)
+}
+
 func TestNewUser(t *testing.T) {
 	t.Run("creates user with all fields", func(t *testing.T) {
 		before := time.Now().UTC()

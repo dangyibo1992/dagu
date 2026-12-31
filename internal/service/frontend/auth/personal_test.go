@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,10 @@ func (s *personalStore) GetByID(_ context.Context, id string) (*model.User, erro
 		return nil, model.ErrUserNotFound
 	}
 	return s.user, nil
+}
+
+func (s *personalStore) GetByOIDCIdentity(context.Context, string, string) (*model.User, error) {
+	return nil, model.ErrOIDCIdentityNotFound
 }
 
 func TestPersonalLogin(t *testing.T) {
@@ -71,6 +76,20 @@ func TestPersonalLogin(t *testing.T) {
 			claims["groups"] = value
 		}
 		switch code.Get("case") {
+		case "group member":
+			claims["email"], claims["email_verified"] = "verified@example.org", true
+		case "changed email":
+			claims["email"], claims["email_verified"] = "changed@example.org", true
+		case "unverified":
+			claims["email"], claims["email_verified"] = "verified@example.org", false
+		case "missing verification":
+			claims["email"] = "verified@example.org"
+		case "invalid verification":
+			claims["email"], claims["email_verified"] = "verified@example.org", "true"
+		case "invalid email":
+			claims["email"], claims["email_verified"] = "Alice <alice@example.org>", true
+		case "missing email":
+			claims["email_verified"] = true
 		case "wrong nonce":
 			claims["nonce"] = "wrong"
 		case "wrong subject", "group unmapped":
@@ -88,6 +107,9 @@ func TestPersonalLogin(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 			return
+		}
+		if code.Get("case") == "invalid signature" {
+			signed = signed[:strings.LastIndexByte(signed, '.')+1] + "AA"
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "test", "id_token": signed, "token_type": "Bearer"})
@@ -126,6 +148,7 @@ func TestPersonalLogin(t *testing.T) {
 		location, err := start.Result().Location()
 		require.NoError(t, err)
 		params := location.Query()
+		require.Contains(t, strings.Fields(params.Get("scope")), "email")
 		require.Equal(t, "S256", params.Get("code_challenge_method"))
 		require.Equal(t, cfg.Redirect, params.Get("redirect_uri"))
 		state := params.Get("state")
@@ -172,6 +195,76 @@ func TestPersonalLogin(t *testing.T) {
 		})
 	}
 	signedIn(t, signIn(t, login, "group unmapped"), false)
+
+	t.Run("approval identity", func(t *testing.T) {
+		original := cfg
+		defer func() { cfg = original }()
+		ctx := t.Context()
+		users, err := db.NewUserStore(testutil.NewMemoryBackend().Collection("users"))
+		require.NoError(t, err)
+		require.NoError(t, users.Create(ctx, store.user))
+		sessions := authservice.New(users, authservice.Config{TokenSecret: secret})
+		cfg.Accounts = nil
+		cfg.Grants = []PersonalGrant{{Kind: "user", Name: "approved", Role: model.RoleOperator}}
+		write(t)
+		login := open(t, "/base")
+		login.sessions = sessions
+		login.AccessRevision = 7
+		check := func(name string, ok bool, email string) string {
+			t.Helper()
+			loc := signIn(t, login, name)
+			fragment, err := url.ParseQuery(loc.Fragment)
+			require.NoError(t, err)
+			require.Equal(t, ok, fragment.Get("token") != "", name)
+			u, err := users.GetByOIDCIdentity(ctx, server.URL, "approved")
+			require.NoError(t, err)
+			require.Equal(t, email, u.OIDCApproval.Email, name)
+			if email != "" {
+				require.Equal(t, login.AccessRevision, u.OIDCApproval.AccessRevision)
+				require.Greater(t, u.OIDCApproval.ExpiresAt, time.Now().Unix())
+			}
+			return fragment.Get("token")
+		}
+		check("group member", true, "verified@example.org")
+		check("changed email", true, "changed@example.org")
+		for _, name := range []string{"wrong nonce", "wrong issuer", "wrong audience", "expired", "invalid signature"} {
+			check(name, false, "changed@example.org")
+		}
+		for _, name := range []string{"unverified", "missing verification", "invalid verification", "invalid email", "missing email", "no groups"} {
+			check(name, true, "")
+			check("group member", true, "verified@example.org")
+		}
+		// File-based grants have no settings revision. Losing the group
+		// must still retire both the approval identity and the web token.
+		login.AccessRevision = 0
+		login.cfg.Grants = []PersonalGrant{{Kind: "group", Name: "dagu-admins", Role: model.RoleOperator}}
+		for range 2 {
+			token := check("group member", true, "verified@example.org")
+			_, err := sessions.GetUserFromToken(ctx, token)
+			require.NoError(t, err)
+			check("group other", false, "")
+			_, err = sessions.GetUserFromToken(ctx, token)
+			require.Error(t, err)
+		}
+		check("group member", true, "verified@example.org")
+		login.cfg.Grants = []PersonalGrant{{Kind: "group", Name: "dagu-admins", Role: model.RoleViewer, Permissions: []string{"execute"}}}
+		check("group member", true, "")
+		// A scoped viewer cannot be provisioned as a global operator.
+		u, err := users.GetByOIDCIdentity(ctx, server.URL, "approved")
+		require.NoError(t, err)
+		scoped := &model.WorkspaceAccess{Grants: []model.WorkspaceGrant{{Workspace: "ops", Role: model.RoleOperator}}}
+		_, err = users.Patch(ctx, u.ID, model.UserPatch{WorkspaceAccess: scoped})
+		require.NoError(t, err)
+		viewer := []PersonalGrant{{Kind: "user", Name: "approved", Role: model.RoleViewer}}
+		login.cfg.Grants = viewer
+		check("group member", true, "verified@example.org")
+		login.cfg.Grants = cfg.Grants
+		check("changed email", false, "")
+		login.cfg.Grants = viewer
+		check("group member", true, "verified@example.org")
+		login.cfg.Grants, login.cfg.Accounts = nil, original.Accounts
+		check("group member", true, "")
+	})
 
 	t.Run("provision only matching identities", func(t *testing.T) {
 		users, err := db.NewUserStore(testutil.NewMemoryBackend().Collection("users"))
@@ -231,6 +324,7 @@ func TestPersonalLogin(t *testing.T) {
 		principal, err := sessions.GetUserFromToken(model.WithOpsPermissions(ctx), scoped)
 		require.NoError(t, err)
 		require.ElementsMatch(t, []string{"edit", "users"}, principal.OpsPermissions)
+		require.Empty(t, principal.OIDCApproval.Email)
 		require.Error(t, sessions.SetSSODisabled(ctx, u.ID, u.ID, true))
 		require.NoError(t, sessions.SetSSODisabled(ctx, "other", u.ID, true))
 		_, err = sessions.GetUserFromToken(model.WithOpsPermissions(ctx), scoped)

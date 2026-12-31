@@ -333,6 +333,26 @@ func TestUserUpdate_TrustedProxyProviderCannotBeRemoved(t *testing.T) {
 	assert.Equal(t, auth.AuthProviderProxy, got.AuthProvider)
 }
 
+func TestDisableRetiresSSOApproval(t *testing.T) {
+	ctx := t.Context()
+	store := newUserStore(t)
+	u := newUser("alice")
+	u.AuthProvider = auth.AuthProviderOIDC
+	u.OIDCApproval = auth.OIDCApproval{Email: "alice@example.org", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	// Even a clock adjustment must not let an older session survive.
+	previous := time.Now().UTC().Add(time.Second)
+	u.PasswordChangedAt = &previous
+	require.NoError(t, store.Create(ctx, u))
+	empty := ""
+	for _, disabled := range []bool{true, false} {
+		saved, err := store.Patch(ctx, u.ID, auth.UserPatch{IsDisabled: &disabled, PasswordHash: &empty})
+		require.NoError(t, err)
+		require.Empty(t, saved.OIDCApproval)
+		require.True(t, saved.PasswordChangedAt.After(previous))
+		previous = *saved.PasswordChangedAt
+	}
+}
+
 func TestUserPatchPreservesUnspecifiedAuthorization(t *testing.T) {
 	ctx := context.Background()
 	s := newUserStore(t)

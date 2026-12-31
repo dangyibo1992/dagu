@@ -104,8 +104,12 @@ func exerciseApproval(t *testing.T, platform string) {
 	setup.DAGRunManager = runtime.NewManager(setup.DAGRunRepository, setup.ProcRepository, cfg)
 	setup.QueueStore = persiststore.NewQueueStore(persisfile.NewBackend(cfg.Paths).Collection(persis.CollectionQueue))
 	setup.DAGRepository = testutil.NewFileDAGRepository(t.TempDir(), filedag.WithSkipExamples(true))
-	user := &auth.User{ID: "operator", Username: "alice@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleOperator}
-	require.NoError(t, setup.Stores.UserStore.Create(ctx, user))
+	const issuer = "https://issuer.example"
+	policy := opssettings.Item{Kind: "oidc", Enabled: true, Fields: map[string]string{"issuer": issuer, "grants": `[{"kind":"user","name":"alice","role":"operator"}]`}}
+	state, err := opssettings.Commit(0, "admin", "save", policy)
+	require.NoError(t, err)
+	user, err := setup.Stores.AuthService.ProvisionPersonalOIDC(ctx, issuer, "alice", "alice", auth.RoleOperator, auth.OIDCApproval{Email: "alice@example.org", AccessRevision: state.AccessRevision})
+	require.NoError(t, err)
 	srv, err := NewServer(setup)
 	require.NoError(t, err)
 	in := &approvalInbox{events: make(chan *eventstore.Event, 1)}
@@ -121,16 +125,27 @@ func exerciseApproval(t *testing.T, platform string) {
 			settings.Fields["chat_id"] = "oc_legacy"
 		}
 	}
-	_, err = opssettings.Commit(0, "admin", "save", settings)
+	state, err = opssettings.Commit(state.Revision, "admin", "save", settings)
 	require.NoError(t, err)
 	var route approvalRoute
 	if platform != "" {
 		route = setupChannelApproval(t, platform)
 	}
+	denied := make(chan struct{}, 1)
 	start := func() (*bridge.Runtime, bridge.CardSubmit, func()) {
 		t.Helper()
 		callbacks := make(chan bridge.CardSubmit, 1)
 		r, err := bridge.New(bridge.Config{
+			AcceptLogin: func(issuer string, grant auth.OIDCApproval) bool {
+				ok := srv.acceptApprovalLogin(issuer, grant)
+				if !ok {
+					select {
+					case denied <- struct{}{}:
+					default:
+					}
+				}
+				return ok
+			},
 			LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, id string) (string, error) {
 				if id != "ou_demo" {
 					return "", feishu.ErrUnbound
@@ -260,8 +275,21 @@ steps:
 	click(submit, next)
 	require.Equal(t, user.ID, node("second").ApprovedByID)
 	require.Equal(t, int32(2), wire.sends.Load())
+	// The stored account still has the old role until the next login.
+	pending := park("third", "reject")
+	policy.Fields["grants"] = `[{"kind":"user","name":"alice","role":"viewer"}]`
+	state, err = opssettings.Commit(state.Revision, "admin", "save", policy)
+	require.NoError(t, err)
+	_, err = submit(ctx, pending)
+	require.NoError(t, err)
+	select {
+	case <-denied:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old approval session was not refused")
+	}
+	require.Equal(t, ir.NodeWaiting, node("third").Status)
 	settings.Enabled = false
-	_, err = opssettings.Commit(1, "admin", "save", settings)
+	_, err = opssettings.Commit(state.Revision, "admin", "save", settings)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return r.Status().State == bridge.StateOff }, 3*time.Second, time.Millisecond)
 	_, err = submit(ctx, next)

@@ -4,7 +4,9 @@
 package auth
 
 import (
+	"net/mail"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,8 +25,27 @@ const (
 	AuthProviderCloud = "dagu_cloud"
 )
 
+// OIDCApproval records a verified mailbox for the lifetime of an SSO login.
+// The owning account supplies the immutable issuer and subject.
+type OIDCApproval struct {
+	Email          string `json:"email"`
+	AccessRevision int64  `json:"access_revision,omitempty"`
+	ExpiresAt      int64  `json:"expires_at"`
+	Builtin        bool   `json:"builtin,omitempty"`
+}
+
+// ValidOIDCEmail accepts a bare mailbox, never a display name or list.
+func ValidOIDCEmail(email string) bool {
+	if email == "" || len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
+		return false
+	}
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Address == email
+}
+
 // User represents a user in the system.
 type User struct {
+	OIDCApproval OIDCApproval `json:"-"`
 	// Session-only constraints for the operations UI. Never stored on the account.
 	OpsPermissions []string `json:"-"`
 	OpsRevision    int64    `json:"-"`
@@ -85,6 +106,7 @@ func NewUser(username string, passwordHash string, role Role) *User {
 // UserForStorage is used for JSON serialization to persistent storage.
 // It includes the password hash which is excluded from the regular User JSON.
 type UserForStorage struct {
+	OIDCApproval       OIDCApproval     `json:"oidc_approval,omitzero"`
 	ID                 string           `json:"id"`
 	Username           string           `json:"username"`
 	PasswordHash       string           `json:"password_hash"`
@@ -105,6 +127,7 @@ type UserForStorage struct {
 // ToStorage converts a User to UserForStorage for persistence.
 func (u *User) ToStorage() *UserForStorage {
 	return &UserForStorage{
+		OIDCApproval:       u.OIDCApproval,
 		ID:                 u.ID,
 		Username:           u.Username,
 		PasswordHash:       u.PasswordHash,
@@ -126,6 +149,7 @@ func (u *User) ToStorage() *UserForStorage {
 // ToUser converts UserForStorage back to User.
 func (s *UserForStorage) ToUser() *User {
 	return &User{
+		OIDCApproval:       s.OIDCApproval,
 		ID:                 s.ID,
 		Username:           s.Username,
 		PasswordHash:       s.PasswordHash,

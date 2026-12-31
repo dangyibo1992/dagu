@@ -19,10 +19,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"net/mail"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
@@ -65,6 +65,7 @@ type Source struct {
 	// Routed identities have already passed the binding and live scope checks.
 	Routed      bool
 	LookupEmail EmailLookup
+	AcceptLogin LoginPolicy
 	Runs        Runs
 	Users       Users
 	API         ExecuteChecker
@@ -114,6 +115,9 @@ func (s *Source) forTarget(ctx context.Context, t feishu.Target) (*Source, error
 	return &Source{API: p.API, Runs: p.Runs, scope: projectKey{t.Project, t.ProjectID}}, nil
 }
 
+// LoginPolicy verifies that the provider and policy used at login are still current.
+type LoginPolicy func(issuer string, grant auth.OIDCApproval) bool
+
 // EmailLookup reads the operator's email from the app directory.
 type EmailLookup func(context.Context, opssettings.FeishuSettings, string) (string, error)
 
@@ -126,31 +130,32 @@ func (s *Source) Email(ctx context.Context, id feishu.Identity) (string, error) 
 	return s.LookupEmail(ctx, settings, id.OpenID)
 }
 
-// User matches a complete mailbox against SSO logins. Local accounts, aliases
-// and ambiguous case-insensitive matches cannot authorize a decision.
+// User rechecks verified login evidence on the click and under the write guard.
+// A username is only a display hint, even when it looks like an email address.
 func (s *Source) User(ctx context.Context, email string) (string, error) {
-	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email || s.Users == nil {
+	if !auth.ValidOIDCEmail(email) || s.Users == nil || s.AcceptLogin == nil {
 		return "", feishu.ErrUnbound
 	}
 	users, err := s.Users.ListUsers(ctx)
 	if err != nil {
 		return "", errors.New("cannot read the Dagu user directory")
 	}
-	var id string
+	now := time.Now().Unix()
+	var matched *auth.User
 	for _, u := range users {
-		if u == nil || !u.IsOIDCUser() || !strings.EqualFold(u.Username, email) {
+		if u == nil || !u.IsOIDCUser() || u.OIDCApproval.ExpiresAt <= now || !strings.EqualFold(u.OIDCApproval.Email, email) {
 			continue
 		}
-		if id != "" || u.IsDisabled || u.ID == "" {
+		if matched != nil {
 			return "", feishu.ErrUnbound
 		}
-		id = u.ID
+		matched = u
 	}
-	if id == "" {
+	if matched == nil || matched.IsDisabled || matched.ID == "" || matched.OIDCIssuer == "" || matched.OIDCSubject == "" ||
+		!s.AcceptLogin(matched.OIDCIssuer, matched.OIDCApproval) {
 		return "", feishu.ErrUnbound
 	}
-	return id, nil
+	return matched.ID, nil
 }
 
 // CanDecide reports whether the user may decide the target now: the

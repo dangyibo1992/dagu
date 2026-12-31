@@ -32,6 +32,9 @@ type PersonalLogin struct {
 	client         *http.Client
 }
 
+// Issuer identifies the provider authorized for these personal sign-ins.
+func (p *PersonalLogin) Issuer() string { return p.cfg.Issuer }
+
 type PersonalGrant struct {
 	Permissions []string   `json:"permissions,omitempty"`
 	Kind        string     `json:"kind"`
@@ -49,7 +52,8 @@ type personalConfig struct {
 }
 
 type personalSessions interface {
-	ProvisionPersonalOIDC(context.Context, string, string, string, model.Role) (*model.User, error)
+	ProvisionPersonalOIDC(ctx context.Context, issuer, subject, hint string, role model.Role, grant model.OIDCApproval) (*model.User, error)
+	RevokePersonalOIDC(ctx context.Context, issuer, subject string) error
 	GetUser(context.Context, string) (*model.User, error)
 	GenerateToken(*model.User) (*authservice.TokenResult, error)
 }
@@ -130,7 +134,7 @@ func (p *PersonalLogin) discover(ctx context.Context) (*oidc.Provider, error) {
 }
 
 func (p *PersonalLogin) oauth(provider *oidc.Provider) *oauth2.Config {
-	return &oauth2.Config{ClientID: p.cfg.ClientID, ClientSecret: p.cfg.ClientSecret, RedirectURL: p.cfg.Redirect, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile"}}
+	return &oauth2.Config{ClientID: p.cfg.ClientID, ClientSecret: p.cfg.ClientSecret, RedirectURL: p.cfg.Redirect, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
 }
 
 const personalCookie = "__Host-dagu-personal-oidc"
@@ -209,23 +213,30 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	if uid, bound := p.cfg.Accounts[id.Subject]; bound {
 		user, err = p.sessions.GetUser(ctx, uid)
 		if err != nil {
-			return ""
+			user = nil
 		}
 	}
 	decision := EvaluatePersonalPolicy(p.cfg.Grants, p.cfg.Accounts, id.Subject, personalGroups(id), user)
 	role := decision.Role
-	if !role.Valid() {
-		return ""
-	}
-	if !decision.Bound {
+	if decision.Bound || !role.Valid() {
+		// A local binding or a lost grant retires the previous SSO login.
+		if err := p.sessions.RevokePersonalOIDC(ctx, id.Issuer, id.Subject); err != nil || !role.Valid() {
+			return ""
+		}
+	} else {
 		var profile struct {
 			Username string `json:"preferred_username"`
 		}
-		if id.Claims(&profile) != nil {
-			return ""
+		if err = id.Claims(&profile); err == nil {
+			grant := model.OIDCApproval{AccessRevision: p.AccessRevision}
+			if len(decision.Permissions) == 0 {
+				grant.Email = personalVerifiedEmail(id)
+			}
+			user, err = p.sessions.ProvisionPersonalOIDC(ctx, id.Issuer, id.Subject, profile.Username, role, grant)
 		}
-		user, err = p.sessions.ProvisionPersonalOIDC(ctx, id.Issuer, id.Subject, profile.Username, role)
 		if err != nil || user == nil || user.IsDisabled || user.Role != role {
+			// A failed update must not leave an earlier mailbox authorized.
+			_ = p.sessions.RevokePersonalOIDC(ctx, id.Issuer, id.Subject)
 			return ""
 		}
 	}
@@ -237,6 +248,19 @@ func (p *PersonalLogin) session(r *http.Request) string {
 		return ""
 	}
 	return result.Token
+}
+
+// A missing or malformed email claim clears approval access without preventing
+// sign-in. A display name resembling an email cannot establish ownership.
+func personalVerifiedEmail(id *oidc.IDToken) string {
+	var claims struct {
+		Email    string `json:"email"`
+		Verified bool   `json:"email_verified"`
+	}
+	if id.Claims(&claims) != nil || !claims.Verified || !model.ValidOIDCEmail(claims.Email) {
+		return ""
+	}
+	return claims.Email
 }
 
 // Read the verified groups once. Any malformed entry invalidates group grants.

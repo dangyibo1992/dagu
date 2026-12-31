@@ -1161,12 +1161,13 @@ func (srv *Server) initFeishu(cfg *config.Config) error {
 		return nil
 	}
 	runtimeCfg := feishudagu.Config{
-		API:       srv.apiV1,
-		Runs:      srv.dagRunRepository,
-		Users:     srv.authService,
-		Events:    srv.eventService,
-		StorePath: filepath.Join(cfg.Paths.DataDir, "feishu", "cards.json"),
-		PublicURL: srv.publicURL,
+		AcceptLogin: srv.acceptApprovalLogin,
+		API:         srv.apiV1,
+		Runs:        srv.dagRunRepository,
+		Users:       srv.authService,
+		Events:      srv.eventService,
+		StorePath:   filepath.Join(cfg.Paths.DataDir, "feishu", "cards.json"),
+		PublicURL:   srv.publicURL,
 	}
 	if srv.notificationService != nil {
 		runtimeCfg.ApprovalScope = srv.notificationService.ApprovalScope

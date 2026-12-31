@@ -135,10 +135,15 @@ func TestFeishuProjectIsolation(t *testing.T) {
 		ctx: ctx, stores: cache, apis: map[projectAPIKey]projectAPI{}, forgets: map[string]int{},
 		build: func(p project.Project, _ *persisfile.ProjectStores, _ bool) (*api.API, error) { return apis[p.ID], nil },
 	}}
-	user := &auth.User{ID: "operator", Username: "alice@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleViewer, WorkspaceAccess: &auth.WorkspaceAccess{}, ProjectGrants: []auth.ProjectGrant{
-		{ProjectID: projects["alpha"].ID, Role: auth.RoleOperator},
-		{ProjectID: projects["beta"].ID, Role: auth.RoleOperator},
-	}}
+	user := &auth.User{
+		ID: "operator", Username: "alice", AuthProvider: auth.AuthProviderOIDC,
+		OIDCIssuer: "https://issuer.example", OIDCSubject: "alice",
+		OIDCApproval: auth.OIDCApproval{Email: "alice@example.org", ExpiresAt: time.Now().Add(time.Hour).Unix()},
+		Role:         auth.RoleViewer, WorkspaceAccess: &auth.WorkspaceAccess{},
+		ProjectGrants: []auth.ProjectGrant{
+			{ProjectID: projects["alpha"].ID, Role: auth.RoleOperator},
+			{ProjectID: projects["beta"].ID, Role: auth.RoleOperator},
+		}}
 	require.NoError(t, setup.Stores.UserStore.Create(ctx, user))
 	settings := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", ChatID: "oc_default", AppSecret: "fake-secret"}
 	for _, name := range []string{"alpha", "beta"} {
@@ -152,6 +157,7 @@ func TestFeishuProjectIsolation(t *testing.T) {
 	start := func() (bridge.CardSubmit, func()) {
 		callback := make(chan bridge.CardSubmit, 1)
 		r, err := bridge.New(bridge.Config{
+			AcceptLogin: func(issuer string, grant auth.OIDCApproval) bool { return issuer == "https://issuer.example" },
 			LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, id string) (string, error) {
 				if id != "ou_demo" {
 					return "", feishu.ErrUnbound

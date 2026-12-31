@@ -8,7 +8,7 @@ Use a persistent data directory and the server's encryption keys. Keep the [appr
 
 Under **Administration → Operations → Feishu approvals**, enter the app ID and app secret, then enable and save. For Lark, choose the platform under **Advanced settings**. Channels keep their original app ID. If you change the app or platform, re-enter the secret and review the channel subscriptions. Channel owners never need the secret.
 
-Enable the enterprise bot, grant permission to send messages as the bot, publish it to the intended audience, and add it to each target group. For approval cards, allow updating the bot's messages, subscribe to `card.action.trigger` using a long connection, and allow the app to read the operator’s directory email. Dagu matches the email to a unique active SSO login. The user must have current execution rights for the run. No public callback URL is required. See the [approval checklist](feishu.md).
+Enable the enterprise bot, grant permission to send messages as the bot, publish it to the intended audience, and add it to each target group. For approval cards, allow updating the bot's messages, subscribe to `card.action.trigger` using a long connection, and allow the app to read the operator’s directory email. Dagu matches the email to a unique verified mailbox from a current SSO login. The user must have current execution rights for the run. No public callback URL is required. See the [approval checklist](feishu.md).
 
 ## Create a channel
 

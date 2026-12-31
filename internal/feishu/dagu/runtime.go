@@ -50,6 +50,7 @@ type CardSubmit func(ctx context.Context, e feishu.CardEvent) (feishu.CardAction
 // Config wires the runtime to Dagu and to the Feishu adapters. The
 // adapters default to the official SDK ones; tests inject fakes.
 type Config struct {
+	AcceptLogin   LoginPolicy
 	Project       ProjectResolver
 	ApprovalScope func(context.Context, feishu.Target, opssettings.FeishuSettings) (feishu.Scope, error)
 	// API applies step decisions and checks the matched users' rights.
@@ -188,7 +189,7 @@ func New(cfg Config) (*Runtime, error) {
 			return email, err
 		}
 	}
-	r.source = &Source{Routed: true, LookupEmail: cfg.LookupEmail, Runs: cfg.Runs, Users: cfg.Users, API: cfg.API, Settings: r.current, Project: cfg.Project}
+	r.source = &Source{Routed: true, AcceptLogin: cfg.AcceptLogin, LookupEmail: cfg.LookupEmail, Runs: cfg.Runs, Users: cfg.Users, API: cfg.API, Settings: r.current, Project: cfg.Project}
 	r.status.Store(&opssettings.FeishuStatus{State: StateStopped})
 	return r, nil
 }

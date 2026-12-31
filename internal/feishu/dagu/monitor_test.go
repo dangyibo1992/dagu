@@ -62,7 +62,7 @@ func TestWaitingEventAndCardCallback(t *testing.T) {
 	f := newFixture(t)
 	chat := &offlineChat{patched: make(chan string, 2)}
 	var submit CardSubmit
-	r, err := New(Config{API: f.api, Users: f.auth, LookupEmail: f.source.LookupEmail, Runs: f.runs, Settings: f.source.Settings,
+	r, err := New(Config{API: f.api, Users: f.auth, AcceptLogin: f.source.AcceptLogin, LookupEmail: f.source.LookupEmail, Runs: f.runs, Settings: f.source.Settings,
 		StorePath: filepath.Join(t.TempDir(), "cards.json"), Events: eventstore.New(&feed{}),
 		PollInterval: time.Millisecond,
 		Messages:     func(string, string, feishu.Domain) feishu.MessageAPI { return chat },
@@ -351,7 +351,7 @@ func TestLarkPersonalApprovalRevocation(t *testing.T) {
 			var submit CardSubmit
 			var revoked atomic.Bool
 			checked := make(chan struct{}, 2)
-			r, err := New(Config{API: f.api, Users: f.auth, LookupEmail: f.source.LookupEmail, Runs: f.runs, Settings: f.source.Settings,
+			r, err := New(Config{API: f.api, Users: f.auth, AcceptLogin: f.source.AcceptLogin, LookupEmail: f.source.LookupEmail, Runs: f.runs, Settings: f.source.Settings,
 				StorePath: filepath.Join(t.TempDir(), "cards.json"), Events: eventstore.New(&feed{}), PollInterval: time.Millisecond,
 				ApprovalScope: func(_ context.Context, _ feishu.Target, s opssettings.FeishuSettings) (feishu.Scope, error) {
 					if revoked.Load() {

@@ -122,7 +122,11 @@ func newFixture(t *testing.T) *fixture {
 		t:   t,
 		cfg: cfg,
 		auth: stubAuth{users: map[string]*auth.User{
-			fixtureBob: {ID: fixtureBob, Username: "bob@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleOperator},
+			fixtureBob: {
+				ID: fixtureBob, Username: "bob@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleOperator,
+				OIDCIssuer: "https://issuer.example", OIDCSubject: "bob",
+				OIDCApproval: auth.OIDCApproval{Email: "bob@example.org", ExpiresAt: time.Now().Add(time.Hour).Unix()},
+			},
 			"u-alice":  {ID: "u-alice", Username: "alice", Role: auth.RoleOperator},
 			"u-viewer": {ID: "u-viewer", Username: "vera", Role: auth.RoleViewer},
 			"u-off":    {ID: "u-off", Username: "off", Role: auth.RoleOperator, IsDisabled: true},
@@ -156,7 +160,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, attempt.Close(ctx))
 	f.attempt = attempt.ID()
 
-	f.source = &Source{LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, openID string) (string, error) {
+	f.source = &Source{AcceptLogin: func(issuer string, grant auth.OIDCApproval) bool { return issuer == "https://issuer.example" }, LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, openID string) (string, error) {
 		if openID != fixtureOpenID {
 			return "", feishu.ErrUnbound
 		}
@@ -296,6 +300,23 @@ func TestWaitingIDChangesWithEachNewWait(t *testing.T) {
 	assert.NotEqual(t, first, waitingID(status, node))
 }
 
+func TestUsernameIsNotApprovalIdentity(t *testing.T) {
+	f := newFixture(t)
+	bob := f.auth.users[fixtureBob]
+	bob.OIDCApproval = auth.OIDCApproval{}
+	_, err := f.source.User(t.Context(), bob.Username)
+	require.ErrorIs(t, err, feishu.ErrUnbound)
+	bob.OIDCApproval = auth.OIDCApproval{Email: "new@example.org", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	_, err = f.source.User(t.Context(), bob.Username)
+	require.ErrorIs(t, err, feishu.ErrUnbound)
+	id, err := f.source.User(t.Context(), "NEW@example.org")
+	require.NoError(t, err)
+	require.Equal(t, fixtureBob, id)
+	bob.OIDCApproval.ExpiresAt = time.Now().Unix()
+	_, err = f.source.User(t.Context(), bob.OIDCApproval.Email)
+	require.ErrorIs(t, err, feishu.ErrUnbound)
+}
+
 func TestSourceBindsIdentitiesAndRights(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -353,9 +374,17 @@ func TestSourceBindsIdentitiesAndRights(t *testing.T) {
 	_, err = f.source.User(ctx, email)
 	require.ErrorIs(t, err, feishu.ErrUnbound)
 	bob.AuthProvider = auth.AuthProviderOIDC
-	f.auth.users["duplicate"] = &auth.User{ID: "duplicate", Username: "BOB@example.org", AuthProvider: auth.AuthProviderOIDC}
+	duplicate := *bob
+	duplicate.ID, duplicate.OIDCSubject = "duplicate", "another"
+	duplicate.OIDCApproval.Email = "BOB@example.org"
+	f.auth.users[duplicate.ID] = &duplicate
 	_, err = f.source.User(ctx, email)
 	require.ErrorIs(t, err, feishu.ErrUnbound)
+	// An expired record must not permanently reserve a reassigned mailbox.
+	duplicate.OIDCApproval.ExpiresAt = time.Now().Unix()
+	id, err := f.source.User(ctx, email)
+	require.NoError(t, err)
+	require.Equal(t, fixtureBob, id)
 	f.settings.Routes = nil
 	allowed, err = f.source.CanDecide(ctx, fixtureBob, f.target("charge"))
 	require.NoError(t, err)
@@ -453,6 +482,31 @@ func TestCardRetriesDirectoryFailure(t *testing.T) {
 	require.Equal(t, feishu.StatusDecided, res.Status)
 	require.Equal(t, fixtureBob, f.node("charge").ApprovedByID)
 	require.Equal(t, 2, calls)
+}
+
+func TestCardRechecksLoginUnderDecisionLock(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	store, err := feishu.NewFileStore(filepath.Join(t.TempDir(), "cards.json"))
+	require.NoError(t, err)
+	checks := 0
+	f.source.AcceptLogin = func(_ string, _ auth.OIDCApproval) bool {
+		checks++
+		return checks == 1
+	}
+	svc, err := feishu.NewDecisionService(feishu.Config{Store: store, Approvals: f.source, Directory: f.source, Permissions: f.source, Decider: f.decider})
+	require.NoError(t, err)
+	scope := feishu.DefaultScope(f.settings.AppID, f.settings.ChatID, "")
+	card, err := svc.Issue(ctx, scope, f.wait("charge").Instance, 0)
+	require.NoError(t, err)
+	require.NoError(t, store.MarkSent(ctx, card.Reference, "msg"))
+	res, err := svc.HandleAction(ctx, feishu.Callback{Card: card, Action: feishu.ActionApprove, Identity: feishu.Identity{
+		AppID: scope.AppID, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: "msg",
+	}})
+	require.NoError(t, err)
+	require.Equal(t, 2, checks)
+	require.Equal(t, feishu.StatusSuperseded, res.Status)
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
 }
 
 func TestCardRechecksRouteUnderDecisionLock(t *testing.T) {

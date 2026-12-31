@@ -423,12 +423,22 @@ func (s *UserStore) patchRecord(ctx context.Context, id string, patch auth.UserP
 	}
 
 	now := time.Now().UTC()
+	if patch.OIDCApproval != nil {
+		stored.OIDCApproval = *patch.OIDCApproval
+	}
 	if patch.PasswordHash != nil {
+		// Successive invalidations can land on the same clock tick.
+		if stored.PasswordChangedAt != nil && !now.After(*stored.PasswordChangedAt) {
+			now = stored.PasswordChangedAt.Add(time.Nanosecond)
+		}
 		stored.PasswordHash = *patch.PasswordHash
 		stored.PasswordChangedAt = &now
 	}
 	if patch.IsDisabled != nil {
 		stored.IsDisabled = *patch.IsDisabled
+		if stored.IsDisabled {
+			stored.OIDCApproval = auth.OIDCApproval{}
+		}
 	}
 	stored.UpdatedAt = now
 

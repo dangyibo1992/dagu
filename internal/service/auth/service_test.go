@@ -2143,7 +2143,7 @@ func TestPersonalMailboxMigration(t *testing.T) {
 	defer cleanup()
 	ctx := t.Context()
 	login := func(subject, hint string) *auth.User {
-		u, err := svc.ProvisionPersonalOIDC(ctx, "https://example.org", subject, hint, auth.RoleViewer)
+		u, err := svc.ProvisionPersonalOIDC(ctx, "https://example.org", subject, hint, auth.RoleViewer, auth.OIDCApproval{})
 		require.NoError(t, err)
 		return u
 	}
