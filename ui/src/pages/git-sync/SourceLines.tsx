@@ -52,7 +52,11 @@ function HoverLines({
         clearTimeout(timer.current);
         current.current = index;
         setAnchor(undefined);
-        if (!row.cells[1]?.textContent?.trim()) return;
+        if (
+          !history.commits[history.lines[index] ?? -1] ||
+          !row.cells[1]?.textContent?.trim()
+        )
+          return;
         const { top, bottom } = row.getBoundingClientRect();
         const above = top > window.innerHeight - 160;
         const left = Math.max(

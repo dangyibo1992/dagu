@@ -792,14 +792,19 @@ func (s *serviceImpl) syncFilesToLocal(ctx context.Context, pullResult *PullResu
 			localMatchesRemote := localHash == repoHash && localExecutable == remoteExecutable
 
 			if localMatchesRemote {
-				if itemState == nil || itemState.Status != StatusSynced || itemState.BaseCommit != pullResult.CurrentCommit || itemState.LastSyncedHash != repoHash || itemState.LastSyncedExecutable != remoteExecutable {
-					now := time.Now()
-					newState := newItemState(item, pullResult.CurrentCommit, repoHash, now)
-					if fi, err := os.Stat(localPath); err == nil {
-						updateStatCache(newState, fi, checkedAt)
-					}
-					state.Items[item.id] = newState
+				// Advancing the repository baseline alone is not a file sync.
+				unchanged := samePath && itemState != nil && itemState.Status == StatusSynced &&
+					itemState.FileExtension == item.extension && itemState.LastSyncedAt != nil &&
+					itemState.LastSyncedHash == repoHash && itemState.LastSyncedExecutable == remoteExecutable
+				if unchanged {
+					itemState.BaseCommit = pullResult.CurrentCommit
+				} else {
+					itemState = newItemState(item, pullResult.CurrentCommit, repoHash, time.Now())
+					state.Items[item.id] = itemState
 					synced = append(synced, item.id)
+				}
+				if fi, err := os.Stat(localPath); err == nil {
+					updateStatCache(itemState, fi, checkedAt)
 				}
 				return false, nil
 			}

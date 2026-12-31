@@ -23,6 +23,27 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/gitsync"
 )
 
+func TestPullPreservesUnchangedFileSyncTime(t *testing.T) {
+	t.Parallel()
+	env := newPullExternalPushTest(t, []pullExternalTestFile{
+		{path: "first.yaml", content: "steps: []\n"},
+		{path: "second.yaml", content: "steps: []\n"},
+	})
+	before, err := env.svc.GetStatus(env.ctx)
+	require.NoError(t, err)
+	changed := commitPullExternalTestFile(t, env.seedRepo, env.seedPath, "first.yaml", "name: first\nsteps: []\n", "edit first")
+	require.NoError(t, env.seedRepo.Push(&git.PushOptions{RemoteName: "upstream"}))
+	result, err := env.svc.Pull(env.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"first"}, result.Synced)
+	after, err := env.svc.GetStatus(env.ctx)
+	require.NoError(t, err)
+	require.NotNil(t, before.Items["second"].LastSyncedAt)
+	assert.Equal(t, before.Items["second"].LastSyncedAt, after.Items["second"].LastSyncedAt)
+	assert.Equal(t, changed.String(), after.Items["second"].BaseCommit)
+	assert.True(t, after.Items["first"].LastSyncedAt.After(*before.Items["first"].LastSyncedAt))
+}
+
 func TestPullCreatesMissingDAGsDirOnInitialSync(t *testing.T) {
 	t.Parallel()
 

@@ -58,7 +58,9 @@ type TrackedFile struct {
 // shallow boundary once the remote-tracking ref already points at the new tip.
 const shallowRepairDepth = 2147483647
 
-const fileHistoryDepth = 64
+// Keep a bounded history for the source viewer. Even a recently edited
+// file can contain lines introduced many unrelated commits earlier.
+const fileHistoryDepth = 256
 
 // NewGitClient creates a new Git client.
 func NewGitClient(cfg *Config, repoPath string) *GitClient {

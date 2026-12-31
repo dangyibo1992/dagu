@@ -472,6 +472,31 @@ func TestGitClientFileChange(t *testing.T) {
 	require.Nil(t, client.lastChange(ctx, head.String(), "missing.py"))
 }
 
+func TestLineHistoryAcrossOlderCheckoutBoundary(t *testing.T) {
+	dir := t.TempDir()
+	repo := initGitTestRepo(t, dir)
+	first := commitGitTestFile(t, repo, dir, "task.py", "one\ntwo\n", "original")
+	for i := range 90 {
+		commitGitTestFile(t, repo, dir, "unrelated", strings.Repeat("x", i+1), "other")
+	}
+	const text = "one\nnew\ntwo\n"
+	head := commitGitTestFile(t, repo, dir, "task.py", text, "insert")
+	client := NewGitClient(&Config{Enabled: true, Repository: dir, Branch: "main"}, t.TempDir())
+	_, err := git.PlainClone(client.repoPath, false, &git.CloneOptions{URL: dir, Depth: 64, SingleBranch: true, ReferenceName: plumbing.NewBranchReferenceName("main")})
+	require.NoError(t, err)
+	require.NoError(t, client.Open())
+	partial := client.lineHistory(t.Context(), head.String(), "task.py", text)
+	require.NotNil(t, partial)
+	require.Equal(t, []int{-1, 0, -1}, partial.Lines)
+	require.Equal(t, head.String(), partial.Commits[0].Hash)
+	client.backfillHistory(t.Context())
+	h := client.lineHistory(t.Context(), head.String(), "task.py", text)
+	require.NotNil(t, h)
+	require.Equal(t, []int{0, 1, 0}, h.Lines)
+	require.Equal(t, first.String(), h.Commits[0].Hash)
+	require.Equal(t, head.String(), h.Commits[1].Hash)
+}
+
 func TestLineHistory(t *testing.T) {
 	dir := t.TempDir()
 	repo := initGitTestRepo(t, dir)

@@ -6,6 +6,8 @@ package gitsync
 import (
 	"context"
 	"errors"
+	"io"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,6 +18,7 @@ import (
 )
 
 // LineHistory stores each commit once, indexed by zero-based source line.
+// A -1 index marks an attribution beyond the available Git history.
 type LineHistory struct {
 	Commits []FileChange
 	Lines   []int
@@ -34,6 +37,7 @@ type historyStore struct {
 	storer.EncodedObjectStorer
 	ctx       context.Context
 	remaining int
+	missing   map[plumbing.Hash]bool
 }
 
 func (s *historyStore) EncodedObject(t plumbing.ObjectType, hash plumbing.Hash) (plumbing.EncodedObject, error) {
@@ -42,11 +46,19 @@ func (s *historyStore) EncodedObject(t plumbing.ObjectType, hash plumbing.Hash) 
 	}
 	if t == plumbing.CommitObject {
 		if s.remaining == 0 {
-			return nil, errors.New("line history limit reached")
+			s.missing[hash] = true
+			return nil, io.EOF
 		}
 		s.remaining--
 	}
 	obj, err := s.EncodedObjectStorer.EncodedObject(t, hash)
+	// End go-git's parent iterator at a shallow boundary. Blame can
+	// still resolve lines changed after it. Never credit the boundary
+	// commit with lines for which we couldn't compare its parents.
+	if t == plumbing.CommitObject && errors.Is(err, plumbing.ErrObjectNotFound) {
+		s.missing[hash] = true
+		return nil, io.EOF
+	}
 	if err == nil && obj.Type() == plumbing.BlobObject && obj.Size() > 512*1024 {
 		return nil, errors.New("historical file too large")
 	}
@@ -71,7 +83,7 @@ func (c *GitClient) lineHistory(ctx context.Context, revision, name, text string
 	if err != nil {
 		return nil
 	}
-	store := &historyStore{repo.Storer, ctx, fileHistoryDepth}
+	store := &historyStore{EncodedObjectStorer: repo.Storer, ctx: ctx, remaining: fileHistoryDepth, missing: make(map[plumbing.Hash]bool)}
 	commit, err := object.GetCommit(store, plumbing.NewHash(revision))
 	if err != nil {
 		return nil
@@ -93,6 +105,11 @@ func (c *GitClient) lineHistory(ctx context.Context, revision, name, text string
 			if err != nil {
 				return nil
 			}
+			if slices.ContainsFunc(source.ParentHashes, func(hash plumbing.Hash) bool { return store.missing[hash] }) {
+				indexes[line.Hash] = -1
+				history.Lines[i] = -1
+				continue
+			}
 			index = len(history.Commits)
 			indexes[line.Hash] = index
 			subject, _, _ := strings.Cut(source.Message, "\n")
@@ -100,6 +117,9 @@ func (c *GitClient) lineHistory(ctx context.Context, revision, name, text string
 		}
 		history.Lines[i] = index
 	}
-	cache.path, cache.revision, cache.blob, cache.history = name, revision, blob, history
+	// A subsequent fetch may complete a partial result at the same HEAD.
+	if len(store.missing) == 0 {
+		cache.path, cache.revision, cache.blob, cache.history = name, revision, blob, history
+	}
 	return history
 }

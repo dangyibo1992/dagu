@@ -113,14 +113,16 @@ it('shows the commit associated with the hovered line and dismisses it', async (
         filePath,
         itemId: filePath,
         status: SyncStatus.synced,
-        localContent: 'first\nsecond\n',
-        lineHistory: { commits, lines: [1, 0] },
+        localContent: 'first\nolder\nsecond\n',
+        lineHistory: { commits, lines: [1, -1, 0] },
       }}
     />
   );
   fireEvent.mouseOver(screen.getByText('second'));
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Alice');
   expect(screen.getByRole('tooltip')).toHaveTextContent('edit 0');
+  fireEvent.mouseOver(screen.getByText('older'));
+  expect(screen.queryByRole('tooltip')).toBeNull();
   fireEvent.mouseOver(screen.getByText('first'));
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Bob');
   fireEvent.keyDown(document, { key: 'Escape' });
