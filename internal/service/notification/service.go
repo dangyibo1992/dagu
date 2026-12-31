@@ -499,19 +499,14 @@ func (s *Service) validateSubscriptions(ctx context.Context, settings *notificat
 			}
 			return err
 		}
-		if err := s.validateApprovalStep(settings, subscription, channel, steps); err != nil {
-			return err
+		if subscription.ApprovalStep != "" && settings.Enabled && subscription.Enabled && s.dagRepository != nil && workflow == nil {
+			workflow, err = s.dagRepository.GetDetails(ctx, settings.DAGName, persis.DAGLoadOptions{})
+			if err != nil || workflow == nil || workflow.Name == "" {
+				return fmt.Errorf("%w: cannot load workflow for approval routing", notificationmodel.ErrInvalidSettings)
+			}
 		}
-		if subscription.ApprovalStep != "" && settings.Enabled && subscription.Enabled && s.dagRepository != nil {
-			if workflow == nil {
-				workflow, err = s.dagRepository.GetDetails(ctx, settings.DAGName, persis.DAGLoadOptions{})
-				if err != nil {
-					return fmt.Errorf("%w: cannot load workflow for approval routing", notificationmodel.ErrInvalidSettings)
-				}
-			}
-			if !eligibleApproval(workflow, subscription.ApprovalStep) {
-				return fmt.Errorf("%w: select an existing approval step without required inputs", notificationmodel.ErrInvalidSettings)
-			}
+		if err := s.validateApprovalStep(settings, subscription, channel, steps, workflow); err != nil {
+			return err
 		}
 	}
 	return nil

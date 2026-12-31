@@ -303,9 +303,15 @@ function NotificationsTab({
         channels.find((channel) => channel.id === sub.channelId)
       )
     );
-  const [approvalSteps, setApprovalSteps] = useState<string[]>();
+  // The editor may have an unsaved name. Authorize only the saved definition
+  // returned alongside its eligible steps, while subscriptions keep their file key.
+  const [approval, setApproval] = useState<{
+    name: string;
+    steps: string[];
+  }>();
+  const approvalSteps = approval?.steps;
   useEffect(() => {
-    setApprovalSteps(undefined);
+    setApproval(undefined);
     setStepsFailed(false);
     if (!needsSteps) return;
     const controller = new AbortController();
@@ -320,16 +326,18 @@ function NotificationsTab({
         };
         if (!dag) throw new Error();
         if (!controller.signal.aborted) {
-          setApprovalSteps(
-            (dag.steps || [])
+          setStepsFailed(!dag.name);
+          setApproval({
+            name: dag.name,
+            steps: (dag.steps || [])
               .filter(
                 (step) =>
                   step.approval &&
                   !step.approval.required?.length &&
                   !step.humanTask
               )
-              .map((step) => step.name)
-          );
+              .map((step) => step.name),
+          });
         }
       })
       .catch(() => {
@@ -712,7 +720,7 @@ function NotificationsTab({
       {accessOpen && (
         <FeishuAccessDialog
           key={scopeKey}
-          dag={fileName}
+          dag={approval?.name}
           project={project}
           steps={approvalSteps}
           failed={stepsFailed}

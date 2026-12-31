@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/dagucloud/dagu/v2/internal/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
 	"github.com/dagucloud/dagu/v2/internal/feishu"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	model "github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	"github.com/dagucloud/dagu/v2/internal/persis"
 	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/service/chatbridge"
 )
@@ -57,7 +59,7 @@ func (s *Service) approvalProject() (string, string) {
 	return s.project, s.projectID
 }
 
-func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subscription, c *model.Channel, seen map[string]bool) error {
+func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subscription, c *model.Channel, seen map[string]bool, workflow *ir.DAG) error {
 	step := sub.ApprovalStep
 	if !approvalChannel(c) {
 		if step != "" {
@@ -72,9 +74,17 @@ func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subsc
 	if !settings.Enabled || !sub.Enabled {
 		return nil
 	}
+	// Notification settings follow the file, but approval permissions follow the run name.
+	dagName := settings.DAGName
+	if workflow != nil {
+		if !eligibleApproval(workflow, step) {
+			return fmt.Errorf("%w: select an existing approval step without required inputs", model.ErrInvalidSettings)
+		}
+		dagName = workflow.Name
+	}
 	app, err := s.feishuSettings()
 	name, id := s.approvalProject()
-	_, allowed := app.ApprovalChat(name, id, settings.DAGName, step)
+	_, allowed := app.ApprovalChat(name, id, dagName, step)
 	if err != nil || !s.reusableChannelsAllowed() || !c.Enabled || !matchesApp(c, app) || !allowed || !slices.Contains(settings.Events, eventstore.TypeDAGRunWaiting) {
 		return fmt.Errorf("%w: enable waiting and use an allowed step and active application channel", model.ErrInvalidSettings)
 	}
@@ -84,6 +94,10 @@ func (s *Service) validateApprovalStep(settings *model.Settings, sub model.Subsc
 // ApprovalScope reads only this workflow and the selected channel. An explicit
 // but disabled or broken route never falls back to the legacy group.
 func (s *Service) ApprovalScope(ctx context.Context, t feishu.Target, app opssettings.FeishuSettings) (feishu.Scope, error) {
+	return s.approvalScope(ctx, t, app, "")
+}
+
+func (s *Service) approvalScope(ctx context.Context, t feishu.Target, app opssettings.FeishuSettings, file string) (feishu.Scope, error) {
 	var none feishu.Scope
 	name, id := s.approvalProject()
 	chat, allowed := app.ApprovalChat(name, id, t.DAGName, t.StepName)
@@ -91,7 +105,32 @@ func (s *Service) ApprovalScope(ctx context.Context, t feishu.Target, app opsset
 		return none, nil
 	}
 	scope := feishu.DefaultScope(app.AppID, chat, app.Platform)
-	cfg, err := s.GetByDAGName(ctx, t.DAGName)
+	// Use the same key as the original run event. Resolving the current YAML
+	// could follow a rename into another workflow's notification settings.
+	if file == "" && s.cardRuns != nil {
+		att, err := s.cardRuns.FindAttempt(ctx, ir.NewDAGRunRef(t.DAGName, t.RunID))
+		if errors.Is(err, dagrun.ErrDAGRunIDNotFound) || errors.Is(err, dagrun.ErrNoStatusData) {
+			return none, nil
+		}
+		if err != nil {
+			return none, err
+		}
+		if att.ID() != t.AttemptID {
+			return none, nil
+		}
+		dag, err := att.ReadDAG(ctx)
+		if err != nil {
+			return none, err
+		}
+		if dag == nil || dag.Name != t.DAGName {
+			return none, nil
+		}
+		file = persis.DAGRunFileName(dag)
+	}
+	if file == "" {
+		file = t.DAGName
+	}
+	cfg, err := s.GetByDAGName(ctx, file)
 	if errors.Is(err, model.ErrSettingsNotFound) {
 		return scope, nil
 	}
@@ -163,7 +202,7 @@ func (s *Service) duplicateApproval(ctx context.Context, target model.Target, e 
 			continue
 		}
 		name, id := s.approvalProject()
-		scope, err := s.ApprovalScope(ctx, feishu.Target{Project: name, ProjectID: id, DAGName: e.Status.Name, StepName: n.Step.Name}, app)
+		scope, err := s.approvalScope(ctx, feishu.Target{Project: name, ProjectID: id, DAGName: e.Status.Name, StepName: n.Step.Name}, app, e.DAGRouteKey())
 		if err == nil && ((f.RecipientType == "chat_id" && scope.ChatID == f.RecipientID) || (f.RecipientType == "open_id" && scope.OpenID == f.RecipientID)) {
 			return true
 		}

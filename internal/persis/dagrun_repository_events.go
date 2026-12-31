@@ -172,14 +172,21 @@ func emitStatusEvent(
 	return next
 }
 
-func dagRunEventData(dag *ir.DAG) map[string]any {
-	if dag == nil {
-		return nil
-	}
+// DAGRunFileName returns the notification file key carried by this run's events.
+// Queued runs may have only the original source path.
+func DAGRunFileName(dag *ir.DAG) string {
 	fileName := dag.FileName()
 	if fileName == "" && dag.SourceFile != "" {
 		fileName = fileutil.TrimYAMLFileExtension(filepath.Base(dag.SourceFile))
 	}
+	return fileName
+}
+
+func dagRunEventData(dag *ir.DAG) map[string]any {
+	if dag == nil {
+		return nil
+	}
+	fileName := DAGRunFileName(dag)
 	service := dag.RestartPolicy.Enabled()
 	if fileName == "" && len(dag.WorkerSelector) == 0 && !service {
 		return nil

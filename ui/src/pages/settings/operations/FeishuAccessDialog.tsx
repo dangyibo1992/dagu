@@ -22,7 +22,7 @@ type Access = {
   steps: string[];
 };
 type Props = {
-  dag: string;
+  dag?: string;
   project: string;
   steps?: string[];
   failed?: boolean;
@@ -32,18 +32,21 @@ type Props = {
 export function FeishuAccessDialog(props: Props) {
   const { ts } = useI18n();
   const { basePath } = useConfig();
-  const query = new URLSearchParams({ dag: props.dag, project: props.project });
-  const url =
-    basePath.replace(/\/$/, '') + '/ops-settings/feishu/access?' + query;
+  const url = props.dag
+    ? basePath.replace(/\/$/, '') +
+      '/ops-settings/feishu/access?' +
+      new URLSearchParams({ dag: props.dag, project: props.project })
+    : undefined;
   const [draft, update] = useState<Access>();
   const [saving, setSaving] = useState(false);
   const [failure, fail] = useState('');
   const [stale, setStale] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
     update(undefined);
     fail('');
     setStale(false);
+    if (!url) return;
+    const controller = new AbortController();
     void (async () => {
       try {
         const response = await fetch(url, {
@@ -73,7 +76,7 @@ export function FeishuAccessDialog(props: Props) {
   }, [url]);
 
   async function save() {
-    if (!draft || saving || stale) return;
+    if (!url || !draft || saving || stale) return;
     setSaving(true);
     fail('');
     try {
@@ -109,11 +112,12 @@ export function FeishuAccessDialog(props: Props) {
       <DialogContent className="max-h-[85dvh] max-w-md overflow-auto p-4">
         <DialogHeader>
           <DialogTitle className="break-words text-sm">
-            {ts('Feishu approvals')} · {props.dag}
+            {ts('Feishu approvals')}
+            {props.dag && ` · ${props.dag}`}
           </DialogTitle>
           <DialogDescription className="text-xs">
             {ts(
-              'Approvers need an SSO login matching their Feishu email and permission to run the workflow.'
+              'Approvers need a verified SSO email matching Feishu and permission to run this workflow.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -122,14 +126,16 @@ export function FeishuAccessDialog(props: Props) {
             {ts(failure)}
           </p>
         )}
-        {!draft && !failure && <p role="status">{ts('Loading…')}</p>}
+        {props.failed && (
+          <p role="alert" className="text-xs text-destructive">
+            {ts('Could not load approval steps.')}
+          </p>
+        )}
+        {!draft && !failure && !props.failed && (
+          <p role="status">{ts('Loading…')}</p>
+        )}
         {draft && (
           <>
-            {props.failed && (
-              <p role="alert" className="text-xs text-destructive">
-                {ts('Could not load approval steps.')}
-              </p>
-            )}
             {props.steps === undefined && !props.failed && (
               <p className="text-xs">{ts('Loading…')}</p>
             )}

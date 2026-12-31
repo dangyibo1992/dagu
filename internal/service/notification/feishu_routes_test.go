@@ -5,12 +5,16 @@ package notification
 
 import (
 	"testing"
+	"time"
 
 	"github.com/dagucloud/dagu/v2/internal/eventstore"
 	"github.com/dagucloud/dagu/v2/internal/feishu"
 	"github.com/dagucloud/dagu/v2/internal/ir"
 	model "github.com/dagucloud/dagu/v2/internal/notification"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	"github.com/dagucloud/dagu/v2/internal/persis"
+	filedag "github.com/dagucloud/dagu/v2/internal/persis/file/dag"
+	filedagrun "github.com/dagucloud/dagu/v2/internal/persis/file/dagrun"
 	"github.com/dagucloud/dagu/v2/internal/service/chatbridge"
 	"github.com/stretchr/testify/require"
 )
@@ -132,7 +136,7 @@ func TestFeishuApprovalProjectScope(t *testing.T) {
 
 func TestFeishuWebhookCannotClaimStep(t *testing.T) {
 	s := New(newMemoryStore(), nil)
-	err := s.validateApprovalStep(&model.Settings{}, model.Subscription{ApprovalStep: "buy"}, &model.Channel{Type: model.ProviderLark, Feishu: &model.FeishuTarget{Mode: "webhook", Format: "card"}}, map[string]bool{})
+	err := s.validateApprovalStep(&model.Settings{}, model.Subscription{ApprovalStep: "buy"}, &model.Channel{Type: model.ProviderLark, Feishu: &model.FeishuTarget{Mode: "webhook", Format: "card"}}, map[string]bool{}, nil)
 	require.ErrorIs(t, err, model.ErrInvalidSettings)
 }
 
@@ -142,4 +146,69 @@ func TestFeishuStepEligibility(t *testing.T) {
 	for _, step := range []string{"ordinary", "ticket", "not-present"} {
 		require.False(t, eligibleApproval(dag, step))
 	}
+}
+
+func TestFeishuApprovalFile(t *testing.T) {
+	ctx := t.Context()
+	const file = "deploy-prod"
+	const name = "production-deploy"
+	dags := persis.NewDAGRepository(filedag.NewStore(t.TempDir(), filedag.WithSkipExamples(true)), persis.DAGRepositoryOptions{})
+	require.NoError(t, dags.Create(ctx, file, []byte(`name: production-deploy
+steps:
+  - name: gate
+    run: echo test
+    approval:
+      prompt: Confirm
+`)))
+	dag, err := dags.GetDetails(ctx, file, persis.DAGLoadOptions{})
+	require.NoError(t, err)
+	require.Equal(t, name, dag.Name)
+	runs := persis.NewDAGRunRepository(filedagrun.NewStore(t.TempDir()), nil, persis.DAGRunRepositoryOptions{})
+	s := New(newMemoryStore(), dags, WithCardRuns(runs))
+	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", ChatID: "oc_fallback", Routes: []opssettings.FeishuRoute{{DAG: name, Step: "gate"}}}
+	s.feishu = &feishuDelivery{settings: func() (opssettings.FeishuSettings, error) { return app, nil }}
+	ch, err := s.SaveChannel(ctx, &model.Channel{Name: "deploy", Enabled: true, Type: model.ProviderFeishu,
+		Feishu: &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_deploy", AppID: app.AppID}}, "admin")
+	require.NoError(t, err)
+	waiting := []eventstore.EventType{eventstore.TypeDAGRunWaiting}
+	cfg := &model.Settings{DAGName: file, Enabled: true, Events: waiting, Subscriptions: []model.Subscription{{ChannelID: ch.ID, Enabled: true, Events: waiting, ApprovalStep: "gate"}}}
+	app.Routes[0].DAG = file
+	_, err = s.Save(ctx, cfg, "admin")
+	require.ErrorIs(t, err, model.ErrInvalidSettings)
+	app.Routes[0].DAG = name
+	_, err = s.Save(ctx, cfg, "admin")
+	require.NoError(t, err)
+	att, err := runs.CreateAttempt(ctx, dag, time.Now(), "run-1", persis.DAGRunCreateAttemptOptions{})
+	require.NoError(t, err)
+	require.NoError(t, att.Open(ctx))
+	st := ir.InitialStatus(dag)
+	st.AttemptID = att.ID()
+	st.DAGRunID = "run-1"
+	require.NoError(t, att.Write(ctx, st))
+	require.NoError(t, att.Close(ctx))
+	target := feishu.Target{DAGName: name, StepName: "gate", RunID: st.DAGRunID, AttemptID: att.ID()}
+	scope, err := s.ApprovalScope(ctx, target, app)
+	require.NoError(t, err)
+	require.Equal(t, "oc_deploy", scope.ChatID)
+	alert := ch.ToTarget()
+	alert.Feishu.Format = "card"
+	event := chatbridge.NotificationEvent{Type: eventstore.TypeDAGRunWaiting, DAGFile: file, Status: &ir.DAGRunStatus{Name: name, Nodes: []*ir.Node{{Status: ir.NodeWaiting, Step: ir.Step{Name: "gate"}}}}}
+	require.True(t, s.duplicateApproval(ctx, alert, event))
+	cfg.Subscriptions[0].Enabled = false
+	_, err = s.Save(ctx, cfg, "admin")
+	require.NoError(t, err)
+	scope, err = s.ApprovalScope(ctx, target, app)
+	require.NoError(t, err)
+	require.Empty(t, scope)
+	cfg.Subscriptions[0].Enabled = true
+	_, err = s.Save(ctx, cfg, "admin")
+	require.NoError(t, err)
+	target.AttemptID = "stale"
+	scope, err = s.ApprovalScope(ctx, target, app)
+	require.NoError(t, err)
+	require.Empty(t, scope)
+	target.RunID = "expired"
+	scope, err = s.ApprovalScope(ctx, target, app)
+	require.NoError(t, err)
+	require.Empty(t, scope)
 }

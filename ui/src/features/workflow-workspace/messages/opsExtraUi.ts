@@ -11,8 +11,8 @@ export default defineMessages({
     'Workflow approvals': 'Workflow approvals',
     '{count} allowed steps': '{count} allowed steps',
     'Feishu approval permissions': 'Feishu approval permissions',
-    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
-      'Approvers need an SSO login matching their Feishu email and permission to run the workflow.',
+    'Approvers need a verified SSO email matching Feishu and permission to run this workflow.':
+      'Approvers need a verified SSO email matching Feishu and permission to run this workflow.',
     'Could not load approval steps.': 'Could not load approval steps.',
     'Configure the Feishu app in Operations first.':
       'Configure the Feishu app in Operations first.',
@@ -180,8 +180,8 @@ export default defineMessages({
     'Workflow approvals': '工作流审批',
     '{count} allowed steps': '{count} 个已授权步骤',
     'Feishu approval permissions': '飞书审批授权',
-    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
-      '按飞书邮箱匹配 SSO 登录名，审批需有工作流执行权限。',
+    'Approvers need a verified SSO email matching Feishu and permission to run this workflow.':
+      '审批人需有工作流执行权限，且已验证的 SSO 邮箱须与飞书邮箱一致。',
     'Could not load approval steps.': '无法加载审批步骤。',
     'Configure the Feishu app in Operations first.':
       '请先在运维设置中配置飞书应用。',
@@ -343,8 +343,8 @@ export default defineMessages({
     'Workflow approvals': 'ワークフローの承認',
     '{count} allowed steps': '許可されたステップ {count} 件',
     'Feishu approval permissions': 'Feishu 承認権限',
-    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
-      '飛書のメールアドレスと一致する SSO ログイン名とワークフローの実行権限が必要です。',
+    'Approvers need a verified SSO email matching Feishu and permission to run this workflow.':
+      '承認には、飛書のメールアドレスと一致する検証済みの SSO メールアドレスと、ワークフローの実行権限が必要です。',
     'Could not load approval steps.': '承認ステップを読み込めません。',
     'Configure the Feishu app in Operations first.':
       '先に運用設定で Feishu を設定してください。',
@@ -513,8 +513,8 @@ export default defineMessages({
     'Workflow approvals': 'Workflow-Genehmigungen',
     '{count} allowed steps': '{count} erlaubte Schritte',
     'Feishu approval permissions': 'Feishu-Genehmigungsrechte',
-    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
-      'Für die Genehmigung müssen SSO-Anmeldename und Feishu-E-Mail übereinstimmen und Ausführungsrechte vorliegen.',
+    'Approvers need a verified SSO email matching Feishu and permission to run this workflow.':
+      'Für die Genehmigung sind Ausführungsrechte und eine verifizierte SSO-E-Mail-Adresse erforderlich, die mit der Feishu-Adresse übereinstimmt.',
     'Could not load approval steps.':
       'Genehmigungsschritte konnten nicht geladen werden.',
     'Configure the Feishu app in Operations first.':
@@ -686,8 +686,8 @@ export default defineMessages({
     'Workflow approvals': 'Approbations des workflows',
     '{count} allowed steps': '{count} étapes autorisées',
     'Feishu approval permissions': 'Droits d’approbation Feishu',
-    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
-      'L’identifiant SSO doit correspondre à l’adresse Feishu et le compte doit pouvoir exécuter le workflow.',
+    'Approvers need a verified SSO email matching Feishu and permission to run this workflow.':
+      'L’adresse e-mail SSO vérifiée doit correspondre à celle de Feishu. Le compte doit pouvoir exécuter ce workflow.',
     'Could not load approval steps.':
       'Impossible de charger les étapes d’approbation.',
     'Configure the Feishu app in Operations first.':

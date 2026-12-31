@@ -190,7 +190,7 @@ afterEach(() => {
 
 // parity:test-notifications-tab parity:api-notifications-incidents-wiki
 describe('NotificationsTab', () => {
-  it('loads only eligible steps for local approval permissions on demand', async () => {
+  it('authorizes the saved DAG name and loads eligible steps by file name', async () => {
     commandAccess.admin = true;
     const user = userEvent.setup();
     const load = fetchMock.getMockImplementation()!;
@@ -199,6 +199,7 @@ describe('NotificationsTab', () => {
         if (String(input) === '/api/v1/dags/example?remoteNode=local')
           return jsonResponse({
             dag: {
+              name: 'production-deploy',
               steps: [
                 { name: 'buy', approval: {} },
                 { name: 'input', approval: { required: ['why'] } },
@@ -207,7 +208,8 @@ describe('NotificationsTab', () => {
             },
           });
         if (
-          String(input) === '/ops-settings/feishu/access?dag=example&project='
+          String(input) ===
+          '/ops-settings/feishu/access?dag=production-deploy&project='
         )
           return jsonResponse({
             revision: 7,
@@ -226,11 +228,39 @@ describe('NotificationsTab', () => {
       await dialog.findByRole('checkbox', { name: 'buy' })
     ).not.toBeChecked();
     expect(dialog.queryAllByRole('checkbox')).toHaveLength(1);
+    expect(dialog.getByText(/production-deploy/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
     expect(fetchMock.mock.calls.some(([, req]) => req?.method === 'PUT')).toBe(
       false
     );
   });
+
+  it('never falls back to a file name when the saved name is unavailable', async () => {
+    commandAccess.admin = true;
+    const user = userEvent.setup();
+    const load = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input) === '/api/v1/dags/example?remoteNode=local'
+          ? jsonResponse({ dag: { steps: [] } })
+          : load(input, init)
+    );
+    renderTab();
+    await user.click(
+      await screen.findByRole('button', { name: 'Feishu approval permissions' })
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Could not load approval steps.'
+    );
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes('/ops-settings/feishu/access')
+      )
+    ).toBe(false);
+  });
+
   // parity:notif-header-actions parity:notif-configure-override
   // parity:notif-save parity:notif-reset-override
   it('reports unsaved changes after configure, a save, an edit and a reset', async () => {
