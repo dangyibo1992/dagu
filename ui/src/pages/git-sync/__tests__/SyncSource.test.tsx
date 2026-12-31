@@ -24,8 +24,52 @@ it.each([
   ['main.ts', 'TypeScript'],
   ['README.md', 'Markdown'],
 ])('identifies %s', (path, name) => {
-  render(<SyncFileIcon path={path} kind="file" />);
+  render(<SyncFileIcon path={path} kind="file" theme="light" />);
   expect(screen.getByRole('img', { name })).toBeInTheDocument();
+});
+
+it.each([
+  ['build/Dockerfile', 'docker'],
+  ['src/Dockerfile.dev', 'docker'],
+  ['build/Containerfile', 'docker'],
+  ['deploy/docker-compose.yml', 'docker'],
+  ['scripts/progress.awk', 'awk'],
+  ['windows/install.ansible', 'ansible'],
+  ['scripts/check.PY', 'python'],
+  ['project/package.json', 'npm'],
+  ['src/.gitignore', 'git'],
+])('shows a local VS Code icon for %s', (path, icon) => {
+  render(<SyncFileIcon path={path} kind="file" theme="light" />);
+  const image = screen.getByRole('img');
+  expect(image.tagName).toBe('IMG');
+  expect(image).toHaveAccessibleName();
+  expect(image.getAttribute('src')).toMatch(
+    new RegExp('file_type_' + icon + '[.]svg$')
+  );
+});
+
+it('falls back to the sync kind for unrecognized names', () => {
+  render(
+    <SyncFileIcon path="build/unknown.customext" kind="file" theme="light" />
+  );
+  expect(screen.getByRole('img', { name: 'Supporting file' }).tagName).toBe(
+    'svg'
+  );
+});
+
+it('falls back if an icon fails to load and retries for a different file', () => {
+  const { rerender } = render(
+    <SyncFileIcon path="Dockerfile" kind="file" theme="dark" />
+  );
+  fireEvent.error(screen.getByRole('img', { name: 'Dockerfile' }));
+  expect(
+    screen.getByRole('img', { name: 'Supporting file' })
+  ).toBeInTheDocument();
+  rerender(<SyncFileIcon path="job.py" kind="file" theme="dark" />);
+  expect(screen.getByRole('img', { name: 'Python' })).toHaveAttribute(
+    'loading',
+    'lazy'
+  );
 });
 
 it('renders markdown as a document, opens local links and switches to source', () => {

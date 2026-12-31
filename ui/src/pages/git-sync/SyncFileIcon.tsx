@@ -1,7 +1,10 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { BookOpen, Braces, Database, Terminal, FileText } from 'lucide-react';
+import { getIconForFile } from '@yutengjing/vscode-icons';
+import { useState } from 'react';
+import type { ResolvedTheme } from '@/contexts/UserPreference';
+import { cn } from '@/lib/utils';
 import { useI18n } from '@/i18n/I18nProvider';
 import { syncKindIcons, syncKindLabels, type SyncKind } from './sync-kind';
 
@@ -34,82 +37,81 @@ export function fileLanguage(path: string) {
   return formats.get(ext) ?? ext;
 }
 
-const badges = new Map<string, [string, string, string]>([
-  ['javascript', ['JavaScript', 'JS', 'bg-[#f1e05a] text-zinc-900']],
-  ['typescript', ['TypeScript', 'TS', 'bg-[#3178c6] text-white']],
-  ['go', ['Go', 'Go', 'bg-[#00add8] text-zinc-950']],
-  ['yaml', ['YAML', 'Y', 'bg-[#cb171e] text-white']],
-  ['rust', ['Rust', 'Rs', 'bg-[#dea584] text-zinc-950']],
-  ['tsx', ['TSX', 'Tx', 'bg-[#3178c6] text-white']],
-  ['java', ['Java', 'Ja', 'bg-[#b07219] text-black']],
-  ['hcl', ['HCL', 'H', 'bg-[#844fba] text-white']],
-  ['ruby', ['Ruby', 'Rb', 'bg-[#701516] text-white']],
-  ['html', ['HTML', '<>', 'bg-[#e34c26] text-black']],
-  ['css', ['CSS', '#', 'bg-[#663399] text-white']],
-  ['dockerfile', ['Dockerfile', 'D', 'bg-[#384d54] text-white']],
-  ['jsx', ['JSX', 'Jx', 'bg-cyan-300 text-zinc-900']],
-]);
+declare const __webpack_public_path__: string;
+declare const __LIGHT_FILE_ICONS__: string[];
 
-const specials = new Map<string, [typeof BookOpen, string, string]>([
-  ['markdown', [BookOpen, 'Markdown', 'text-[#083fa1] dark:text-blue-400']],
-  ['json', [Braces, 'JSON', 'text-amber-500']],
-  ['sql', [Database, 'SQL', 'text-[#b76b00] dark:text-[#e38c00]']],
-  ['powershell', [Terminal, 'PowerShell', 'text-[#012456] dark:text-blue-300']],
-  ['shell', [Terminal, 'Shell', 'text-green-700 dark:text-[#89e051]']],
-  ['txt', [FileText, 'Text', 'text-muted-foreground']],
-]);
-export function SyncFileIcon({ path, kind }: { path: string; kind: SyncKind }) {
+const publicPath =
+  typeof __webpack_public_path__ === 'string' ? __webpack_public_path__ : '/';
+const lightIcons = new Set(
+  typeof __LIGHT_FILE_ICONS__ === 'undefined' ? [] : __LIGHT_FILE_ICONS__
+);
+
+// Preserve the accessible names previously used for language badges.
+const labels = new Map(
+  Object.entries({
+    js: 'JavaScript',
+    typescript: 'TypeScript',
+    reactts: 'TSX',
+    reactjs: 'JSX',
+    docker: 'Dockerfile',
+    terraform: 'HCL',
+    hashicorp: 'HCL',
+    powershell: 'PowerShell',
+    html: 'HTML',
+    css: 'CSS',
+    sql: 'SQL',
+    json: 'JSON',
+    yaml: 'YAML',
+    awk: 'AWK',
+  })
+);
+
+export function SyncFileIcon({
+  path,
+  kind,
+  theme,
+}: {
+  path: string;
+  kind: SyncKind;
+  theme: ResolvedTheme;
+}) {
   const { ts } = useI18n();
-  const lang = /(^|\/)Dockerfile(\.|$)/i.test(path)
-    ? 'dockerfile'
-    : fileLanguage(path);
-  const badge = badges.get(lang);
-  if (badge)
-    return (
-      <span
-        role="img"
-        aria-label={badge[0]}
-        title={badge[0]}
-        className={
-          'inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] font-sans text-[10px] font-bold leading-none ' +
-          badge[2]
-        }
-      >
-        {badge[1]}
-      </span>
-    );
-  if (lang === 'python')
-    return (
-      <svg
-        role="img"
-        aria-label="Python"
-        viewBox="0 0 20 20"
-        className="size-4 shrink-0"
-      >
-        <title>Python</title>
-        <path
-          fill="#3572A5"
-          d="M5 5V3Q5 0 10 0T15 3V7Q15 10 12 10H7Q4 10 4 14V15H3Q0 15 0 10T3 6H11V5Z"
+  const [failed, setFailed] = useState<string>();
+  const basename = path.split('/').pop() ?? '';
+  // The theme provides the Ansible SVG but does not associate .ansible files.
+  const icon =
+    getIconForFile(basename) ??
+    (/\.ansible$/i.test(basename) ? 'file_type_ansible.svg' : undefined);
+  if (typeof icon === 'string' && icon.startsWith('file_type_')) {
+    const light = icon.replace('file_type_', 'file_type_light_');
+    const filename = theme === 'light' && lightIcons.has(light) ? light : icon;
+    const type = icon.slice('file_type_'.length, -4);
+    const label =
+      labels.get(type) ??
+      type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, ' ');
+    if (failed !== filename) {
+      return (
+        <img
+          alt={label}
+          title={label}
+          className={cn(
+            'size-4 shrink-0 scale-[1.125]',
+            /^(ansible|awk|markdown)$/.test(type) && 'dark:invert',
+            /^(shell|yaml)$/.test(type) &&
+              'brightness-[.62] dark:brightness-100'
+          )}
+          src={publicPath + filename}
+          loading="lazy"
+          onError={() => setFailed(filename)}
         />
-        <path
-          fill="#F5C542"
-          transform="rotate(180 10 10)"
-          d="M5 5V3Q5 0 10 0T15 3V7Q15 10 12 10H7Q4 10 4 14V15H3Q0 15 0 10T3 6H11V5Z"
-        />
-        <circle cx="8" cy="2.8" r="1" fill="white" />
-        <circle cx="12" cy="17.2" r="1" fill="white" />
-      </svg>
-    );
-  const special = specials.get(lang);
-  const [Icon, label, color] = special ?? [
-    syncKindIcons[kind],
-    syncKindLabels[kind].singular,
-    'text-muted-foreground',
-  ];
+      );
+    }
+  }
+  const Icon = syncKindIcons[kind];
   return (
     <Icon
-      className={'size-4 shrink-0 ' + color}
-      aria-label={ts(label)}
+      className="size-4 shrink-0 text-muted-foreground"
+      aria-label={ts(syncKindLabels[kind].singular)}
       role="img"
     />
   );

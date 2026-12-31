@@ -27,6 +27,7 @@ import { IconButton } from '@/components/ui/icon-button';
 import { RelativeTime } from '@/components/ui/relative-time';
 import { useQuery } from '@/hooks/api';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useResolvedTheme } from '@/contexts/UserPreference';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
 import { WIDE_QUERY } from '@/lib/breakpoints';
@@ -100,6 +101,7 @@ export function SyncItemPanel({
   onClose?: () => void;
 }): React.ReactElement {
   const { ts } = useI18n();
+  const theme = useResolvedTheme();
   const { itemId, item, kind } = row;
   const [chosenView, setView] = useDiffView();
   // A phone has no room for two columns.
@@ -184,7 +186,7 @@ export function SyncItemPanel({
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
             <div className="flex min-h-7 min-w-0 flex-[1_1_12rem] items-center gap-2">
-              <SyncFileIcon path={item.filePath} kind={kind} />
+              <SyncFileIcon path={item.filePath} kind={kind} theme={theme} />
               <h2
                 className="min-w-0 truncate font-mono text-sm font-medium"
                 title={item.filePath}

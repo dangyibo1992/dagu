@@ -6,6 +6,10 @@ import React from 'react';
 import { SyncStatus, type components } from '@/api/v1/schema';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RelativeTime } from '@/components/ui/relative-time';
+import {
+  useResolvedTheme,
+  type ResolvedTheme,
+} from '@/contexts/UserPreference';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
 import { SyncFileIcon } from './SyncFileIcon';
@@ -117,6 +121,7 @@ export function SyncItemList({
   empty,
 }: SyncItemListProps): React.ReactElement {
   const { ts, locale } = useI18n();
+  const theme = useResolvedTheme();
   const buttons = React.useRef(new Map<string, HTMLButtonElement>());
   const sections = React.useMemo(() => {
     const byStatus = new Map<SyncStatus, SyncRow[]>();
@@ -301,6 +306,7 @@ export function SyncItemList({
                   return (
                     <SyncItemRow
                       key={'file:' + row.itemId}
+                      theme={theme}
                       paddingLeft={paddingLeft}
                       showPath={!onToggleSection}
                       row={row}
@@ -326,6 +332,7 @@ export function SyncItemList({
 }
 
 function SyncItemRow({
+  theme,
   paddingLeft,
   showPath,
   row,
@@ -336,6 +343,7 @@ function SyncItemRow({
   onClick,
   onKeyDown,
 }: {
+  theme: ResolvedTheme;
   paddingLeft: string;
   showPath: boolean;
   row: SyncRow;
@@ -380,7 +388,7 @@ function SyncItemRow({
         title={item.filePath}
         className="flex min-h-10 min-w-0 flex-1 scroll-mt-12 items-center gap-2 rounded-sm py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-8"
       >
-        <SyncFileIcon path={item.filePath} kind={kind} />{' '}
+        <SyncFileIcon path={item.filePath} kind={kind} theme={theme} />{' '}
         <span className="min-w-0 font-mono [overflow-wrap:anywhere]">
           {item.filePath.slice(separator + 1)}
           {showPath && separator > 0 && (

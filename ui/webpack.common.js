@@ -3,6 +3,17 @@
 
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
 const path = require('path');
+const CopyWebpackPlugin = require('copy-webpack-plugin');
+const { DefinePlugin } = require('webpack');
+const { readdirSync } = require('fs');
+
+const icons = path.dirname(
+  require.resolve('@yutengjing/vscode-icons/assets/manifest.json')
+);
+const fileIcons = path.join(icons, 'icons');
+const lightIcons = readdirSync(fileIcons).filter((name) =>
+  name.startsWith('file_type_light_')
+);
 
 module.exports = {
   entry: './src/index.tsx',
@@ -44,6 +55,27 @@ module.exports = {
     ],
   },
   plugins: [
+    // Keep the output flat for make cp-assets. SVGs are fetched only when displayed.
+    new DefinePlugin({ __LIGHT_FILE_ICONS__: JSON.stringify(lightIcons) }),
+    new CopyWebpackPlugin({
+      patterns: [
+        { context: fileIcons, from: 'file_type_*.svg', to: '[name][ext]' },
+        {
+          context: path.dirname(icons),
+          from: 'LICENSE',
+          to: 'vscode-icons-LICENSE.txt',
+        },
+        {
+          context: path.dirname(icons),
+          from: 'LICENSE-ICONS',
+          to: 'vscode-icons-LICENSE-ICONS.txt',
+          transform: (license) =>
+            'Unmodified SVG icons by the vscode-icons contributors (CC BY-SA 4.0)\n' +
+            'https://github.com/vscode-icons/vscode-icons\n\n' +
+            license,
+        },
+      ],
+    }),
     new MonacoWebpackPlugin({
       filename: '[name].[contenthash:16].worker.js',
       languages: ['yaml', 'json'],

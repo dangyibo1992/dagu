@@ -6,6 +6,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { SyncItemList, type SyncRow } from '../SyncItemList';
 
+vi.mock('@/contexts/UserPreference', () => ({
+  useResolvedTheme: () => 'light',
+}));
+
 it('folds paths independently and skips hidden files during navigation', () => {
   const rows = ['alpha/src/run.py', 'beta/src/run.py', 'README.md'].map(
     (itemId): SyncRow => ({
