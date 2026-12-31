@@ -39,10 +39,10 @@ const (
 
 // Status errors the page shows when the server holds no public URLs.
 const (
-	statusNotConnected   = "This server is not connected to Dagu Cloud."
+	statusNotConnected   = "Relay disconnected."
 	statusUnreadable     = "The webhooks could not be read."
-	statusTooManyHooks   = "Dagu Cloud refused more public URLs than the plan allows."
-	statusNoHooksAllowed = "The plan allows no public URLs."
+	statusTooManyHooks   = "Relay capacity reached."
+	statusNoHooksAllowed = "The relay does not accept public URLs."
 )
 
 // Webhooks reads the webhooks that may have public URLs.
@@ -425,7 +425,7 @@ func (s *Service) deliver(ctx context.Context, d cloudrelay.Delivery) cloudrelay
 		return cloudrelay.OutcomeRetry(storageRetry)
 	}
 	if queued >= maxQueued {
-		record(OutcomeWaiting, "", "100 runs are already queued; the delivery waits at Dagu Cloud.")
+		record(OutcomeWaiting, "", "The run queue is full. This delivery is waiting at the relay.")
 		return cloudrelay.OutcomeRetry(queueFullRetry)
 	}
 	var forward []string

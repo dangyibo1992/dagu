@@ -36,6 +36,11 @@ func TestOpenapiJSON_BuiltinAuth(t *testing.T) {
 		Send(t)
 
 	doc := decodeOpenAPIDocument(t, resp.Body)
+	require.Contains(t, doc.Paths, "/audit")
+	require.NotContains(t, doc.Paths, "/sync/github-accounts")
+	for path := range doc.Paths {
+		require.NotRegexp(t, "^/license/", path)
+	}
 	require.Equal(t, "/api/v1", openAPIServerURL(t, doc))
 	responses := openAPIResponses(t, doc, "/openapi.json")
 	require.Contains(t, responses, "401")

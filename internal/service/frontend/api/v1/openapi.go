@@ -23,21 +23,18 @@ func (a *API) GetOpenapiJson(ctx context.Context, _ api.GetOpenapiJsonRequestObj
 	if err != nil {
 		return nil, err
 	}
-	if !a.config.ConnectionsEnabled {
-		removeConnectionEndpoints(doc)
-	}
+	removeHiddenEndpoints(doc, a.config.ConnectionsEnabled)
 
 	return api.GetOpenapiJson200JSONResponse(doc), nil
 }
 
-// removeConnectionEndpoints removes from doc the endpoints that
-// hideConnectionRoutes hides, with the tags and components that only those
-// endpoints use.
-func removeConnectionEndpoints(doc map[string]any) {
+// The live reference describes local functionality. Legacy integration
+// endpoints remain addressable by existing clients but are not advertised.
+func removeHiddenEndpoints(doc map[string]any, connectionsEnabled bool) {
 	paths, _ := doc["paths"].(map[string]any)
 	removed := map[string]any{}
 	for path, item := range paths {
-		if isConnectionPath(path, "") {
+		if strings.HasPrefix(path, "/license/") || (!connectionsEnabled && isConnectionPath(path, "")) {
 			removed[path] = item
 			delete(paths, path)
 		}

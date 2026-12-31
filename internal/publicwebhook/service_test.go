@@ -563,7 +563,7 @@ func TestServiceWaitsWhenThePlanAllowsNoURLs(t *testing.T) {
 	assert.Equal(t, []any{}, ws.next(t, "hooks")["hooks"])
 	ws.waitClosed(t)
 
-	require.Eventually(t, func() bool { return h.status(t).Error == "The plan allows no public URLs." }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return h.status(t).Error == "The relay does not accept public URLs." }, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, []string{nightly.ID}, h.status(t).LeftOut)
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, int32(1), h.cloud.tickets.Load(), "the server waits before asking again")

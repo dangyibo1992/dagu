@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
@@ -18,7 +17,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
-	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/publicwebhook"
 	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 )
@@ -49,33 +47,24 @@ func (a *API) GetDAGWebhookPublic(ctx context.Context, request api.GetDAGWebhook
 	return api.GetDAGWebhookPublic200JSONResponse(toWebhookPublicDetails(webhook, status, log)), nil
 }
 
-// EnableDAGWebhookPublic gives a webhook a public URL through Dagu Cloud.
-// Requires admin role.
+// EnableDAGWebhookPublic preserves idempotent retries for existing relays.
+// New relays cannot be provisioned, even when legacy credentials remain.
 func (a *API) EnableDAGWebhookPublic(ctx context.Context, request api.EnableDAGWebhookPublicRequestObject) (api.EnableDAGWebhookPublicResponseObject, error) {
 	hooks, err := a.publicWebhookAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !a.connectedToDaguCloud() {
+	webhook, err := hooks.GetWebhookByDAGName(ctx, request.FileName)
+	if err != nil {
+		return nil, a.publicWebhookError(ctx, err, request.FileName, "get webhook")
+	}
+	if webhook.Public == nil {
 		return nil, &Error{
 			HTTPStatus: http.StatusBadRequest,
 			Code:       api.ErrorCodeBadRequest,
-			Message:    "connect this server to Dagu Cloud to give webhooks public URLs",
+			Message:    "new public relays are unavailable; use the local webhook endpoint",
 		}
 	}
-	if err := a.checkPublicWebhookLimit(ctx, hooks, request.FileName); err != nil {
-		return nil, err
-	}
-
-	webhook, err := hooks.EnablePublicWebhook(ctx, request.FileName)
-	if err != nil {
-		return nil, a.publicWebhookError(ctx, err, request.FileName, "turn on public webhook URL")
-	}
-	logger.Info(ctx, "Public webhook URL turned on", tag.Name(request.FileName))
-	a.logAudit(ctx, audit.CategoryWebhook, "webhook_public_enable", map[string]any{
-		"dag_name":   request.FileName,
-		"webhook_id": webhook.ID,
-	})
 	return api.EnableDAGWebhookPublic200JSONResponse(toWebhookDetails(webhook)), nil
 }
 
@@ -212,97 +201,6 @@ func (a *API) publicWebhookAdmin(ctx context.Context) (webhookManager, error) {
 		return nil, err
 	}
 	return hooks, nil
-}
-
-func (a *API) connectedToDaguCloud() bool {
-	if a.licenseManager == nil {
-		return false
-	}
-	_, connected := a.licenseManager.CloudCredentials()
-	return connected
-}
-
-// checkPublicWebhookLimit refuses a new public URL for the webhook of the
-// DAG called dagName among hooks past the plan's limit, as the relay last
-// reported it. A webhook that has a URL keeps it.
-func (a *API) checkPublicWebhookLimit(ctx context.Context, hooks webhookManager, dagName string) error {
-	status, err := a.publicWebhookStore.Status(ctx)
-	if err != nil {
-		return a.publicWebhookError(ctx, err, dagName, "turn on public webhook URL")
-	}
-	if status.MaxHooks <= 0 {
-		return nil
-	}
-	webhook, err := hooks.GetWebhookByDAGName(ctx, dagName)
-	if err != nil {
-		return a.publicWebhookError(ctx, err, dagName, "turn on public webhook URL")
-	}
-	if webhook.Public != nil {
-		return nil
-	}
-	public, err := a.countPublicWebhooks(ctx)
-	if err != nil {
-		return a.publicWebhookError(ctx, err, dagName, "turn on public webhook URL")
-	}
-	if public < status.MaxHooks {
-		return nil
-	}
-	return &Error{
-		HTTPStatus: http.StatusBadRequest,
-		Code:       api.ErrorCodeBadRequest,
-		Message:    fmt.Sprintf("the plan allows %d public webhook URLs; turn one off first", status.MaxHooks),
-	}
-}
-
-// countPublicWebhooks returns how many webhooks have public URLs, which
-// one relay connection holds for every project: the default project's, and
-// while projects are on, those of each other project whose webhooks can be
-// read. A project whose webhooks cannot be read, as one missing for now, is
-// left out rather than keep every project from turning a URL on; the relay
-// then leaves out the newest URLs past the limit.
-func (a *API) countPublicWebhooks(ctx context.Context) (int, error) {
-	webhooks, err := a.authService.ListWebhooks(ctx)
-	if err != nil {
-		return 0, err
-	}
-	public := countPublic(webhooks)
-	if !a.ProjectsEnabled() || a.projectRequests == nil || a.webhookProjects == nil {
-		return public, nil
-	}
-	projects, err := a.projectRequests.List(ctx, &auth.User{Role: auth.RoleAdmin})
-	if err != nil {
-		return 0, err
-	}
-	for _, access := range projects {
-		p := access.Project
-		if strings.EqualFold(p.Name, project.DefaultName) {
-			continue
-		}
-		target, err := a.webhookProjects.Get(ctx, p.Name)
-		if err == nil && target.Webhooks == nil {
-			continue
-		}
-		if err == nil {
-			webhooks, err = target.Webhooks.List(ctx)
-		}
-		if err != nil {
-			logger.Warn(ctx, "Left a project's public webhook URLs out of the plan's count", tag.Name(p.Name), tag.Error(err))
-			continue
-		}
-		public += countPublic(webhooks)
-	}
-	return public, nil
-}
-
-// countPublic returns how many of webhooks have public URLs.
-func countPublic(webhooks []*auth.Webhook) int {
-	n := 0
-	for _, wh := range webhooks {
-		if wh.Public != nil {
-			n++
-		}
-	}
-	return n
 }
 
 // webhookRestoreTimeout bounds moving a webhook back after a failed rename.

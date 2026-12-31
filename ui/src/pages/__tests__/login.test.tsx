@@ -71,16 +71,6 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
     restartCanKeepRuns: false,
     webUpgradeAvailable: false,
     permissions: { writeDags: false, runDags: false },
-    license: {
-      valid: true,
-      plan: 'enterprise',
-      expiry: '',
-      features: ['sso'],
-      gracePeriod: false,
-      community: false,
-      source: 'test',
-      warningCode: '',
-    },
     paths: {
       dagsDir: '',
       logDir: '',
@@ -201,12 +191,12 @@ describe('LoginPage', () => {
 
   // Links such as the startup banner's point at a section of a page.
   it('returns to the requested page after sign-in', async () => {
-    renderSignIn('/license?remoteNode=local#monitoring');
+    renderSignIn('/audit-logs?remoteNode=local#entries');
 
     await signIn();
 
     expect(await screen.findByTestId('location')).toHaveTextContent(
-      '/license?remoteNode=local#monitoring'
+      '/audit-logs?remoteNode=local#entries'
     );
   });
 

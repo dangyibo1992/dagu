@@ -8,6 +8,8 @@ Use one server writer. Set DAGU_OPS_DIR to an absolute persistent directory and 
 
 The encrypted snapshot includes the latest 200 saved changes, deletions and test results, with actor and timestamp. A stale save returns 409. Reload before editing again. Blank secret inputs retain a saved value. Re-enter credentials after changing a destination. Disable to block use. Delete removes the override, so file and environment defaults can become active again.
 
+**Settings history** filters this snapshot by actor, action, setting, time and result. New integration changes and connection tests also produce a global record in the local audit log. Administrators can match both records using the correlation ID. The audit record excludes draft fields, credentials and test responses. Older snapshot entries remain readable without a correlation ID. Settings history and audit log retention are independent.
+
 The server and local workers need the same mounted paths. Tasks run as the process user and can access these files. Use only trusted workflows and restrict repository write access. Set outbound network policies for the intended identity, credential and webhook endpoints.
 
 ## Sign-in

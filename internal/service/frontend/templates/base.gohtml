@@ -48,18 +48,6 @@
           restartStopsRuns: "{{ $update.RestartStopsRuns }}" === "true",
           restartCanKeepRuns: "{{ $update.RestartCanKeepRuns }}" === "true",
           webUpgradeAvailable: "{{ $update.WebUpgradeAvailable }}" === "true",
-          license: {
-            valid: "{{ licenseValid }}" === "true",
-            plan: "{{ licensePlan }}",
-            expiry: "{{ licenseExpiry }}",
-            features: (() => { try { return JSON.parse('{{ licenseFeatures }}'); } catch { return []; } })(),
-            gracePeriod: "{{ licenseGracePeriod }}" === "true",
-            graceEndsAt: "{{ licenseGraceEndsAt }}",
-            community: "{{ licenseCommunity }}" === "true",
-            source: "{{ licenseSource }}",
-            warningCode: "{{ licenseWarningCode }}",
-            error: "{{ js licenseError }}",
-          },
           paths: {
             dagsDir: "{{ js pathDAGsDir }}",
             logDir: "{{ js pathLogDir }}",

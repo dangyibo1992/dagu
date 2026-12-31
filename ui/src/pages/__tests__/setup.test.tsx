@@ -69,16 +69,6 @@ const config: Config = {
     writeDags: true,
     runDags: true,
   },
-  license: {
-    valid: true,
-    plan: 'community',
-    expiry: '',
-    features: [],
-    gracePeriod: false,
-    community: true,
-    source: 'test',
-    warningCode: '',
-  },
   paths: {
     dagsDir: '',
     logDir: '',
@@ -246,28 +236,26 @@ describe('SetupPage', () => {
   });
 
   // A new install can reuse the URL of an earlier one, whose dismissed
-  // getting started checklist and Dagu Cloud offer this browser still keeps.
+  // getting started checklist this browser still keeps.
   it('shows the first steps again on a new install at a used URL', async () => {
     localStorage.setItem('dagu.gettingStarted:local', 'dismissed');
-    localStorage.setItem('dagu.monitoringOffer:local', 'dismissed');
     renderPage();
 
     createAdmin();
 
     await waitFor(() => expect(completeSetupMock).toHaveBeenCalled());
     expect(localStorage.getItem('dagu.gettingStarted:local')).toBeNull();
-    expect(localStorage.getItem('dagu.monitoringOffer:local')).toBeNull();
   });
 
   // Links such as the startup banner's point at a section of a page.
   it('returns to the requested page after creating the admin account', async () => {
-    renderPage('/license?remoteNode=local#monitoring');
+    renderPage('/audit-logs?remoteNode=local#entries');
 
     createAdmin();
 
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith(
-        '/license?remoteNode=local#monitoring',
+        '/audit-logs?remoteNode=local#entries',
         { replace: true }
       )
     );

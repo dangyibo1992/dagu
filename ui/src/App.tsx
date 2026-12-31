@@ -13,7 +13,6 @@ import {
 } from 'react-router-dom';
 import { SWRConfig, mutate as globalMutate } from 'swr';
 
-import type { LicensedFeature } from '@/lib/license';
 import { preloadedLazy } from '@/lib/preloadedLazy';
 
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -40,10 +39,10 @@ import {
   AuthProvider,
   useCanAccessGitSync,
   useCanManageAPIKeys,
+  useCanViewAuditLogs,
   useIsAdmin,
 } from './contexts/AuthContext';
 import { Config, ConfigContext, useConfig } from './contexts/ConfigContext';
-import { useHasFeature } from './hooks/useLicense';
 import { SchemaProvider } from './contexts/SchemaContext';
 import { SearchStateProvider } from './contexts/SearchStateContext';
 import {
@@ -55,7 +54,6 @@ import fetchJson from './lib/fetchJson';
 import { fetchWithTimeout, shouldRetryQueryError } from './lib/requestTimeout';
 import { useClient } from './hooks/api';
 import { useProjectState } from './hooks/useProjectState';
-import { LicenseProvider } from './components/LicenseProvider';
 import {
   addAuthSessionListener,
   getAuthToken,
@@ -457,16 +455,16 @@ function NotificationChannelsElement({
   );
 }
 
-function LicensedRoute({
-  feature,
-  children,
-}: {
-  feature: LicensedFeature;
-  children: React.ReactElement;
-}): React.ReactElement {
-  const hasFeature = useHasFeature(feature);
-  if (hasFeature) return children;
-  return <NotFoundPage />;
+function AuditLogsElement(): React.ReactElement | null {
+  const { enabled, loaded } = useProjects();
+  const canView = useCanViewAuditLogs();
+  if (enabled && !loaded) return null;
+  if (!canView) return <Navigate to="/" replace />;
+  return (
+    <LogTabs>
+      <AuditLogsPage />
+    </LogTabs>
+  );
 }
 
 type LazyRouteErrorBoundaryProps = {
@@ -924,12 +922,7 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
       setSelectedRemoteNode(validNode);
       localStorage.setItem(REMOTE_NODE_STORAGE_KEY, validNode);
 
-      // Retain node-specific license status while other resource queries refresh.
-      globalMutate(
-        (key) => !Array.isArray(key) || key[1] !== '/license/status',
-        undefined,
-        { revalidate: false }
-      );
+      globalMutate(() => true, undefined, { revalidate: false });
       setWorkspacesLoaded(false);
     },
     [selectableRemoteNodes]
@@ -1133,391 +1126,375 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
       >
         <ProjectProvider value={projectState}>
           <ConfigContext.Provider value={config}>
-            <LicenseProvider
-              enabled={canFetchAuthenticatedResources}
-              remoteNode={selectedRemoteNode}
-              initialLicense={initialConfig.license}
-            >
-              <AuthProvider>
-                <RemoteNodeNames />
-                <SearchStateProvider>
-                  <SchemaProvider>
-                    <ErrorModalProvider>
-                      <ToastProvider>
-                        <QueryFeedback>
-                          <BrowserRouter basename={config.basePath}>
-                            <Routes>
-                              <Route path="/login" element={<LoginPage />} />
-                              <Route path="/setup" element={<SetupPage />} />
-                              <Route
-                                path="/*"
-                                element={
-                                  <ProtectedRoute>
-                                    <WorkflowOverlayProvider>
-                                      <Layout navbarColor={config.navbarColor}>
-                                        <LazyRoutes>
-                                          <Route
-                                            path="/"
-                                            element={
-                                              delegatedHome ? (
-                                                <Navigate
-                                                  to={delegatedHome}
-                                                  replace
-                                                />
-                                              ) : (
-                                                <OverviewPage />
-                                              )
-                                            }
-                                          />
-                                          <Route
-                                            path="/dashboard"
-                                            element={
-                                              <OverviewPage initialTab="timeline" />
-                                            }
-                                          />
-                                          <Route
-                                            path="/cockpit"
-                                            element={
-                                              <OverviewPage initialTab="cockpit" />
-                                            }
-                                          />
-                                          <Route
-                                            path="/views/:viewId"
-                                            element={<ViewPage />}
-                                          />
-                                          <Route
-                                            path="/home"
-                                            element={<HomePage />}
-                                          />
-                                          <Route
-                                            path="/api-docs"
-                                            element={<APIDocsPage />}
-                                          />
-                                          <Route
-                                            path="/integrations"
-                                            element={<IntegrationsPage />}
-                                          />
-                                          {config.connectionsEnabled && (
-                                            <>
-                                              <Route
-                                                path="/connections"
-                                                element={<ConnectionsPage />}
-                                              />
-                                              <Route
-                                                path="/connections/:name"
-                                                element={<ConnectionPage />}
-                                              />
-                                            </>
-                                          )}
-                                          <Route
-                                            path="/notifications"
-                                            element={
-                                              <DeveloperElement projectScoped>
-                                                <NotificationsPage />
-                                              </DeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/notification-rules"
-                                            element={
-                                              <DeveloperElement projectScoped>
-                                                <NotificationRulesPage />
-                                              </DeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/notification-channels"
-                                            element={
-                                              <NotificationChannelsElement>
-                                                <NotificationChannelsPage />
-                                              </NotificationChannelsElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/dags/"
-                                            element={<DAGs />}
-                                          />
-                                          <Route
-                                            path="/dags/:fileName/:tab"
-                                            element={<DAGDetails />}
-                                          />
-                                          <Route
-                                            path="/dags/:fileName/"
-                                            element={<DAGDetails />}
-                                          />
-                                          <Route
-                                            path="/search/"
-                                            element={<Search />}
-                                          />
-                                          <Route
-                                            path="/wiki/*"
-                                            element={<WikiPage />}
-                                          />
-                                          <Route
-                                            path="/docs/*"
-                                            element={
-                                              <LegacyWikiRouteRedirect />
-                                            }
-                                          />
-                                          <Route
-                                            path="/queues"
-                                            element={<Queues />}
-                                          />
-                                          <Route
-                                            path="/queues/:name"
-                                            element={<QueueDetailsPage />}
-                                          />
-                                          <Route
-                                            path="/approvals"
-                                            element={<ApprovalsPage />}
-                                          />
-                                          <Route
-                                            path="/backfills/:backfillId"
-                                            element={<BackfillPage />}
-                                          />
-                                          <Route
-                                            path="/dag-runs"
-                                            element={<DAGRuns />}
-                                          />
-                                          <Route
-                                            path="/library"
-                                            element={
-                                              <ProjectsOnElement>
-                                                <LibraryPage />
-                                              </ProjectsOnElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/library/:fileName"
-                                            element={
-                                              <ProjectsOnElement>
-                                                <LibraryDAGPage />
-                                              </ProjectsOnElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/skills"
-                                            element={<SkillsPage />}
-                                          />
-                                          <Route
-                                            path="/skills/:name"
-                                            element={<SkillPage />}
-                                          />
-                                          <Route
-                                            path="/artifacts"
-                                            element={<ArtifactsPage />}
-                                          />
-                                          <Route
-                                            path="/dag-runs/:name/:dagRunId"
-                                            element={<LegacyRunRedirect />}
-                                          />
-                                          <Route
-                                            path="/system-status"
-                                            element={
-                                              <DeveloperElement>
-                                                <SystemStatus />
-                                              </DeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/base-config"
-                                            element={
-                                              <DeveloperElement projectScoped>
-                                                <BaseConfigPage />
-                                              </DeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/schedule"
-                                            element={<CalendarsPage />}
-                                          />
-                                          <Route
-                                            path="/calendars"
-                                            element={<CalendarsPage />}
-                                          />
-                                          <Route
-                                            path="/nodes"
-                                            element={<NodesPage />}
-                                          />
-                                          <Route
-                                            path="/calendars/:name"
-                                            element={<CalendarPage />}
-                                          />
-                                          <Route
-                                            path="/users"
-                                            element={<UserManagement />}
-                                          />
-                                          <Route
-                                            path="/administration"
-                                            element={
-                                              <AdminElement>
-                                                <AdministrationPage />
-                                              </AdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/administration/operations"
-                                            element={
-                                              <AdminElement>
-                                                <OperationsPage />
-                                              </AdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/sso-users"
-                                            element={
-                                              <Navigate to="/users" replace />
-                                            }
-                                          />
-                                          <Route
-                                            path="/administration/roles"
-                                            element={
-                                              <AdminElement>
-                                                <OperationsPage roles />
-                                              </AdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/projects"
-                                            element={
-                                              <ProjectsAdminElement>
-                                                <ProjectsPage />
-                                              </ProjectsAdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/projects/migration-report"
-                                            element={
-                                              <ProjectsAdminElement>
-                                                <MigrationReportPage />
-                                              </ProjectsAdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/remote-nodes"
-                                            element={
-                                              <SettingsRedirect section="remote-nodes" />
-                                            }
-                                          />
-                                          <Route
-                                            path="/api-keys"
-                                            element={
-                                              <APIKeysElement>
-                                                <APIKeysPage />
-                                              </APIKeysElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/service-accounts"
-                                            element={
-                                              <APIKeysElement>
-                                                <ServiceAccountsPage />
-                                              </APIKeysElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/service-accounts/:serviceAccountId"
-                                            element={
-                                              <APIKeysElement>
-                                                <ServiceAccountPage />
-                                              </APIKeysElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/webhooks"
-                                            element={
-                                              <DeveloperElement projectScoped>
-                                                <WebhooksPage />
-                                              </DeveloperElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/secrets"
-                                            element={
+            <AuthProvider>
+              <RemoteNodeNames />
+              <SearchStateProvider>
+                <SchemaProvider>
+                  <ErrorModalProvider>
+                    <ToastProvider>
+                      <QueryFeedback>
+                        <BrowserRouter basename={config.basePath}>
+                          <Routes>
+                            <Route path="/login" element={<LoginPage />} />
+                            <Route path="/setup" element={<SetupPage />} />
+                            <Route
+                              path="/*"
+                              element={
+                                <ProtectedRoute>
+                                  <WorkflowOverlayProvider>
+                                    <Layout navbarColor={config.navbarColor}>
+                                      <LazyRoutes>
+                                        <Route
+                                          path="/"
+                                          element={
+                                            delegatedHome ? (
                                               <Navigate
-                                                to="/profiles#secret-refs"
+                                                to={delegatedHome}
                                                 replace
                                               />
-                                            }
-                                          />
-                                          <Route
-                                            path="/profiles"
-                                            element={
-                                              <ManagerElement projectScoped>
-                                                <ProfilesPage />
-                                              </ManagerElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/terminal"
-                                            element={
-                                              <AdminElement>
-                                                <TerminalPage />
-                                              </AdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/event-logs"
-                                            element={
-                                              <ManagerElement>
-                                                <LogTabs>
-                                                  <EventLogsPage />
-                                                </LogTabs>
-                                              </ManagerElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/audit-logs"
-                                            element={
-                                              <ManagerElement>
-                                                <LogTabs>
-                                                  <LicensedRoute feature="audit">
-                                                    <AuditLogsPage />
-                                                  </LicensedRoute>
-                                                </LogTabs>
-                                              </ManagerElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/settings"
-                                            element={
-                                              <AdminElement>
-                                                <SettingsPage
-                                                  key={selectedRemoteNode}
-                                                />
-                                              </AdminElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="/git-sync"
-                                            element={
-                                              <GitSyncElement>
-                                                <GitSyncPage />
-                                              </GitSyncElement>
-                                            }
-                                          />
-                                          <Route
-                                            path="*"
-                                            element={<NotFoundPage />}
-                                          />
-                                        </LazyRoutes>
-                                        <WorkflowOverlayHost />
-                                      </Layout>
-                                    </WorkflowOverlayProvider>
-                                  </ProtectedRoute>
-                                }
-                              />
-                            </Routes>
-                            <ProjectLinkSync />
-                            <RunProgressStack />
-                          </BrowserRouter>
-                        </QueryFeedback>
-                      </ToastProvider>
-                    </ErrorModalProvider>
-                  </SchemaProvider>
-                </SearchStateProvider>
-              </AuthProvider>
-            </LicenseProvider>
+                                            ) : (
+                                              <OverviewPage />
+                                            )
+                                          }
+                                        />
+                                        <Route
+                                          path="/dashboard"
+                                          element={
+                                            <OverviewPage initialTab="timeline" />
+                                          }
+                                        />
+                                        <Route
+                                          path="/cockpit"
+                                          element={
+                                            <OverviewPage initialTab="cockpit" />
+                                          }
+                                        />
+                                        <Route
+                                          path="/views/:viewId"
+                                          element={<ViewPage />}
+                                        />
+                                        <Route
+                                          path="/home"
+                                          element={<HomePage />}
+                                        />
+                                        <Route
+                                          path="/api-docs"
+                                          element={<APIDocsPage />}
+                                        />
+                                        <Route
+                                          path="/integrations"
+                                          element={<IntegrationsPage />}
+                                        />
+                                        {config.connectionsEnabled && (
+                                          <>
+                                            <Route
+                                              path="/connections"
+                                              element={<ConnectionsPage />}
+                                            />
+                                            <Route
+                                              path="/connections/:name"
+                                              element={<ConnectionPage />}
+                                            />
+                                          </>
+                                        )}
+                                        <Route
+                                          path="/notifications"
+                                          element={
+                                            <DeveloperElement projectScoped>
+                                              <NotificationsPage />
+                                            </DeveloperElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/notification-rules"
+                                          element={
+                                            <DeveloperElement projectScoped>
+                                              <NotificationRulesPage />
+                                            </DeveloperElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/notification-channels"
+                                          element={
+                                            <NotificationChannelsElement>
+                                              <NotificationChannelsPage />
+                                            </NotificationChannelsElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/dags/"
+                                          element={<DAGs />}
+                                        />
+                                        <Route
+                                          path="/dags/:fileName/:tab"
+                                          element={<DAGDetails />}
+                                        />
+                                        <Route
+                                          path="/dags/:fileName/"
+                                          element={<DAGDetails />}
+                                        />
+                                        <Route
+                                          path="/search/"
+                                          element={<Search />}
+                                        />
+                                        <Route
+                                          path="/wiki/*"
+                                          element={<WikiPage />}
+                                        />
+                                        <Route
+                                          path="/docs/*"
+                                          element={<LegacyWikiRouteRedirect />}
+                                        />
+                                        <Route
+                                          path="/queues"
+                                          element={<Queues />}
+                                        />
+                                        <Route
+                                          path="/queues/:name"
+                                          element={<QueueDetailsPage />}
+                                        />
+                                        <Route
+                                          path="/approvals"
+                                          element={<ApprovalsPage />}
+                                        />
+                                        <Route
+                                          path="/backfills/:backfillId"
+                                          element={<BackfillPage />}
+                                        />
+                                        <Route
+                                          path="/dag-runs"
+                                          element={<DAGRuns />}
+                                        />
+                                        <Route
+                                          path="/library"
+                                          element={
+                                            <ProjectsOnElement>
+                                              <LibraryPage />
+                                            </ProjectsOnElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/library/:fileName"
+                                          element={
+                                            <ProjectsOnElement>
+                                              <LibraryDAGPage />
+                                            </ProjectsOnElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/skills"
+                                          element={<SkillsPage />}
+                                        />
+                                        <Route
+                                          path="/skills/:name"
+                                          element={<SkillPage />}
+                                        />
+                                        <Route
+                                          path="/artifacts"
+                                          element={<ArtifactsPage />}
+                                        />
+                                        <Route
+                                          path="/dag-runs/:name/:dagRunId"
+                                          element={<LegacyRunRedirect />}
+                                        />
+                                        <Route
+                                          path="/system-status"
+                                          element={
+                                            <DeveloperElement>
+                                              <SystemStatus />
+                                            </DeveloperElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/base-config"
+                                          element={
+                                            <DeveloperElement projectScoped>
+                                              <BaseConfigPage />
+                                            </DeveloperElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/schedule"
+                                          element={<CalendarsPage />}
+                                        />
+                                        <Route
+                                          path="/calendars"
+                                          element={<CalendarsPage />}
+                                        />
+                                        <Route
+                                          path="/nodes"
+                                          element={<NodesPage />}
+                                        />
+                                        <Route
+                                          path="/calendars/:name"
+                                          element={<CalendarPage />}
+                                        />
+                                        <Route
+                                          path="/users"
+                                          element={<UserManagement />}
+                                        />
+                                        <Route
+                                          path="/administration"
+                                          element={
+                                            <AdminElement>
+                                              <AdministrationPage />
+                                            </AdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/administration/operations"
+                                          element={
+                                            <AdminElement>
+                                              <OperationsPage />
+                                            </AdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/sso-users"
+                                          element={
+                                            <Navigate to="/users" replace />
+                                          }
+                                        />
+                                        <Route
+                                          path="/administration/roles"
+                                          element={
+                                            <AdminElement>
+                                              <OperationsPage roles />
+                                            </AdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/projects"
+                                          element={
+                                            <ProjectsAdminElement>
+                                              <ProjectsPage />
+                                            </ProjectsAdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/projects/migration-report"
+                                          element={
+                                            <ProjectsAdminElement>
+                                              <MigrationReportPage />
+                                            </ProjectsAdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/remote-nodes"
+                                          element={
+                                            <SettingsRedirect section="remote-nodes" />
+                                          }
+                                        />
+                                        <Route
+                                          path="/api-keys"
+                                          element={
+                                            <APIKeysElement>
+                                              <APIKeysPage />
+                                            </APIKeysElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/service-accounts"
+                                          element={
+                                            <APIKeysElement>
+                                              <ServiceAccountsPage />
+                                            </APIKeysElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/service-accounts/:serviceAccountId"
+                                          element={
+                                            <APIKeysElement>
+                                              <ServiceAccountPage />
+                                            </APIKeysElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/webhooks"
+                                          element={
+                                            <DeveloperElement projectScoped>
+                                              <WebhooksPage />
+                                            </DeveloperElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/secrets"
+                                          element={
+                                            <Navigate
+                                              to="/profiles#secret-refs"
+                                              replace
+                                            />
+                                          }
+                                        />
+                                        <Route
+                                          path="/profiles"
+                                          element={
+                                            <ManagerElement projectScoped>
+                                              <ProfilesPage />
+                                            </ManagerElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/terminal"
+                                          element={
+                                            <AdminElement>
+                                              <TerminalPage />
+                                            </AdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/event-logs"
+                                          element={
+                                            <ManagerElement>
+                                              <LogTabs>
+                                                <EventLogsPage />
+                                              </LogTabs>
+                                            </ManagerElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/audit-logs"
+                                          element={<AuditLogsElement />}
+                                        />
+                                        <Route
+                                          path="/settings"
+                                          element={
+                                            <AdminElement>
+                                              <SettingsPage
+                                                key={selectedRemoteNode}
+                                              />
+                                            </AdminElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="/git-sync"
+                                          element={
+                                            <GitSyncElement>
+                                              <GitSyncPage />
+                                            </GitSyncElement>
+                                          }
+                                        />
+                                        <Route
+                                          path="*"
+                                          element={<NotFoundPage />}
+                                        />
+                                      </LazyRoutes>
+                                      <WorkflowOverlayHost />
+                                    </Layout>
+                                  </WorkflowOverlayProvider>
+                                </ProtectedRoute>
+                              }
+                            />
+                          </Routes>
+                          <ProjectLinkSync />
+                          <RunProgressStack />
+                        </BrowserRouter>
+                      </QueryFeedback>
+                    </ToastProvider>
+                  </ErrorModalProvider>
+                </SchemaProvider>
+              </SearchStateProvider>
+            </AuthProvider>
           </ConfigContext.Provider>
         </ProjectProvider>
       </AppBarContext.Provider>

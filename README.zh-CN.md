@@ -49,7 +49,7 @@ Copy-Item examples/quickstart/hello.yaml .local/demo/dags/
 | 为不同团队分配项目、仓库与凭据 | [项目权限](docs/automation/project-safeguards.md)、[Git 同步与版本来源](docs/automation/git-repositories.md)、[加密配置](docs/automation/operations-settings.md) |
 | 复用现有流程或起草新流程 | [模板与步骤](docs/automation/workflow-reuse.md)、[YAML 示例](docs/reference.md#workflow-examples)、[Agent 与 MCP](docs/automation/agent-assistant.md) |
 | 发起审批并处理异常 | [飞书审批](docs/automation/feishu.md)、[通知渠道](docs/automation/feishu-channels.md)、[重试与恢复](docs/automation/safe-recovery.md) |
-| 排查任务卡点和操作记录 | [分布式进度](docs/automation/distributed-step-progress.md)、[结果与产物](docs/automation/run-results.md)、[操作历史](docs/automation/action-history.md) |
+| 排查任务卡点和操作记录 | [分布式进度](docs/automation/distributed-step-progress.md)、[结果与产物](docs/automation/run-results.md)、[操作历史](docs/automation/action-history.md)、[本地审计日志](docs/automation/local-audit.md) |
 
 拥有工作流编辑权限的人可能通过命令访问执行账号可读的文件和网络服务。涉及凭据的工作流应限可信人员维护，并约束执行账号的权限。
 

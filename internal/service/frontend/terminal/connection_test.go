@@ -16,10 +16,36 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type submissionRecorder struct {
+	audit.Store
+	entries []*audit.Entry
+}
+
+func (s *submissionRecorder) Append(_ context.Context, entry *audit.Entry) error {
+	s.entries = append(s.entries, entry)
+	return nil
+}
+
+func TestTerminalSubmissionMetadata(t *testing.T) {
+	t.Parallel()
+	c := Connection{ID: "session", User: &auth.User{ID: "1", Username: "alice"}}
+	store := &submissionRecorder{}
+	service := audit.New(store)
+	c.trackCommandInput(service, []byte("x\b\rdiscard\x03\n\x1b[A\r"))
+	require.Empty(t, store.entries)
+	c.trackCommandInput(service, []byte("private"))
+	c.trackCommandInput(service, []byte(" password\r\n"))
+	require.Len(t, store.entries, 1)
+	assert.Equal(t, "received", store.entries[0].Result)
+	assert.JSONEq(t, `{"connection_id":"session"}`, store.entries[0].Details)
+	assert.Zero(t, c.inputLength)
+}
 
 func TestMergeSessionContext_CancelsWhenEitherContextEnds(t *testing.T) {
 	t.Parallel()

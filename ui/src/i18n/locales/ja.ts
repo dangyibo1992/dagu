@@ -17,39 +17,6 @@ import { workerAdminMessages } from '@/features/workers/messages';
 import type { BaseStaticMessage, StaticMessage } from './en';
 
 export const baseJapanese = {
-  'Plan & features': 'プランと機能',
-  'Manage plan & features': 'プランと機能を管理',
-  'Checking license…': 'ライセンスを確認中…',
-  'License status unavailable': 'ライセンス状態を取得できません',
-  Community: 'Community',
-  Licensed: 'ライセンスあり',
-  'Expires today': '本日失効',
-  'Ask your administrator to manage the license and available features.':
-    'ライセンスと利用可能な機能の管理については管理者にお問い合わせください。',
-  'Manage license': 'ライセンスを管理',
-  'View plans': 'プランを見る',
-  'Renew license': 'ライセンスを更新',
-  'Activate a key': 'キーを有効化',
-  'Audit logs': '監査ログ',
-  'Trace who changed or ran workflows.':
-    'ワークフローの変更者や実行者を確認できます。',
-  'Role-based access': 'ロールによるアクセス制御',
-  'Control what teammates can view and change.':
-    'メンバーが閲覧・変更できる範囲を管理できます。',
-  'Single sign-on': 'シングルサインオン',
-  'Sign in through your organization’s identity provider.':
-    '組織の認証プロバイダーでログインできます。',
-  'License status updated.': 'ライセンス状態を更新しました。',
-  Included: '利用可能',
-  'Setup guide': '設定ガイド',
-  'Open feature': '機能を開く',
-  'This license is configured via an environment variable (DAGU_LICENSE or DAGU_LICENSE_KEY). To deactivate, remove the environment variable and restart Dagu.':
-    'このライセンスは環境変数（DAGU_LICENSEまたはDAGU_LICENSE_KEY）で設定されています。無効にするには環境変数を削除してDaguを再起動してください。',
-  'This will deactivate the license on this server. Paid features will become unavailable. Existing API keys remain active.':
-    'このサーバーのライセンスを無効にします。有料機能は利用できなくなります。既存のAPIキーは引き続き有効です。',
-  'Without a license, every user you add is an admin.':
-    'ライセンスがない場合、追加するユーザーはすべて管理者です。',
-  'contact your administrator': '管理者にお問い合わせください',
   'Artifact preview': '成果物プレビュー',
   'Task artifacts': 'タスク成果物',
   'Referenced artifacts are not available for this DAG run yet.':
@@ -238,8 +205,6 @@ export const baseJapanese = {
   '(sha256=<hex>)': '(sha256=<hex>)',
   '(ungrouped)': '(未グループ化)',
   '(you)': '(あなた)',
-  '). To deactivate, remove the environment variable and restart Dagu.':
-    ') で設定されています。無効にするには、環境変数を削除して Dagu を再起動してください。',
   '←→ Select': '←→ 選択',
   '←→ Scroll': '←→ スクロール',
   '↑↓ Navigate': '↑↓ 移動',
@@ -259,8 +224,6 @@ export const baseJapanese = {
   'Accepted Surfaces': '許可されたサーフェス',
   Action: 'アクション',
   Actions: 'アクション',
-  Activate: '有効化',
-  'Activating...': '有効化中...',
   active: 'アクティブ',
   Active: 'アクティブ',
   'Active only': 'アクティブのみ',
@@ -280,7 +243,6 @@ export const baseJapanese = {
   'Add remote node': 'リモートノードを追加',
   'Add route': 'ルートの追加',
   'Add secret ref': 'シークレット参照の追加',
-  'Add user': 'ユーザーの追加',
   Admin: '管理者',
   'Admin - Full access': '管理者 - 完全アクセス',
   Agent: 'エージェント',
@@ -427,8 +389,6 @@ export const baseJapanese = {
   'Commands (': 'コマンド (',
   'Commands:': 'コマンド:',
   'Commit Message': 'コミットメッセージ',
-  community: 'コミュニティ',
-  'Community Edition': 'コミュニティエディション',
   'Complete task': 'タスクを完了',
   completed: '完了',
   'Page not found': 'ページが見つかりません',
@@ -481,7 +441,6 @@ export const baseJapanese = {
   Connection: '接続',
   'Connection disabled': '接続が無効',
   Connections: '接続',
-  'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'スキャンを続行',
   'Coordinator Service': 'コーディネーターサービス',
   Copied: 'コピーしました',
@@ -511,7 +470,6 @@ export const baseJapanese = {
   'Create key': 'キーを作成',
   'Create new DAG': '新しい DAG を作成',
   'Create New Wiki page': '新しいWikiページを作成',
-  'Create user': 'ユーザーを作成',
   'Create view': 'ビューを作成',
   'Create your first Wiki page': '最初のWikiページを作成',
   'Create your first workflow': '最初のワークフローを作成',
@@ -521,7 +479,6 @@ export const baseJapanese = {
   Ctrl: 'Ctrl',
   Current: '現在',
   'Current item': '現在の項目',
-  'Current License': '現在のライセンス',
   'Current owner:': '現在の所有者:',
   'Current time': '現在時刻',
   Custom: 'カスタム',
@@ -571,13 +528,10 @@ export const baseJapanese = {
   'Dagu uses the most specific configured scope: workflow, then workspace, then Global.':
     'Dagu は最も具体的な設定スコープを使用します：ワークフロー、次にワークスペース、最後にグローバル。',
   'Dagu v': 'Dagu v',
-  'DAGU-XXXX-XXXX-XXXX-XXXX': 'DAGU-XXXX-XXXX-XXXX-XXXX',
   Data: 'データ',
   Date: '日付',
   'Date preset': '日付プリセット',
   'Date range mode': '日付範囲モード',
-  'Deactivate License': 'ライセンスを無効化',
-  'Deactivating...': '無効化中...',
   Default: 'デフォルト',
   'Default for every workflow unless a workspace or workflow is configured.':
     'ワークスペースまたはワークフローが設定されていない限り、すべてのワークフローのデフォルトです。',
@@ -649,7 +603,6 @@ export const baseJapanese = {
   'Discard changes': '変更を破棄',
   'Discard local changes to': 'のローカル変更を破棄します',
   'Disk Usage': 'ディスク使用量',
-  'Dismiss license expiry notification': 'ライセンス期限切れ通知を閉じる',
   'Dismiss update notification': '更新通知を閉じる',
   'Distributed Workers': '分散型ワーカー',
   'Do you really want to delete this workflow?':
@@ -751,7 +704,6 @@ export const baseJapanese = {
   'Expand graph': 'グラフを展開',
   'Expand rows': '行を展開',
   'Expected:': '期待値:',
-  'expires today': '本日有効期限切れ',
   'Export as PNG': 'PNG としてエクスポート',
   'Export as SVG': 'SVG としてエクスポート',
   'External Changes Detected': '外部の変更が検出されました',
@@ -777,7 +729,6 @@ export const baseJapanese = {
   'Fallback when the run and DAG do not choose a profile.':
     '実行と DAG がプロファイルを選択しない場合のフォールバック。',
   false: 'false',
-  Features: '機能',
   field: 'フィールド',
   Field: 'フィールド',
   fields: 'フィールド',
@@ -930,9 +881,6 @@ export const baseJapanese = {
   'Last triggered:': '最終トリガー:',
   'Last updated:': '最終更新日:',
   'Last Used': '最終使用',
-  License: 'ライセンス',
-  'License key': 'ライセンスキー',
-  'License Required': 'ライセンスが必要です',
   lines: '行',
   'Linking to this DAG': 'この DAG へのリンク',
   List: 'リスト',
@@ -995,8 +943,6 @@ export const baseJapanese = {
   'Manage environment profiles and individual secret references used by runs.':
     '実行で使用される環境プロファイルと個別のシークレット参照を管理します。',
   'Manage rules': 'ルールの管理',
-  'Manage user accounts and their roles':
-    'ユーザーアカウントとそのロールを管理',
   'Manage views…': 'ビューの管理…',
   'Manage webhooks across all workflows':
     'すべてのワークフローの Webhook を管理',
@@ -1005,8 +951,8 @@ export const baseJapanese = {
   'Manage workflow views': 'ワークフロービューを管理',
   'managed by': '管理者:',
   'Managed by': '管理者:',
-  'Manager - DAG CRUD, execution, and audit logs':
-    'マネージャー - DAGのCRUD、実行、監査ログ',
+  'Manager - Manage workflows and runs, view project audit logs':
+    'マネージャー - ワークフローと実行を管理し、プロジェクトの監査ログを閲覧',
   'Max Active Runs': '最大アクティブ実行数',
   MCP: 'MCP',
   'MCP audit entries': 'MCP 監査エントリ',
@@ -1290,7 +1236,6 @@ export const baseJapanese = {
   Page: 'ページ',
   'Page 1': '1 ページ目',
   'page to activate one.': 'ページでアクティベートしてください。',
-  'page to activate your license.': 'ページでライセンスを有効化してください。',
   'Page View': 'ページビュー',
   'Parameter editing and custom run IDs are disabled.':
     'パラメータの編集とカスタム実行 ID は無効になっています。',
@@ -1828,8 +1773,6 @@ export const baseJapanese = {
   'Remote Nodes': 'リモートノード',
   Remove: '削除',
   'Remove this run from the queue': 'この実行をキューから削除',
-  'Remove the license from this machine and return to community mode.':
-    'このマシンからライセンスを削除し、コミュニティモードに戻ります。',
   'Remove this workflow override and inherit the project notification rules?':
     'このワークフローのオーバーライドを削除し、プロジェクトの通知ルールを継承しますか？',
   'Remove this workflow override and inherit workspace or Global notification rules?':
@@ -2234,8 +2177,6 @@ export const baseJapanese = {
     'このファイルはインラインレンダリングできません。内容を確認するにはダウンロードしてください。',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
     'これは Slack Incoming Webhook URL です。プロバイダーとして Slack を選択してください。',
-  'This license is configured via an environment variable (':
-    'このライセンスは環境変数 (',
   'This month': '今月',
   'This permanently removes run records, logs, artifacts, and related run data.':
     'これにより、実行記録、ログ、成果物、および関連する実行データが恒久的に削除されます。',
@@ -2252,8 +2193,6 @@ export const baseJapanese = {
   'this Wiki page': 'このWikiページ',
   'This Wiki page has been modified externally, possibly by another process or user.':
     'この Wiki ページは外部で変更されました。他のプロセスまたはユーザーによる可能性があります。',
-  'This will deactivate the license on this machine and return to community mode. Licensed features (audit, RBAC, SSO) will be disabled immediately.':
-    'これにより、このマシンのライセンスが無効化され、コミュニティモードに戻ります。ライセンス機能（監査、RBAC、SSO）はすぐに無効になります。',
   'This will re-execute': 'これにより再実行されます',
   'This will remove': 'これにより削除されます',
   'This workspace': 'このワークスペース',
@@ -2270,10 +2209,8 @@ export const baseJapanese = {
   'Timing:': 'タイミング:',
   To: '宛先',
   'to a new path.': 'を新しいパスに移動します。',
-  'to avoid disruption': 'して、中断を避けてください',
   'to expose selected request headers as':
     'から継承できます。選択したリクエストヘッダーを',
-  'to keep licensed features.': 'して、ライセンス付き機能を維持してください。',
   'to navigate DAGs': 'で DAG をナビゲート',
   'to navigate runs': 'で実行をナビゲート',
   'to see activity here.': 'でアクティビティを確認できます。',
@@ -2444,7 +2381,6 @@ export const baseJapanese = {
   Critical: '重大',
   'Create workflow': 'ワークフローを作成',
   'Creating...': '作成中...',
-  Deactivate: '無効化',
   'Delete "{id}" from the remote repository and local disk? This will remove the file from both locations.':
     '「{id}」をリモートリポジトリとローカルディスクから削除しますか？両方からファイルが削除されます。',
   'Delete "{id}" from the remote repository? The file is already missing locally.':
@@ -2532,8 +2468,6 @@ export const baseJapanese = {
   '{queued} queued, {running} running':
     '{queued} 件がキュー待ち、{running} 件が実行中',
   '{scope} managed by {provider}': '{scope}は {provider} が管理',
-  'expires in {count} day': 'あと {count} 日で期限切れ',
-  'expires in {count} days': 'あと {count} 日で期限切れ',
   my_new_dag: 'my_new_dag',
   my_renamed_dag: 'my_renamed_dag',
   not_started: '未開始',
@@ -2592,8 +2526,8 @@ export const baseJapanese = {
   disabled: '無効',
   enabled: '有効',
   'DAG create/edit/delete and execution': 'DAG の作成・編集・削除と実行',
-  'DAG create/edit/delete, execution, and audit logs':
-    'DAG の作成・編集・削除と実行、監査ログの閲覧',
+  'Manage workflows and runs, view project audit logs':
+    'ワークフローと実行を管理し、プロジェクトの監査ログを閲覧',
   'DAG execution only': 'DAG の実行のみ',
   'Delete {channel}?': '{channel}を削除しますか？',
   'Delete {count} Run': 'DAG 実行を {count} 件削除',
@@ -2744,24 +2678,6 @@ export const baseJapanese = {
   'Auto-refresh is disabled after loading older events':
     '古いイベントを読み込んだ後、自動更新は無効になります',
   'Write permission required': '書き込み権限が必要です',
-  'Your Dagu {license} has expired. Features will be disabled on {date}. Please {action}.':
-    'Dagu の{license}は期限切れです。{date}に機能が無効になります。{action}してください。',
-  'Your Dagu {license} {expiry}! Please {action} to keep licensed features.':
-    'Dagu の{license}は{expiry}。ライセンス機能を継続するには{action}してください。',
-  'Your Dagu {license} {expiry}. Please {action}.':
-    'Dagu の{license}は{expiry}。{action}してください。',
-  license: 'ライセンス',
-  upgrade: 'アップグレード',
-  renew: '更新',
-  'upgrade now': '今すぐアップグレード',
-  'renew now': '今すぐ更新',
-  'upgrade to avoid disruption': '中断を避けるためにアップグレード',
-  'renew to avoid disruption': '中断を避けるために更新',
-  soon: 'まもなく',
-  'This license is active on more machines than allowed. Deactivate extra machines or contact your administrator.':
-    'このライセンスは上限を超えるマシンで有効です。余分なマシンを無効にするか、管理者に連絡してください。',
-  'There is an issue with your license. Contact your administrator.':
-    'ライセンスに問題があります。管理者に連絡してください。',
   'Open {dag} →': '{dag} を開く →',
   'Wiki pages under {folder} or containing a {link} wikilink appear here.':
     '{folder}以下、または {link} ウィキリンクを含む Wiki ページがここに表示されます。',
@@ -2895,209 +2811,17 @@ export const baseJapanese = {
   '{done} of {total} done': '{done} / {total} 完了',
   'Item {index}': 'アイテム {index}',
   'Open {step} in log viewer': '{step} をログビューアで開く',
-  'Connected via Dagu Console': 'Dagu Console で接続済み',
-  'Activated with a license key': 'ライセンスキーで有効化済み',
-  'Set by an environment variable': '環境変数で設定',
-  'Set by license.key in the config file': '設定ファイルの license.key で設定',
-  'Loaded from a license file': 'ライセンスファイルから読み込み',
-  'license.key in the config file activates this license again when Dagu restarts. Remove it to stop using the license.':
-    'Dagu を再起動すると、設定ファイルの license.key によってこのライセンスが再び有効になります。使用をやめるには削除してください。',
-  'The license file is loaded again when Dagu restarts. Remove it to stop using the license.':
-    'Dagu を再起動するとライセンスファイルが再び読み込まれます。使用をやめるには削除してください。',
-  'Dagu Console could not be reached. Try again later.':
-    'Dagu Console に接続できませんでした。しばらくしてから再試行してください。',
-  'Last check-in': '最終チェックイン',
-  'Not yet': 'まだありません',
-  'Checking…': '確認中…',
-  'Check now': '今すぐ確認',
-  'Server ID': 'サーバー ID',
-  'Copy server ID': 'サーバー ID をコピー',
-  'License ID': 'ライセンス ID',
-  'Server name': 'サーバー名',
-  'Reports as {name}': '報告する名前：{name}',
-  'Leave empty to use the name the server reports.':
-    '空欄にすると、サーバーが報告する名前を使います。',
-  'Disconnecting frees this server’s slot in Dagu Console and returns it to community mode.':
-    '接続を解除すると、Dagu Console でこのサーバーが使っている枠が空き、コミュニティモードに戻ります。',
-  'Manage in Dagu Console': 'Dagu Console で管理',
-  'Disconnecting...': '接続を解除中...',
-  Disconnect: '接続を解除',
-  'Disconnected here, but Dagu Console could not be reached. Disconnect this server in Dagu Console to free its slot.':
-    'このサーバーでは接続を解除しましたが、Dagu Console に接続できませんでした。枠を空けるには Dagu Console でこのサーバーの接続を解除してください。',
-  'Disconnected. Running in community mode.':
-    '接続を解除しました。コミュニティモードで動作しています。',
-  'Disconnect this server': 'このサーバーの接続を解除',
-  'Paid features become unavailable on this server and its slot in Dagu Console is freed for another server. Existing API keys remain active.':
-    'このサーバーでは有料機能が使えなくなり、Dagu Console の枠は他のサーバー用に空きます。既存の API キーは引き続き有効です。',
-  'Could not start connecting to Dagu Cloud.':
-    'Dagu Cloud への接続を開始できませんでした。',
-  'Could not cancel the request. Try again.':
-    'リクエストを取り消せませんでした。もう一度お試しください。',
-  'Expires in {time}': '残り {time}',
-  'Waiting for approval': '承認待ち',
-  'This server’s license is set by DAGU_LICENSE or DAGU_LICENSE_KEY. Fix or remove it to connect from Dagu Console.':
-    'このサーバーのライセンスは DAGU_LICENSE または DAGU_LICENSE_KEY で設定されています。Dagu Console から接続するには、修正するか削除してください。',
-  'Approve this server in Dagu Console. Check that the console shows this code:':
-    'Dagu Console でこのサーバーを承認してください。コンソールに次のコードが表示されていることを確認してください:',
-  'Your browser blocked the new tab. Open Dagu Console to continue.':
-    'ブラウザが新しいタブをブロックしました。続行するには Dagu Console を開いてください。',
-  'Open Dagu Console': 'Dagu Console を開く',
-  'Enter a server key or license key from Dagu Console.':
-    'Dagu Console のサーバーキーまたはライセンスキーを入力してください。',
-  Monitoring: '監視',
-  'Set in configuration': '設定ファイルで指定',
-  Sends: '送信',
-  'Every entry but successful reads': '成功した読み取り以外のすべてのエントリ',
-  'Every entry': 'すべてのエントリ',
-  "Dagu Console keeps a copy of this server's audit entries, so the record of who did what outlives the server.":
-    'Dagu Console はこのサーバーの監査エントリのコピーを保管するため、誰が何をしたかの記録はサーバーがなくなっても残ります。',
-  'Each entry sent carries its time, category, action, and result; the user ID and name; the IP address; the resource, workspace, credential, and MCP tool involved; and its details. Secret values and tokens are masked when an entry is written and again before it is sent.':
-    '送信される各エントリには、時刻、カテゴリ、操作、結果、ユーザー ID と名前、IP アドレス、関係するリソース、ワークスペース、認証情報、MCP ツール、詳細が含まれます。シークレットの値とトークンは、エントリの書き込み時と送信前の両方でマスクされます。',
-  "Dagu Console stores them in the United States, for the workspace's audit retention.":
-    'Dagu Console はこれらを米国に保存し、ワークスペースの監査ログ保持期間だけ保管します。',
-  'cloud.audit in the server configuration sets this. It takes effect with local audit on and a plan that includes audit logs. Change it there and restart Dagu.':
-    'サーバー設定の cloud.audit で設定します。ローカルの監査が有効で、プランに監査ログが含まれる場合にのみ有効になります。変更するには設定を編集し、Dagu を再起動してください。',
-  'Monitoring status unavailable': '監視の状態を取得できません',
   Reports: '報告内容',
-  'Last report': '最終報告',
-  'Health only': 'ヘルスのみ',
-  'Health and run status': 'ヘルスと実行状況',
-  'cloud.report in the server configuration sets this. Change it there and restart Dagu.':
-    'サーバー設定の cloud.report で指定されています。変更するには設定を編集して Dagu を再起動してください。',
-  Change: '変更',
-  'Turn on': 'オンにする',
-  'Turn off': 'オフにする',
-  'Turning off…': 'オフにしています…',
-  'View last report': '最終報告を表示',
-  'The last report this server sent to Dagu Console. The heartbeat secret is hidden.':
-    'このサーバーが Dagu Console に最後に送信した報告です。ハートビートのシークレットは伏せています。',
-  'Could not change what this server reports.':
-    'このサーバーが報告する内容を変更できませんでした。',
-  'Could not dismiss the notice.': '通知を閉じられませんでした。',
-  'Monitor this server from Dagu Console':
-    'Dagu Console でこのサーバーを監視する',
-  'Choose what this server reports': 'このサーバーが報告する内容を選択',
-  'Choose what to report': '報告する内容を選択',
-  'Dismiss monitoring notice': '監視の通知を閉じる',
-  "Dagu Console shows this server's health on its Servers page and alerts when the server goes down. With run status, it also alerts when a workflow fails.":
-    'Dagu Console の「サーバー」ページにこのサーバーの状態が表示され、サーバーが停止すると通知が届きます。実行状況も報告すると、ワークフローが失敗したときにも通知が届きます。',
-  'What to report': '報告する内容',
-  Health: 'ヘルス',
   'Run status': '実行状況',
-  'Error messages': 'エラーメッセージ',
-  'Dagu sends no telemetry.': 'Dagu はテレメトリを送信しません。',
-  'Get an email when a workflow fails or this server goes down. Free for one server.':
-    'ワークフローが失敗したときや、このサーバーが停止したときにメールで通知します。1 台まで無料です。',
-  'Remote MCP through Dagu Cloud': 'Dagu Cloud 経由のリモート MCP',
-  'Remote MCP': 'リモート MCP',
-  'Remote MCP role': 'リモート MCP のロール',
-  'Off: MCP calls are refused': 'オフ: MCP 呼び出しを拒否',
-  'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
-    'MCP クライアントは OAuth で Dagu Cloud に接続します。Dagu Cloud はこのサーバーからのアウトバウンド接続で呼び出しを中継するため、パブリック IP や開放ポートは不要です。',
-  'Dagu version, OS, uptime, and service status':
-    'Dagu のバージョン、OS、稼働時間、サービスの状態',
-  'DAG and step names, run IDs, status, triggers, and times':
-    'DAG 名とステップ名、実行 ID、ステータス、トリガー、時刻',
-  'Queues, next scheduled runs, and workers':
-    'キュー、次回の予定実行、ワーカー',
-  'Error messages of failed steps, up to 2 KB each, with secrets masked':
-    '失敗したステップのエラーメッセージ（各 2 KB まで、シークレットはマスク）',
-  'Never sent': '送信しないもの',
-  'Logs, outputs, parameters, environment, commands, DAG YAML, and secret values':
-    'ログ、出力、パラメータ、環境変数、コマンド、DAG の YAML、シークレットの値',
-  'Viewer: read DAGs, runs, and logs': '閲覧者: DAG、実行、ログを読み取る',
-  'Operator: also run DAGs': 'オペレーター: DAG の実行も可能',
-  'Developer: also edit DAGs and run any command':
-    '開発者: DAG の編集と任意のコマンド実行も可能',
-  'What is sent?': '送信される内容',
-  "Dagu Cloud emails alerts to the workspace's owners and admins.":
-    'Dagu Cloud がワークスペースのオーナーと管理者にアラートをメールで送ります。',
-  'Dagu Cloud alerts': 'Dagu Cloud のアラート',
-  'Watches this server from outside and alerts you when it goes down or a workflow fails. Free for one server.':
-    'このサーバーを外部から監視し、停止したときやワークフローが失敗したときに通知します。1 台まで無料です。',
-  'This server reports nothing to Dagu Cloud, so Dagu Cloud sends no alerts.':
-    'このサーバーは Dagu Cloud に何も報告していないため、Dagu Cloud はアラートを送りません。',
-  'Alerts when this server goes down. Report run status to also get failed workflows.':
-    'このサーバーが停止したときに通知します。失敗したワークフローも通知するには実行状況を報告してください。',
-  "Emails the workspace's owners and admins when a workflow fails or this server goes down.":
-    'ワークフローが失敗したときや、このサーバーが停止したときに、ワークスペースのオーナーと管理者へメールを送ります。',
-  Alerts: 'アラート',
-  'Manage alerts': 'アラートを管理',
-  "Email to the workspace's owners and admins":
-    'ワークスペースのオーナーと管理者へのメール',
-  'Email, Slack, Teams, PagerDuty, and webhooks':
-    'メール、Slack、Teams、PagerDuty、Webhook',
-  "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
-    'このサーバーが停止したとき、ワークフローが失敗したとき、スケジュール実行が始まらなかったときに、Dagu Console で設定したメールと、Slack、Teams、PagerDuty、Webhook などのチャネルへ通知します。',
-  'Health, run status, and error messages':
-    'ヘルス、実行状況、エラーメッセージ',
-  'Not now': '今はしない',
-  '{plan} plan': '{plan} プラン',
-  'License error': 'ライセンスエラー',
   'Needs attention': '要対応',
-  'Grace period': '猶予期間',
   Expired: '期限切れ',
-  'Expires in {count} day': '{count} 日後に失効',
   'Expires in {count} days': '{count} 日後に失効',
-  'Not reporting': '報告停止中',
-  'Not reporting since {time}': '{time} 以降、報告がありません',
-  'Run history paused until {time}': '実行履歴の保存は {time} まで停止中です',
-  'Dagu Console refused the report sent at {time}: {reason}':
-    'Dagu Console が {time} に送信した報告を拒否しました: {reason}',
-  '{level}, last report {time}': '{level}、最終報告 {time}',
   Server: 'サーバー',
-  'License, Dagu Cloud connection, monitoring, and remote MCP for this server.':
-    'このサーバーのライセンス、Dagu Cloud との接続、監視、リモート MCP。',
-  'Connected to {workspace}.': '{workspace} に接続しました。',
-  'Connected to Dagu Cloud.': 'Dagu Cloud に接続しました。',
-  'License activated.': 'ライセンスを有効化しました。',
   Disconnected: '接続を解除しました',
   'Not connected': '未接続',
-  'Copy license ID': 'ライセンス ID をコピー',
-  'Could not connect to Dagu Cloud': 'Dagu Cloud に接続できませんでした',
-  'Danger zone': '危険な操作',
-  'Use a license key': 'ライセンスキーを使用',
-  'Use a different license key': '別のライセンスキーを使用',
-  'Not included': '利用不可',
-  'License needs attention': 'ライセンスの確認が必要です',
-  'This license is active on more machines than allowed. Deactivate extra machines in Dagu Console.':
-    'このライセンスは許可された台数を超えるマシンで有効になっています。Dagu Console で余分なマシンを無効化してください。',
-  'Dagu Console reported {code} for this license.':
-    'Dagu Console がこのライセンスについて {code} を報告しました。',
-  'Licensed features keep working until {date}.':
-    'ライセンス機能は {date} まで引き続き利用できます。',
-  'Licensed features keep working for a short grace period.':
-    'ライセンス機能は短い猶予期間のあいだ引き続き利用できます。',
-  'Licensed features are unavailable.': 'ライセンス機能は利用できません。',
-  'License expires today': 'ライセンスは本日失効します',
-  'License expires in {count} day': 'ライセンスは {count} 日後に失効します',
-  'License expires in {count} days': 'ライセンスは {count} 日後に失効します',
-  'Licensed features stop working when it expires.':
-    '失効するとライセンス機能は使えなくなります。',
-  'License expired': 'ライセンスが失効しました',
-  'Activation failed': '有効化に失敗しました',
-  'Deactivation failed': '無効化に失敗しました',
-  Plan: 'プラン',
   Expires: '有効期限',
-  'License deactivated. Running in community mode.':
-    'ライセンスを無効化しました。コミュニティモードで動作しています。',
-  'Monitoring only': '監視のみ',
   Free: '無料',
-  'Included in Team and Pro': 'Team と Pro で利用可能',
-  'Connect to Dagu Cloud': 'Dagu Cloud に接続',
-  'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
-    'サーバー設定の cloud.remote_access がこれを指定しています。設定を変更して Dagu を再起動してください。',
-  'Connect for free': '無料で接続',
-  'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
-    'Dagu Console はこのサーバーの監視を停止し、無料枠は他のサーバーで使えるようになります。',
-  'Public URL': '公開 URL',
-  'Receive webhooks from services on the internet, such as GitHub or Stripe, through Dagu Cloud. Deliveries wait there for up to 7 days while this server is offline.':
-    'Dagu Cloud を通じて、GitHub や Stripe などインターネット上のサービスから Webhook を受け取ります。このサーバーがオフラインの間、配信は Dagu Cloud で最大 7 日間待機します。',
-  'Only administrators can turn on a public URL.':
-    '公開 URL をオンにできるのは管理者だけです。',
   URL: 'URL',
-  'The URL appears once this server connects to Dagu Cloud.':
-    'このサーバーが Dagu Cloud に接続すると URL が表示されます。',
   Sender: '送信元',
   'Anyone with the URL': 'URL を知っている全員',
   'Signing secret': '署名シークレット',
@@ -3111,29 +2835,41 @@ export const baseJapanese = {
     'イベントはカンマで区切ります（例: {example}）。名前はその配下のイベントも含みます。',
   "In GitHub's webhook settings, set Content type to {type}.":
     'GitHub の Webhook 設定で Content type を {type} にしてください。',
+  'Existing relay': '既存の中継',
+  'Relay settings': '中継設定',
+  'Disable relay': '中継を停止',
+  'Disable this relay?': '中継を停止しますか？',
+  'Disabling the relay permanently removes its URL and pending deliveries. The local webhook is unaffected.':
+    '中継 URL と保留中の配信は完全に削除されます。ローカル Webhook には影響しません。',
+  'Missed deliveries: {expired} expired, {refused} refused.':
+    '未配信：期限切れ {expired} 件、拒否 {refused} 件。',
+  'Rotate URL': 'URL を再発行',
+  'The current URL will stop working. Pending requests will still be delivered. Update your senders with the new URL.':
+    '現在の URL は無効になります。保留中のリクエストは配信されます。送信元の URL を更新してください。',
+  'Relay capacity reached. This URL is inactive.':
+    '中継の上限に達したため、この URL は無効です。',
+  'Connecting to relay…': '中継に接続中…',
+  'Relay unavailable': '中継を利用できません',
+  'Relay disconnected.': '中継が切断されました。',
+  'Relay capacity reached.': '中継の上限に達しました。',
+  'The relay does not accept public URLs.':
+    '中継は公開 URL を受け付けていません。',
+  'The run queue is full. This delivery is waiting at the relay.':
+    '実行キューが満杯のため、中継で配信を待機しています。',
+  'Failed to turn off the public URL': '中継を停止できませんでした',
+  'Failed to replace the public URL': 'URL を変更できませんでした',
+  'Failed to save the sender': '送信元を保存できませんでした',
+  'Failed to dismiss': '通知を閉じられませんでした',
   'Save sender': '送信元を保存',
   'New secret': '新しいシークレット',
-  'Dagu Cloud dropped deliveries for this URL: {expired} waited more than 7 days, and {refused} arrived while 1,000 were waiting.':
-    'Dagu Cloud はこの URL への配信を破棄しました。{expired} 件は 7 日以上待機し、{refused} 件は 1,000 件が待機中に届きました。',
   Dismiss: '閉じる',
-  'New URL': '新しい URL',
-  'Turn off public URL': '公開 URL をオフにする',
   'Replace public URL': '公開 URL を置き換える',
   Replace: '置き換える',
-  'Dagu Cloud drops this URL and any deliveries waiting for it.':
-    'Dagu Cloud はこの URL と待機中の配信をすべて破棄します。',
-  'Your plan allows {count} public URLs, and this one is not among them. Turn another off, or change the plan.':
-    'ご利用のプランでは公開 URL を {count} 個まで使え、この URL はその中に含まれていません。別の URL をオフにするか、プランを変更してください。',
-  'Connecting to Dagu Cloud…': 'Dagu Cloud に接続中…',
   'Recent deliveries': '最近の配信',
   'No deliveries yet.': '配信はまだありません。',
   Size: 'サイズ',
   Ignored: '無視',
-  'This server is not connected to Dagu Cloud.':
-    'このサーバーは Dagu Cloud に接続されていません。',
   'The webhooks could not be read.': 'Webhook を読み込めませんでした。',
-  'Dagu Cloud refused more public URLs than the plan allows.':
-    'Dagu Cloud はプランの上限を超える公開 URL を拒否しました。',
   'Webhook Token': 'Webhook トークン',
   'Webhook HMAC Secret': 'Webhook HMAC シークレット',
   'Signing Secret': '署名シークレット',
@@ -3141,13 +2877,9 @@ export const baseJapanese = {
     'このシークレットを今すぐ GitHub の Webhook 設定にコピーしてください。再度表示することはできません。',
   "Copy this HMAC secret now. You won't be able to see it again!":
     'この HMAC シークレットを今すぐコピーしてください。再度表示することはできません。',
-  'The current URL stops working. Requests Dagu Cloud already took through it are still delivered. Give every sender the new URL.':
-    '現在の URL は使えなくなります。Dagu Cloud がすでにこの URL で受け付けたリクエストは引き続き配信されます。すべての送信元に新しい URL を設定してください。',
   '{payload} is in the file named by {file}, and in the {variable} environment variable when it fits in one.':
     '{payload} は {file} が示すファイルにあり、1 つの環境変数に収まる場合は環境変数 {variable} でも参照できます。',
   'The public URL could not be loaded.': '公開 URL を読み込めませんでした。',
-  'The plan allows no public URLs.':
-    'ご利用のプランでは公開 URL を使えません。',
   runs: '件の実行',
   'In progress': '進行中',
   'Up next': '次の実行',
@@ -3231,8 +2963,6 @@ export const baseJapanese = {
     'DAG 名に使用できるのは英数字、アンダースコア、ドット、ハイフンのみです',
   'DAG name cannot contain spaces': 'DAG 名にスペースは使用できません',
   'Retried {count}×': '{count} 回再試行',
-  'Get an email if this server stops': 'このサーバーが停止したらメールで通知',
-  'Set up for free': '無料で設定',
   'Getting started': 'はじめに',
   'Run a workflow': 'ワークフローを実行する',
   'Create your own workflow': '独自のワークフローを作成する',
@@ -3255,63 +2985,20 @@ export const baseJapanese = {
   'The bundled sample simulates a flaky API call: it fails once, then succeeds on its automatic retry.':
     '同梱のサンプルは不安定な API 呼び出しを再現します。1 回目は失敗し、自動リトライで成功します。',
   'Open the sample': 'サンプルを開く',
-  'Dagu Cloud': 'Dagu Cloud',
   'Notification channel': '通知チャネル',
   'Local MCP': 'ローカル MCP',
-  'Free for one server': '1 台まで無料',
-  'Watches this server from outside: alerts when it goes down or a workflow fails.':
-    'このサーバーを外部から監視し、停止したときやワークフローが失敗したときに通知します。',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
     'このサーバー自身が失敗を Slack、Teams、Telegram、メール、Webhook に送信します。',
-  'Clients anywhere, such as ChatGPT, connect through Dagu Cloud with OAuth. No open port or public IP.':
-    'ChatGPT などどこにあるクライアントも、Dagu Cloud 経由で OAuth で接続します。ポートの開放もパブリック IP も不要です。',
-  'Set up remote MCP': 'リモート MCP を設定',
   'Create a workflow': 'ワークフローを作成',
   "Add a cron schedule to the workflow's YAML. The scheduler starts it on time.":
     'ワークフローの YAML に cron スケジュールを追加すると、スケジューラーが時刻どおりに起動します。',
-  'Could not change remote MCP.': 'リモート MCP を変更できませんでした。',
-  'Remote MCP status unavailable': 'リモート MCP の状態を取得できません',
   Access: 'アクセス',
   Approvals: '承認',
-  'Let MCP calls complete human tasks. Needs the Operator or Developer role.':
-    'MCP 呼び出しで人間タスクを完了できるようにします。オペレーターまたは開発者のロールが必要です。',
   On: 'オン',
-  'cloud.remote_access and cloud.remote_approvals in the server configuration set these. Change them there and restart Dagu.':
-    'サーバー設定の cloud.remote_access と cloud.remote_approvals がこれらを指定しています。設定を変更して Dagu を再起動してください。',
   Connected: '接続済み',
   'Connecting…': '接続中…',
-  'Recent MCP calls': '最近の MCP 呼び出し',
-  'No calls from Dagu Cloud yet.':
-    'Dagu Cloud からの呼び出しはまだありません。',
-  'MCP URL': 'MCP URL',
-  'Copy MCP URL': 'MCP URL をコピー',
-  'MCP URL copied': 'MCP URL をコピーしました',
-  'Last call': '最後の呼び出し',
-  'No calls yet': 'まだ呼び出しはありません',
-  'Connect a client': 'クライアントを接続',
-  'In Claude, open Customize, then Connectors. Select + Add, then Add custom connector. Paste the URL, select Continue, and sign in.':
-    'Claude で Customize を開き、Connectors を選びます。+ Add を選び、Add custom connector を選びます。URL を貼り付けて Continue を選び、サインインします。',
-  'On Team and Enterprise, an owner adds it first under Organization settings, then Connectors.':
-    'Team と Enterprise では、先にオーナーが Organization settings の Connectors で追加します。',
-  'Select +, then Add custom MCP server. Paste the URL as the Server URL, choose OAuth, confirm, and select Create as a plugin. Install the plugin, then sign in.':
-    '+ を選び、Add custom MCP server を選びます。Server URL に URL を貼り付け、OAuth を選んで確認し、Create as a plugin を選びます。プラグインをインストールし、サインインします。',
   'Copy command': 'コマンドをコピー',
   'Command copied': 'コマンドをコピーしました',
-  'Then run /mcp in Claude Code to sign in.':
-    'その後、Claude Code で /mcp を実行してサインインします。',
-  'Other clients and connections in Dagu Cloud':
-    'Dagu Cloud のほかのクライアントと接続',
-  'Use this server from Claude, ChatGPT, and other MCP clients':
-    'Claude、ChatGPT などの MCP クライアントからこのサーバーを使う',
-  'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
-    'プランに含まれています。リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
-  'Turn on remote MCP, then add the MCP URL to your client.':
-    'リモート MCP をオンにしてから、MCP URL をクライアントに追加してください。',
-  'Choose the remote MCP role': 'リモート MCP のロールを選択',
-  'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
-    'Dagu Cloud のユーザーがこのサーバーで得る最も高いロールです。Dagu Cloud はこれより低いロールを付与することはあっても、高いロールは付与しません。',
-  'Calls never reach the terminal, users, API keys, the license, or these settings. Each carries a short-lived assertion that Dagu Cloud signs for that call alone. Turning remote MCP off closes the connection and ends the calls in flight.':
-    '呼び出しがターミナル、ユーザー、API キー、ライセンス、これらの設定に届くことはありません。各呼び出しには、Dagu Cloud がその呼び出しのためだけに署名した有効期間の短いアサーションが付きます。リモート MCP をオフにすると接続が閉じ、実行中の呼び出しは終了します。',
   'Workspaces are removed in v3.0': 'ワークスペースは v3.0 で削除されます',
   'These workspace settings will stop applying, and users and API keys limited to workspaces will become viewers.':
     'これらのワークスペース設定は適用されなくなり、一部のワークスペースに限定されたユーザーと API キーは閲覧者になります。',
@@ -3579,10 +3266,12 @@ export const baseJapanese = {
     'このアカウントとそのキーは、サーバー設定の auth.builtin.service_accounts で定義されます。ここでは無効化と有効化のみ行えます。',
   'Workflow README': 'ワークフロー README',
   'Loading the workflow README...': 'ワークフロー README を読み込み中...',
-  'No README.md next to this workflow.': 'このワークフローの README.md はありません。',
+  'No README.md next to this workflow.':
+    'このワークフローの README.md はありません。',
   'You do not have permission to read this workflow README.':
     'このワークフローの README を読む権限がありません。',
-  'Failed to load the workflow README.': 'ワークフロー README の読み込みに失敗しました。',
+  'Failed to load the workflow README.':
+    'ワークフロー README の読み込みに失敗しました。',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a

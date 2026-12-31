@@ -9,22 +9,27 @@ import (
 	"time"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/masking"
+	"github.com/dagucloud/dagu/v2/internal/persis/file"
+	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
 	"github.com/dagucloud/dagu/v2/internal/test"
 	"github.com/stretchr/testify/require"
 )
 
-// setupAuditTestServer creates a test server with audit enabled but NO license
-// manager so it can be used to verify license gating.
-func setupAuditTestServer(t *testing.T) test.Server {
+func setupAuditTestServer(t *testing.T, projects ...string) test.Server {
 	t.Helper()
-	server := test.SetupServer(t, test.WithConfigMutator(func(cfg *config.Config) {
+	opts := []test.HelperOption{test.WithConfigMutator(func(cfg *config.Config) {
 		cfg.Server.Auth.Mode = config.AuthModeBuiltin
 		cfg.Server.Auth.Builtin.Token.Secret = "jwt-secret-key"
 		cfg.Server.Auth.Builtin.Token.TTL = 24 * time.Hour
 		cfg.Server.Audit.Enabled = true
-	}))
+	})}
+	if len(projects) > 0 {
+		opts = append(opts, projectsOn(t, func(*config.Config) {}, projects...)...)
+	}
+	server := test.SetupServer(t, opts...)
 	server.Client().Post("/api/v1/auth/setup", api.SetupRequest{
 		Username: "admin",
 		Password: "adminpass",
@@ -32,92 +37,120 @@ func setupAuditTestServer(t *testing.T) test.Server {
 	return server
 }
 
-func TestAudit_RequiresManagerOrAbove(t *testing.T) {
+func TestAudit_WithoutProjects(t *testing.T) {
 	t.Parallel()
-	server := setupLicensedAuditTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
-
-	// Create users for each role below manager.
-	for _, u := range []struct {
-		username string
-		password string
-		role     api.UserRole
-	}{
-		{"manager-user", "manager1", api.UserRoleManager},
-		{"developer-user", "developer1", api.UserRoleDeveloper},
-		{"operator-user", "operator1", api.UserRoleOperator},
-		{"viewer-user", "viewerpass1", api.UserRoleViewer},
-	} {
-		server.Client().Post("/api/v1/users", api.CreateUserRequest{
-			Username: u.username,
-			Password: u.password,
-			Role:     u.role,
-		}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
-	}
-
-	login := func(username, password string) string {
-		resp := server.Client().Post("/api/v1/auth/login", api.LoginRequest{
-			Username: username,
-			Password: password,
-		}).ExpectStatus(http.StatusOK).Send(t)
-		var result api.LoginResponse
-		resp.Unmarshal(t, &result)
-		return result.Token
-	}
-
-	managerToken := login("manager-user", "manager1")
-	developerToken := login("developer-user", "developer1")
-	operatorToken := login("operator-user", "operator1")
-	viewerToken := login("viewer-user", "viewerpass1")
-
-	// Manager can access audit endpoint.
-	server.Client().Get("/api/v1/audit").
-		WithBearerToken(managerToken).
+	server := setupAuditTestServer(t)
+	server.Client().Get("/api/v1/audit").WithBearerToken(getAdminToken(t, server)).
 		ExpectStatus(http.StatusOK).Send(t)
 
-	// Developer, operator, and viewer are forbidden.
-	server.Client().Get("/api/v1/audit").
-		WithBearerToken(developerToken).
-		ExpectStatus(http.StatusForbidden).Send(t)
-
-	server.Client().Get("/api/v1/audit").
-		WithBearerToken(operatorToken).
-		ExpectStatus(http.StatusForbidden).Send(t)
-
-	server.Client().Get("/api/v1/audit").
-		WithBearerToken(viewerToken).
-		ExpectStatus(http.StatusForbidden).Send(t)
+	for _, role := range []api.UserRole{api.UserRoleManager, api.UserRoleDeveloper, api.UserRoleOperator, api.UserRoleViewer} {
+		user := api.CreateUserRequest{Username: string(role) + "-user", Password: "password123", Role: role}
+		seedTestUser(t, server, user)
+		token := loginAndGetToken(t, server, user.Username, user.Password)
+		server.Client().Get("/api/v1/audit").WithBearerToken(token).
+			ExpectStatus(http.StatusForbidden).Send(t)
+	}
 }
 
-// setupLicensedAuditTestServer creates a test server with audit enabled and a
-// license manager that has both "audit" and "rbac" features (via setupWebhookTestServer defaults).
-func setupLicensedAuditTestServer(t *testing.T) test.Server {
-	t.Helper()
-	return setupWebhookTestServer(t, func(cfg *config.Config) {
+func TestAudit_ProjectScope(t *testing.T) {
+	t.Parallel()
+	server := setupAuditTestServer(t, "payments", "infra", "hidden")
+	admin := getAdminToken(t, server)
+	user := newProjectUserRequest("alice",
+		api.ProjectGrant{Project: "payments", Role: api.UserRoleManager},
+		api.ProjectGrant{Project: "infra", Role: api.UserRoleDeveloper})
+	createUser(t, server, admin, user)
+	manager := loginAndGetToken(t, server, user.Username, user.Password)
+
+	registry := projectregistry.New(server.Config.Paths.DataDir)
+	payments, err := registry.Get(t.Context(), "payments")
+	require.NoError(t, err)
+	def, err := registry.Get(t.Context(), "default")
+	require.NoError(t, err)
+	store, err := file.NewServerStores(server.Config).AuditStore(0)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+
+	// The previous project with the same name, default project and global
+	// records must not affect either page boundaries or totals.
+	when := time.Now().UTC().Add(-time.Hour)
+	appendRecord := func(id, name, resource string) {
+		t.Helper()
+		entry := audit.NewEntry(audit.CategoryDAG, "dag_update", "user-1", "Alice")
+		entry.Timestamp = when
+		when = when.Add(time.Second)
+		entry.ProjectID, entry.Project, entry.ResourceID = id, name, resource
+		require.NoError(t, store.Append(t.Context(), entry))
+	}
+	appendRecord(payments.ID, "old-name", "invoice-a")
+	appendRecord(def.ID, def.Name, "invoice-default")
+	appendRecord(payments.ID, payments.Name, "invoice-b")
+	appendRecord("retired", payments.Name, "invoice-retired")
+	appendRecord("", "", "invoice-global")
+	appendRecord(payments.ID, payments.Name, "other")
+
+	list := func(token, query string, total int, resource string) {
+		t.Helper()
+		var logs api.AuditLogsResponse
+		server.Client().Get("/api/v1/audit?action=dag_update&search=Invoice"+query).
+			WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &logs)
+		require.Equal(t, total, logs.Total)
+		require.Len(t, logs.Entries, 1)
+		require.Equal(t, &resource, logs.Entries[0].ResourceId)
+	}
+	list(manager, "&project=Payments&limit=1", 2, "invoice-b")
+	list(manager, "&project=payments&limit=1&offset=1", 2, "invoice-a")
+	list(admin, "", 1, "invoice-default")
+	list(admin, "&globalOnly=true", 1, "invoice-global")
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{
+		{"", http.StatusNotFound},
+		{"?project=hidden", http.StatusNotFound},
+		{"?project=infra", http.StatusForbidden},
+		{"?project=payments&globalOnly=true", http.StatusForbidden},
+	} {
+		server.Client().Get("/api/v1/audit" + tc.query).WithBearerToken(manager).
+			ExpectStatus(tc.status).Send(t)
+	}
+}
+
+func TestAudit_RequiresSignIn(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t, test.WithConfigMutator(func(cfg *config.Config) {
+		cfg.Server.Auth.Mode = config.AuthModeNone
 		cfg.Server.Audit.Enabled = true
-	})
+	}))
+	server.Client().Get("/api/v1/audit").ExpectStatus(http.StatusUnauthorized).Send(t)
 }
 
-func TestAudit_RequiresLicense(t *testing.T) {
+func TestAudit_Disabled(t *testing.T) {
 	t.Parallel()
-	// Server with audit enabled but NO license manager — community mode.
-	server := setupAuditTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
-
-	server.Client().Get("/api/v1/audit").
-		WithBearerToken(adminToken).
-		ExpectStatus(http.StatusForbidden).Send(t)
+	server := test.SetupServer(t, test.WithConfigMutator(func(cfg *config.Config) {
+		cfg.Server.Auth.Mode = config.AuthModeBasic
+		cfg.Server.Auth.Basic = config.AuthBasic{Username: "admin", Password: "secret"}
+		cfg.Server.Audit.Enabled = false
+	}))
+	server.Client().Get("/api/v1/audit").WithBasicAuth("admin", "secret").
+		ExpectStatus(http.StatusServiceUnavailable).Send(t)
 }
 
-// TestCommunityMode_ListUsersAndResetPassword verifies that community-mode admins
-// can list users and reset passwords without an RBAC license.
-func TestCommunityMode_ListUsersAndResetPassword(t *testing.T) {
+func TestAudit_BasicAdmin(t *testing.T) {
 	t.Parallel()
-	// Community mode: no license manager.
-	server := setupAuditTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
+	server := test.SetupServer(t, test.WithConfigMutator(func(cfg *config.Config) {
+		cfg.Server.Auth.Mode = config.AuthModeBasic
+		cfg.Server.Auth.Basic = config.AuthBasic{Username: "admin", Password: "secret"}
+		cfg.Server.Audit.Enabled = true
+	}))
+	server.Client().Get("/api/v1/audit").WithBasicAuth("admin", "secret").
+		ExpectStatus(http.StatusOK).Send(t)
+}
 
-	// ListUsers should succeed (no RBAC license required).
+func TestListUsersAndResetPassword(t *testing.T) {
+	t.Parallel()
+	server := setupAuditTestServer(t)
+	adminToken := getAdminToken(t, server)
 	resp := server.Client().Get("/api/v1/users").
 		WithBearerToken(adminToken).
 		ExpectStatus(http.StatusOK).Send(t)
@@ -126,7 +159,6 @@ func TestCommunityMode_ListUsersAndResetPassword(t *testing.T) {
 	resp.Unmarshal(t, &listResult)
 	require.NotEmpty(t, listResult.Users, "should have at least the admin user")
 
-	// ResetUserPassword should succeed (no RBAC license required).
 	adminUserID := listResult.Users[0].Id
 	const newAdminPass = "newadminpass1"
 	server.Client().Post("/api/v1/users/"+adminUserID+"/reset-password", api.ResetPasswordRequest{
@@ -143,41 +175,21 @@ func TestCommunityMode_ListUsersAndResetPassword(t *testing.T) {
 	require.NotEmpty(t, newLoginResult.Token)
 }
 
-// A server without a license adds, edits, and deletes any number of users,
-// all of them admins: another role or a limit on access needs the license.
-func TestCommunityMode_ManageAdminUsers(t *testing.T) {
+func TestExistingAdminUsers(t *testing.T) {
 	t.Parallel()
 	server := setupAuditTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
-
-	var created api.UserResponse
-	server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	adminToken := getAdminToken(t, server)
+	id := seedTestUser(t, server, api.CreateUserRequest{
 		Username: "alice",
 		Password: "password123",
 		Role:     api.UserRoleAdmin,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &created)
-	userPath := "/api/v1/users/" + created.User.Id
+	})
+	userPath := "/api/v1/users/" + id
 
-	for _, request := range []api.CreateUserRequest{
-		{Username: "bob", Password: "password123", Role: api.UserRoleViewer},
-		{Username: "bob", Password: "password123", Role: api.UserRoleAdmin, WorkspaceAccess: &api.WorkspaceAccess{
-			Grants: []api.WorkspaceGrant{{Workspace: "ops", Role: api.UserRoleViewer}},
-		}},
-	} {
-		server.Client().Post("/api/v1/users", request).
-			WithBearerToken(adminToken).ExpectStatus(http.StatusForbidden).Send(t)
-	}
-	// Access that is not admin everywhere, including a widening that keeps
-	// the role, is refused.
 	operator := api.UserRoleOperator
-	for _, request := range []api.UpdateUserRequest{
-		{Role: &operator},
-		{WorkspaceAccess: &api.WorkspaceAccess{All: true}},
-	} {
-		server.Client().Patch(userPath, request).
-			WithBearerToken(adminToken).ExpectStatus(http.StatusForbidden).Send(t)
-	}
-
+	server.Client().Patch(userPath, api.UpdateUserRequest{
+		Role: &operator, WorkspaceAccess: &api.WorkspaceAccess{All: true},
+	}).WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
 	username, disabled := "alice-renamed", true
 	server.Client().Patch(userPath, api.UpdateUserRequest{Username: &username, IsDisabled: &disabled}).
 		WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
@@ -190,7 +202,7 @@ func TestCommunityMode_ManageAdminUsers(t *testing.T) {
 func TestDeleteLastAdmin(t *testing.T) {
 	t.Parallel()
 	server := setupAuditTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
+	adminToken := getAdminToken(t, server)
 	key := createAPIKeyForRole(t, server, adminToken, "automation", api.UserRoleAdmin)
 
 	var list api.UsersListResponse
@@ -208,8 +220,8 @@ func TestDeleteLastAdmin(t *testing.T) {
 // of the secrets it stores, one created after it started included.
 func TestFailedSignInIsMaskedAndFailed(t *testing.T) {
 	t.Parallel()
-	server := setupLicensedAuditTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
+	server := setupAuditTestServer(t)
+	adminToken := getAdminToken(t, server)
 	value := "typed-into-the-username-box"
 	server.Client().Post("/api/v1/secrets", api.CreateSecretRequest{
 		Ref:          "prod/db-password",

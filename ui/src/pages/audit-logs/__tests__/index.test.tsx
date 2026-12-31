@@ -10,11 +10,23 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ProjectContext } from '@/contexts/ProjectContext';
+import { ProjectState, UserRole } from '@/api/v1/schema';
+import { auditDates } from '../AuditDates';
+import { actionLabel, auditMetadata } from '../auditPresentation';
+import { translate } from '@/i18n/messages';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
 import AuditLogsPage, { getQuickFilterValue } from '..';
 import { AuditEntryDetailsDrawer } from '../AuditEntryDetailsDrawer';
+
+vi.hoisted(() => {
+  vi.stubGlobal('getConfig', () => ({
+    apiURL: 'http://localhost/api/v1',
+    basePath: '',
+  }));
+});
 
 const auditEntry = {
   id: 'audit-001',
@@ -53,7 +65,7 @@ function makeConfig(): Config {
     maxDashboardPageLimit: 100,
     remoteNodes: 'local',
     initialWorkspaces: [],
-    authMode: 'none',
+    authMode: 'basic',
     setupRequired: false,
     oidcEnabled: false,
     oidcButtonLabel: '',
@@ -74,16 +86,6 @@ function makeConfig(): Config {
       writeDags: true,
       runDags: true,
     },
-    license: {
-      valid: true,
-      plan: 'enterprise',
-      expiry: '',
-      features: ['audit'],
-      gracePeriod: false,
-      community: false,
-      source: 'test',
-      warningCode: '',
-    },
     paths: {
       dagsDir: '',
       logDir: '',
@@ -101,9 +103,9 @@ function makeConfig(): Config {
   };
 }
 
-function renderPage() {
+function renderPage(project = '', authMode: Config['authMode'] = 'basic') {
   return render(
-    <ConfigContext.Provider value={makeConfig()}>
+    <ConfigContext.Provider value={{ ...makeConfig(), authMode }}>
       <AuthProvider>
         <AppBarContext.Provider
           value={{
@@ -115,7 +117,29 @@ function renderPage() {
             selectRemoteNode: () => undefined,
           }}
         >
-          <AuditLogsPage />
+          <ProjectContext.Provider
+            value={{
+              enabled: !!project,
+              project,
+              projects: project
+                ? [
+                    {
+                      name: project,
+                      displayName: 'Cloud Infra',
+                      createdAt: '2026-01-01',
+                      state: ProjectState.active,
+                      role: UserRole.manager,
+                    },
+                  ]
+                : [],
+              loaded: true,
+              error: null,
+              refresh: vi.fn(),
+              selectProject: vi.fn(),
+            }}
+          >
+            <AuditLogsPage />
+          </ProjectContext.Provider>
         </AppBarContext.Provider>
       </AuthProvider>
     </ConfigContext.Provider>
@@ -123,10 +147,11 @@ function renderPage() {
 }
 
 function stubAuditResponse(entry = auditEntry) {
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({ entries: [entry], total: 1 }),
-  });
+  const fetchMock = vi
+    .fn()
+    .mockImplementation(async () =>
+      Response.json({ entries: [entry], total: 1 })
+    );
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -169,14 +194,121 @@ describe('AuditLogsPage', () => {
     }
   });
 
+  it('distinguishes unavailable logging from an empty audit log', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ message: 'not configured' }, { status: 503 })
+    );
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Audit logging is disabled or unavailable on this server.'
+    );
+  });
+
   it('routes audit requests to the selected remote node', async () => {
     renderPage();
 
     await screen.findByText('notification_route_set_update');
     const requestUrl = vi.mocked(fetch).mock.calls[0]?.[0];
-    expect(requestUrl).toEqual(expect.stringContaining('remoteNode=local'));
+    expect((requestUrl as Request).url).toEqual(
+      expect.stringContaining('remoteNode=local')
+    );
   });
 
+  it('does not read audit data when authentication is disabled', () => {
+    renderPage('', 'none');
+    expect(
+      screen.getByText('You do not have permission to access this page.')
+    ).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('localizes common actions, retains unknown codes and distinguishes rotation', () => {
+    const t = (key: Parameters<typeof translate>[1]) => translate('zh-CN', key);
+    expect(actionLabel('setup_admin', t)).toBe('初始化管理员');
+    expect(actionLabel('login', t)).toBe('登录');
+    expect(actionLabel('secret_update', t)).not.toBe(
+      actionLabel('secret_value_write', t)
+    );
+    expect(actionLabel('unregistered', t)).toBe('unregistered');
+    expect(
+      auditMetadata({ ...auditEntry, action: 'login', resourceId: undefined })
+        .target
+    ).toBe(auditEntry.username);
+  });
+
+  it('drops the project selector and old data on a switch to global scope', async () => {
+    const mock = stubAuditResponse();
+    renderPage('infra');
+    await screen.findByText(auditEntry.action);
+    const query = () =>
+      new URL(mock.mock.calls[mock.mock.calls.length - 1]![0].url).searchParams;
+    expect(query().get('project')).toBe('infra');
+    expect(query().has('globalOnly')).toBe(false);
+    mock.mockResolvedValueOnce(
+      Response.json({ message: 'denied' }, { status: 403 })
+    );
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Audit scope' }), {
+      key: 'ArrowDown',
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'Global' }));
+    await screen.findByRole('alert');
+    expect(query().get('globalOnly')).toBe('true');
+    expect(query().has('project')).toBe(false);
+    expect(screen.queryByText(auditEntry.action)).not.toBeInTheDocument();
+  });
+  it('traces an approval across dates without crossing the current project', async () => {
+    const mock = stubAuditResponse({
+      ...auditEntry,
+      action: 'dag_step_approve',
+      source: 'feishu',
+      resourceId: 'prod-patch',
+      details: JSON.stringify({ dag_run_id: 'run-7261', step_name: 'gate' }),
+    });
+    renderPage('infra');
+    fireEvent.click(await screen.findByText('Approve step'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('run-7261')).toBeInTheDocument();
+    expect(within(dialog).getByText('gate')).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'View related actions' })
+    );
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    const query = new URL(mock.mock.calls[1]![0].url).searchParams;
+    expect(query.get('correlationId')).toBe('corr-001');
+    expect(query.get('project')).toBe('infra');
+    expect(query.has('startTime')).toBe(false);
+    expect(query.get('offset')).toBe('0');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  it('debounces a combined search and resets pagination', async () => {
+    const mock = stubAuditResponse();
+    mock.mockResolvedValueOnce(
+      Response.json({ entries: [auditEntry], total: 51 })
+    );
+    renderPage('infra');
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'al' } });
+    fireEvent.change(input, { target: { value: ' alice ' } });
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
+    const query = new URL(mock.mock.calls[2]![0].url).searchParams;
+    expect(query.get('project')).toBe('infra');
+    expect(query.get('search')).toBe('alice');
+    expect(query.get('offset')).toBe('0');
+  });
+  it('validates date ranges in the configured timezone', () => {
+    expect(auditDates('date', 28800, '2026-12-30')).toMatchObject({
+      startTime: '2026-12-29T16:00:00.000Z',
+      endTime: '2026-12-30T16:00:00.000Z',
+    });
+    expect(
+      auditDates('custom', 0, '2026-12-30T10:59:57', '2026-12-30T10:59:59')
+        ?.endTime
+    ).toBe('2026-12-30T11:00:00.000Z');
+    expect(auditDates('custom', 0, '2026-12-30', '2026-12-29')).toBeNull();
+    expect(auditDates('custom', 0, 'bad', '2026-12-29')).toBeNull();
+  });
   it('opens a complete audit entry from the table', async () => {
     renderPage();
 
@@ -210,8 +342,9 @@ describe('AuditLogsPage', () => {
     } as typeof auditEntry);
     renderPage();
 
-    const row = (await screen.findByText('notification_route_set_update'))
-      .closest('tr') as HTMLElement;
+    const row = (
+      await screen.findByText('notification_route_set_update')
+    ).closest('tr') as HTMLElement;
     expect(within(row).getByText('payments')).toBeInTheDocument();
     expect(within(row).queryByText('platform-team')).not.toBeInTheDocument();
 
@@ -286,6 +419,12 @@ describe('AuditLogsPage', () => {
   });
 
   it('summarizes structured details for scanning', async () => {
+    stubAuditResponse({
+      ...auditEntry,
+      resourceId: '',
+      resourceType: '',
+      mcpTool: '',
+    });
     renderPage();
 
     expect(
@@ -296,6 +435,9 @@ describe('AuditLogsPage', () => {
   it('counts list values and names nested values in the summary', async () => {
     stubAuditResponse({
       ...auditEntry,
+      resourceId: '',
+      resourceType: '',
+      mcpTool: '',
       details: JSON.stringify({
         tags: ['critical'],
         channels: ['slack', 'email'],
@@ -323,6 +465,7 @@ describe('AuditLogsPage', () => {
         })
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     fireEvent.click(
       screen.getByRole('button', { name: 'Failed audit entries' })
     );
@@ -332,10 +475,7 @@ describe('AuditLogsPage', () => {
       screen.getByText('notification_route_set_update')
     ).toBeInTheDocument();
 
-    resolveRefresh({
-      ok: true,
-      json: async () => ({ entries: [auditEntry], total: 1 }),
-    } as Response);
+    resolveRefresh(Response.json({ entries: [auditEntry], total: 1 }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Refresh audit logs' })

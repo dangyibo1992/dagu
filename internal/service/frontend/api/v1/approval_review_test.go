@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	api "github.com/dagucloud/dagu/v2/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/humantask"
@@ -113,11 +114,19 @@ func TestReviewDetailsAndScopedDecision(t *testing.T) {
 			require.Equal(t, ir.NodeWaiting, status.Nodes[0].Status)
 		})
 	}
+	records := &restAuditStore{}
+	a.auditService = audit.New(records)
 	resp, err := a.ApproveDAGRunStep(ctx, request)
 	require.NoError(t, err)
 	require.IsType(t, &api.ApproveDAGRunStep200JSONResponse{}, resp)
 	require.Equal(t, ir.NodeSucceeded, status.Nodes[0].Status)
 	require.True(t, IsStaleManualResume(staleManualResumeError()))
+	// The second step is still waiting, so no resume was attempted.
+	require.Len(t, records.entries, 1)
+	require.Equal(t, "dag_step_approve", records.entries[0].Action)
+	require.Equal(t, "succeeded", records.entries[0].Result)
+	require.Equal(t, access.Project.ID, records.entries[0].ProjectID)
+	require.NotContains(t, records.entries[0].Details, "private")
 }
 
 func TestReviewMissingSnapshotAllowsOnlyRejection(t *testing.T) {
@@ -139,9 +148,12 @@ func TestReviewMissingSnapshotAllowsOnlyRejection(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "reviewed files")
 	require.Equal(t, ir.NodeWaiting, status.Nodes[0].Status)
+	records := &restAuditStore{}
+	a.auditService = audit.New(records)
 	reject := api.RejectDAGRunStepRequestObject{
 		Name: status.Name, DagRunId: status.DAGRunID, StepName: "gate",
 		Params: api.RejectDAGRunStepParams{ExpectedBundleDigest: new("none")},
+		Body:   &api.RejectStepRequest{Reason: new("private feedback")},
 	}
 	_, err = a.RejectDAGRunStep(t.Context(), reject)
 	require.ErrorContains(t, err, "changed")
@@ -151,6 +163,14 @@ func TestReviewMissingSnapshotAllowsOnlyRejection(t *testing.T) {
 	require.NoError(t, err)
 	require.IsType(t, &api.RejectDAGRunStep200JSONResponse{}, resp)
 	require.Equal(t, ir.NodeRejected, status.Nodes[0].Status)
+	require.Len(t, records.entries, 2)
+	require.Equal(t, "failed", records.entries[0].Result)
+	require.Equal(t, "succeeded", records.entries[1].Result)
+	require.NotEqual(t, records.entries[0].CorrelationID, records.entries[1].CorrelationID)
+	for _, entry := range records.entries {
+		require.Equal(t, "dag_step_reject", entry.Action)
+		require.NotContains(t, entry.Details, "private feedback")
+	}
 }
 
 func TestReviewSnapshotChangedAtWrite(t *testing.T) {

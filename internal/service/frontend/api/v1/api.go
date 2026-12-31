@@ -25,7 +25,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/backfill"
 	"github.com/dagucloud/dagu/v2/internal/cloudaccess"
-	"github.com/dagucloud/dagu/v2/internal/cloudconn"
 	"github.com/dagucloud/dagu/v2/internal/cloudreport"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
@@ -126,7 +125,6 @@ type API struct {
 	workspaceWikiMu      sync.RWMutex
 	secretStore          secretpkg.Store
 	connectionStore      connection.Store
-	cloud                *cloudconn.Client
 	storedConnections    func() (connection.Store, error)
 	connectEngine        *connect.Engine
 	toolCatalog          *toolcatalog.Reader
@@ -295,7 +293,6 @@ type AuthService interface {
 	ToggleWebhook(ctx context.Context, dagName string, enabled bool) (*auth.Webhook, error)
 	ValidateWebhookToken(ctx context.Context, dagName, token string) (*auth.Webhook, error)
 	HasWebhookStore() bool
-	EnablePublicWebhook(ctx context.Context, dagName string) (*auth.Webhook, error)
 	DisablePublicWebhook(ctx context.Context, dagName string) (*auth.Webhook, error)
 	RenameWebhook(ctx context.Context, oldName, newName string) error
 	RegeneratePublicWebhookToken(ctx context.Context, dagName string) (*auth.Webhook, error)
@@ -1421,16 +1418,6 @@ var (
 		Code:       api.ErrorCodeUnauthorized,
 		Message:    "User management is not enabled",
 	}
-	errRBACNotLicensed = &Error{
-		HTTPStatus: http.StatusForbidden,
-		Code:       api.ErrorCodeForbidden,
-		Message:    "This endpoint only supports administrator access on this server",
-	}
-	errAuditNotLicensed = &Error{
-		HTTPStatus: http.StatusForbidden,
-		Code:       api.ErrorCodeForbidden,
-		Message:    "Audit logs are unavailable on this server",
-	}
 )
 
 // requireDAGWrite checks all permissions for DAG write operations:
@@ -1473,27 +1460,6 @@ func (a *API) requireUserManagement() error {
 	return nil
 }
 
-// requireLicensedAudit checks if the audit feature is licensed.
-func (a *API) requireLicensedAudit() error {
-	if a.licenseManager == nil {
-		return errAuditNotLicensed
-	}
-	if !a.licenseManager.Checker().IsFeatureEnabled(license.FeatureAudit) {
-		return errAuditNotLicensed
-	}
-	return nil
-}
-
-func (a *API) isAuditLicensed() bool {
-	if a.auditService == nil {
-		return false
-	}
-	if a.licenseManager == nil {
-		return true
-	}
-	return a.licenseManager.Checker().IsFeatureEnabled(license.FeatureAudit)
-}
-
 // logAudit logs an audit entry with the specified category, action, and details.
 // It silently returns if the audit service is not configured.
 // User and IP are extracted from context; missing user is allowed (recorded as empty).
@@ -1511,7 +1477,7 @@ func triggerActorFromContext(ctx context.Context) string {
 
 // LogAudit logs an audit entry with source/correlation context when present.
 func (a *API) LogAudit(ctx context.Context, category audit.Category, action string, details any) {
-	if !a.isAuditLicensed() {
+	if a.auditService == nil {
 		return
 	}
 
@@ -1523,7 +1489,14 @@ func (a *API) LogAudit(ctx context.Context, category audit.Category, action stri
 
 	clientIP, _ := auth.ClientIPFromContext(ctx)
 
+	// Trusted calls (including approval callbacks) can carry project scope
+	// without going through the HTTP audit middleware.
+	if scope, ok := projectScopeFrom(ctx); ok {
+		ctx = withAuditProject(ctx, scope.Project)
+	}
 	detailsMap := normalizeAuditDetails(details)
+	// Run parameters are opaque user input, including unregistered secrets.
+	delete(detailsMap, "params")
 	if sourceCtx, ok := audit.SourceContextFromContext(ctx); ok {
 		mergeAuditSourceDetails(detailsMap, sourceCtx)
 	}
@@ -1546,6 +1519,19 @@ func (a *API) LogAudit(ctx context.Context, category audit.Category, action stri
 		audit.ApplySourceContext(entry, sourceCtx)
 	}
 	applyAuditDetailsToEntry(entry, detailsMap)
+	// Most domain hooks run only after a successful mutation. Human tasks
+	// can commit a decision but fail to resume, which is a separate outcome.
+	if entry.Result == "" {
+		switch detailsMap["outcome"] {
+		case "failed", "completion_stored_resume_pending", "push_back_stored_resume_pending":
+			entry.Result = "failed"
+		default:
+			entry.Result = "succeeded"
+		}
+	}
+	if entry.Source == "" {
+		entry.Source = "internal"
+	}
 
 	if err := a.auditService.Log(ctx, entry); err != nil {
 		logger.Warn(ctx, "Failed to write audit log",
@@ -1636,6 +1622,14 @@ func applyAuditDetailsToEntry(entry *audit.Entry, details map[string]any) {
 	}
 	if value := get("resource_id"); value != "" {
 		entry.ResourceID = value
+	}
+	if entry.ResourceID == "" {
+		for _, key := range []string{"dag_name", "target_username", "target_user_id", "connection_name", "ref", "name", "id", "service_account_id"} {
+			if value := get(key); value != "" {
+				entry.ResourceID = value
+				break
+			}
+		}
 	}
 	if value := get("workspace"); value != "" {
 		entry.Workspace = value

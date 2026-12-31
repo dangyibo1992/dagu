@@ -4,8 +4,7 @@
 import { expect, test } from './helpers/test';
 import {
   clearSession,
-  createUser,
-  hasRBACLicenseSourceConfigured,
+  prepareRoleUser,
   loadStack,
   loginViaAPI,
   loginViaUI,
@@ -16,11 +15,6 @@ import {
 } from './helpers/e2e';
 
 test.describe('auth flows', () => {
-  test.skip(
-    !hasRBACLicenseSourceConfigured(),
-    'requires a Dagu Pro license source for RBAC user management'
-  );
-
   test('user changes own password', async ({ page, request }) => {
     const stack = await loadStack();
     const adminToken = await loginViaAPI(
@@ -29,15 +23,15 @@ test.describe('auth flows', () => {
       stack.auth.adminPassword
     );
 
-    const username = uniqueName('pw-change');
     const oldPassword = 'old-pass-12345';
     const newPassword = 'new-pass-67890';
 
-    await createUser(request, adminToken, {
-      username,
-      password: oldPassword,
-      role: 'developer',
-    });
+    const { username } = await prepareRoleUser(
+      request,
+      adminToken,
+      'developer',
+      oldPassword
+    );
 
     await loginViaUI(page, username, oldPassword);
 
@@ -83,13 +77,13 @@ test.describe('auth flows', () => {
       stack.auth.adminPassword
     );
 
-    const managerUser = uniqueName('manager');
     const managerPass = 'manager-pass-123';
-    await createUser(request, adminToken, {
-      username: managerUser,
-      password: managerPass,
-      role: 'manager',
-    });
+    const { username: managerUser } = await prepareRoleUser(
+      request,
+      adminToken,
+      'manager',
+      managerPass
+    );
 
     await loginViaUI(page, managerUser, managerPass);
 
@@ -126,13 +120,13 @@ test.describe('auth flows', () => {
       stack.auth.adminPassword
     );
 
-    const operatorUser = uniqueName('operator');
     const operatorPass = 'operator-pass-123';
-    await createUser(request, adminToken, {
-      username: operatorUser,
-      password: operatorPass,
-      role: 'operator',
-    });
+    const { username: operatorUser } = await prepareRoleUser(
+      request,
+      adminToken,
+      'operator',
+      operatorPass
+    );
 
     const dagName = uniqueName('e2e-op-dag');
     const fileName = await writeLocalDAG(
@@ -201,15 +195,15 @@ steps:
       stack.auth.adminPassword
     );
 
-    const username = uniqueName('reset-pw');
     const originalPass = 'original-pass-123';
     const resetPass = 'reset-pass-67890';
 
-    await createUser(request, adminToken, {
-      username,
-      password: originalPass,
-      role: 'viewer',
-    });
+    const { username } = await prepareRoleUser(
+      request,
+      adminToken,
+      'viewer',
+      originalPass
+    );
 
     await loginViaUI(page, stack.auth.adminUsername, stack.auth.adminPassword);
     await page.goto('/users');

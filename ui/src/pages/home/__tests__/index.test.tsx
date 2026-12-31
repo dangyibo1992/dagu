@@ -25,7 +25,6 @@ const useCanViewEventLogsMock = vi.fn();
 const useCanManageWebhooksMock = vi.fn();
 const useCanViewAuditLogsMock = vi.fn();
 const useCanWriteGitSyncMock = vi.fn();
-const useHasFeatureMock = vi.fn();
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => useAuthMock(),
@@ -35,10 +34,6 @@ vi.mock('@/contexts/AuthContext', () => ({
   useCanManageWebhooks: () => useCanManageWebhooksMock(),
   useCanViewAuditLogs: () => useCanViewAuditLogsMock(),
   useCanWriteGitSync: () => useCanWriteGitSyncMock(),
-}));
-
-vi.mock('@/hooks/useLicense', () => ({
-  useHasFeature: (feature: string) => useHasFeatureMock(feature),
 }));
 
 const config = {
@@ -96,13 +91,16 @@ describe('HomePage', () => {
     useCanManageWebhooksMock.mockReturnValue(true);
     useCanViewAuditLogsMock.mockReturnValue(true);
     useCanWriteGitSyncMock.mockReturnValue(true);
-    useHasFeatureMock.mockReturnValue(true);
   });
 
   it('renders grouped navigation cards for the main app areas', () => {
     renderHome();
 
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Audit Logs/i })).toHaveAttribute(
+      'href',
+      '/audit-logs'
+    );
     expect(screen.getByRole('link', { name: /Overview/i })).toHaveAttribute(
       'href',
       '/'
@@ -114,6 +112,12 @@ describe('HomePage', () => {
     expect(
       screen.getByRole('link', { name: /Administration/i })
     ).toHaveAttribute('href', '/administration');
+  });
+
+  it('hides audit links outside the authorized scope', () => {
+    useCanViewAuditLogsMock.mockReturnValue(false);
+    renderHome();
+    expect(screen.queryByRole('link', { name: /Audit Logs/i })).toBeNull();
   });
 
   it('renders Japanese navigation cards', () => {

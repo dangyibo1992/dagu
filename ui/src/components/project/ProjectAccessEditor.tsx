@@ -116,6 +116,7 @@ export function ProjectAccessEditor({
   onChange,
   projects,
   managedRole,
+  managedRoleLabel,
   roleDisabled = false,
   grantsDisabled = false,
 }: {
@@ -124,6 +125,7 @@ export function ProjectAccessEditor({
   projects: Project[];
   /** A role the identity provider sets: offered alone, or none server-wide. */
   managedRole?: UserRole;
+  managedRoleLabel?: string;
   roleDisabled?: boolean;
   grantsDisabled?: boolean;
 }) {
@@ -194,7 +196,7 @@ export function ProjectAccessEditor({
               (role) => !managedRole || role.value === managedRole
             ).map((role) => (
               <SelectItem key={role.value} value={role.value}>
-                <I18nText text={role.label} />
+                {managedRoleLabel ?? <I18nText text={role.label} />}
               </SelectItem>
             ))}
           </SelectContent>

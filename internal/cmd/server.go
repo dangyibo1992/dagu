@@ -701,28 +701,12 @@ type startupBanner struct {
 	url           string
 	dagsDir       string
 	setupRequired bool
-	// license is nil when no license manager runs.
-	license *license.Status
 }
 
-// printStartupBanner returns a frontend.WithOnReady hook that prints the
-// startup banner to stdout. When stdout is not a terminal, as in a container,
-// the hook logs the free monitoring offer instead. It returns nil in quiet
-// mode or when the server has no web UI.
+// printStartupBanner returns a ready hook for interactive servers with a web UI.
 func printStartupBanner(ctx *Context, setupRequired bool) func(url string) {
-	if ctx.Quiet || ctx.Config.Server.Headless {
+	if ctx.Quiet || ctx.Config.Server.Headless || !isTerminal(os.Stdout) {
 		return nil
-	}
-	if !isTerminal(os.Stdout) {
-		return func(url string) {
-			if ctx.LicenseManager == nil {
-				return
-			}
-			status := ctx.LicenseManager.Status()
-			if link, ok := monitoringOffer(url, &status); ok {
-				logger.Info(ctx, "Free monitoring: Dagu Console emails you when a workflow fails or this server stops", tag.URL(link))
-			}
-		}
 	}
 	return func(url string) {
 		banner := startupBanner{
@@ -731,27 +715,11 @@ func printStartupBanner(ctx *Context, setupRequired bool) func(url string) {
 			dagsDir:       ctx.Config.Paths.DAGsDir,
 			setupRequired: setupRequired,
 		}
-		if ctx.LicenseManager != nil {
-			status := ctx.LicenseManager.Status()
-			banner.license = &status
-		}
 		banner.write(os.Stdout)
 	}
 }
 
-// monitoringOffer returns the page that connects the server at url to Dagu
-// Console for free monitoring, and whether to offer it: only on a Community
-// server whose license is not managed by the environment. A nil status
-// offers nothing.
-func monitoringOffer(url string, status *license.Status) (string, bool) {
-	if status == nil || !status.Community || status.Source.IsEnv() {
-		return "", false
-	}
-	return url + "/license#monitoring", true
-}
-
-// write prints the banner in plain ASCII. It offers free monitoring only on
-// Community servers whose license is not managed by the environment.
+// write prints the banner in plain ASCII.
 func (b startupBanner) write(w io.Writer) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "\nDagu %s is ready\n", b.version)
@@ -760,9 +728,6 @@ func (b startupBanner) write(w io.Writer) {
 		fmt.Fprintf(&out, "  Setup:   create the admin account at %s/setup\n", b.url)
 	}
 	fmt.Fprintf(&out, "  DAGs:    %s\n", b.dagsDir)
-	if link, ok := monitoringOffer(b.url, b.license); ok {
-		fmt.Fprintf(&out, "  Alerts:  get an email if a workflow fails or this server stops, free: %s\n", link)
-	}
 	out.WriteString("\n")
 	_, _ = io.WriteString(w, out.String())
 }

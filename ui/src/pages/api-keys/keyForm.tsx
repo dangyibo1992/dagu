@@ -187,7 +187,9 @@ export function AccessFields({
             </SelectItem>
             <SelectItem value="manager">
               <I18nText
-                text={'Manager - DAG CRUD, execution, and audit logs'}
+                text={
+                  'Manager - Manage workflows and runs, view project audit logs'
+                }
               />
             </SelectItem>
             <SelectItem value="developer">

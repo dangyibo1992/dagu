@@ -17,7 +17,7 @@ func TestNotificationChannelLarkWriteOnlyFieldsAndProjectAccess(t *testing.T) {
 	t.Parallel()
 	server := setupWebhookTestServer(t, func(cfg *config.Config) { cfg.ProjectsEnabled = true })
 	admin := getWebhookAdminToken(t, server)
-	developer := createRuntimeProfileUserToken(t, server, admin, "developer-user", "developer1", api.UserRoleDeveloper)
+	developer := createRuntimeProfileUserToken(t, server, "developer-user", "developer1", api.UserRoleDeveloper)
 	const path = "/api/v1/notification-channels"
 	input := api.NotificationChannelInput{Name: "Lark alerts", Type: api.NotificationProviderTypeLark, Enabled: true,
 		Feishu: &api.NotificationFeishuTargetInput{Mode: "webhook", Format: "post", WebhookUrl: new("https://open.larksuite.com/open-apis/bot/v2/hook/private-webhook"), SigningSecret: new("private-signing"), Template: new("{workflow} failed")}}

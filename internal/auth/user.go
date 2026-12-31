@@ -57,7 +57,8 @@ type User struct {
 	// Excluded from JSON serialization for security.
 	PasswordHash string `json:"-"`
 	// Role determines the user's permissions.
-	Role Role `json:"role"`
+	Role         Role   `json:"role"`
+	CustomRoleID string `json:"custom_role_id,omitempty"`
 	// WorkspaceAccess restricts access to selected workspaces.
 	// Nil is treated as all-workspaces for backward compatibility.
 	WorkspaceAccess *WorkspaceAccess `json:"workspace_access,omitempty"`
@@ -111,6 +112,7 @@ type UserForStorage struct {
 	Username           string           `json:"username"`
 	PasswordHash       string           `json:"password_hash"`
 	Role               Role             `json:"role"`
+	CustomRoleID       string           `json:"custom_role_id,omitempty"`
 	WorkspaceAccess    *WorkspaceAccess `json:"workspace_access,omitempty"`
 	ProjectGrants      []ProjectGrant   `json:"project_grants,omitempty"`
 	CreatedAt          time.Time        `json:"created_at"`
@@ -132,6 +134,7 @@ func (u *User) ToStorage() *UserForStorage {
 		Username:           u.Username,
 		PasswordHash:       u.PasswordHash,
 		Role:               u.Role,
+		CustomRoleID:       u.CustomRoleID,
 		WorkspaceAccess:    CloneWorkspaceAccess(u.WorkspaceAccess),
 		ProjectGrants:      slices.Clone(u.ProjectGrants),
 		CreatedAt:          u.CreatedAt,
@@ -154,6 +157,7 @@ func (s *UserForStorage) ToUser() *User {
 		Username:           s.Username,
 		PasswordHash:       s.PasswordHash,
 		Role:               s.Role,
+		CustomRoleID:       s.CustomRoleID,
 		WorkspaceAccess:    CloneWorkspaceAccess(s.WorkspaceAccess),
 		ProjectGrants:      slices.Clone(s.ProjectGrants),
 		CreatedAt:          s.CreatedAt,

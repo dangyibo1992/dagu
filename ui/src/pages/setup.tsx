@@ -4,7 +4,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { AuthError, AuthField } from './AuthField';
 import { AuthLayout } from '@/components/AuthLayout';
-import { monitoringOfferKey } from '@/components/MonitoringOffer';
 import { gettingStartedKey } from '@/features/activity/lib/gettingStarted';
 import { forgetStoredValue } from '@/hooks/useStoredValue';
 import { useI18n } from '@/i18n/I18nProvider';
@@ -81,9 +80,8 @@ export default function SetupPage() {
     try {
       const result = await setup(trimmedUsername, password);
       // A new install may reuse the URL of an earlier one, whose dismissed
-      // checklist and offer this browser still keeps.
+      // checklist this browser still keeps.
       forgetStoredValue(gettingStartedKey('local'));
-      forgetStoredValue(monitoringOfferKey('local'));
       setSetupDone(true);
       completeSetup(result);
       navigate(requestedPath(state), { replace: true });

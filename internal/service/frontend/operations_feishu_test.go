@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	fileaudit "github.com/dagucloud/dagu/v2/internal/persis/file/audit"
 	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
 	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/go-chi/chi/v5"
@@ -48,7 +50,10 @@ func TestFeishuSettings(t *testing.T) {
 	users := []*model.User{admin,
 		&model.User{ID: "u-bob", Username: "bob", Role: model.RoleOperator},
 		&model.User{ID: "u-off", Username: "carol", Role: model.RoleOperator, IsDisabled: true}}
-	op := &operations{users: feishuUsers{users}, session: &Server{}, public: "https://local.example"}
+	store, err := fileaudit.New(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	op := &operations{users: feishuUsers{users}, session: &Server{auditService: audit.New(store)}, public: "https://local.example"}
 	router := chi.NewRouter()
 	op.routes(router)
 	call := func(method, path, body string, status int) string {
@@ -203,6 +208,13 @@ func TestFeishuSettings(t *testing.T) {
 		}
 	}
 	require.Equal(t, []string{"test_failed", "test", "test", "save", "save", "save", "save"}, actions)
+	failed, err := store.Query(t.Context(), audit.QueryFilter{Result: "failed", Limit: 5})
+	require.NoError(t, err)
+	require.Len(t, failed.Entries, 1)
+	require.Equal(t, "settings_test", failed.Entries[0].Action)
+	require.Equal(t, "feishu", failed.Entries[0].ResourceID)
+	require.Equal(t, stored.Audit[0].CorrelationID, failed.Entries[0].CorrelationID)
+	require.Empty(t, failed.Entries[0].Details)
 	b, err := json.Marshal(stored.Audit)
 	require.NoError(t, err)
 	require.NotContains(t, string(b), "topsecret")

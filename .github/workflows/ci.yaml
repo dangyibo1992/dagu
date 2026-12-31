@@ -508,7 +508,6 @@ jobs:
         env:
           CGO_ENABLED: "0"
           CI: "true"
-          DAGU_LICENSE_PRIVKEY_B64: ${{ secrets.DAGU_LICENSE_PRIVKEY_B64 }}
           # Each Playwright worker runs its tests on a Dagu stack of its own.
           DAGU_E2E_WORKERS: "3"
           PLAYWRIGHT_FULLY_PARALLEL: "true"

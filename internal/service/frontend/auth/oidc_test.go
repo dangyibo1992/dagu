@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/license"
@@ -27,6 +28,54 @@ import (
 	"golang.org/x/oauth2"
 	jose "gopkg.in/go-jose/go-jose.v2"
 )
+
+type oidcAuditStore struct {
+	audit.Store
+	entries []*audit.Entry
+	err     error
+}
+
+func (s *oidcAuditStore) Append(_ context.Context, entry *audit.Entry) error {
+	s.entries = append(s.entries, entry)
+	return s.err
+}
+
+func requireOIDCAudit(t *testing.T, entries []*audit.Entry, method string, user *model.User) {
+	t.Helper()
+	require.Len(t, entries, 1)
+	entry := entries[0]
+	require.Equal(t, audit.CategoryUser, entry.Category)
+	require.Equal(t, "ui", entry.Source)
+	require.Equal(t, "oidc", entry.CredentialType)
+	require.Equal(t, "192.0.2.1", entry.IPAddress)
+	require.JSONEq(t, `{"method":"`+method+`"}`, entry.Details)
+	if user == nil {
+		require.Equal(t, "login_failed", entry.Action)
+		require.Equal(t, "failed", entry.Result)
+		require.Empty(t, entry.UserID)
+		require.Empty(t, entry.Username)
+		return
+	}
+	require.Equal(t, "login", entry.Action)
+	require.Equal(t, "succeeded", entry.Result)
+	require.Equal(t, user.ID, entry.UserID)
+	require.Equal(t, user.Username, entry.Username)
+}
+
+func TestOIDCProviderErrorAudit(t *testing.T) {
+	log := &oidcAuditStore{}
+	cfg := &BuiltinOIDCConfig{
+		AuditService:         audit.New(log),
+		InitialSetupComplete: func(context.Context) (bool, error) { return true, nil },
+	}
+	req := httptest.NewRequest(http.MethodGet, "/oidc-callback?state=state&error=denied&error_description=private-message", nil)
+	req.AddCookie(&http.Cookie{Name: cookieState, Value: "state"})
+	BuiltinOIDCCallbackHandler(cfg).ServeHTTP(httptest.NewRecorder(), req)
+	requireOIDCAudit(t, log.entries, "oidc", nil)
+	data, err := json.Marshal(log.entries)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "private-message")
+}
 
 func TestBuiltinOIDCHandlersRequireInitialSetup(t *testing.T) {
 	t.Parallel()
@@ -198,6 +247,8 @@ func TestBuiltinOIDCApproval(t *testing.T) {
 	cfg.LicenseChecker = nil
 	login := func(code string, allowed bool, expected string) {
 		t.Helper()
+		log := &oidcAuditStore{}
+		cfg.AuditService = audit.New(log)
 		request := httptest.NewRequest(http.MethodGet, "/oidc-callback?state=state&code="+code, nil)
 		request.AddCookie(&http.Cookie{Name: cookieState, Value: "state"})
 		request.AddCookie(&http.Cookie{Name: cookieNonce, Value: "nonce"})
@@ -208,6 +259,11 @@ func TestBuiltinOIDCApproval(t *testing.T) {
 		require.Equal(t, allowed, location.Fragment != "", code)
 		user, err := users.GetByOIDCIdentity(t.Context(), server.URL, "alice")
 		require.NoError(t, err)
+		if allowed {
+			requireOIDCAudit(t, log.entries, "oidc", user)
+		} else {
+			requireOIDCAudit(t, log.entries, "oidc", nil)
+		}
 		require.Equal(t, expected, user.OIDCApproval.Email, code)
 		if expected != "" {
 			require.True(t, user.OIDCApproval.Builtin)

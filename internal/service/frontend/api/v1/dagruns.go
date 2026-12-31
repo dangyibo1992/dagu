@@ -324,9 +324,6 @@ func (a *API) ExecuteDAGRunFromSpec(ctx context.Context, request api.ExecuteDAGR
 		"dag_run_id": dagRunId,
 		"inline":     true,
 	}
-	if params != "" {
-		detailsMap["params"] = params
-	}
 	if len(workerSelector) > 0 {
 		detailsMap["worker_selector"] = workerSelector
 	}
@@ -471,9 +468,6 @@ func (a *API) EnqueueDAGRunFromSpec(ctx context.Context, request api.EnqueueDAGR
 		"dag_name":   dag.Name,
 		"dag_run_id": dagRunId,
 		"inline":     true,
-	}
-	if params != "" {
-		detailsMap["params"] = params
 	}
 	if len(workerSelector) > 0 {
 		detailsMap["worker_selector"] = workerSelector
@@ -1632,6 +1626,8 @@ func (a *API) ApproveDAGRunStep(ctx context.Context, request api.ApproveDAGRunSt
 		applyApproval(ctx, latestNode, request.Body)
 		return nil
 	})
+	record := a.approvalAuditor(ctx, request.Name, request.DagRunId, "", request.StepName)
+	record("dag_step_approve", err == nil && swapped)
 	if err != nil {
 		if !isManualStatusMutationError(err) {
 			return nil, fmt.Errorf("error persisting step approval: %w", err)
@@ -1655,9 +1651,10 @@ func (a *API) ApproveDAGRunStep(ctx context.Context, request api.ApproveDAGRunSt
 	// while other manual steps keep waiting.
 	shouldResume := humantask.ApprovalResumeReady(updated)
 	if shouldResume {
-		if resumeErr := a.resumeWaitingDAGRun(ctx, ref, updated); resumeErr != nil {
+		resumeErr := a.resumeWaitingDAGRun(ctx, ref, updated)
+		record("dag_step_resume", resumeErr == nil)
+		if resumeErr != nil {
 			logger.Error(ctx, "Failed to resume DAG", tag.Error(resumeErr))
-			a.logStepApproval(ctx, request.Name, request.DagRunId, "", request.StepName, false)
 			if errors.Is(resumeErr, queue.ErrRetryStaleLatest) {
 				return nil, staleManualResumeError()
 			}
@@ -1669,8 +1666,6 @@ func (a *API) ApproveDAGRunStep(ctx context.Context, request api.ApproveDAGRunSt
 			)
 		}
 	}
-
-	a.logStepApproval(ctx, request.Name, request.DagRunId, "", request.StepName, shouldResume)
 
 	return &api.ApproveDAGRunStep200JSONResponse{
 		DagRunId: request.DagRunId,
@@ -1762,6 +1757,8 @@ func (a *API) ApproveSubDAGRunStep(ctx context.Context, request api.ApproveSubDA
 		applyApproval(ctx, latestNode, request.Body)
 		return nil
 	})
+	record := a.approvalAuditor(ctx, request.Name, request.DagRunId, request.SubDAGRunId, request.StepName)
+	record("dag_step_approve", err == nil && swapped)
 	if err != nil {
 		if !isManualStatusMutationError(err) {
 			return nil, fmt.Errorf("error persisting sub-DAG step approval: %w", err)
@@ -1784,7 +1781,9 @@ func (a *API) ApproveSubDAGRunStep(ctx context.Context, request api.ApproveSubDA
 	// Child runs resume only after every manual step is resolved.
 	shouldResume := !hasWaitingSteps(updated.Nodes)
 	if shouldResume {
-		if err := a.resumeResolvedSubDAGRun(ctx, rootRef, mutationRef, request.SubDAGRunId, request.StepName); err != nil {
+		err := a.resumeResolvedSubDAGRun(ctx, rootRef, mutationRef, request.SubDAGRunId, request.StepName)
+		record("dag_step_resume", err == nil)
+		if err != nil {
 			logger.Error(ctx, "Failed to resume sub DAG", tag.Error(err))
 			shouldResume = false
 		} else {
@@ -1794,8 +1793,6 @@ func (a *API) ApproveSubDAGRunStep(ctx context.Context, request api.ApproveSubDA
 			)
 		}
 	}
-
-	a.logStepApproval(ctx, request.Name, request.DagRunId, request.SubDAGRunId, request.StepName, shouldResume)
 
 	return &api.ApproveSubDAGRunStep200JSONResponse{
 		DagRunId: request.SubDAGRunId,
@@ -1967,6 +1964,8 @@ func (a *API) RejectDAGRunStep(ctx context.Context, request api.RejectDAGRunStep
 		applyRejection(ctx, latestNode, latest, reason)
 		return nil
 	})
+	record := a.approvalAuditor(ctx, request.Name, request.DagRunId, "", request.StepName)
+	record("dag_step_reject", err == nil && swapped)
 	if err != nil {
 		if !isManualStatusMutationError(err) {
 			return nil, fmt.Errorf("error persisting step rejection: %w", err)
@@ -1990,8 +1989,6 @@ func (a *API) RejectDAGRunStep(ctx context.Context, request api.RejectDAGRunStep
 		tag.RunID(request.DagRunId),
 		slog.String("step", request.StepName),
 	)
-
-	a.logStepRejection(ctx, request.Name, request.DagRunId, "", request.StepName, reason)
 
 	return &api.RejectDAGRunStep200JSONResponse{
 		DagRunId: request.DagRunId,
@@ -2077,6 +2074,8 @@ func (a *API) RejectSubDAGRunStep(ctx context.Context, request api.RejectSubDAGR
 		applyRejection(ctx, latestNode, latest, reason)
 		return nil
 	})
+	record := a.approvalAuditor(ctx, request.Name, request.DagRunId, request.SubDAGRunId, request.StepName)
+	record("dag_step_reject", err == nil && swapped)
 	if err != nil {
 		if !isManualStatusMutationError(err) {
 			return nil, fmt.Errorf("error persisting sub-DAG step rejection: %w", err)
@@ -2103,12 +2102,14 @@ func (a *API) RejectSubDAGRunStep(ctx context.Context, request api.RejectSubDAGR
 	// Ancestors waiting on the rejected run take its result instead of
 	// waiting on a run that does not continue.
 	if mutationRef == rootRef {
-		if _, err := a.resumeSubDAGRunAncestors(ctx, rootRef, request.SubDAGRunId, request.StepName, dagrun.RetryLeafReuse); err != nil {
+		resumed, err := a.resumeSubDAGRunAncestors(ctx, rootRef, request.SubDAGRunId, request.StepName, dagrun.RetryLeafReuse)
+		if resumed || err != nil {
+			record("dag_step_resume", err == nil)
+		}
+		if err != nil {
 			logger.Error(ctx, "Failed to resume ancestors of rejected sub DAG", tag.Error(err))
 		}
 	}
-
-	a.logStepRejection(ctx, request.Name, request.DagRunId, request.SubDAGRunId, request.StepName, reason)
 
 	return &api.RejectSubDAGRunStep200JSONResponse{
 		DagRunId: request.SubDAGRunId,
@@ -2222,6 +2223,7 @@ func (a *API) PushBackDAGRunStep(ctx context.Context, request api.PushBackDAGRun
 		if rollbackErr := a.rollbackPushBack(ctx, ref, applied, original); rollbackErr != nil {
 			logger.Error(ctx, "Failed to rollback push-back state", tag.Error(rollbackErr))
 		}
+		a.logStepPushBack(ctx, request.Name, request.DagRunId, "", request.StepName, approvalIteration, false)
 		return nil, fmt.Errorf("failed to resume DAG after push-back: %w", err)
 	}
 
@@ -2365,6 +2367,7 @@ func (a *API) PushBackSubDAGRunStep(ctx context.Context, request api.PushBackSub
 		if rollbackErr := a.rollbackPushBack(ctx, mutationRef, applied, original); rollbackErr != nil {
 			logger.Error(ctx, "Failed to rollback push-back state", tag.Error(rollbackErr))
 		}
+		a.logStepPushBack(ctx, request.Name, request.DagRunId, request.SubDAGRunId, request.StepName, approvalIteration, false)
 		return nil, fmt.Errorf("failed to resume sub DAG after push-back: %w", err)
 	}
 
@@ -5107,46 +5110,6 @@ func (a *API) prepareRetryDAGForSubprocess(ctx context.Context, dag *ir.DAG, sta
 	return prepared, nil
 }
 
-func (a *API) logStepApproval(ctx context.Context, dagName, dagRunID, subDAGRunID, stepName string, resumed bool) {
-	detailsMap := map[string]any{
-		"dag_name":   dagName,
-		"dag_run_id": dagRunID,
-		"step_name":  stepName,
-		"resumed":    resumed,
-	}
-	if subDAGRunID != "" {
-		detailsMap["sub_dag_run_id"] = subDAGRunID
-	}
-
-	action := "dag_step_approve"
-	if subDAGRunID != "" {
-		action = "sub_dag_step_approve"
-	}
-
-	a.logAudit(ctx, audit.CategoryDAG, action, detailsMap)
-}
-
-func (a *API) logStepRejection(ctx context.Context, dagName, dagRunID, subDAGRunID, stepName string, reason *string) {
-	detailsMap := map[string]any{
-		"dag_name":   dagName,
-		"dag_run_id": dagRunID,
-		"step_name":  stepName,
-	}
-	if subDAGRunID != "" {
-		detailsMap["sub_dag_run_id"] = subDAGRunID
-	}
-	if reason != nil {
-		detailsMap["reason"] = *reason
-	}
-
-	action := "dag_step_reject"
-	if subDAGRunID != "" {
-		action = "sub_dag_step_reject"
-	}
-
-	a.logAudit(ctx, audit.CategoryDAG, action, detailsMap)
-}
-
 func findStepByName(nodes []*ir.Node, stepName string) int {
 	for idx, n := range nodes {
 		if n.Step.Name == stepName {
@@ -5229,7 +5192,15 @@ func pushBackAllowedInputs(step ir.Step) []string {
 }
 
 func (a *API) logStepPushBack(ctx context.Context, dagName, dagRunID, subDAGRunID, stepName string, iteration int, resumed bool) {
+	// Push-back rolls back on failed admission, so report the combined outcome.
+	result := "succeeded"
+	if !resumed {
+		result = "failed"
+	}
 	detailsMap := map[string]any{
+		"result":             result,
+		"resource_type":      "dag_run",
+		"resource_id":        dagName,
 		"dag_name":           dagName,
 		"dag_run_id":         dagRunID,
 		"step_name":          stepName,

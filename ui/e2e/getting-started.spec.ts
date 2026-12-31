@@ -4,21 +4,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/test';
 import { loadStack, loginViaUI } from './helpers/e2e';
-import type { LicenseStatus } from '../src/contexts/ConfigContext';
-
-const community: LicenseStatus = {
-  valid: false,
-  plan: '',
-  expiry: '',
-  features: [],
-  gracePeriod: false,
-  graceEndsAt: '',
-  community: true,
-  source: '',
-  warningCode: '',
-  error: '',
-};
-
 // The examples a first launch writes, none of them run yet.
 const examples = [
   'example-01-basic-sequential',
@@ -36,7 +21,7 @@ const examples = [
   errors: [],
 }));
 
-// Serves a fresh Community install inside this browser context; the shared
+// Serves a fresh install inside this browser context; the shared
 // stack is unchanged.
 async function serveFreshInstall(page: Page) {
   await page.route(
@@ -58,9 +43,6 @@ async function serveFreshInstall(page: Page) {
             },
           })
         : route.fallback()
-  );
-  await page.route('**/api/v1/license/status*', (route) =>
-    route.fulfill({ json: community })
   );
   await page.route(
     (url) => url.pathname === '/api/v1/notification-channels',
@@ -88,7 +70,7 @@ test('guides a fresh install through its first steps @webkit', async ({
   await page.goto('/');
 
   const checklist = page.getByRole('region', { name: 'Getting started' });
-  await expect(checklist).toContainText('0 of 7 done');
+  await expect(checklist).toContainText(/0 of [67] done/);
   await expect(
     checklist.getByRole('link', { name: 'Open the sample' })
   ).toHaveAttribute('href', '/dags/example-06-retry-on-failure');
@@ -97,12 +79,12 @@ test('guides a fresh install through its first steps @webkit', async ({
     .getByRole('button', { name: 'Get alerted when something fails' })
     .click();
   await expect(
-    checklist.getByRole('link', { name: 'Connect to Dagu Cloud' })
-  ).toHaveAttribute('href', '/settings#monitoring');
+    checklist.getByRole('link', { name: 'Add channel' })
+  ).toHaveAttribute('href', '/notification-channels');
   await checklist.getByRole('button', { name: 'Connect an AI agent' }).click();
   await expect(
-    checklist.getByRole('link', { name: 'Set up remote MCP' })
-  ).toHaveAttribute('href', '/settings#remote-access');
+    checklist.getByRole('button', { name: 'Connect an agent' })
+  ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath('getting-started-desktop.png'),
     fullPage: true,

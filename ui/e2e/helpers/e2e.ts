@@ -42,13 +42,6 @@ export type UserRole =
   | 'developer'
   | 'operator'
   | 'viewer';
-type WorkspaceAccessPayload = {
-  all: boolean;
-  grants: Array<{
-    workspace: string;
-    role: UserRole;
-  }>;
-};
 export type RunStatusLabel =
   | 'not_started'
   | 'running'
@@ -137,15 +130,6 @@ const stackFilePath = path.join(
 );
 
 let cachedStack: StackConfig | null = null;
-
-export function hasRBACLicenseSourceConfigured(): boolean {
-  return Boolean(
-    process.env.DAGU_LICENSE_PRIVKEY_B64 ||
-      process.env.DAGU_LICENSE ||
-      process.env.DAGU_LICENSE_KEY ||
-      process.env.DAGU_LICENSE_FILE
-  );
-}
 
 /** Returns the stack of the worker that runs the caller. */
 export async function loadStack(): Promise<StackConfig> {
@@ -288,29 +272,35 @@ export async function loginViaAPI(
   return body.token;
 }
 
-export async function createUser(
+/** Each worker owns its stack. Reset legacy users before reuse, including on retries. */
+export async function prepareRoleUser(
   request: APIRequestContext,
   token: string,
-  user: {
-    username: string;
-    password: string;
-    role: UserRole;
-    workspaceAccess?: WorkspaceAccessPayload;
+  role: UserRole,
+  password: string
+): Promise<{ username: string; password: string }> {
+  if (role === 'admin') {
+    const { auth } = await loadStack();
+    return { username: auth.adminUsername, password: auth.adminPassword };
   }
-): Promise<void> {
-  const response = await request.post('/api/v1/users?remoteNode=local', {
+  const username = `e2e-${role}`;
+  const response = await request.get('/api/v1/users?remoteNode=local', {
     headers: authHeaders(token),
-    data: {
-      ...user,
-      workspaceAccess: user.workspaceAccess ?? { all: true, grants: [] },
-    },
   });
-
-  const failureBody = response.ok() ? '' : await response.text();
-  expect(
-    response.ok(),
-    `createUser failed with ${response.status()}: ${failureBody}`
-  ).toBeTruthy();
+  expect(response.ok()).toBeTruthy();
+  const { users } = (await response.json()) as {
+    users: { id: string; username: string; role: UserRole }[];
+  };
+  const user = users.find(
+    (entry) => entry.username === username && entry.role === role
+  );
+  if (!user) throw new Error(`Missing test user ${username}`);
+  const reset = await request.post(
+    `/api/v1/users/${encodeURIComponent(user.id)}/reset-password?remoteNode=local`,
+    { headers: authHeaders(token), data: { newPassword: password } }
+  );
+  expect(reset.ok()).toBeTruthy();
+  return { username, password };
 }
 
 export async function waitForDAGAvailable(

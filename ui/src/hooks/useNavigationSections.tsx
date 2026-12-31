@@ -132,6 +132,11 @@ export function useNavigationSections(): {
     );
   };
 
+  const auditLink = {
+    to: '/audit-logs',
+    text: t('navigation.auditLogs'),
+    icon: <ClipboardList size={16} />,
+  };
   const mainItems: NavigationLink[] = [
     {
       to: '/',
@@ -208,21 +213,16 @@ export function useNavigationSections(): {
           text: t('navigation.systemStatus'),
           icon: <Activity size={16} />,
         },
-        canViewEventLogs &&
-          withSubpages(
-            {
-              to: '/event-logs',
-              text: t('navigation.events'),
-              icon: <ScrollText size={16} />,
-            },
-            [
-              canViewAuditLogs && {
-                to: '/audit-logs',
-                text: t('navigation.auditLogs'),
-                icon: <ClipboardList size={16} />,
+        canViewEventLogs
+          ? withSubpages(
+              {
+                to: '/event-logs',
+                text: t('navigation.events'),
+                icon: <ScrollText size={16} />,
               },
-            ]
-          ),
+              [canViewAuditLogs && auditLink]
+            )
+          : canViewAuditLogs && auditLink,
         canManageNotifications && {
           to: '/notifications',
           text: t('navigation.notifications'),

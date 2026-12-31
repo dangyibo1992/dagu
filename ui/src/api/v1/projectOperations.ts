@@ -30,6 +30,7 @@ type ProjectOperation = {
 // fails the satisfies clause, and a missing one fails Complete below.
 const operations = [
   'GET /artifacts',
+  'GET /audit',
   'GET /backfills',
   'GET /backfills/{backfillId}',
   'POST /backfills/{backfillId}/cancel',
@@ -264,9 +265,6 @@ const operations = [
   'PUT /sync/config',
   'POST /sync/delete-batch',
   'POST /sync/delete-missing',
-  'GET /sync/github-accounts',
-  'POST /sync/github-accounts/{accountId}/connection',
-  'GET /sync/github-accounts/{accountId}/repositories',
   'POST /sync/items/{itemId}/delete',
   'GET /sync/items/{itemId}/diff',
   'POST /sync/items/{itemId}/discard',

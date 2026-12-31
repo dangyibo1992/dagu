@@ -386,15 +386,66 @@ describe('OperationsSettings', () => {
       'Notification webhook',
       'Feishu approvals',
       'Role management',
-      'Audit',
+      'Settings history',
     ]);
 
     expect(screen.queryByRole('tab', { name: 'Huawei Cloud' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Users & roles' })).toBeNull();
-    await user.click(screen.getByRole('tab', { name: 'Audit' }));
-    expect(screen.getByText('2026-01-02T03:04:05Z')).toBeVisible();
-    expect(screen.getByText('save')).toBeVisible();
-    expect(screen.getByText('oidc')).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: 'Settings history' }));
+    expect(document.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-01-02T03:04:05Z'
+    );
+    expect(screen.getByText('Save settings')).toBeVisible();
+    expect(
+      screen.getByRole('cell', { name: 'Single sign-on (OIDC)' })
+    ).toBeVisible();
+    expect(screen.queryByText('REST API')).toBeNull();
+  });
+
+  it('filters changes and preserves trace and calendar details', async () => {
+    installFetch(
+      jsonResponse(
+        snapshot({
+          audit: [
+            {
+              at: new Date().toISOString(),
+              actor: 'alice',
+              action: 'test_failed',
+              kind: 'cloudtools_oidc',
+              source: 'rest',
+              correlationId: 'op-test-42',
+            },
+            {
+              at: '2025-01-02T12:00:00Z',
+              actor: 'bob',
+              action: 'calendar_update',
+              kind: 'finance',
+              changes: 'holiday change',
+            },
+          ],
+        })
+      )
+    );
+    const user = userEvent.setup();
+    await renderLoaded();
+    await user.click(screen.getByRole('tab', { name: 'Settings history' }));
+    await user.click(
+      screen.getByRole('button', { name: 'View details for Test settings' })
+    );
+    expect(screen.getByText('op-test-42')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await chooseOption(screen.getByLabelText('Result'), 'Succeeded');
+    expect(screen.queryByText('alice')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /View details for/ }));
+    expect(screen.getByText('holiday change')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await chooseOption(screen.getByLabelText('Time range'), 'Last 24 hours');
+    expect(screen.getByText('No matches')).toBeVisible();
+    await chooseOption(screen.getByLabelText('Result'), 'All Results');
+    await user.type(screen.getByRole('searchbox'), 'V2');
+    expect(screen.getByText('Failed')).toBeVisible();
+    expect(screen.getByText('REST API')).toBeVisible();
   });
 
   it('previews unsaved grants without credentials or saving on Enter', async () => {

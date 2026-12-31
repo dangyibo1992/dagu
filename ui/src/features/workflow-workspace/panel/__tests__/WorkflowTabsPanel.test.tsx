@@ -64,12 +64,6 @@ vi.mock('@/components/ui/simple-toast', () => ({
   useSimpleToast: () => ({ showToast: vi.fn() }),
 }));
 
-vi.mock('@/components/LicenseFeaturePrompt', () => ({
-  LicenseFeaturePrompt: ({ feature }: { feature: string }) => (
-    <div data-testid="license-prompt">{feature}</div>
-  ),
-}));
-
 vi.mock('@/pages/wiki/components/CreateWikiPageModal', () => ({
   CreateWikiPageModal: ({ isOpen }: { isOpen: boolean }) =>
     isOpen ? <div data-testid="create-wiki-page" /> : null,
@@ -162,7 +156,7 @@ vi.mock('@/hooks/api', async () => {
   };
 });
 
-const config = (licensed: boolean): Config => ({
+const config = (): Config => ({
   apiURL: '/api/v1',
   basePath: '/',
   title: 'Dagu',
@@ -191,16 +185,6 @@ const config = (licensed: boolean): Config => ({
   restartCanKeepRuns: false,
   webUpgradeAvailable: false,
   permissions: { writeDags: true, runDags: true },
-  license: {
-    valid: licensed,
-    plan: licensed ? 'pro' : '',
-    expiry: '',
-    features: [],
-    gracePeriod: false,
-    community: !licensed,
-    source: 'test',
-    warningCode: '',
-  },
   paths: {
     dagsDir: '',
     logDir: '',
@@ -311,13 +295,10 @@ function Page() {
   );
 }
 
-function renderAt(
-  entries: string[],
-  { licensed = true }: { licensed?: boolean } = {}
-) {
+function renderAt(entries: string[]) {
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <ConfigContext.Provider value={config(licensed)}>
+      <ConfigContext.Provider value={config()}>
         <AppBarContext.Provider
           value={
             {
@@ -440,18 +421,15 @@ describe('WorkflowTabsPanel', () => {
     expect(screen.getByTestId('create-wiki-page')).toBeInTheDocument();
   });
 
-  it.each([true, false])(
-    'falls back for a removed incident tab (licensed %s)',
-    async (licensed) => {
-      renderAt(['/dags/nightly.yaml?wtab=incidents'], { licensed });
+  it('falls back for a removed incident tab', async () => {
+    renderAt(['/dags/nightly.yaml?wtab=incidents']);
 
-      expect(
-        await screen.findByRole('tab', { name: 'Overview' })
-      ).toHaveAttribute('aria-selected', 'true');
-      expect(screen.queryByRole('tab', { name: 'Incidents' })).toBeNull();
-      expect(screen.queryByTestId('license-prompt')).toBeNull();
-    }
-  );
+    expect(
+      await screen.findByRole('tab', { name: 'Overview' })
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: 'Incidents' })).toBeNull();
+    expect(screen.queryByTestId('license-prompt')).toBeNull();
+  });
 
   // The runtime profile is a section of the Overview tab. The old Profile tab
   // is gone: its link opens the Overview.
@@ -638,7 +616,7 @@ describe('Webhook launcher panel public URL polling', () => {
         .length;
     const view = render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <ConfigContext.Provider value={config(true)}>
+        <ConfigContext.Provider value={config()}>
           <AppBarContext.Provider
             value={
               {
@@ -661,7 +639,7 @@ describe('Webhook launcher panel public URL polling', () => {
       </SWRConfig>
     );
 
-    expect(await screen.findByText('Public URL')).toBeVisible();
+    expect(await screen.findByText('Existing relay')).toBeVisible();
     await waitFor(() => expect(publicReads()).toBe(1));
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(publicReads()).toBe(2);

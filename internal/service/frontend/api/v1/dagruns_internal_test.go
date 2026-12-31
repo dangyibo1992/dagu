@@ -19,6 +19,7 @@ import (
 	"time"
 
 	openapiv1 "github.com/dagucloud/dagu/v2/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/browserhost"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
@@ -599,15 +600,31 @@ func TestApprovalResumeFailure(t *testing.T) {
 			cfg.Server.Permissions = map[config.Permission]bool{config.PermissionRunDAGs: true}
 			queueStore := &testutil.MockQueueStore{}
 			queueStore.On("Enqueue", mock.Anything, status.Name, queue.QueuePriorityHigh, status.DAGRun()).Return(errors.New("temporary queue failure")).Twice()
+			records := &restAuditStore{}
 			a := &API{config: cfg, dagRunRepository: repository, procRepository: &manualStepProcRepository{},
-				dagRunMgr: runtimepkg.NewManager(repository, nil, cfg), queueStore: queueStore}
+				dagRunMgr: runtimepkg.NewManager(repository, nil, cfg), queueStore: queueStore, auditService: audit.New(records)}
 			ctx := auth.WithUser(t.Context(), &auth.User{ID: "reviewer-id", Username: "reviewer"})
+			ctx = audit.WithSourceContext(ctx, &audit.SourceContext{Source: "rest", CorrelationID: "approval-request"})
 			response, err := a.ApproveDAGRunStep(ctx, openapiv1.ApproveDAGRunStepRequestObject{
 				Name: status.Name, DagRunId: status.DAGRunID, StepName: "gate", Body: &openapiv1.ApproveStepRequest{Inputs: ptrOf(map[string]string{"VERSION": "v1.2"})},
 			})
 			require.NoError(t, err)
 			failure, ok := response.(*openapiv1.ApproveDAGRunStep503JSONResponse)
 			require.True(t, ok)
+			require.Len(t, records.entries, 2)
+			approval, resumeEntry := records.entries[0], records.entries[1]
+			assert.Equal(t, "dag_step_approve", approval.Action)
+			assert.Equal(t, "succeeded", approval.Result)
+			assert.Equal(t, "dag_step_resume", resumeEntry.Action)
+			assert.Equal(t, "failed", resumeEntry.Result)
+			assert.NotEqual(t, approval.ID, resumeEntry.ID)
+			for _, entry := range records.entries {
+				assert.Equal(t, "approval-request", entry.CorrelationID)
+				assert.Equal(t, "reviewer-id", entry.UserID)
+				assert.Equal(t, status.Name, entry.ResourceID)
+				assert.NotContains(t, entry.Details, "v1.2")
+				assert.NotContains(t, entry.Details, "temporary queue failure")
+			}
 			require.NotNil(t, failure.Details)
 			assert.Equal(t, true, (*failure.Details)["approvalStored"])
 			assert.Equal(t, true, (*failure.Details)["resumePending"])
@@ -634,6 +651,12 @@ func TestApprovalResumeFailure(t *testing.T) {
 				assert.True(t, resumed.(*openapiv1.ResumeDAGRun200JSONResponse).Resumed)
 			}
 			assert.Equal(t, ir.Queued, status.Status)
+			// A retry against an already published admission is a no-op.
+			require.Len(t, records.entries, 4)
+			assert.Equal(t, "dag_approval_resume", records.entries[2].Action)
+			assert.Equal(t, "failed", records.entries[2].Result)
+			assert.Equal(t, "dag_approval_resume", records.entries[3].Action)
+			assert.Equal(t, "succeeded", records.entries[3].Result)
 			assert.Equal(t, ToDAGRunDetails(*approved).Nodes, ToDAGRunDetails(*status).Nodes)
 			assert.False(t, approvalResumePending(status))
 			items, err := a.queueStore.List(ctx, status.Name)

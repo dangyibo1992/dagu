@@ -17,7 +17,9 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
+	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/publicwebhook"
+	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,6 +52,15 @@ func (f publicWebhookFixture) webhook(t *testing.T, dagName string) {
 	createTestDAG(t, f.server, f.token, dagName)
 	f.server.Client().Post("/api/v1/dags/"+dagName+"/webhook", nil).
 		WithBearerToken(f.token).ExpectStatus(http.StatusCreated).Send(t)
+}
+
+// seedLegacyRelay simulates a webhook carried over from an earlier installation.
+func seedLegacyRelay(t *testing.T, server test.Server, projectName, dagName string) {
+	t.Helper()
+	webhooks := projectWebhooks(t, server, projectName)
+	service := authservice.New(nil, authservice.Config{}, authservice.WithWebhookStore(webhooks))
+	_, err := service.EnablePublicWebhook(t.Context(), dagName)
+	require.NoError(t, err)
 }
 
 func (f publicWebhookFixture) enable(t *testing.T, dagName string, status int) api.WebhookDetails {
@@ -85,6 +96,10 @@ func TestWebhooksPublicURL(t *testing.T) {
 	f.server.Client().Get("/api/v1/dags/" + dagName + "/webhook/public").
 		WithBearerToken(f.token).ExpectStatus(http.StatusNotFound).Send(t)
 
+	f.enable(t, dagName, http.StatusBadRequest)
+	f.server.Client().Get("/api/v1/dags/" + dagName + "/webhook/public").
+		WithBearerToken(f.token).ExpectStatus(http.StatusNotFound).Send(t)
+	seedLegacyRelay(t, f.server, project.DefaultName, dagName)
 	enabled := f.enable(t, dagName, http.StatusOK)
 	require.NotNil(t, enabled.Public)
 	assert.Nil(t, enabled.Public.Sender, "anyone with the URL may send")
@@ -134,11 +149,14 @@ func TestWebhooksPublicURL(t *testing.T) {
 	f.server.Client().Get("/api/v1/dags/" + dagName + "/webhook/public").
 		WithBearerToken(f.token).ExpectStatus(http.StatusNotFound).Send(t)
 
-	f.enable(t, dagName, http.StatusOK)
-	assert.Empty(t, f.public(t, dagName).Deliveries, "turning the URL off removed its deliveries")
+	f.enable(t, dagName, http.StatusBadRequest)
+	assert.Equal(t, webhookID, f.webhookID(t, dagName), "local webhook is preserved")
+	log, err := f.relay.Log(ctx, webhookID)
+	require.NoError(t, err)
+	assert.Empty(t, log.Deliveries)
 }
 
-func TestWebhooksPublicURLNeedsDaguCloud(t *testing.T) {
+func TestWebhooksPublicURLOffline(t *testing.T) {
 	t.Parallel()
 	server := setupWebhookTestServer(t)
 	f := publicWebhookFixture{server: server, token: getWebhookAdminToken(t, server)}
@@ -147,17 +165,15 @@ func TestWebhooksPublicURLNeedsDaguCloud(t *testing.T) {
 	f.enable(t, "public_offline_test", http.StatusBadRequest)
 }
 
-// A plan holds only so many public URLs: past its limit a new one is
-// refused, and one Dagu Cloud leaves out shows as over the limit.
-func TestWebhooksPublicURLPlanLimit(t *testing.T) {
+func TestWebhooksPublicURLExistingRelayStatus(t *testing.T) {
 	t.Parallel()
 	f := setupPublicWebhooks(t)
 	ctx := context.Background()
 	f.webhook(t, "public_first")
 	f.webhook(t, "public_second")
 	f.webhook(t, "public_third")
-	f.enable(t, "public_first", http.StatusOK)
-	f.enable(t, "public_second", http.StatusOK)
+	seedLegacyRelay(t, f.server, project.DefaultName, "public_first")
+	seedLegacyRelay(t, f.server, project.DefaultName, "public_second")
 
 	require.NoError(t, f.relay.SetStatus(ctx, publicwebhook.Status{
 		Connected: true, URL: relayURL, MaxHooks: 1, LeftOut: []string{f.webhookID(t, "public_second")},
@@ -174,7 +190,7 @@ func TestWebhooksPublicSender(t *testing.T) {
 	f := setupPublicWebhooks(t)
 	dagName := "public_sender_test"
 	f.webhook(t, dagName)
-	f.enable(t, dagName, http.StatusOK)
+	seedLegacyRelay(t, f.server, project.DefaultName, dagName)
 	path := "/api/v1/dags/" + dagName + "/webhook/public/sender"
 
 	var github api.WebhookPublicSenderResponse
@@ -201,13 +217,13 @@ func TestWebhooksPublicURLAdminOnly(t *testing.T) {
 	f := setupPublicWebhooks(t)
 	dagName := "public_admin_test"
 	f.webhook(t, dagName)
-	f.enable(t, dagName, http.StatusOK)
+	seedLegacyRelay(t, f.server, project.DefaultName, dagName)
 
-	f.server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	seedTestUser(t, f.server, api.CreateUserRequest{
 		Username: "developer-user",
 		Password: "developer1",
 		Role:     api.UserRoleDeveloper,
-	}).WithBearerToken(f.token).ExpectStatus(http.StatusCreated).Send(t)
+	})
 	var login api.LoginResponse
 	f.server.Client().Post("/api/v1/auth/login", api.LoginRequest{
 		Username: "developer-user",
@@ -216,6 +232,7 @@ func TestWebhooksPublicURLAdminOnly(t *testing.T) {
 
 	base := "/api/v1/dags/" + dagName + "/webhook/public"
 	f.server.Client().Get(base).WithBearerToken(login.Token).ExpectStatus(http.StatusOK).Send(t)
+	f.server.Client().Post(base, nil).WithBearerToken(login.Token).ExpectStatus(http.StatusForbidden).Send(t)
 	f.server.Client().Post(base+"/regenerate", nil).WithBearerToken(login.Token).ExpectStatus(http.StatusForbidden).Send(t)
 	f.server.Client().Delete(base).WithBearerToken(login.Token).ExpectStatus(http.StatusForbidden).Send(t)
 }
@@ -227,7 +244,7 @@ func TestWebhooksPublicURLFollowsTheDAG(t *testing.T) {
 	f := setupPublicWebhooks(t)
 	ctx := context.Background()
 	f.webhook(t, "public_rename_old")
-	f.enable(t, "public_rename_old", http.StatusOK)
+	seedLegacyRelay(t, f.server, project.DefaultName, "public_rename_old")
 	require.NoError(t, f.relay.SetStatus(ctx, publicwebhook.Status{Connected: true, URL: relayURL}))
 	webhookID := f.webhookID(t, "public_rename_old")
 	require.NoError(t, f.relay.AddDelivery(ctx, webhookID, publicwebhook.Delivery{

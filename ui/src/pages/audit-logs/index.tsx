@@ -1,112 +1,85 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { components } from '@/api/v1/schema';
-import { Badge } from '@/components/ui/badge';
+import { UserRole, type components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
-import { DateRangePicker } from '@/components/ui/date-range-picker';
-import { PeriodField } from '@/components/ui/date-time-field';
+import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { useCanViewAuditLogs } from '@/contexts/AuthContext';
-import { getSessionHeaders } from '@/lib/authHeaders';
+import {
+  useAuth,
+  useCanViewAuditLogs,
+  useIsAdmin,
+} from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
+import { useProjects } from '@/contexts/ProjectContext';
+import { useI18n } from '@/i18n/I18nProvider';
+import { useClient } from '@/hooks/api';
 import dayjs from '@/lib/dayjs';
+import { selectableProjects } from '@/lib/project';
+import { roleAtLeast } from '@/lib/workspaceAccess';
 import {
   ChevronLeft,
   ChevronRight,
-  Eye,
   Filter,
   RefreshCw,
-  ScrollText,
+  Search,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { auditDates, CustomDates, type DateFilter } from './AuditDates';
+import { AuditEntryDetailsDrawer } from './AuditEntryDetailsDrawer';
 import {
-  AuditEntryDetailsDrawer,
-  resultVariant,
-} from './AuditEntryDetailsDrawer';
-import { I18nText } from '@/i18n/I18nText';
-import { I18nProps } from '@/i18n/I18nProps';
-import { useI18n } from '@/i18n/I18nProvider';
-
-type AuditEntry = components['schemas']['AuditEntry'];
-
-const CATEGORIES = [
-  { value: 'all', label: 'All Categories' },
-  { value: 'terminal', label: 'Terminal' },
-  { value: 'user', label: 'User' },
-  { value: 'dag', label: 'DAG' },
-  { value: 'api_key', label: 'API Key' },
-  { value: 'webhook', label: 'Webhook' },
-  { value: 'notification', label: 'Notification' },
-  { value: 'git_sync', label: 'Git Sync' },
-  { value: 'doc', label: 'Wiki' },
-  { value: 'mcp', label: 'MCP' },
-  { value: 'secret', label: 'Secret' },
-  { value: 'connection', label: 'Connection' },
-  { value: 'workspace', label: 'Workspace' },
-  { value: 'system', label: 'System' },
-];
-
-const SOURCES = [
-  { value: 'all', label: 'All Sources' },
-  { value: 'rest', label: 'REST' },
-  { value: 'mcp', label: 'MCP' },
-];
-
-const SURFACES = [
-  { value: 'all', label: 'All Surfaces' },
-  { value: 'rest_api', label: 'REST API' },
-  { value: 'mcp', label: 'MCP' },
-];
-
-const RESULTS = [
-  { value: 'all', label: 'All Results' },
-  { value: 'succeeded', label: 'Succeeded' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'denied', label: 'Denied' },
-  { value: 'started', label: 'Started' },
-  { value: 'received', label: 'Received' },
-];
+  actionLabel,
+  auditMetadata,
+  AuditResult,
+  results,
+  sourceLabels,
+  type AuditEntry,
+} from './auditPresentation';
 
 const PAGE_SIZE = 50;
-const TEXT_FILTER_DEBOUNCE_MS = 300;
-
-type QuickFilterValue = 'all' | 'mcp' | 'rest' | 'failed' | 'denied';
-
-type StructuredFilterValues = {
-  source: string;
-  surface: string;
-  result: string;
-  action: string;
-  workspace: string;
-  credentialId: string;
-  correlationId: string;
-  resourceId: string;
-  mcpTool: string;
+// Header and rows must hide the source column at the same breakpoint.
+const auditGrid =
+  'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @[36rem]:grid-cols-[5rem_1fr_1.2fr_1.5fr_1fr_1rem] @[46rem]:grid-cols-[5rem_1fr_1.2fr_1.5fr_1fr_1fr_1rem] items-center gap-x-2 px-3';
+const categories = {
+  terminal: 'Terminal',
+  user: 'User',
+  dag: 'DAG',
+  api_key: 'API Key',
+  webhook: 'Webhook',
+  notification: 'Notification',
+  git_sync: 'Git Sync',
+  doc: 'Wiki',
+  mcp: 'MCP',
+  secret: 'Secret',
+  connection: 'Connection',
+  workspace: 'Workspace',
+  system: 'System',
+  agent: 'Agent',
 };
-
-function getStructuredFilterSignature(filters: StructuredFilterValues) {
-  return [
-    filters.source,
-    filters.surface,
-    filters.result,
-    filters.action,
-    filters.workspace,
-    filters.credentialId,
-    filters.correlationId,
-    filters.resourceId,
-    filters.mcpTool,
-  ].join('\u0000');
-}
+const advancedFields = {
+  action: 'Action',
+  workspace: 'Workspace',
+  credentialId: 'Credential ID',
+  correlationId: 'Correlation ID',
+  resourceId: 'Resource ID',
+  mcpTool: 'MCP tool',
+};
+const defaults = {
+  source: '',
+  result: '',
+  category: '',
+  surface: '',
+  action: '',
+  workspace: '',
+  credentialId: '',
+  correlationId: '',
+  resourceId: '',
+  mcpTool: '',
+  search: '',
+};
+type Filters = typeof defaults;
+type QuickFilterValue = 'all' | 'mcp' | 'rest' | 'failed' | 'denied';
 
 export function getQuickFilterValue(
   category: string,
@@ -114,1126 +87,614 @@ export function getQuickFilterValue(
   surface: string,
   result: string
 ): QuickFilterValue {
-  if (category === 'mcp' && source === 'mcp' && surface === 'mcp') {
-    return 'mcp';
-  }
-  if (source === 'rest' && surface === 'rest_api') {
-    return 'rest';
-  }
-  if (result === 'failed') {
-    return 'failed';
-  }
-  if (result === 'denied') {
-    return 'denied';
-  }
-  return 'all';
+  if (category === 'mcp' && source === 'mcp' && surface === 'mcp') return 'mcp';
+  if (source === 'rest' && surface === 'rest_api') return 'rest';
+  return result === 'failed' || result === 'denied' ? result : 'all';
 }
 
-function useDebouncedText(value: string, delayMs: number) {
-  const [debouncedValue, setDebouncedValue] = useState(value);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      setDebouncedValue(value);
-    }, delayMs);
-
-    return () => window.clearTimeout(timeout);
-  }, [delayMs, value]);
-
-  return debouncedValue;
+function options(values: Record<string, string>) {
+  return Object.entries(values).map(([value, label]) => ({ value, label }));
 }
 
 export default function AuditLogsPage() {
-  const { ts } = useI18n();
-  const config = useConfig();
-  // While connections are off, the filter does not offer them.
-  const categories =
-    config.connectionsEnabled === true
-      ? CATEGORIES
-      : CATEGORIES.filter((item) => item.value !== 'connection');
-  const canViewAuditLogs = useCanViewAuditLogs();
-  const appBarContext = useContext(AppBarContext);
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [selectedEntry, setSelectedEntry] = useState<AuditEntry | null>(null);
-  const [total, setTotal] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Filter states
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
-  const [category, setCategory] = useState('all');
-  const [source, setSource] = useState('all');
-  const [surface, setSurface] = useState('all');
-  const [result, setResult] = useState('all');
-  const [action, setAction] = useState('');
-  const [workspace, setWorkspace] = useState('');
-  const [credentialId, setCredentialId] = useState('');
-  const [correlationId, setCorrelationId] = useState('');
-  const [resourceId, setResourceId] = useState('');
-  const [mcpTool, setMcpTool] = useState('');
-  const [offset, setOffset] = useState(0);
-  const debouncedAction = useDebouncedText(action, TEXT_FILTER_DEBOUNCE_MS);
-  const debouncedWorkspace = useDebouncedText(
-    workspace,
-    TEXT_FILTER_DEBOUNCE_MS
-  );
-  const debouncedCredentialId = useDebouncedText(
-    credentialId,
-    TEXT_FILTER_DEBOUNCE_MS
-  );
-  const debouncedCorrelationId = useDebouncedText(
-    correlationId,
-    TEXT_FILTER_DEBOUNCE_MS
-  );
-  const debouncedResourceId = useDebouncedText(
-    resourceId,
-    TEXT_FILTER_DEBOUNCE_MS
-  );
-  const debouncedMcpTool = useDebouncedText(mcpTool, TEXT_FILTER_DEBOUNCE_MS);
-
-  // Date filter states
-  const [dateRangeMode, setDateRangeMode] = useState<
-    'preset' | 'specific' | 'custom'
-  >('preset');
-  const [datePreset, setDatePreset] = useState('last7days');
-  const [specificPeriod, setSpecificPeriod] = useState<
-    'date' | 'month' | 'year'
-  >('date');
-  const [specificValue, setSpecificValue] = useState(
-    dayjs().format('YYYY-MM-DD')
-  );
-  const [fromDate, setFromDate] = useState<string | undefined>();
-  const [toDate, setToDate] = useState<string | undefined>();
-
-  // API date values
-  const [apiStartTime, setApiStartTime] = useState<string | undefined>();
-  const [apiEndTime, setApiEndTime] = useState<string | undefined>();
-
-  // Get selected remote node
-  const remoteNode = appBarContext.selectedRemoteNode || 'local';
-
-  // Track previous values to detect filter changes
-  const prevCategoryRef = useRef(category);
-  const prevRemoteNodeRef = useRef(remoteNode);
-  const prevApiStartTimeRef = useRef(apiStartTime);
-  const prevApiEndTimeRef = useRef(apiEndTime);
-  const structuredFilterSignature = getStructuredFilterSignature({
-    source,
-    surface,
-    result,
-    action: debouncedAction,
-    workspace: debouncedWorkspace,
-    credentialId: debouncedCredentialId,
-    correlationId: debouncedCorrelationId,
-    resourceId: debouncedResourceId,
-    mcpTool: debouncedMcpTool,
-  });
-  const prevStructuredFilterRef = useRef(structuredFilterSignature);
-
-  // Helper functions for date calculations
-  const getPresetDates = useCallback(
-    (preset: string): { from: string; to?: string } => {
-      const now = dayjs();
-      const startOfDay =
-        config.tzOffsetInSec !== undefined
-          ? now.utcOffset(config.tzOffsetInSec / 60).startOf('day')
-          : now.startOf('day');
-
-      switch (preset) {
-        case 'today':
-          return { from: startOfDay.format('YYYY-MM-DDTHH:mm:ss') };
-        case 'yesterday':
-          return {
-            from: startOfDay.subtract(1, 'day').format('YYYY-MM-DDTHH:mm:ss'),
-            to: startOfDay.format('YYYY-MM-DDTHH:mm:ss'),
-          };
-        case 'last7days':
-          return {
-            from: startOfDay.subtract(7, 'day').format('YYYY-MM-DDTHH:mm:ss'),
-          };
-        case 'last30days':
-          return {
-            from: startOfDay.subtract(30, 'day').format('YYYY-MM-DDTHH:mm:ss'),
-          };
-        case 'thisWeek':
-          return {
-            from: startOfDay.startOf('week').format('YYYY-MM-DDTHH:mm:ss'),
-          };
-        case 'thisMonth':
-          return {
-            from: startOfDay.startOf('month').format('YYYY-MM-DDTHH:mm:ss'),
-          };
-        default:
-          return {
-            from: startOfDay.subtract(7, 'day').format('YYYY-MM-DDTHH:mm:ss'),
-          };
-      }
-    },
-    [config.tzOffsetInSec]
-  );
-
-  const getSpecificPeriodDates = useCallback(
-    (
-      period: 'date' | 'month' | 'year',
-      value: string
-    ): { from: string; to?: string } => {
-      const parsedDate = dayjs(value);
-      if (!parsedDate.isValid()) {
-        const fallback =
-          config.tzOffsetInSec !== undefined
-            ? dayjs().utcOffset(config.tzOffsetInSec / 60)
-            : dayjs();
-        return { from: fallback.startOf('day').format('YYYY-MM-DDTHH:mm:ss') };
-      }
-
-      // Apply config timezone offset before calculating day/month/year boundaries.
-      // This follows the same pattern as Dashboard (ui/src/pages/index.tsx).
-      const date =
-        config.tzOffsetInSec !== undefined
-          ? parsedDate.utcOffset(config.tzOffsetInSec / 60)
-          : parsedDate;
-
-      // dayjs uses 'day' instead of 'date' for startOf/endOf
-      const unit = period === 'date' ? 'day' : period;
-      return {
-        from: date.startOf(unit).format('YYYY-MM-DDTHH:mm:ss'),
-        to: date.endOf(unit).format('YYYY-MM-DDTHH:mm:ss'),
-      };
-    },
-    [config.tzOffsetInSec]
-  );
-
-  // Convert datetime to ISO 8601 for API calls
-  const formatDateForApi = useCallback(
-    (dateString: string | undefined): string | undefined => {
-      if (!dateString) return undefined;
-      // Add seconds if missing
-      const dateWithSeconds =
-        dateString.split(':').length < 3 ? `${dateString}:00` : dateString;
-      // Apply timezone offset and convert to ISO string
-      if (config.tzOffsetInSec !== undefined) {
-        return dayjs(dateWithSeconds)
-          .utcOffset(config.tzOffsetInSec / 60, true)
-          .toISOString();
-      }
-      return dayjs(dateWithSeconds).toISOString();
-    },
-    [config.tzOffsetInSec]
-  );
-
-  // Format timezone offset for display
-  const formatTimezoneOffset = (): string => {
-    if (config.tzOffsetInSec === undefined) return '';
-    const offsetInMinutes = config.tzOffsetInSec / 60;
-    const hours = Math.floor(Math.abs(offsetInMinutes) / 60);
-    const minutes = Math.abs(offsetInMinutes) % 60;
-    const sign = offsetInMinutes >= 0 ? '+' : '-';
-    return `(${sign}${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')})`;
-  };
-
-  const tzLabel = formatTimezoneOffset();
-
-  // Initialize date values on mount
+  const { user } = useAuth();
+  const { selectedRemoteNode, setTitle } = useContext(AppBarContext);
+  const { enabled, project } = useProjects();
+  const canView = useCanViewAuditLogs();
+  const admin = useIsAdmin();
+  const { t, ts } = useI18n();
+  const remoteNode = selectedRemoteNode || 'local';
   useEffect(() => {
-    const dates = getPresetDates('last7days');
-    setFromDate(dates.from);
-    setToDate(dates.to);
-    setApiStartTime(formatDateForApi(dates.from));
-    setApiEndTime(formatDateForApi(dates.to));
-  }, [getPresetDates, formatDateForApi]);
-
-  // Set page title on mount
-  useEffect(() => {
-    appBarContext.setTitle('Audit Logs');
-  }, []);
-
-  const fetchAuditLogs = useCallback(
-    async (resetOffset = false) => {
-      const currentStructuredFilterSignature = getStructuredFilterSignature({
-        source,
-        surface,
-        result,
-        action: debouncedAction,
-        workspace: debouncedWorkspace,
-        credentialId: debouncedCredentialId,
-        correlationId: debouncedCorrelationId,
-        resourceId: debouncedResourceId,
-        mcpTool: debouncedMcpTool,
-      });
-
-      // Reset offset if filters changed
-      let effectiveOffset = offset;
-      const filtersChanged =
-        prevCategoryRef.current !== category ||
-        prevRemoteNodeRef.current !== remoteNode ||
-        prevApiStartTimeRef.current !== apiStartTime ||
-        prevApiEndTimeRef.current !== apiEndTime ||
-        prevStructuredFilterRef.current !== currentStructuredFilterSignature;
-
-      if (resetOffset || filtersChanged) {
-        effectiveOffset = 0;
-        if (filtersChanged) {
-          setOffset(0);
-          prevCategoryRef.current = category;
-          prevRemoteNodeRef.current = remoteNode;
-          prevApiStartTimeRef.current = apiStartTime;
-          prevApiEndTimeRef.current = apiEndTime;
-          prevStructuredFilterRef.current = currentStructuredFilterSignature;
-        }
-      }
-
-      try {
-        setIsLoading(true);
-        const params = new URLSearchParams();
-        params.set('remoteNode', remoteNode);
-        if (category && category !== 'all') params.set('category', category);
-        if (source && source !== 'all') params.set('source', source);
-        if (surface && surface !== 'all') params.set('surface', surface);
-        if (result && result !== 'all') params.set('result', result);
-        if (debouncedAction.trim())
-          params.set('action', debouncedAction.trim());
-        if (debouncedWorkspace.trim())
-          params.set('workspace', debouncedWorkspace.trim());
-        if (debouncedCredentialId.trim())
-          params.set('credentialId', debouncedCredentialId.trim());
-        if (debouncedCorrelationId.trim())
-          params.set('correlationId', debouncedCorrelationId.trim());
-        if (debouncedResourceId.trim())
-          params.set('resourceId', debouncedResourceId.trim());
-        if (debouncedMcpTool.trim())
-          params.set('mcpTool', debouncedMcpTool.trim());
-        params.set('limit', String(PAGE_SIZE));
-        params.set('offset', String(effectiveOffset));
-        if (apiStartTime) params.set('startTime', apiStartTime);
-        if (apiEndTime) params.set('endTime', apiEndTime);
-
-        const response = await fetch(
-          `${config.apiURL}/audit?${params.toString()}`,
-          {
-            headers: getSessionHeaders(),
-          }
-        );
-
-        if (!response.ok) {
-          if (response.status === 403) {
-            throw new Error('You do not have permission to view audit logs');
-          }
-          throw new Error('Failed to fetch audit logs');
-        }
-
-        const data = await response.json();
-        setEntries(data.entries || []);
-        setTotal(data.total || 0);
-        setError(null);
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Failed to load audit logs'
-        );
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [
-      config.apiURL,
-      category,
-      source,
-      surface,
-      result,
-      debouncedAction,
-      debouncedWorkspace,
-      debouncedCredentialId,
-      debouncedCorrelationId,
-      debouncedResourceId,
-      debouncedMcpTool,
-      offset,
-      remoteNode,
-      apiStartTime,
-      apiEndTime,
-    ]
-  );
-
-  useEffect(() => {
-    if (apiStartTime !== undefined) {
-      fetchAuditLogs();
-    }
-  }, [fetchAuditLogs, apiStartTime]);
-
-  const handlePreviousPage = () => {
-    setOffset(Math.max(0, offset - PAGE_SIZE));
-  };
-
-  const handleNextPage = () => {
-    if (offset + PAGE_SIZE < total) {
-      setOffset(offset + PAGE_SIZE);
-    }
-  };
-
-  const handleDatePresetChange = (preset: string) => {
-    setDatePreset(preset);
-    const dates = getPresetDates(preset);
-    setFromDate(dates.from);
-    setToDate(dates.to);
-    setApiStartTime(formatDateForApi(dates.from));
-    setApiEndTime(formatDateForApi(dates.to));
-  };
-
-  const handleSpecificPeriodChange = (
-    value: string,
-    period?: 'date' | 'month' | 'year'
-  ) => {
-    setSpecificValue(value);
-    const periodToUse = period || specificPeriod;
-    const dates = getSpecificPeriodDates(periodToUse, value);
-    setFromDate(dates.from);
-    setToDate(dates.to);
-    setApiStartTime(formatDateForApi(dates.from));
-    setApiEndTime(formatDateForApi(dates.to));
-  };
-
-  const handleDateRangeModeChange = (
-    newMode: 'preset' | 'specific' | 'custom'
-  ) => {
-    setDateRangeMode(newMode);
-
-    if (newMode === 'preset') {
-      const dates = getPresetDates(datePreset);
-      setFromDate(dates.from);
-      setToDate(dates.to);
-      setApiStartTime(formatDateForApi(dates.from));
-      setApiEndTime(formatDateForApi(dates.to));
-    } else if (newMode === 'specific') {
-      const dates = getSpecificPeriodDates(specificPeriod, specificValue);
-      setFromDate(dates.from);
-      setToDate(dates.to);
-      setApiStartTime(formatDateForApi(dates.from));
-      setApiEndTime(formatDateForApi(dates.to));
-    }
-  };
-
-  const handleCustomDateSearch = () => {
-    setApiStartTime(formatDateForApi(fromDate));
-    setApiEndTime(formatDateForApi(toDate));
-  };
-
-  const applyQuickFilter = (
-    filter: 'all' | 'mcp' | 'rest' | 'failed' | 'denied'
-  ) => {
-    setCategory(filter === 'mcp' ? 'mcp' : 'all');
-    setSource(filter === 'mcp' ? 'mcp' : filter === 'rest' ? 'rest' : 'all');
-    setSurface(
-      filter === 'mcp' ? 'mcp' : filter === 'rest' ? 'rest_api' : 'all'
-    );
-    setResult(
-      filter === 'failed' ? 'failed' : filter === 'denied' ? 'denied' : 'all'
-    );
-    setAction('');
-    setWorkspace('');
-    setCredentialId('');
-    setCorrelationId('');
-    setResourceId('');
-    setMcpTool('');
-  };
-
-  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
-  const totalPages = Math.ceil(total / PAGE_SIZE);
-
-  if (!canViewAuditLogs) {
+    setTitle(t('navigation.auditLogs'));
+  }, [setTitle, t]);
+  if (!canView)
     return (
-      <div className="flex items-center justify-center h-64">
-        <p className="text-muted-foreground">
-          <I18nText text={'You do not have permission to access this page.'} />
-        </p>
-      </div>
+      <p className="text-muted-foreground">
+        {ts('You do not have permission to access this page.')}
+      </p>
     );
-  }
-
-  const parseDetails = (
-    details: string | undefined
-  ): Record<string, unknown> => {
-    if (!details) return {};
-    try {
-      return JSON.parse(details);
-    } catch {
-      return { raw: details };
-    }
-  };
-
-  const formatDetails = (entry: AuditEntry): string => {
-    const details = parseDetails(entry.details);
-    if (entry.category === 'terminal') {
-      if (
-        entry.action === 'connection_start' ||
-        entry.action === 'connection_end'
-      ) {
-        const connection = ts('Connection: {id}', {
-          id: String(details.connection_id || ts('N/A')),
-        });
-        return details.reason
-          ? `${connection} (${details.reason})`
-          : connection;
-      }
-      if (entry.action === 'command') {
-        return ts('Command: {command}', {
-          command: String(details.command || ts('N/A')),
-        });
-      }
-    }
-    if (entry.category === 'mcp') {
-      const summary = [
-        entry.mcpTool || details.mcp_tool,
-        entry.result || details.result,
-        entry.resourceType || details.resource_type,
-        entry.resourceId || details.resource_id,
-      ]
-        .filter(Boolean)
-        .join(' / ');
-      return summary || entry.details || '-';
-    }
-
-    const summary = Object.entries(details)
-      .slice(0, 3)
-      .map(([key, value]) => {
-        if (Array.isArray(value)) {
-          return ts(
-            value.length === 1 ? '{key}: {count} item' : '{key}: {count} items',
-            { key, count: value.length }
-          );
-        }
-        if (value && typeof value === 'object') {
-          return ts('{key}: structured data', { key });
-        }
-        return `${key}: ${String(value)}`;
-      })
-      .join(' • ');
-    return summary || '-';
-  };
-
-  const quickFilterValue = getQuickFilterValue(
-    category,
-    source,
-    surface,
-    result
-  );
-  const activeAdvancedFilterCount = [
-    category !== 'all' && quickFilterValue !== 'mcp',
-    source !== 'all' &&
-      quickFilterValue !== 'mcp' &&
-      quickFilterValue !== 'rest',
-    surface !== 'all' &&
-      quickFilterValue !== 'mcp' &&
-      quickFilterValue !== 'rest',
-    result !== 'all' &&
-      quickFilterValue !== 'failed' &&
-      quickFilterValue !== 'denied',
-    action.trim() !== '',
-    workspace.trim() !== '',
-    credentialId.trim() !== '',
-    correlationId.trim() !== '',
-    resourceId.trim() !== '',
-    mcpTool.trim() !== '',
-  ].filter(Boolean).length;
-
+  if (enabled && !project)
+    return <p className="text-muted-foreground">{t('common.loading')}</p>;
+  // Remount on every access boundary so rows and open details can never cross scopes.
   return (
-    <div className="flex flex-col gap-4 h-full">
-      <div className="flex items-center justify-between flex-shrink-0">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.01em]">
-            <I18nText text={'Audit Logs'} />
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            <I18nText text={'View system activity and security events'} />
-          </p>
-        </div>
-        <I18nProps>
-          <Button
-            onClick={() => fetchAuditLogs()}
-            size="icon-sm"
-            variant="outline"
-            aria-label={ts(
-              isLoading ? 'Refreshing audit logs' : 'Refresh audit logs'
-            )}
-            aria-live="polite"
-            disabled={isLoading}
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
-            />
-          </Button>
-        </I18nProps>
-      </div>
+    <ScopedAudit
+      key={JSON.stringify([remoteNode, enabled, project, user?.id, admin])}
+      remoteNode={remoteNode}
+      admin={admin}
+    />
+  );
+}
 
-      {/* Date Filter Row */}
-      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-        <I18nProps>
-          <ToggleGroup aria-label="Date range mode">
-            <I18nProps>
-              <ToggleButton
-                value="preset"
-                groupValue={dateRangeMode}
-                onClick={() => handleDateRangeModeChange('preset')}
-                position="first"
-                aria-label="Quick select"
-              >
-                <I18nText text={'Quick'} />
-              </ToggleButton>
-            </I18nProps>
-            <I18nProps>
-              <ToggleButton
-                value="specific"
-                groupValue={dateRangeMode}
-                onClick={() => handleDateRangeModeChange('specific')}
-                position="middle"
-                aria-label="Specific date/month/year"
-              >
-                <I18nText text={'Specific'} />
-              </ToggleButton>
-            </I18nProps>
-            <I18nProps>
-              <ToggleButton
-                value="custom"
-                groupValue={dateRangeMode}
-                onClick={() => handleDateRangeModeChange('custom')}
-                position="last"
-                aria-label="Custom range"
-              >
-                <I18nText text={'Custom'} />
-              </ToggleButton>
-            </I18nProps>
-          </ToggleGroup>
-        </I18nProps>
-
-        {dateRangeMode === 'preset' ? (
-          <Select value={datePreset} onValueChange={handleDatePresetChange}>
-            <SelectTrigger className="w-[180px] h-8">
-              <I18nProps>
-                <SelectValue placeholder="Select period" />
-              </I18nProps>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="today">
-                <I18nText text={'Today'} />
-              </SelectItem>
-              <SelectItem value="yesterday">
-                <I18nText text={'Yesterday'} />
-              </SelectItem>
-              <SelectItem value="last7days">
-                <I18nText text={'Last 7 days'} />
-              </SelectItem>
-              <SelectItem value="last30days">
-                <I18nText text={'Last 30 days'} />
-              </SelectItem>
-              <SelectItem value="thisWeek">
-                <I18nText text={'This week'} />
-              </SelectItem>
-              <SelectItem value="thisMonth">
-                <I18nText text={'This month'} />
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        ) : dateRangeMode === 'specific' ? (
-          <>
-            <Select
-              value={specificPeriod}
-              onValueChange={(v) => {
-                const newPeriod = v as 'date' | 'month' | 'year';
-                setSpecificPeriod(newPeriod);
-                let newValue: string;
-                const parsedDate = dayjs(specificValue);
-
-                if (newPeriod === 'date') {
-                  newValue = parsedDate.isValid()
-                    ? parsedDate.format('YYYY-MM-DD')
-                    : dayjs().format('YYYY-MM-DD');
-                } else if (newPeriod === 'month') {
-                  newValue = parsedDate.isValid()
-                    ? parsedDate.format('YYYY-MM')
-                    : dayjs().format('YYYY-MM');
-                } else {
-                  newValue = parsedDate.isValid()
-                    ? parsedDate.format('YYYY')
-                    : dayjs().format('YYYY');
-                }
-
-                setSpecificValue(newValue);
-                handleSpecificPeriodChange(newValue, newPeriod);
-              }}
-            >
-              <SelectTrigger className="w-[100px] h-8">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="date">
-                  <I18nText text={'Date'} />
-                </SelectItem>
-                <SelectItem value="month">
-                  <I18nText text={'Month'} />
-                </SelectItem>
-                <SelectItem value="year">
-                  <I18nText text={'Year'} />
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <PeriodField
-              period={specificPeriod}
-              value={specificValue}
-              onChange={handleSpecificPeriodChange}
-              className="w-[140px] h-8"
-            />
-          </>
+function ScopedAudit({
+  remoteNode,
+  admin,
+}: {
+  remoteNode: string;
+  admin: boolean;
+}) {
+  const { t } = useI18n();
+  const { enabled, projects, project, selectProject } = useProjects();
+  const [global, setGlobal] = useState(false);
+  const scopes = selectableProjects(projects)
+    .filter((p) => admin || roleAtLeast(p.role, UserRole.manager))
+    .map((p) => ({ value: p.name, label: p.displayName || p.name }));
+  if (admin) scopes.push({ value: '', label: t('common.global') });
+  const selected = enabled && !global ? project : '';
+  return (
+    <AuditList
+      key={selected}
+      project={selected}
+      remoteNode={remoteNode}
+      scope={
+        enabled && scopes.length > 1 ? (
+          <FieldSelect
+            aria-label={t('localAudit.scope')}
+            className="max-w-[min(16rem,55vw)]"
+            options={scopes}
+            value={selected}
+            onValueChange={(next) => {
+              setGlobal(!next);
+              if (next && next !== project) selectProject(next);
+            }}
+          />
         ) : (
-          <>
-            <DateRangePicker
-              fromDate={fromDate}
-              toDate={toDate}
-              onFromDateChange={setFromDate}
-              onToDateChange={setToDate}
-              onEnterPress={handleCustomDateSearch}
-              fromLabel={`${ts('From')} ${tzLabel}`}
-              toLabel={`${ts('To')} ${tzLabel}`}
-              className="w-full md:w-auto"
-            />
-            <Button onClick={handleCustomDateSearch} size="sm" className="h-8">
-              <I18nText text={'Apply'} />
-            </Button>
-          </>
+          <span className="text-xs text-muted-foreground break-all">
+            {scopes.find((p) => p.value === selected)?.label || selected}
+          </span>
+        )
+      }
+    />
+  );
+}
+
+function AuditList({
+  remoteNode,
+  project,
+  scope,
+}: {
+  remoteNode: string;
+  project: string;
+  scope: React.ReactNode;
+}) {
+  const { ts, t } = useI18n();
+  const { tzOffsetInSec, connectionsEnabled } = useConfig();
+  const client = useClient();
+  const [advanced, setAdvanced] = useState(false);
+  const [selected, setSelected] = useState<AuditEntry | null>(null);
+  const [page, setPage] = useState<components['schemas']['AuditLogsResponse']>({
+    entries: [],
+    total: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<
+    null | 'denied' | 'loadError' | 'unavailable'
+  >(null);
+  const [generation, setGeneration] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [dates, setDates] = useState<DateFilter>(
+    () => auditDates('today', tzOffsetInSec)!
+  );
+  const [period, setPeriod] = useState('today');
+  const [draft, setDraft] = useState(defaults);
+  const [filters, setFilters] = useState(defaults);
+  const update = (next: Filters) => {
+    setFilters(next);
+    setOffset(0);
+  };
+  const change = (partial: Partial<Filters>) => {
+    const next = { ...draft, ...partial };
+    setDraft(next);
+    update(next);
+  };
+  // Text fields share a debounce and a single page reset.
+  useEffect(() => {
+    if (draft === filters) return;
+    const timer = window.setTimeout(() => {
+      setFilters(draft);
+      setOffset(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [draft, filters]);
+  const applyDates = (next: DateFilter) => {
+    setDates(next);
+    setOffset(0);
+  };
+  const choosePeriod = (value: string) => {
+    setPeriod(value);
+    const range = auditDates(value, tzOffsetInSec);
+    if (range) applyDates(range);
+  };
+  const presets = {
+    today: ts('Today'),
+    hour: t('localAudit.hour'),
+    yesterday: ts('Yesterday'),
+    last7days: ts('Last 7 days'),
+    last30days: ts('Last 30 days'),
+    thisWeek: ts('This week'),
+    thisMonth: ts('This month'),
+    date: ts('Date'),
+    month: ts('Month'),
+    year: ts('Year'),
+    custom: ts('Custom'),
+    all: t('localAudit.allTime'),
+  };
+  const sources = sourceLabels(t);
+  const quick = getQuickFilterValue(
+    draft.category,
+    draft.source,
+    draft.surface,
+    draft.result
+  );
+  const count = Object.entries(draft).filter(
+    ([key, v]) => !['search', 'result', 'source'].includes(key) && v.trim()
+  ).length;
+  const quickFilter = (value: QuickFilterValue) => {
+    change({
+      ...defaults,
+      source: value === 'mcp' || value === 'rest' ? value : '',
+      category: value === 'mcp' ? 'mcp' : '',
+      surface: value === 'mcp' ? 'mcp' : value === 'rest' ? 'rest_api' : '',
+      result: value === 'failed' || value === 'denied' ? value : '',
+    });
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      setLoading(true);
+      try {
+        const query = {
+          ...Object.fromEntries(
+            Object.entries(filters)
+              .filter(([, v]) => v.trim())
+              .map(([k, v]) => [k, v.trim()])
+          ),
+          remoteNode,
+          limit: PAGE_SIZE,
+          offset,
+          // Explicit null suppresses the client's implicit current project for global queries.
+          project: project || (null as never),
+          globalOnly: project ? undefined : true,
+          startTime: dates.startTime,
+          endTime: dates.endTime,
+        };
+        const { data: next, response } = await client.GET('/audit', {
+          signal,
+          params: { query },
+        });
+        if (signal.aborted) return;
+        if (!next) {
+          setPage({ entries: [], total: 0 });
+          setSelected(null);
+          setError(
+            response.status === 403 || response.status === 401
+              ? 'denied'
+              : response.status === 503
+                ? 'unavailable'
+                : 'loadError'
+          );
+          return;
+        }
+        setPage({ entries: next.entries ?? [], total: next.total ?? 0 });
+        setError(null);
+      } catch {
+        if (signal.aborted) return;
+        setPage({ entries: [], total: 0 });
+        setSelected(null);
+        setError('loadError');
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [client, remoteNode, project, filters, offset, dates, generation]);
+  const refresh = () => {
+    const range = auditDates(dates.period, tzOffsetInSec);
+    if (range) setDates(range);
+    setGeneration((g) => g + 1);
+  };
+  const activeFilters =
+    Object.values(draft).some((v) => v.trim()) || period !== 'today';
+  const reset = () => {
+    change(defaults);
+    choosePeriod('today');
+  };
+  const now =
+    tzOffsetInSec === undefined
+      ? dayjs()
+      : dayjs().utcOffset(tzOffsetInSec / 60);
+  const filterLabel = count
+    ? ts('Filters ({count})', { count })
+    : ts('Filters');
+  return (
+    <section className="@container flex min-w-0 flex-col gap-3 h-full">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-lg font-semibold tracking-tight">
+          {t('navigation.auditLogs')}
+        </h1>
+        {scope}
+        <Button
+          variant="outline"
+          size="icon-sm"
+          className="size-7"
+          disabled={loading}
+          aria-label={ts(
+            loading ? 'Refreshing audit logs' : 'Refresh audit logs'
+          )}
+          onClick={refresh}
+        >
+          <RefreshCw
+            aria-hidden
+            className={loading ? 'size-3.5 animate-spin' : 'size-3.5'}
+          />
+        </Button>
+      </header>
+      <div className="flex flex-wrap gap-2 items-center">
+        <label className="relative min-w-0 grow basis-full @[42rem]:basis-48">
+          <Search
+            aria-hidden
+            className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            className="pl-7 h-7 text-xs"
+            autoComplete="off"
+            aria-label={t('localAudit.search')}
+            placeholder={t('localAudit.search')}
+            value={draft.search}
+            onChange={(e) => setDraft({ ...draft, search: e.target.value })}
+          />
+        </label>
+        <FieldSelect
+          aria-label={ts('Time range')}
+          options={options(presets)}
+          value={period}
+          onValueChange={choosePeriod}
+        />
+        <FieldSelect
+          aria-label={ts('Source')}
+          options={options({ '': ts('All Sources'), ...sources })}
+          value={draft.source}
+          onValueChange={(source) => change({ source })}
+        />
+        <FieldSelect
+          aria-label={ts('Result')}
+          options={[
+            { value: '', label: ts('All Results') },
+            ...options(results).map((o) => ({
+              ...o,
+              label:
+                o.value === 'denied' ? t('localAudit.denied') : ts(o.label),
+            })),
+          ]}
+          value={draft.result}
+          onValueChange={(result) => change({ result })}
+        />
+        <Button
+          variant={advanced || count ? 'secondary' : 'outline'}
+          size="sm"
+          className="h-7 px-2 text-xs"
+          aria-expanded={advanced}
+          aria-label={filterLabel}
+          title={filterLabel}
+          onClick={() => setAdvanced(!advanced)}
+        >
+          <Filter aria-hidden className="size-3.5" />
+          {count || null}
+        </Button>
+        {activeFilters && !advanced && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            aria-label={ts('Clear all filters')}
+            onClick={reset}
+          >
+            {ts('Clear all')}
+          </Button>
         )}
       </div>
-
-      <div className="flex-shrink-0 overflow-hidden rounded-md border border-border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <I18nProps>
-            <ToggleGroup aria-label="Audit quick filters">
-              <I18nProps>
-                <ToggleButton
-                  value="all"
-                  groupValue={quickFilterValue}
-                  onClick={() => applyQuickFilter('all')}
-                  position="first"
-                  aria-label="All audit entries"
-                >
-                  <I18nText text={'All'} />
-                </ToggleButton>
-              </I18nProps>
-              <I18nProps>
-                <ToggleButton
-                  value="mcp"
-                  groupValue={quickFilterValue}
-                  onClick={() => applyQuickFilter('mcp')}
-                  position="middle"
-                  aria-label="MCP audit entries"
-                >
-                  <I18nText text={'MCP'} />
-                </ToggleButton>
-              </I18nProps>
-              <I18nProps>
-                <ToggleButton
-                  value="rest"
-                  groupValue={quickFilterValue}
-                  onClick={() => applyQuickFilter('rest')}
-                  position="middle"
-                  aria-label="REST audit entries"
-                >
-                  <I18nText text={'REST'} />
-                </ToggleButton>
-              </I18nProps>
-              <I18nProps>
-                <ToggleButton
-                  value="failed"
-                  groupValue={quickFilterValue}
-                  onClick={() => applyQuickFilter('failed')}
-                  position="middle"
-                  aria-label="Failed audit entries"
-                >
-                  <I18nText text={'Failed'} />
-                </ToggleButton>
-              </I18nProps>
-              <I18nProps>
-                <ToggleButton
-                  value="denied"
-                  groupValue={quickFilterValue}
-                  onClick={() => applyQuickFilter('denied')}
-                  position="last"
-                  aria-label="Denied audit entries"
-                >
-                  <I18nText text={'Denied'} />
-                </ToggleButton>
-              </I18nProps>
-            </ToggleGroup>
-          </I18nProps>
-
-          <I18nProps>
+      {(period === 'date' ||
+        period === 'month' ||
+        period === 'year' ||
+        period === 'custom') && (
+        <CustomDates key={period} period={period} onApply={applyDates} />
+      )}
+      {advanced && (
+        <div className="rounded-md border p-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {(['all', 'mcp', 'rest', 'failed', 'denied'] as const).map((k) => (
+              <Button
+                key={k}
+                size="sm"
+                className="h-7 text-xs px-2"
+                aria-pressed={quick === k}
+                variant={quick === k ? 'secondary' : 'ghost'}
+                aria-label={ts(
+                  {
+                    all: 'All audit entries',
+                    mcp: 'MCP audit entries',
+                    rest: 'REST audit entries',
+                    failed: 'Failed audit entries',
+                    denied: 'Denied audit entries',
+                  }[k]
+                )}
+                onClick={() => quickFilter(k)}
+              >
+                {ts(
+                  {
+                    all: 'All',
+                    mcp: 'MCP',
+                    rest: 'REST',
+                    failed: 'Failed',
+                    denied: 'Denied',
+                  }[k]
+                )}
+              </Button>
+            ))}
             <Button
-              id="audit-advanced-filters-trigger"
-              type="button"
               size="sm"
-              variant={activeAdvancedFilterCount > 0 ? 'secondary' : 'outline'}
-              aria-expanded={advancedFiltersOpen}
-              aria-controls="audit-advanced-filters"
-              aria-label={
-                activeAdvancedFilterCount > 0
-                  ? ts('Filters ({count})', {
-                      count: activeAdvancedFilterCount,
-                    })
-                  : ts('Filters')
-              }
-              onClick={() => setAdvancedFiltersOpen((open) => !open)}
+              variant="ghost"
+              className="ml-auto h-7 text-xs"
+              onClick={reset}
+              aria-label={ts('Clear all filters')}
             >
-              <Filter className="h-4 w-4" />
-              <I18nText text={'Filters'} />
-              {activeAdvancedFilterCount > 0 ? (
-                <Badge variant="primary" className="ml-0.5">
-                  {activeAdvancedFilterCount}
-                </Badge>
-              ) : null}
+              {ts('Clear all')}
             </Button>
-          </I18nProps>
-        </div>
-
-        {advancedFiltersOpen ? (
-          <div
-            id="audit-advanced-filters"
-            aria-labelledby="audit-advanced-filters-trigger"
-            className="border-t border-border bg-surface-variant/30 p-3"
-          >
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Select value={category} onValueChange={setCategory}>
-                <I18nProps>
-                  <SelectTrigger className="h-8 w-full" aria-label="Category">
-                    <I18nProps>
-                      <SelectValue placeholder="All Categories" />
-                    </I18nProps>
-                  </SelectTrigger>
-                </I18nProps>
-                <SelectContent>
-                  {categories.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      <I18nText text={item.label} />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={source} onValueChange={setSource}>
-                <I18nProps>
-                  <SelectTrigger className="h-8 w-full" aria-label="Source">
-                    <I18nProps>
-                      <SelectValue placeholder="Source" />
-                    </I18nProps>
-                  </SelectTrigger>
-                </I18nProps>
-                <SelectContent>
-                  {SOURCES.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      <I18nText text={item.label} />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={surface} onValueChange={setSurface}>
-                <I18nProps>
-                  <SelectTrigger className="h-8 w-full" aria-label="Surface">
-                    <I18nProps>
-                      <SelectValue placeholder="Surface" />
-                    </I18nProps>
-                  </SelectTrigger>
-                </I18nProps>
-                <SelectContent>
-                  {SURFACES.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      <I18nText text={item.label} />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={result} onValueChange={setResult}>
-                <I18nProps>
-                  <SelectTrigger className="h-8 w-full" aria-label="Result">
-                    <I18nProps>
-                      <SelectValue placeholder="Result" />
-                    </I18nProps>
-                  </SelectTrigger>
-                </I18nProps>
-                <SelectContent>
-                  {RESULTS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      <I18nText text={item.label} />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <I18nProps>
-                <Input
-                  value={action}
-                  onChange={(e) => setAction(e.target.value)}
-                  placeholder="Action"
-                  aria-label="Action"
-                  className="h-8 w-full"
-                />
-              </I18nProps>
-              <I18nProps>
-                <Input
-                  value={workspace}
-                  onChange={(e) => setWorkspace(e.target.value)}
-                  placeholder="Workspace"
-                  aria-label="Workspace"
-                  className="h-8 w-full"
-                />
-              </I18nProps>
-              <I18nProps>
-                <Input
-                  value={credentialId}
-                  onChange={(e) => setCredentialId(e.target.value)}
-                  placeholder="Credential ID"
-                  aria-label="Credential ID"
-                  className="h-8 w-full"
-                />
-              </I18nProps>
-              <I18nProps>
-                <Input
-                  value={correlationId}
-                  onChange={(e) => setCorrelationId(e.target.value)}
-                  placeholder="Correlation ID"
-                  aria-label="Correlation ID"
-                  className="h-8 w-full"
-                />
-              </I18nProps>
-              <I18nProps>
-                <Input
-                  value={resourceId}
-                  onChange={(e) => setResourceId(e.target.value)}
-                  placeholder="Resource ID"
-                  aria-label="Resource ID"
-                  className="h-8 w-full"
-                />
-              </I18nProps>
-              <I18nProps>
-                <Input
-                  value={mcpTool}
-                  onChange={(e) => setMcpTool(e.target.value)}
-                  placeholder="MCP tool"
-                  aria-label="MCP tool"
-                  className="h-8 w-full"
-                />
-              </I18nProps>
-            </div>
-            <div className="mt-3 flex justify-end">
-              <I18nProps>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Clear all filters"
-                  onClick={() => applyQuickFilter('all')}
-                >
-                  <I18nText text={'Clear all'} />
-                </Button>
-              </I18nProps>
-            </div>
           </div>
-        ) : null}
-      </div>
-
-      {error && (
-        <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md flex-shrink-0">
-          {error}
+          <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
+            <FieldSelect
+              className="w-full"
+              aria-label={ts('Category')}
+              options={options({
+                '': 'All Categories',
+                ...categories,
+                remote_node: t('navigation.remoteNode'),
+              })
+                .filter((o) => o.value !== 'connection' || connectionsEnabled)
+                .map((o) => ({ ...o, label: ts(o.label) }))}
+              value={draft.category}
+              onValueChange={(category) => change({ category })}
+            />
+            <FieldSelect
+              className="w-full"
+              aria-label={ts('Surface')}
+              options={options({
+                '': ts('All Surfaces'),
+                rest_api: 'REST API',
+                mcp: 'MCP',
+                a2a: 'A2A',
+              })}
+              value={draft.surface}
+              onValueChange={(surface) => change({ surface })}
+            />
+            {Object.entries(advancedFields).map(([key, label]) => (
+              <Input
+                key={key}
+                autoComplete="off"
+                className="h-7 text-xs"
+                aria-label={ts(label)}
+                placeholder={ts(label)}
+                value={draft[key as keyof Filters]}
+                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+              />
+            ))}
+          </div>
         </div>
       )}
-
-      <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-card">
-        <table className="w-full min-w-[980px] border-collapse text-sm">
-          <thead className="sticky top-0 z-10 border-b border-border bg-surface-variant/95 shadow-sm">
-            <tr>
-              <th className="w-[170px] px-4 py-3 text-left text-xs font-semibold text-muted-foreground">
-                <I18nText text={'Timestamp'} />
-              </th>
-              <th className="w-[240px] px-4 py-3 text-left text-xs font-semibold text-muted-foreground">
-                <I18nText text={'Event'} />
-              </th>
-              <th className="w-[170px] px-4 py-3 text-left text-xs font-semibold text-muted-foreground">
-                <I18nText text={'Actor'} />
-              </th>
-              <th className="w-[130px] px-4 py-3 text-left text-xs font-semibold text-muted-foreground">
-                <I18nText text={'Source'} />
-              </th>
-              <th className="w-[110px] px-4 py-3 text-left text-xs font-semibold text-muted-foreground">
-                <I18nText text={'Result'} />
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground">
-                <I18nText text={'Summary'} />
-              </th>
-              <th className="w-14 px-3 py-3">
-                <span className="sr-only">
-                  <I18nText text={'Details'} />
-                </span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && entries.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  <I18nText text={'Loading audit logs...'} />
-                </td>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {t(`localAudit.${error}`)}
+        </p>
+      ) : (
+        <div
+          className="min-h-32 overflow-auto rounded-md border bg-card"
+          aria-busy={loading}
+        >
+          <table className="block w-full text-xs">
+            <thead className="sticky top-0 z-10 hidden bg-muted text-muted-foreground @[36rem]:block">
+              <tr
+                className={`${auditGrid} gap-y-2 border-b py-2 text-left [&_th]:font-medium`}
+              >
+                <th>{t('localAudit.time')}</th>
+                <th>{t('localAudit.actor')}</th>
+                <th>{ts('Action')}</th>
+                <th>{t('localAudit.target')}</th>
+                <th className="hidden @[46rem]:block">{ts('Source')}</th>
+                <th>{ts('Result')}</th>
+                <th>
+                  <span className="sr-only">{t('common.details')}</span>
+                </th>
               </tr>
-            ) : entries.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  <ScrollText className="mx-auto mb-2 h-8 w-8 opacity-50" />
-                  <I18nText text={'No audit log entries found'} />
-                </td>
-              </tr>
-            ) : (
-              entries.map((entry) => (
-                <tr
-                  key={entry.id}
-                  tabIndex={0}
-                  data-state={
-                    selectedEntry?.id === entry.id ? 'selected' : undefined
-                  }
-                  onClick={() => setSelectedEntry(entry)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setSelectedEntry(entry);
-                    }
-                  }}
-                  className="cursor-pointer border-b border-border bg-card transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[state=selected]:bg-muted"
-                >
-                  <td className="whitespace-nowrap px-4 py-3 align-top text-xs text-muted-foreground">
-                    {config.tzOffsetInSec !== undefined
-                      ? dayjs(entry.timestamp)
-                          .utcOffset(config.tzOffsetInSec / 60)
-                          .format('MMM D, YYYY HH:mm:ss')
-                      : dayjs(entry.timestamp).format('MMM D, YYYY HH:mm:ss')}
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    <div className="flex items-start gap-2">
-                      <Badge variant="outline" className="capitalize">
-                        {entry.category}
-                      </Badge>
-                      <span className="min-w-0 break-all font-mono text-xs leading-5">
-                        {entry.action}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    <div className="min-w-0">
-                      <div className="break-all text-xs font-medium">
-                        {entry.username || '—'}
-                      </div>
-                      {entry.project || entry.workspace ? (
-                        <div className="mt-0.5 break-all text-xs text-muted-foreground">
-                          {entry.project || entry.workspace}
-                        </div>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    {entry.source ? (
-                      <div className="space-y-1">
-                        <Badge variant="outline">{entry.source}</Badge>
-                        {entry.surface && entry.surface !== entry.source ? (
-                          <div className="break-all text-xs text-muted-foreground">
-                            {entry.surface}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
+            </thead>
+            <tbody className="block divide-y">
+              {!page.entries.length ? (
+                <tr className="block">
+                  <td
+                    colSpan={7}
+                    className="block py-10 text-center text-muted-foreground"
+                  >
+                    {ts(
+                      loading
+                        ? 'Loading audit logs...'
+                        : 'No audit log entries found'
                     )}
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    {entry.result ? (
-                      <Badge variant={resultVariant(entry.result)}>
-                        {entry.result}
-                      </Badge>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 align-top text-xs leading-5 text-muted-foreground">
-                    <span className="line-clamp-2 whitespace-normal break-words">
-                      {formatDetails(entry)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 align-top">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`View details for ${entry.action}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedEntry(entry);
-                      }}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </Button>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination */}
-      {total > PAGE_SIZE && (
-        <div className="flex items-center justify-between flex-shrink-0">
-          <p className="text-sm text-muted-foreground">
-            <I18nText
-              text="Showing {start} - {end} of {total} entries"
-              values={{
-                start: offset + 1,
-                end: Math.min(offset + PAGE_SIZE, total),
-                total,
-              }}
-            />
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handlePreviousPage}
-              disabled={offset === 0}
-              className="h-8"
-            >
-              <ChevronLeft className="h-4 w-4 mr-1" />
-              <I18nText text={'Previous'} />
-            </Button>
-            <span className="text-sm text-muted-foreground">
-              <I18nText
-                text="Page {current} of {total}"
-                values={{ current: currentPage, total: totalPages }}
-              />
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleNextPage}
-              disabled={offset + PAGE_SIZE >= total}
-              className="h-8"
-            >
-              <I18nText text={'Next'} />
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </div>
+              ) : (
+                page.entries.map((entry) => {
+                  const { target, details } = auditMetadata(entry);
+                  const stamp =
+                    tzOffsetInSec === undefined
+                      ? dayjs(entry.timestamp)
+                      : dayjs(entry.timestamp).utcOffset(tzOffsetInSec / 60);
+                  const actor = entry.username || entry.userId || '—';
+                  const label = actionLabel(entry.action, t);
+                  const summary = Object.entries(details)
+                    .slice(0, 3)
+                    .map(([key, value]) => {
+                      if (Array.isArray(value))
+                        return ts(
+                          value.length === 1
+                            ? '{key}: {count} item'
+                            : '{key}: {count} items',
+                          { key, count: value.length }
+                        );
+                      if (value && typeof value === 'object')
+                        return ts('{key}: structured data', { key });
+                      return key + ': ' + String(value);
+                    })
+                    .join(' • ');
+                  return (
+                    <tr
+                      key={entry.id}
+                      tabIndex={0}
+                      onClick={() => setSelected(entry)}
+                      onKeyDown={(ev) => {
+                        if (
+                          ev.target === ev.currentTarget &&
+                          (ev.key === 'Enter' || ev.key === ' ')
+                        ) {
+                          ev.preventDefault();
+                          setSelected(entry);
+                        }
+                      }}
+                      className={`${auditGrid} cursor-pointer gap-y-1 py-2.5 hover:bg-muted/60 focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_td]:min-w-0 [&_td]:[overflow-wrap:anywhere]`}
+                    >
+                      <td className="font-mono text-muted-foreground">
+                        <time
+                          dateTime={entry.timestamp}
+                          title={stamp.format('YYYY-MM-DD HH:mm:ss Z')}
+                        >
+                          {!stamp.isSame(now, 'day') && (
+                            <span className="block">
+                              {stamp.format('YYYY-MM-DD')}
+                            </span>
+                          )}
+                          {stamp.format('HH:mm:ss')}
+                        </time>
+                      </td>
+                      <td className="font-medium">
+                        {actor}
+                        {(entry.project || entry.workspace) && (
+                          <span className="sr-only">
+                            {entry.project || entry.workspace}
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className="@max-[36rem]:row-start-2"
+                        title={entry.action}
+                      >
+                        {label}
+                      </td>
+                      <td className="@max-[36rem]:col-span-2 font-mono">
+                        <span className="line-clamp-2">
+                          {target || summary || '—'}
+                        </span>
+                      </td>
+                      <td className="hidden text-muted-foreground @[46rem]:block">
+                        {entry.source
+                          ? Object.prototype.hasOwnProperty.call(
+                              sources,
+                              entry.source
+                            )
+                            ? sources[entry.source]
+                            : entry.source
+                          : '—'}
+                      </td>
+                      <td className="@max-[36rem]:col-start-3 @max-[36rem]:row-start-1">
+                        <AuditResult value={entry.result} />
+                      </td>
+                      <td className="hidden @[36rem]:block">
+                        <button
+                          className="cursor-pointer text-muted-foreground"
+                          aria-label={t('localAudit.details', {
+                            action: label,
+                          })}
+                          type="button"
+                        >
+                          <ChevronRight className="size-4" aria-hidden />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       )}
+      {!error && (
+        <footer className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="mr-auto" aria-live="polite">
+            {page.total > PAGE_SIZE
+              ? ts('Showing {start} - {end} of {total} entries', {
+                  start: offset + 1,
+                  end: offset + page.entries.length,
+                  total: page.total,
+                })
+              : ts('{count} items', { count: page.total })}
+          </span>
+          <span className="font-mono">{now.format('YYYY-MM-DD · [UTC]Z')}</span>
+          {(offset > 0 || page.total > PAGE_SIZE) && (
+            <>
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={t('common.previous')}
+                disabled={loading || offset === 0}
+                onClick={() => setOffset(offset - PAGE_SIZE)}
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={t('common.next')}
+                disabled={loading || offset + PAGE_SIZE >= page.total}
+                onClick={() => setOffset(offset + PAGE_SIZE)}
+              >
+                <ChevronRight />
+              </Button>
+            </>
+          )}
+        </footer>
+      )}
       <AuditEntryDetailsDrawer
-        entry={selectedEntry}
-        open={selectedEntry !== null}
+        entry={selected}
+        open={!!selected}
         onOpenChange={(open) => {
-          if (!open) {
-            setSelectedEntry(null);
-          }
+          if (!open) setSelected(null);
+        }}
+        onRelated={(correlationId) => {
+          setSelected(null);
+          change({ ...defaults, correlationId });
+          choosePeriod('all');
+          setAdvanced(true);
         }}
       />
-    </div>
+    </section>
   );
 }

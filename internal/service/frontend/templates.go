@@ -22,7 +22,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
-	"github.com/dagucloud/dagu/v2/internal/cmn/stringutil"
 	"github.com/dagucloud/dagu/v2/internal/license"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/api/pathutil"
 	workspacepkg "github.com/dagucloud/dagu/v2/internal/workspace"
@@ -174,18 +173,10 @@ type funcsConfig struct {
 	SetupRequiredChecker SetupRequiredChecker
 	UpdateChecker        UpdateChecker
 	LicenseChecker       license.Checker
-	LicenseManager       *license.Manager
 }
 
 func defaultFunctions(cfg *funcsConfig) template.FuncMap {
 	boolStr := func(b bool) string { return strconv.FormatBool(b) }
-	licenseStatus := func() license.Status {
-		if cfg.LicenseManager != nil {
-			return cfg.LicenseManager.Status()
-		}
-		return license.StatusFor(cfg.LicenseChecker)
-	}
-
 	return template.FuncMap{
 		"defTitle":              func(v any) string { s, _ := v.(string); return s },
 		"version":               func() string { return config.Version },
@@ -287,53 +278,6 @@ func defaultFunctions(cfg *funcsConfig) template.FuncMap {
 				return UpdateStatus{}
 			}
 			return cfg.UpdateChecker.UpdateStatus()
-		},
-
-		// License functions
-		"licenseValid": func() string {
-			return boolStr(licenseStatus().Valid)
-		},
-		"licensePlan": func() string {
-			return licenseStatus().Plan
-		},
-		"licenseExpiry": func() string {
-			return stringutil.FormatTimeSeconds(licenseStatus().Expiry)
-		},
-		"licenseFeatures": func() string {
-			features := licenseStatus().Features
-			if len(features) == 0 {
-				return "[]"
-			}
-			b, err := json.Marshal(features)
-			if err != nil {
-				return "[]"
-			}
-			return string(b)
-		},
-		"licenseGracePeriod": func() string {
-			return boolStr(licenseStatus().GracePeriod)
-		},
-		"licenseGraceEndsAt": func() string {
-			return stringutil.FormatTimeSeconds(licenseStatus().GraceEndsAt)
-		},
-		"licenseCommunity": func() string {
-			return boolStr(licenseStatus().Community)
-		},
-		"licenseWarningCode": func() string {
-			return licenseStatus().WarningCode
-		},
-		"licenseError": func() string {
-			return licenseStatus().Failure
-		},
-		"licenseSource": func() string {
-			source := licenseStatus().Source
-			if source.IsEnv() {
-				return "env"
-			}
-			if source == license.SourceNone {
-				return ""
-			}
-			return "file"
 		},
 
 		// Path configuration functions

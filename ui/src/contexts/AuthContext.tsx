@@ -12,6 +12,7 @@ import {
 import { mutate as globalMutate } from 'swr';
 import { AppBarContext } from './AppBarContext';
 import { useConfig } from './ConfigContext';
+import { useRemoteNode } from './RemoteNodeContext';
 import { DEFAULT_PROJECT_NAME } from '@/lib/project';
 import { useProjectRole, useProjects } from './ProjectContext';
 import { components, UserRole } from '@/api/v1/schema';
@@ -555,11 +556,17 @@ export function useCanChangeNotificationChannels(): boolean {
 }
 
 export function useCanViewAuditLogs(): boolean {
+  const node = useRemoteNode();
   const { user } = useAuth();
   const config = useConfig();
-  if (config.authMode !== 'builtin') return true;
-  if (!user) return false;
-  return roleAtLeast(user.role, UserRole.manager);
+  const projectRole = useProjectRole();
+  if (config.authMode !== 'builtin') return config.authMode === 'basic';
+  if (!user || opsPermissions()?.length) return false;
+  // Project grants are local. Only administrators can read remote or global records.
+  return (
+    user.role === UserRole.admin ||
+    (node === 'local' && roleAtLeast(projectRole ?? null, UserRole.manager))
+  );
 }
 
 function secretScopeRoleTarget(scope?: string | null): string {

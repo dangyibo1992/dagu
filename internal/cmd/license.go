@@ -26,12 +26,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// License returns the parent command for license management.
+// License keeps legacy installations manageable through explicit commands.
 func License() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "license",
-		Short: "Manage Dagu license",
-		Long:  "Activate, deactivate, and check Dagu license status.",
+		Hidden: true,
+		Use:    "license",
+		Short:  "Manage Dagu license",
+		Long:   "Activate, deactivate, and check Dagu license status.",
 	}
 
 	cmd.AddCommand(licenseActivate())

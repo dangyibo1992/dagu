@@ -320,21 +320,19 @@ func TestAPIKeys_UserKeyEffectiveAccess(t *testing.T) {
 		{Project: "payments", Role: api.UserRoleViewer},
 		{Project: "infra", Role: api.UserRoleManager},
 	}
-	resp := server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	owner := createUser(t, server, adminToken, api.CreateUserRequest{
 		Username:        "alice",
 		Password:        "alicepass123",
 		Role:            api.UserRoleViewer,
 		WorkspaceAccess: &api.WorkspaceAccess{All: false, Grants: []api.WorkspaceGrant{}},
 		ProjectGrants:   &ownerGrants,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
-	var owner api.UserResponse
-	resp.Unmarshal(t, &owner)
+	})
 
 	request := newProjectAPIKeyRequest("alice-laptop",
 		api.ProjectGrant{Project: "payments", Role: api.UserRoleDeveloper},
 		api.ProjectGrant{Project: "infra", Role: api.UserRoleOperator})
 	request.AttributionClass = api.CreateAPIKeyRequestAttributionClassUserOwned
-	request.OwnerUserId = &owner.User.Id
+	request.OwnerUserId = &owner.Id
 	created := createAPIKey(t, server, adminToken, request)
 
 	var got api.APIKeyResponse

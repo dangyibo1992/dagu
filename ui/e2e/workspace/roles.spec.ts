@@ -5,8 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import {
-  createUser,
-  hasRBACLicenseSourceConfigured,
+  prepareRoleUser,
   loadStack,
   loginViaAPI,
   loginViaUI,
@@ -99,11 +98,6 @@ async function expectPresent(locator: Locator, present: boolean) {
 
 // The run actions of the bar show from the md breakpoint.
 test.describe('workspace roles', { tag: '@desktop' }, () => {
-  test.skip(
-    !hasRBACLicenseSourceConfigured(),
-    'requires a Dagu Pro license source for RBAC user management'
-  );
-
   for (const { role, gates } of ROLES) {
     test(`gives the ${role} role only its items`, async ({
       page,
@@ -117,9 +111,12 @@ test.describe('workspace roles', { tag: '@desktop' }, () => {
         stack.auth.adminUsername,
         stack.auth.adminPassword
       );
-      const username = uniqueName(`ws-${role}`);
-      const password = `${role}-pass-123`;
-      await createUser(request, adminToken, { username, password, role });
+      const { username, password } = await prepareRoleUser(
+        request,
+        adminToken,
+        role,
+        `${role}-pass-123`
+      );
 
       // A running run, so that Stop exists for the roles that may use it. The
       // API refuses a file name of more than 40 characters, '.yaml' included,

@@ -8,8 +8,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeStatus, Status, type components } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { useIsAdmin } from '@/contexts/AuthContext';
-import type { LicenseStatus } from '@/contexts/ConfigContext';
-import { LicenseContext } from '@/contexts/LicenseContext';
 import { SubRunOpenProvider } from '@/features/dags/components/common/SubRunStackModal';
 import type {
   ApiDAGRunDetails,
@@ -74,19 +72,6 @@ vi.mock('@/hooks/api', async (importOriginal) => {
 
 const useIsAdminMock = vi.mocked(useIsAdmin);
 
-const community: LicenseStatus = {
-  valid: false,
-  plan: '',
-  expiry: '',
-  features: [],
-  gracePeriod: false,
-  graceEndsAt: '',
-  community: true,
-  source: '',
-  warningCode: '',
-  error: '',
-};
-
 const OFFER_KEY = 'dagu.monitoringOffer:local';
 
 interface Setup {
@@ -94,7 +79,6 @@ interface Setup {
   details?: Partial<ApiDAGRunDetails> | null;
   schedule?: boolean;
   suspended?: boolean;
-  license?: { license?: LicenseStatus; error?: unknown };
   /** The opener of the sub-run stack of the workspace. */
   openSubRun?: (entry: { name: string; dagRunId: string }) => void;
 }
@@ -175,18 +159,15 @@ function renderNotices(setup: Setup = {}) {
     refresh: vi.fn(async () => undefined),
     registerHistory: () => () => {},
   } satisfies WorkspaceDataValue;
-  const license = setup.license ?? { license: community };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter initialEntries={['/dags/example.yaml']}>
       <AppBarContext.Provider value={{ selectedRemoteNode: 'local' } as never}>
-        <LicenseContext.Provider value={{ ...license, mutate: vi.fn() }}>
-          <WorkspaceDataContext.Provider value={value}>
-            <SubRunOpenProvider value={setup.openSubRun ?? null}>
-              <LocationProbe />
-              {children}
-            </SubRunOpenProvider>
-          </WorkspaceDataContext.Provider>
-        </LicenseContext.Provider>
+        <WorkspaceDataContext.Provider value={value}>
+          <SubRunOpenProvider value={setup.openSubRun ?? null}>
+            <LocationProbe />
+            {children}
+          </SubRunOpenProvider>
+        </WorkspaceDataContext.Provider>
       </AppBarContext.Provider>
     </MemoryRouter>
   );
@@ -417,26 +398,6 @@ describe('useWorkspaceNotices', () => {
     it('stays hidden after an earlier dismissal', () => {
       localStorage.setItem(OFFER_KEY, 'dismissed');
       const { result } = renderNotices({ schedule: true });
-      expect(ids(result.current)).not.toContain('monitoring-offer');
-    });
-
-    it.each([
-      [
-        'a licensed server',
-        {
-          license: {
-            ...community,
-            community: false,
-            valid: true,
-            plan: 'team',
-          },
-        },
-      ],
-      ['a license still loading', {}],
-      ['an unreadable license', { error: new Error('unavailable') }],
-      ['an environment license', { license: { ...community, source: 'env' } }],
-    ])('stays hidden for %s', (_, license) => {
-      const { result } = renderNotices({ schedule: true, license });
       expect(ids(result.current)).not.toContain('monitoring-offer');
     });
   });

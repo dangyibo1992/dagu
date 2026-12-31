@@ -359,7 +359,7 @@ func TestRuntimeProfilesAPI_WorkspaceDefaultsAuthorizeBeforeWorkspaceLookup(t *t
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	viewerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "profile-viewer", "viewerpass1", apigen.UserRoleViewer,
+		t, server, "profile-viewer", "viewerpass1", apigen.UserRoleViewer,
 	)
 
 	server.Client().Post("/api/v1/workspaces", apigen.CreateWorkspaceRequest{
@@ -377,7 +377,7 @@ func TestRuntimeProfilesAPI_CopyProtected(t *testing.T) {
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	managerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "copy-manager", "managerpass1", apigen.UserRoleManager,
+		t, server, "copy-manager", "managerpass1", apigen.UserRoleManager,
 	)
 	server.Client().Post("/api/v1/profiles", apigen.CreateRuntimeProfileJSONRequestBody{
 		Name:        "prod",
@@ -431,10 +431,10 @@ func TestRuntimeProfilesAPI_ProtectedProfileUseRequiresAdmin(t *testing.T) {
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	managerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "profile-manager", "managerpass1", apigen.UserRoleManager,
+		t, server, "profile-manager", "managerpass1", apigen.UserRoleManager,
 	)
 	operatorToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "profile-operator", "operatorpass1", apigen.UserRoleOperator,
+		t, server, "profile-operator", "operatorpass1", apigen.UserRoleOperator,
 	)
 
 	dagName := "protected_profile_run_dag"
@@ -492,7 +492,7 @@ func TestRuntimeProfilesAPI_ProtectedProfileBackfillRequiresAdmin(t *testing.T) 
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	operatorToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "backfill-operator", "operatorpass1", apigen.UserRoleOperator,
+		t, server, "backfill-operator", "operatorpass1", apigen.UserRoleOperator,
 	)
 
 	dagName := "protected_profile_backfill_dag"
@@ -547,10 +547,10 @@ func TestRuntimeProfilesAPI_DAGDefaultProfile(t *testing.T) {
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	managerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "default-profile-manager", "managerpass1", apigen.UserRoleManager,
+		t, server, "default-profile-manager", "managerpass1", apigen.UserRoleManager,
 	)
 	operatorToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "default-profile-operator", "operatorpass1", apigen.UserRoleOperator,
+		t, server, "default-profile-operator", "operatorpass1", apigen.UserRoleOperator,
 	)
 
 	dagName := "default_profile_dag"
@@ -657,7 +657,7 @@ func TestRuntimeProfilesAPI_DraftUsesTheDefaultProfileOfItsFile(t *testing.T) {
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	developerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "draft-profile-developer", "developerpass1", apigen.UserRoleDeveloper,
+		t, server, "draft-profile-developer", "developerpass1", apigen.UserRoleDeveloper,
 	)
 
 	dagName := "draft_profile_dag"
@@ -715,10 +715,10 @@ func TestRuntimeProfilesAPI_WorkspaceDefaultProfileRun(t *testing.T) {
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	managerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "workspace-default-profile-manager", "managerpass1", apigen.UserRoleManager,
+		t, server, "workspace-default-profile-manager", "managerpass1", apigen.UserRoleManager,
 	)
 	operatorToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "workspace-default-profile-operator", "operatorpass1", apigen.UserRoleOperator,
+		t, server, "workspace-default-profile-operator", "operatorpass1", apigen.UserRoleOperator,
 	)
 
 	server.Client().Post("/api/v1/workspaces", apigen.CreateWorkspaceRequest{
@@ -772,7 +772,7 @@ func TestRuntimeProfilesAPI_ProtectedProfileManagementRequiresAdmin(t *testing.T
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 	managerToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "profile-manager", "managerpass1", apigen.UserRoleManager,
+		t, server, "profile-manager", "managerpass1", apigen.UserRoleManager,
 	)
 
 	server.Client().Post("/api/v1/profiles", apigen.CreateRuntimeProfileJSONRequestBody{
@@ -834,7 +834,7 @@ func TestRuntimeProfilesAPI_RetryInheritsProtectedProfileWithoutAdmin(t *testing
 	})
 	adminToken := getAdminToken(t, server)
 	operatorToken := createRuntimeProfileUserToken(
-		t, server, adminToken, "protected-profile-retry-operator", "operatorpass1", apigen.UserRoleOperator,
+		t, server, "protected-profile-retry-operator", "operatorpass1", apigen.UserRoleOperator,
 	)
 
 	dagName := "protected_profile_retry_dag"
@@ -998,14 +998,14 @@ func newRuntimeProfilesTestAPIWithStoresAndOptions(
 	)
 }
 
-func createRuntimeProfileUserToken(t *testing.T, server testhelper.Server, adminToken, username, password string, role apigen.UserRole) string {
+func createRuntimeProfileUserToken(t *testing.T, server testhelper.Server, username, password string, role apigen.UserRole) string {
 	t.Helper()
 
-	server.Client().Post("/api/v1/users", apigen.CreateUserRequest{
+	seedTestUser(t, server, apigen.CreateUserRequest{
 		Username: username,
 		Password: password,
 		Role:     role,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
+	})
 
 	resp := server.Client().Post("/api/v1/auth/login", apigen.LoginRequest{
 		Username: username,

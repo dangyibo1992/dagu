@@ -123,6 +123,12 @@ type QueryFilter struct {
 	ResourceID string
 	// Workspace filters entries by canonical workspace.
 	Workspace string
+	// ProjectID matches the exact project ID.
+	ProjectID string
+	// GlobalOnly restricts results to entries without a project.
+	GlobalOnly bool
+	// Search matches a substring of the action, target or actor, ignoring case.
+	Search string
 	// CredentialID filters entries by credential ID.
 	CredentialID string
 	// CredentialType filters entries by credential type.

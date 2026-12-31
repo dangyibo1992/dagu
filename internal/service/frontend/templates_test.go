@@ -15,7 +15,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/license"
 	workspacepkg "github.com/dagucloud/dagu/v2/internal/workspace"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -230,86 +229,14 @@ func TestBaseTemplateRendersUpdateStatusWithoutChecker(t *testing.T) {
 	assert.Contains(t, output, `restartCanKeepRuns: "false" === "true"`)
 }
 
-func TestDefaultFunctionsExposeLicenseGraceEndsAt(t *testing.T) {
+func TestBaseTemplateOmitsLicenseState(t *testing.T) {
 	t.Parallel()
 
-	expiry := time.Date(2026, time.March, 15, 12, 0, 0, 0, time.UTC)
-
-	t.Run("uses claims grace days when present", func(t *testing.T) {
-		var checker license.State
-		graceDays := 30
-		checker.Update(&license.LicenseClaims{
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(expiry),
-			},
-			GraceDays: &graceDays,
-		}, "tok")
-
-		funcs := defaultFunctions(&funcsConfig{LicenseChecker: &checker})
-		graceEndsAtFn, ok := funcs["licenseGraceEndsAt"].(func() string)
-		require.True(t, ok)
-
-		assert.Equal(t, "2026-04-14T12:00:00Z", graceEndsAtFn())
-	})
-
-	t.Run("falls back to the default grace period", func(t *testing.T) {
-		var checker license.State
-		checker.Update(&license.LicenseClaims{
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(expiry),
-			},
-		}, "tok")
-
-		funcs := defaultFunctions(&funcsConfig{LicenseChecker: &checker})
-		graceEndsAtFn, ok := funcs["licenseGraceEndsAt"].(func() string)
-		require.True(t, ok)
-
-		assert.Equal(t, "2026-03-29T12:00:00Z", graceEndsAtFn())
-	})
-}
-
-// A license date built from a JWT claim is in the server's local zone, so the
-// rendered value must name the same instant whatever that zone is.
-func TestDefaultFunctionsKeepLicenseDateInstants(t *testing.T) {
-	t.Parallel()
-
-	expiry := time.Date(2026, time.March, 15, 20, 0, 0, 0, time.UTC)
-	graceDays := 30
-	var checker license.State
-	checker.Update(&license.LicenseClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expiry.In(time.FixedZone("UTC+9", 9*60*60))),
-		},
-		GraceDays: &graceDays,
-	}, "tok")
-	funcs := defaultFunctions(&funcsConfig{LicenseChecker: &checker})
-
-	for name, want := range map[string]time.Time{
-		"licenseExpiry":      expiry,
-		"licenseGraceEndsAt": expiry.AddDate(0, 0, graceDays),
-	} {
-		fn, ok := funcs[name].(func() string)
-		require.True(t, ok)
-		got, err := time.Parse(time.RFC3339, fn())
-		require.NoError(t, err)
-		assert.True(t, want.Equal(got), "%s: want %s, got %s", name, want, got)
-	}
-}
-
-func TestDefaultFunctionsExposeConfiguredLicenseFailure(t *testing.T) {
-	t.Setenv("DAGU_LICENSE", "invalid-license-token")
-	t.Setenv("DAGU_LICENSE_KEY", "")
-	t.Setenv("DAGU_LICENSE_FILE", "")
-
-	pubKey, err := license.PublicKey()
-	require.NoError(t, err)
-	manager := license.NewManager(license.ManagerConfig{LicenseDir: t.TempDir()}, pubKey, nil, nil)
-	require.NoError(t, manager.Start(context.Background()))
-
-	funcs := defaultFunctions(&funcsConfig{LicenseManager: manager})
-	licenseError, ok := funcs["licenseError"].(func() string)
-	require.True(t, ok)
-	assert.Contains(t, licenseError(), "License token verification failed")
+	manager := license.NewTestManager(license.FeatureSSO)
+	output := renderBaseTemplate(t, &funcsConfig{LicenseChecker: manager.Checker(), ProxyEnabled: true})
+	assert.Contains(t, output, `proxyEnabled: "true" === "true"`)
+	assert.NotContains(t, output, "license:")
+	assert.NotContains(t, output, "graceEndsAt:")
 }
 
 // The page tells the UI whether projects are on, so it chooses between the

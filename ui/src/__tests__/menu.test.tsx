@@ -42,11 +42,9 @@ const useCanManageWebhooksMock = vi.fn();
 const useCanManageProfilesMock = vi.fn();
 const useCanViewAuditLogsMock = vi.fn();
 const useCanManageAPIKeysMock = vi.fn();
-const useHasFeatureMock = vi.fn();
 const useViewsMock = vi.fn();
 const useConnectionAttentionMock = vi.fn();
 
-vi.mock('@/components/LicenseBadge', () => ({ LicenseBadge: () => null }));
 vi.mock('@/components/WorkspaceDeprecationNotice', () => ({
   WorkspaceDeprecationNotice: () => null,
 }));
@@ -61,20 +59,6 @@ vi.mock('@/contexts/AuthContext', () => ({
   useCanManageProfiles: () => useCanManageProfilesMock(),
   useCanViewAuditLogs: () => useCanViewAuditLogsMock(),
   useCanManageAPIKeys: () => useCanManageAPIKeysMock(),
-}));
-
-vi.mock('@/hooks/useLicense', () => ({
-  useHasFeature: (feature: string) => useHasFeatureMock(feature),
-  useLicense: () => ({
-    valid: true,
-    plan: 'pro',
-    expiry: '',
-    features: [],
-    gracePeriod: false,
-    community: false,
-    source: 'test',
-    warningCode: '',
-  }),
 }));
 
 vi.mock('@/hooks/useViews', () => ({
@@ -117,16 +101,6 @@ const config: Config = {
   permissions: {
     writeDags: true,
     runDags: true,
-  },
-  license: {
-    valid: true,
-    plan: 'community',
-    expiry: '',
-    features: ['audit', 'rbac'],
-    gracePeriod: false,
-    community: true,
-    source: 'test',
-    warningCode: '',
   },
   paths: {
     dagsDir: '',
@@ -210,7 +184,6 @@ beforeEach(() => {
   useCanManageProfilesMock.mockReturnValue(true);
   useCanViewAuditLogsMock.mockReturnValue(true);
   useCanManageAPIKeysMock.mockReturnValue(true);
-  useHasFeatureMock.mockReturnValue(true);
 });
 
 describe('sidebar menu', () => {
@@ -437,6 +410,17 @@ describe('sidebar menu', () => {
   function toggleGroup(name: string) {
     fireEvent.click(screen.getByRole('button', { name }));
   }
+
+  it('links directly to audit logs when event logs are unavailable', () => {
+    useCanViewEventLogsMock.mockReturnValue(false);
+    renderMenu();
+    toggleGroup('Monitor');
+    expect(screen.queryByRole('link', { name: 'Events' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Audit Logs' })).toHaveAttribute(
+      'href',
+      '/audit-logs'
+    );
+  });
 
   it('keeps the primary pages and Administration visible with groups closed', () => {
     renderMenu();

@@ -220,7 +220,7 @@ func (o *operations) feishuAccess(w http.ResponseWriter, r *http.Request) {
 		opsError(w, 409, "Settings changed. Reload before editing.")
 		return
 	}
-	saved, err := opssettings.Commit(st.Revision, actor.Username, "save", item)
+	saved, err := o.commitSettings(ctx, st.Revision, actor, "save", item)
 	if errors.Is(err, opssettings.ErrConflict) {
 		opsError(w, 409, "Settings changed. Reload before editing.")
 		return

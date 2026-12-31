@@ -4,7 +4,6 @@ import {
   Check,
   Cloud,
   Pencil,
-  Search,
   KeyRound,
   FlaskConical,
   RefreshCw,
@@ -22,6 +21,7 @@ import {
   History,
 } from 'lucide-react';
 import { CloudToolsRoles } from './CloudToolsRoles';
+import { SettingsHistory, type SettingsEvent } from './SettingsHistory';
 import { Roles, definitions, validateRoles } from './Roles';
 import { RoleGrants, readGrants, validateGrants } from './RoleGrants';
 import { OidcPreview } from './OidcPreview';
@@ -33,14 +33,6 @@ import { Button } from '@/components/ui/button';
 import { FieldSelect } from '@/components/ui/field-select';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { getAuthHeaders } from '@/lib/authHeaders';
 
 type OperationKind =
@@ -62,6 +54,7 @@ type SettingsItem = {
 };
 
 type SettingsUser = {
+  customRoleId?: string;
   oidc?: boolean;
   id: string;
   username: string;
@@ -69,19 +62,11 @@ type SettingsUser = {
   disabled: boolean;
 };
 
-type AuditEntry = {
-  changes?: string;
-  at: string;
-  actor: string;
-  action: string;
-  kind: string;
-};
-
 type SettingsData = {
   revision: number;
   items: SettingsItem[];
   users: SettingsUser[];
-  audit: AuditEntry[];
+  audit: SettingsEvent[];
 };
 
 type FieldDefinition = {
@@ -258,8 +243,7 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
     fields: [],
     secrets: [],
     testLabel: 'Validate roles',
-    testHelp:
-      'Changes require SSO users to sign in again. Remove assignments before deleting a role.',
+    testHelp: 'After a change, affected users must sign in again.',
   },
 ];
 
@@ -269,7 +253,7 @@ const TABS: { id: Section; label: string }[] = [
       ? []
       : [{ id: kind, label: kind === 'cloudtools' ? 'CloudTools' : name }]
   ),
-  { id: 'audit', label: 'Audit' },
+  { id: 'audit', label: 'Settings history' },
 ];
 
 const tabIcons = {
@@ -312,15 +296,21 @@ function isSettingsUser(value: unknown): value is SettingsUser {
     typeof value.id === 'string' &&
     typeof value.username === 'string' &&
     typeof value.role === 'string' &&
+    (value.customRoleId === undefined ||
+      typeof value.customRoleId === 'string') &&
     typeof value.disabled === 'boolean'
   );
 }
 
-function isAuditEntry(value: unknown): value is AuditEntry {
+function isAuditEntry(value: unknown): value is SettingsEvent {
   return (
     isObject(value) &&
     typeof value.at === 'string' &&
     typeof value.actor === 'string' &&
+    (value.source === undefined || typeof value.source === 'string') &&
+    (value.correlationId === undefined ||
+      typeof value.correlationId === 'string') &&
+    (value.changes === undefined || typeof value.changes === 'string') &&
     typeof value.action === 'string' &&
     typeof value.kind === 'string'
   );
@@ -1199,107 +1189,6 @@ function FieldEditor({
   );
 }
 
-function SnapshotFilter({
-  label,
-  query,
-  setQuery,
-  count,
-  total,
-}: {
-  label: string;
-  query: string;
-  setQuery: (query: string) => void;
-  count: number;
-  total: number;
-}) {
-  const { ts } = useI18n();
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="relative min-w-0 flex-1">
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          className="h-8 pl-8 text-xs"
-          placeholder={label}
-          aria-label={label}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-      <span
-        role="status"
-        className="text-xs text-muted-foreground tabular-nums"
-      >
-        {count ? count + ' / ' + total : ts('No matches')}
-      </span>
-    </div>
-  );
-}
-
-function AuditView({ audit }: { audit: AuditEntry[] }) {
-  const { ts, t } = useI18n();
-  const [query, setQuery] = React.useState('');
-  const term = query.trim().toLowerCase();
-  const visible = audit.filter((entry) =>
-    [entry.actor, entry.action, entry.kind, entry.at].some((v) =>
-      v.toLowerCase().includes(term)
-    )
-  );
-  if (audit.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">{ts('No audit entries.')}</p>
-    );
-  }
-  return (
-    <>
-      <SnapshotFilter
-        label={ts('Filter by actor, action or setting')}
-        query={query}
-        setQuery={setQuery}
-        count={visible.length}
-        total={audit.length}
-      />
-      <Table className="text-xs [overflow-wrap:anywhere] max-sm:[&_tbody_tr]:grid max-sm:[&_tbody_tr]:grid-cols-2 max-sm:[&_td]:py-1">
-        <TableHeader className="max-sm:sr-only">
-          <TableRow>
-            <TableHead>{ts('Time')}</TableHead>
-            <TableHead>{ts('Actor')}</TableHead>
-            <TableHead>{ts('Action')}</TableHead>
-            <TableHead>{ts('Kind')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {visible.map((entry, index) => (
-            <TableRow key={`${entry.at}-${entry.actor}-${index}`}>
-              <TableCell>
-                <time dateTime={entry.at}>{entry.at}</time>
-              </TableCell>
-              <TableCell>{entry.actor}</TableCell>
-              <TableCell>{entry.action}</TableCell>
-              <TableCell>
-                {entry.kind || '—'}
-                {entry.changes && (
-                  <details>
-                    <summary className="cursor-pointer text-primary">
-                      {t('calendar.diff')}
-                    </summary>
-                    <pre className="max-h-64 max-w-md overflow-auto whitespace-pre-wrap text-xs">
-                      {entry.changes}
-                    </pre>
-                  </details>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </>
-  );
-}
-
 /** Administrative forms for the server-managed operations settings snapshot. */
 export default function OperationsSettings({
   basePath,
@@ -1495,6 +1384,9 @@ export default function OperationsSettings({
       ) as { role: string }[]
     ).map((g) => g.role)
   );
+  for (const user of data?.users ?? []) {
+    if (user.customRoleId) assigned.add(user.customRoleId);
+  }
   const disabled = busy !== null || data === null || stale || loadFailed;
 
   const editDraft = (update: (current: Draft) => Draft) => {
@@ -2255,13 +2147,7 @@ export default function OperationsSettings({
             aria-labelledby={`${instanceId}-tab-audit`}
             className="min-w-0 space-y-3 rounded-lg border bg-card p-3 sm:p-4"
           >
-            <div>
-              <h3 className="text-sm font-semibold">{ts('Audit')}</h3>
-              <p className="text-xs text-muted-foreground">
-                {ts('Recent operations settings changes.')}
-              </p>
-            </div>
-            <AuditView audit={data?.audit ?? []} />
+            <SettingsHistory events={data?.audit ?? []} providers={PROVIDERS} />
           </div>
         )}
       </div>

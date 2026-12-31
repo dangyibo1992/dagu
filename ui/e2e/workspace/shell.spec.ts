@@ -4,8 +4,7 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import {
   clearSession,
-  createUser,
-  hasRBACLicenseSourceConfigured,
+  prepareRoleUser,
   loginViaUI,
   openStepForm,
   startRunNow,
@@ -249,15 +248,14 @@ test.describe('workspace shell', { tag: '@desktop' }, () => {
     request,
     fixtureDAG,
   }) => {
-    test.skip(
-      !hasRBACLicenseSourceConfigured(),
-      'requires a Dagu Pro license source for RBAC user management'
-    );
     const token = await adminToken(request);
     const { dagName, fileName } = await fixtureDAG('visual-params.yaml');
-    const username = uniqueName('ws-viewer');
-    const password = 'viewer-pass-123';
-    await createUser(request, token, { username, password, role: 'viewer' });
+    const { username, password } = await prepareRoleUser(
+      request,
+      token,
+      'viewer',
+      'viewer-pass-123'
+    );
 
     await clearSession(page);
     await loginViaUI(page, username, password);

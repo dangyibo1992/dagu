@@ -407,6 +407,9 @@ func (s *UserStore) patchRecord(ctx context.Context, id string, patch auth.UserP
 		}
 	}
 
+	if patch.CustomRoleID != nil {
+		stored.CustomRoleID = *patch.CustomRoleID
+	}
 	if patch.Role != nil {
 		stored.Role = *patch.Role
 	}

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	api "github.com/dagucloud/dagu/v2/api/v1"
-	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger/tag"
@@ -71,14 +70,16 @@ func (a *API) ResumeDAGRun(ctx context.Context, request api.ResumeDAGRunRequestO
 	if err := a.checkReview(ctx, attempt, status, reviewParams{}, false); err != nil {
 		return nil, err
 	}
-	if err := a.resumeWaitingDAGRun(ctx, ref, status); err != nil {
+	err = a.resumeWaitingDAGRun(ctx, ref, status)
+	record := a.approvalAuditor(ctx, ref.Name, ref.ID, "", "")
+	record("dag_approval_resume", err == nil)
+	if err != nil {
 		logger.Error(ctx, "Failed to resume approved work", tag.Error(err), tag.RunID(ref.ID))
 		if errors.Is(err, queue.ErrRetryStaleLatest) {
 			return nil, staleManualResumeError()
 		}
 		return ptrOf(api.ResumeDAGRun503JSONResponse(approvalResumeFailure())), nil
 	}
-	a.logAudit(ctx, audit.CategoryDAG, "dag_approval_resume", map[string]any{"dag_name": ref.Name, "dag_run_id": ref.ID})
 	return &api.ResumeDAGRun200JSONResponse{DagRunId: ref.ID, Resumed: true}, nil
 }
 

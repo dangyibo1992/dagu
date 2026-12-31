@@ -76,10 +76,6 @@ vi.mock('@/hooks/useConnectionAttention', () => ({
   }),
 }));
 
-vi.mock('@/components/CloudAlerts', () => ({
-  CloudAlerts: () => <p>Dagu Cloud alerts</p>,
-}));
-
 import NotificationsTab from '@/features/dags/components/dag-details/NotificationsTab';
 import NotificationsPage, {
   NotificationChannelsPage,

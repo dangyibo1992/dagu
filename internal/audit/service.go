@@ -38,33 +38,30 @@ func (s *Service) Query(ctx context.Context, filter QueryFilter) (*QueryResult, 
 
 // LogTerminalConnectionStart logs the start of a terminal connection.
 func (s *Service) LogTerminalConnectionStart(ctx context.Context, userID, username, connectionID, ipAddress string) error {
-	details, _ := json.Marshal(map[string]string{"connection_id": connectionID})
-	entry := NewEntry(CategoryTerminal, "connection_start", userID, username).
-		WithDetails(string(details)).
-		WithIPAddress(ipAddress)
-	return s.Log(ctx, entry)
+	return s.logTerminal(ctx, "connection_start", "succeeded", userID, username, connectionID, ipAddress)
 }
 
-// LogTerminalCommand logs a command executed in a terminal connection.
-func (s *Service) LogTerminalCommand(ctx context.Context, userID, username, connectionID, command, ipAddress string) error {
-	details, _ := json.Marshal(map[string]string{
-		"connection_id": connectionID,
-		"command":       command,
-	})
-	entry := NewEntry(CategoryTerminal, "command", userID, username).
-		WithDetails(string(details)).
-		WithIPAddress(ipAddress)
-	return s.Log(ctx, entry)
+// LogTerminalCommand records submission only. The terminal cannot know the
+// command's outcome, and its text can contain credentials.
+func (s *Service) LogTerminalCommand(ctx context.Context, userID, username, connectionID, _, ipAddress string) error {
+	return s.logTerminal(ctx, "command", "received", userID, username, connectionID, ipAddress)
 }
 
 // LogTerminalConnectionEnd logs the end of a terminal connection.
 func (s *Service) LogTerminalConnectionEnd(ctx context.Context, userID, username, connectionID, reason, ipAddress string) error {
-	details, _ := json.Marshal(map[string]string{
-		"connection_id": connectionID,
-		"reason":        reason,
-	})
-	entry := NewEntry(CategoryTerminal, "connection_end", userID, username).
+	result := "succeeded"
+	if reason == "pty_error" {
+		result = "failed"
+	}
+	return s.logTerminal(ctx, "connection_end", result, userID, username, connectionID, ipAddress)
+}
+
+func (s *Service) logTerminal(ctx context.Context, action, result, userID, username, connectionID, ipAddress string) error {
+	details, _ := json.Marshal(map[string]string{"connection_id": connectionID})
+	entry := NewEntry(CategoryTerminal, action, userID, username).
 		WithDetails(string(details)).
 		WithIPAddress(ipAddress)
+	entry.Source = "ui"
+	entry.Result = result
 	return s.Log(ctx, entry)
 }

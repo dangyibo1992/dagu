@@ -14,9 +14,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	model "github.com/dagucloud/dagu/v2/internal/auth"
+	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	"github.com/dagucloud/dagu/v2/internal/secret/providers"
+	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/api/pathutil"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/auth"
 	"github.com/go-chi/chi/v5"
@@ -96,6 +99,7 @@ func (o *operations) login() *auth.PersonalLogin {
 		o.cached, _ = o.newLogin(item, state.Items["roles"])
 		if o.cached != nil {
 			o.cached.AccessRevision = state.AccessRevision
+			o.cached.AuditService = o.session.auditService
 		}
 		o.revision = state.Revision
 	}
@@ -191,6 +195,17 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if action == "delete" {
 			roles = opssettings.Item{}
 		}
+		definitions, err := authservice.RoleDefinitions(roles)
+		if err != nil {
+			opsError(w, 400, err.Error())
+			return
+		}
+		for _, user := range users {
+			if user != nil && user.CustomRoleID != "" && !slices.ContainsFunc(definitions, func(role authservice.LocalRole) bool { return role.ID == user.CustomRoleID }) {
+				opsError(w, 400, "Role still assigned to a local user.")
+				return
+			}
+		}
 		if _, err := resolveGrants(roles, st.Items["oidc"]); err != nil {
 			opsError(w, 400, err.Error())
 			return
@@ -229,7 +244,7 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			action = "test_failed"
 		}
 	}
-	st, err = opssettings.Commit(st.Revision, actor.Username, action, item)
+	st, err = o.commitSettings(r.Context(), st.Revision, actor, action, item)
 	if errors.Is(err, opssettings.ErrConflict) {
 		opsError(w, 409, "Settings changed. Reload before editing.")
 		return
@@ -262,6 +277,38 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeSettings(w, st, users)
 }
 
+// settingsEntry accepts metadata only. Draft fields, credentials and test
+// responses must stay out of the server-wide audit log.
+func settingsEntry(actor *model.User, action, kind string) *audit.Entry {
+	result := "succeeded"
+	if action == "test_failed" {
+		action, result = "test", "failed"
+	}
+	entry := audit.NewEntry(audit.CategorySystem, "settings_"+action, actor.ID, actor.Username)
+	entry.CorrelationID = entry.ID
+	entry.Source, entry.Result = "rest", result
+	entry.ResourceType, entry.ResourceID = "setting", kind
+	return entry
+}
+
+func (o *operations) recordSettings(ctx context.Context, entry *audit.Entry) {
+	if o.session == nil || o.session.auditService == nil {
+		return
+	}
+	if err := o.session.auditService.Log(context.WithoutCancel(ctx), entry); err != nil {
+		logger.Warn(ctx, "Failed to record settings audit")
+	}
+}
+
+func (o *operations) commitSettings(ctx context.Context, rev int64, actor *model.User, action string, item opssettings.Item) (opssettings.State, error) {
+	entry := settingsEntry(actor, action, item.Kind)
+	st, err := opssettings.CommitFromAPI(rev, actor.Username, action, item, entry.CorrelationID)
+	if err == nil {
+		o.recordSettings(ctx, entry)
+	}
+	return st, err
+}
+
 func writeSettings(w http.ResponseWriter, st opssettings.State, users []*model.User) {
 	items := []opssettings.Item{}
 	for _, v := range st.Items {
@@ -280,7 +327,7 @@ func writeSettings(w http.ResponseWriter, st opssettings.State, users []*model.U
 	list := []map[string]any{}
 	for _, u := range users {
 		if u != nil && (u.CanUsePassword() || u.IsOIDCUser()) {
-			list = append(list, map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "disabled": u.IsDisabled, "oidc": u.IsOIDCUser()})
+			list = append(list, map[string]any{"id": u.ID, "username": u.Username, "role": u.Role, "customRoleId": u.CustomRoleID, "disabled": u.IsDisabled, "oidc": u.IsOIDCUser()})
 		}
 	}
 	replyOps(w, 200, map[string]any{"items": items, "users": list, "revision": st.Revision, "audit": st.Audit})
@@ -438,8 +485,12 @@ func (o *operations) manageSSOUsers(w http.ResponseWriter, r *http.Request) {
 		if *update.Disabled {
 			action = "disable"
 		}
+		// The account was already changed even if the settings snapshot is unavailable.
+		item := opssettings.Item{Kind: "user " + update.ID}
+		entry := settingsEntry(actor, action, item.Kind)
+		o.recordSettings(ctx, entry)
 		if st, err := opssettings.Read(); err == nil {
-			_, _ = opssettings.Commit(st.Revision, actor.Username, action, opssettings.Item{Kind: "user " + update.ID})
+			_, _ = opssettings.CommitFromAPI(st.Revision, actor.Username, action, item, entry.CorrelationID)
 		}
 	}
 	users, err := o.users.ListUsers(ctx)

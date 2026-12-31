@@ -61,7 +61,7 @@ func TestNotificationChannels_CommandChannelRequiresAdmin(t *testing.T) {
 
 	server := setupWebhookTestServer(t)
 	adminToken := getWebhookAdminToken(t, server)
-	developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
+	developerToken := createRuntimeProfileUserToken(t, server, "developer-user", "developer1", api.UserRoleDeveloper)
 	input := commandChannelInput()
 
 	server.Client().Post("/api/v1/notification-channels", input).
@@ -106,7 +106,7 @@ func TestNotificationChannels_ProjectsAdminOnly(t *testing.T) {
 
 			server := setupWebhookTestServer(t, func(cfg *config.Config) { cfg.ProjectsEnabled = projectsOn })
 			adminToken := getWebhookAdminToken(t, server)
-			developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
+			developerToken := createRuntimeProfileUserToken(t, server, "developer-user", "developer1", api.UserRoleDeveloper)
 			input := api.NotificationChannelInput{
 				Name:    "Ops",
 				Type:    api.NotificationProviderTypeWebhook,
@@ -198,7 +198,7 @@ func TestDAGNotifications_HideChannelErrors(t *testing.T) {
 
 			server := setupWebhookTestServer(t, func(cfg *config.Config) { cfg.ProjectsEnabled = projectsOn })
 			adminToken := getWebhookAdminToken(t, server)
-			developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
+			developerToken := createRuntimeProfileUserToken(t, server, "developer-user", "developer1", api.UserRoleDeveloper)
 			// Nothing listens on port 1, so the delivery fails in transport.
 			var channel api.NotificationChannel
 			server.Client().Post("/api/v1/notification-channels", api.NotificationChannelInput{
@@ -355,7 +355,7 @@ func TestNotificationChannels_RetargetDropsSecrets(t *testing.T) {
 
 	server := setupWebhookTestServer(t)
 	adminToken := getWebhookAdminToken(t, server)
-	developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
+	developerToken := createRuntimeProfileUserToken(t, server, "developer-user", "developer1", api.UserRoleDeveloper)
 	webhook := func(url *string, headers *map[string]string, hmacSecret *string) *api.NotificationWebhookTargetInput {
 		return &api.NotificationWebhookTargetInput{
 			Url:                 url,

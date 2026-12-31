@@ -12,6 +12,7 @@ import (
 	"time"
 
 	api "github.com/dagucloud/dagu/v2/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/feishu"
@@ -19,6 +20,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	"github.com/dagucloud/dagu/v2/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
+	fileaudit "github.com/dagucloud/dagu/v2/internal/persis/file/audit"
 	filedag "github.com/dagucloud/dagu/v2/internal/persis/file/dag"
 	persiststore "github.com/dagucloud/dagu/v2/internal/persis/store"
 	"github.com/dagucloud/dagu/v2/internal/project"
@@ -420,7 +422,10 @@ func TestCardRechecksProjectGrant(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	f.cfg.ProjectsEnabled = true
-	f.api = f.newAPI(f.cfg, true, frontendapi.WithProjectAccess(projectaccess.New(cardProjects{})))
+	logs, err := fileaudit.New(t.TempDir(), 0)
+	require.NoError(t, err)
+	defer logs.Close()
+	f.api = f.newAPI(f.cfg, true, frontendapi.WithProjectAccess(projectaccess.New(cardProjects{})), frontendapi.WithAuditService(audit.New(logs)))
 	f.source.API, f.decider.API = f.api, f.api
 	user := f.auth.users[fixtureBob]
 	user.Role = auth.RoleViewer
@@ -446,6 +451,20 @@ func TestCardRechecksProjectGrant(t *testing.T) {
 	_, err = f.decide(f.decider, wait, feishu.ActionApprove, user.ID)
 	require.NoError(t, err)
 	assert.Equal(t, user.ID, f.node("charge").ApprovedByID)
+
+	result, err := logs.Query(ctx, audit.QueryFilter{Result: "succeeded"})
+	require.NoError(t, err)
+	require.Len(t, result.Entries, 2)
+	assert.ElementsMatch(t, []string{"dag_step_approve", "dag_step_resume"}, []string{result.Entries[0].Action, result.Entries[1].Action})
+	for _, entry := range result.Entries {
+		assert.Equal(t, "feishu", entry.Source)
+		assert.Equal(t, "feishu_card", entry.Surface)
+		assert.Equal(t, "default-id", entry.ProjectID)
+		assert.Equal(t, fixtureBob, entry.UserID)
+		assert.NotEmpty(t, entry.CorrelationID)
+		assert.Equal(t, result.Entries[0].CorrelationID, entry.CorrelationID)
+		assert.NotContains(t, entry.Details, fixtureOpenID)
+	}
 }
 
 func TestCardRetriesDirectoryFailure(t *testing.T) {

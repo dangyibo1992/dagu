@@ -14,7 +14,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,6 +117,8 @@ func (s *Store) append(ctx context.Context, entry *audit.Entry, durable bool) er
 		return errors.New("fileaudit: entry cannot be nil")
 	}
 	masked := *entry
+	masked.Timestamp = masked.Timestamp.UTC()
+	masked.Details = safeDetails(&masked)
 	s.masker.Mask(ctx, &masked)
 
 	s.mu.Lock()
@@ -156,87 +159,79 @@ func (s *Store) append(ctx context.Context, entry *audit.Entry, durable bool) er
 }
 
 // Query retrieves audit entries matching the filter.
-func (s *Store) Query(_ context.Context, filter audit.QueryFilter) (*audit.QueryResult, error) {
+func (s *Store) Query(ctx context.Context, filter audit.QueryFilter) (*audit.QueryResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Determine date range to scan
-	startDate := filter.StartTime
-	endDate := filter.EndTime
-
-	// Default to last 7 days if no time range specified
-	if startDate.IsZero() && endDate.IsZero() {
-		endDate = time.Now().UTC()
-		startDate = endDate.AddDate(0, 0, -7)
-	} else if startDate.IsZero() {
-		startDate = endDate.AddDate(0, 0, -7)
-	} else if endDate.IsZero() {
-		endDate = time.Now().UTC()
+	// An omitted end includes entries written in the current clock tick.
+	if filter.EndTime.IsZero() {
+		filter.EndTime = time.Now().UTC().Add(time.Nanosecond)
+	}
+	if filter.StartTime.IsZero() {
+		filter.StartTime = filter.EndTime.AddDate(0, 0, -7)
 	}
 
-	// Collect all matching entries
-	var allEntries []*audit.Entry
+	filter.Search = strings.ToLower(strings.TrimSpace(filter.Search))
 
-	// Get day boundaries for file iteration, preserving the original timezone.
-	// Using time.Date() instead of Truncate(24h) ensures correct day boundaries
-	// for non-UTC timezones. Convert endDate to the same location as startDate
-	// before extracting date components to ensure consistent day boundaries.
-	// Individual entries are still filtered by exact timestamps in readEntriesFromFile.
-	loc := startDate.Location()
-	endDateInLoc := endDate.In(loc)
-	fileStartDate := time.Date(startDate.Year(), startDate.Month(), startDate.Day(), 0, 0, 0, 0, loc)
-	fileEndDate := time.Date(endDateInLoc.Year(), endDateInLoc.Month(), endDateInLoc.Day(), 0, 0, 0, 0, loc)
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	offset := max(filter.Offset, 0)
+	result := &audit.QueryResult{Entries: []*audit.Entry{}}
 
-	// Iterate through each day in the range
-	for d := fileStartDate; !d.After(fileEndDate); d = d.AddDate(0, 0, 1) {
-		filePath := s.auditFilePath(d)
-		entries, err := s.readEntriesFromFile(filePath, filter)
+	// Files use UTC days, even when the query specifies a local offset.
+	// Iterate stored days so a wide date range cannot force unbounded opens.
+	files, err := fileutil.ReadDir(s.baseDir)
+	if err != nil {
+		return nil, err
+	}
+	firstDay := filter.StartTime.UTC().Truncate(24 * time.Hour)
+	// Daily file names sort chronologically. Keep at most one day's matches
+	// and the requested page, counting older days without sorting them.
+	for _, file := range slices.Backward(files) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		day, ok := fileDay(file.Name())
+		if !ok || file.IsDir() || day.Before(firstDay) || !day.Before(filter.EndTime) {
+			continue
+		}
+		filePath := filepath.Join(s.baseDir, file.Name())
+		entries, err := s.readEntriesFromFile(ctx, filePath, filter)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue // Skip missing files
 			}
 			return nil, err
 		}
-		allEntries = append(allEntries, entries...)
+		result.Total += len(entries)
+		if offset >= len(entries) || len(result.Entries) == limit {
+			offset = max(0, offset-len(entries))
+			continue
+		}
+		// Keep append order for identical timestamps across pages.
+		slices.SortStableFunc(entries, func(a, b *audit.Entry) int {
+			return b.Timestamp.Compare(a.Timestamp)
+		})
+		entries = entries[offset:]
+		offset = 0
+		n := min(len(entries), limit-len(result.Entries))
+		result.Entries = append(result.Entries, entries[:n]...)
+	}
+	// Search already sanitized each candidate before matching.
+	if filter.Search == "" {
+		for _, entry := range result.Entries {
+			sanitizeRead(ctx, s.masker, entry)
+		}
 	}
 
-	// Sort by timestamp descending (newest first)
-	sort.Slice(allEntries, func(i, j int) bool {
-		return allEntries[i].Timestamp.After(allEntries[j].Timestamp)
-	})
-
-	total := len(allEntries)
-
-	// Apply pagination
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 100 // Default limit
-	}
-	offset := max(filter.Offset, 0)
-
-	// Apply offset
-	if offset >= len(allEntries) {
-		return &audit.QueryResult{
-			Entries: []*audit.Entry{},
-			Total:   total,
-		}, nil
-	}
-	allEntries = allEntries[offset:]
-
-	// Apply limit
-	if limit < len(allEntries) {
-		allEntries = allEntries[:limit]
-	}
-
-	return &audit.QueryResult{
-		Entries: allEntries,
-		Total:   total,
-	}, nil
+	return result, nil
 }
 
 // readEntriesFromFile reads and filters entries from a single file.
-func (s *Store) readEntriesFromFile(filePath string, filter audit.QueryFilter) ([]*audit.Entry, error) {
-	f, err := os.Open(filePath) //nolint:gosec // controlled path
+func (s *Store) readEntriesFromFile(ctx context.Context, filePath string, filter audit.QueryFilter) ([]*audit.Entry, error) {
+	f, err := fileutil.Open(filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -249,17 +244,25 @@ func (s *Store) readEntriesFromFile(filePath string, filter audit.QueryFilter) (
 	lineNum := 0
 
 	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		lineNum++
 		entry := new(audit.Entry) // Allocate on heap to avoid pointer escaping issues
 		if err := json.Unmarshal(scanner.Bytes(), entry); err != nil {
 			slog.Warn("fileaudit: skipping malformed entry",
 				slog.String("file", filePath),
-				slog.Int("line", lineNum),
-				slog.String("error", err.Error()))
+				slog.Int("line", lineNum))
 			continue
 		}
 
 		// Apply filters
+		if filter.ProjectID != "" && entry.ProjectID != filter.ProjectID {
+			continue
+		}
+		if filter.GlobalOnly && (entry.ProjectID != "" || entry.Project != "") {
+			continue
+		}
 		if filter.Category != "" && entry.Category != filter.Category {
 			continue
 		}
@@ -305,8 +308,14 @@ func (s *Store) readEntriesFromFile(filePath string, filter audit.QueryFilter) (
 		if !filter.StartTime.IsZero() && entry.Timestamp.Before(filter.StartTime) {
 			continue
 		}
-		if !filter.EndTime.IsZero() && entry.Timestamp.After(filter.EndTime) {
+		if !filter.EndTime.IsZero() && !entry.Timestamp.Before(filter.EndTime) {
 			continue
+		}
+		if filter.Search != "" {
+			sanitizeRead(ctx, s.masker, entry)
+			if !matchesSearch(entry, filter.Search) {
+				continue
+			}
 		}
 
 		entries = append(entries, entry)

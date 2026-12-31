@@ -19,39 +19,6 @@ import type { BaseStaticMessage, StaticMessage } from './en';
 // German translation by Wolfgang Weinbrecht, with the help of Claude (Anthropic's AI).
 // Übersetzt von Wolfgang Weinbrecht mit Unterstützung durch Claude (KI von Anthropic).
 export const baseGerman = {
-  'Plan & features': 'Tarif & Funktionen',
-  'Manage plan & features': 'Tarif & Funktionen verwalten',
-  'Checking license…': 'Lizenz wird geprüft…',
-  'License status unavailable': 'Lizenzstatus nicht verfügbar',
-  Community: 'Community',
-  Licensed: 'Lizenziert',
-  'Expires today': 'Läuft heute ab',
-  'Ask your administrator to manage the license and available features.':
-    'Lizenz und verfügbare Funktionen verwaltet dein Administrator.',
-  'Manage license': 'Lizenz verwalten',
-  'View plans': 'Tarife ansehen',
-  'Renew license': 'Lizenz verlängern',
-  'Activate a key': 'Schlüssel aktivieren',
-  'Audit logs': 'Prüfprotokolle',
-  'Trace who changed or ran workflows.':
-    'Nachvollziehen, wer Abläufe geändert oder ausgeführt hat.',
-  'Role-based access': 'Rollenbasierter Zugriff',
-  'Control what teammates can view and change.':
-    'Festlegen, was Teammitglieder sehen und ändern dürfen.',
-  'Single sign-on': 'Single Sign-on',
-  'Sign in through your organization’s identity provider.':
-    'Über den Identitätsanbieter deiner Organisation anmelden.',
-  'License status updated.': 'Lizenzstatus aktualisiert.',
-  Included: 'Enthalten',
-  'Setup guide': 'Einrichtungsanleitung',
-  'Open feature': 'Funktion öffnen',
-  'This license is configured via an environment variable (DAGU_LICENSE or DAGU_LICENSE_KEY). To deactivate, remove the environment variable and restart Dagu.':
-    'Diese Lizenz ist über eine Umgebungsvariable eingerichtet (DAGU_LICENSE oder DAGU_LICENSE_KEY). Zum Deaktivieren die Variable entfernen und Dagu neu starten.',
-  'This will deactivate the license on this server. Paid features will become unavailable. Existing API keys remain active.':
-    'Das deaktiviert die Lizenz auf diesem Server. Bezahlfunktionen sind dann nicht mehr verfügbar. Vorhandene API-Schlüssel bleiben aktiv.',
-  'Without a license, every user you add is an admin.':
-    'Ohne Lizenz ist jeder Benutzer, den du hinzufügst, Administrator.',
-  'contact your administrator': 'wende dich an deinen Administrator',
   'Artifact preview': 'Artefakt-Vorschau',
   'Task artifacts': 'Aufgaben-Artefakte',
   'Referenced artifacts are not available for this DAG run yet.':
@@ -243,8 +210,6 @@ export const baseGerman = {
   '(sha256=<hex>)': '(sha256=<hex>)',
   '(ungrouped)': '(ohne Gruppe)',
   '(you)': '(du)',
-  '). To deactivate, remove the environment variable and restart Dagu.':
-    '). Zum Abschalten die Umgebungsvariable entfernen und Dagu neu starten.',
   '←→ Select': '←→ Wählen',
   '←→ Scroll': '←→ Blättern',
   '↑↓ Navigate': '↑↓ Navigieren',
@@ -265,8 +230,6 @@ export const baseGerman = {
   'Accepted Surfaces': 'Zugelassene Bereiche',
   Action: 'Aktion',
   Actions: 'Aktionen',
-  Activate: 'Aktivieren',
-  'Activating...': 'Wird aktiviert …',
   active: 'aktiv',
   Active: 'Aktiv',
   'Active only': 'Nur aktive',
@@ -286,7 +249,6 @@ export const baseGerman = {
   'Add remote node': 'Entfernten Knoten hinzufügen',
   'Add route': 'Weg hinzufügen',
   'Add secret ref': 'Geheimnis-Verweis hinzufügen',
-  'Add user': 'Benutzer hinzufügen',
   Admin: 'Admin',
   'Admin - Full access': 'Admin – Vollzugriff',
   Agent: 'Agent',
@@ -431,8 +393,6 @@ export const baseGerman = {
   'Commands (': 'Befehle (',
   'Commands:': 'Befehle:',
   'Commit Message': 'Commit-Nachricht',
-  community: 'Community',
-  'Community Edition': 'Community Edition',
   'Complete task': 'Aufgabe erledigen',
   completed: 'erledigt',
   'Page not found': 'Seite nicht gefunden',
@@ -487,7 +447,6 @@ export const baseGerman = {
   Connection: 'Verbindung',
   'Connection disabled': 'Verbindung aus',
   Connections: 'Verbindungen',
-  'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Weiter durchsuchen',
   'Coordinator Service': 'Coordinator-Dienst',
   Copied: 'Kopiert',
@@ -517,7 +476,6 @@ export const baseGerman = {
   'Create key': 'Schlüssel anlegen',
   'Create new DAG': 'Neuen DAG anlegen',
   'Create New Wiki page': 'Neue Wiki-Seite anlegen',
-  'Create user': 'Benutzer anlegen',
   'Create view': 'Ansicht anlegen',
   'Create your first Wiki page': 'Erste Wiki-Seite anlegen',
   'Create your first workflow': 'Ersten Ablauf anlegen',
@@ -527,7 +485,6 @@ export const baseGerman = {
   Ctrl: 'Strg',
   Current: 'Aktuell',
   'Current item': 'Aktueller Eintrag',
-  'Current License': 'Aktuelle Lizenz',
   'Current owner:': 'Aktueller Besitzer:',
   'Current time': 'Aktuelle Zeit',
   Custom: 'Eigen',
@@ -576,13 +533,10 @@ export const baseGerman = {
   'Dagu uses the most specific configured scope: workflow, then workspace, then Global.':
     'Dagu nimmt den genauesten eingerichteten Bereich: Ablauf, dann Arbeitsbereich, dann Global.',
   'Dagu v': 'Dagu v',
-  'DAGU-XXXX-XXXX-XXXX-XXXX': 'DAGU-XXXX-XXXX-XXXX-XXXX',
   Data: 'Daten',
   Date: 'Datum',
   'Date preset': 'Datumsvorgabe',
   'Date range mode': 'Zeitraum-Modus',
-  'Deactivate License': 'Lizenz deaktivieren',
-  'Deactivating...': 'Wird deaktiviert …',
   Default: 'Standard',
   'Default for every workflow unless a workspace or workflow is configured.':
     'Standard für jeden Ablauf, sofern kein Arbeitsbereich oder Ablauf eingerichtet ist.',
@@ -656,7 +610,6 @@ export const baseGerman = {
   'Discard changes': 'Änderungen verwerfen',
   'Discard local changes to': 'Lokale Änderungen verwerfen an',
   'Disk Usage': 'Plattenbelegung',
-  'Dismiss license expiry notification': 'Hinweis zum Lizenzablauf ausblenden',
   'Dismiss update notification': 'Update-Hinweis ausblenden',
   'Distributed Workers': 'Verteilte Worker',
   'Do you really want to delete this workflow?':
@@ -758,7 +711,6 @@ export const baseGerman = {
   'Expand graph': 'Graph vergrößern',
   'Expand rows': 'Zeilen ausklappen',
   'Expected:': 'Erwartet:',
-  'expires today': 'läuft heute ab',
   'Export as PNG': 'Als PNG exportieren',
   'Export as SVG': 'Als SVG exportieren',
   'External Changes Detected': 'Externe Änderungen erkannt',
@@ -788,7 +740,6 @@ export const baseGerman = {
   'Fallback when the run and DAG do not choose a profile.':
     'Ersatz, wenn weder Lauf noch DAG ein Profil wählen.',
   false: 'false',
-  Features: 'Funktionen',
   field: 'Feld',
   Field: 'Feld',
   fields: 'Felder',
@@ -943,9 +894,6 @@ export const baseGerman = {
   'Last triggered:': 'Zuletzt ausgelöst:',
   'Last updated:': 'Zuletzt aktualisiert:',
   'Last Used': 'Zuletzt verwendet',
-  License: 'Lizenz',
-  'License key': 'Lizenzschlüssel',
-  'License Required': 'Lizenz nötig',
   lines: 'Zeilen',
   'Linking to this DAG': 'Verweist auf diesen DAG',
   List: 'Liste',
@@ -1008,7 +956,6 @@ export const baseGerman = {
   'Manage environment profiles and individual secret references used by runs.':
     'Umgebungsprofile und einzelne Geheimnis-Verweise der Läufe verwalten.',
   'Manage rules': 'Regeln verwalten',
-  'Manage user accounts and their roles': 'Benutzerkonten und Rollen verwalten',
   'Manage views…': 'Ansichten verwalten…',
   'Manage webhooks across all workflows': 'Webhooks aller Abläufe verwalten',
   'Manage artifact views': 'Artefakt-Ansichten verwalten',
@@ -1016,8 +963,8 @@ export const baseGerman = {
   'Manage workflow views': 'Ablauf-Ansichten verwalten',
   'managed by': 'verwaltet von',
   'Managed by': 'Verwaltet von',
-  'Manager - DAG CRUD, execution, and audit logs':
-    'Manager – DAGs verwalten, ausführen und Prüfprotokolle',
+  'Manager - Manage workflows and runs, view project audit logs':
+    'Manager - Workflows und Ausführungen verwalten und die Auditprotokolle des Projekts lesen',
   'Max Active Runs': 'Max. aktive Läufe',
   MCP: 'MCP',
   'MCP audit entries': 'MCP-Prüfeinträge',
@@ -1306,7 +1253,6 @@ export const baseGerman = {
   Page: 'Seite',
   'Page 1': 'Seite 1',
   'page to activate one.': 'Seite, um eine zu aktivieren.',
-  'page to activate your license.': 'Seite, um deine Lizenz zu aktivieren.',
   'Page View': 'Seitenansicht',
   'Parameter editing and custom run IDs are disabled.':
     'Parameter bearbeiten und eigene Lauf-IDs sind abgeschaltet.',
@@ -1837,8 +1783,6 @@ export const baseGerman = {
   'Remote Nodes': 'Entfernte Knoten',
   Remove: 'Entfernen',
   'Remove this run from the queue': 'Diesen Lauf aus der Warteschlange nehmen',
-  'Remove the license from this machine and return to community mode.':
-    'Lizenz von diesem Rechner entfernen und zum Community-Modus zurückkehren.',
   'Remove this workflow override and inherit the project notification rules?':
     'Diese Abweichung für den Ablauf entfernen und die Benachrichtigungsregeln des Projekts erben?',
   'Remove this workflow override and inherit workspace or Global notification rules?':
@@ -2240,8 +2184,6 @@ export const baseGerman = {
     'Diese Datei lässt sich nicht anzeigen. Zum Ansehen herunterladen.',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
     'Das ist eine URL für eingehende Slack-Webhooks. Slack als Anbieter wählen.',
-  'This license is configured via an environment variable (':
-    'Diese Lizenz ist über eine Umgebungsvariable eingerichtet (',
   'This month': 'Dieser Monat',
   'This permanently removes run records, logs, artifacts, and related run data.':
     'Das entfernt Laufeinträge, Protokolle, Artefakte und zugehörige Laufdaten endgültig.',
@@ -2258,8 +2200,6 @@ export const baseGerman = {
   'this Wiki page': 'diese Wiki-Seite',
   'This Wiki page has been modified externally, possibly by another process or user.':
     'Diese Wiki-Seite wurde von außen geändert, vielleicht durch einen anderen Prozess oder Benutzer.',
-  'This will deactivate the license on this machine and return to community mode. Licensed features (audit, RBAC, SSO) will be disabled immediately.':
-    'Das deaktiviert die Lizenz auf diesem Rechner und schaltet in den Community-Modus. Lizenzierte Funktionen (Prüfung, RBAC, SSO) sind sofort abgeschaltet.',
   'This will re-execute': 'Erneut ausgeführt wird:',
   'This will remove': 'Entfernt wird:',
   'This workspace': 'Dieser Arbeitsbereich',
@@ -2276,10 +2216,8 @@ export const baseGerman = {
   'Timing:': 'Zeitverhalten:',
   To: 'Bis',
   'to a new path.': 'auf einen neuen Pfad.',
-  'to avoid disruption': 'um Unterbrechungen zu vermeiden',
   'to expose selected request headers as':
     'um gewählte Anfrage-Header bereitzustellen als',
-  'to keep licensed features.': 'um lizenzierte Funktionen zu behalten.',
   'to navigate DAGs': 'zum Navigieren in DAGs',
   'to navigate runs': 'zum Navigieren in Läufen',
   'to see activity here.': 'um hier Aktivität zu sehen.',
@@ -2451,7 +2389,6 @@ export const baseGerman = {
   Critical: 'Kritisch',
   'Create workflow': 'Ablauf anlegen',
   'Creating...': 'Wird angelegt …',
-  Deactivate: 'Deaktivieren',
   'Delete "{id}" from the remote repository and local disk? This will remove the file from both locations.':
     '"{id}" im entfernten Repository und auf der lokalen Platte löschen? Die Datei wird an beiden Orten entfernt.',
   'Delete "{id}" from the remote repository? The file is already missing locally.':
@@ -2540,8 +2477,6 @@ export const baseGerman = {
   '{count} running': '{count} laufend',
   '{queued} queued, {running} running': '{queued} wartend, {running} laufend',
   '{scope} managed by {provider}': '{scope} verwaltet von {provider}',
-  'expires in {count} day': 'läuft in {count} Tag ab',
-  'expires in {count} days': 'läuft in {count} Tagen ab',
   my_new_dag: 'mein_neuer_dag',
   my_renamed_dag: 'mein_umbenannter_dag',
   not_started: 'nicht gestartet',
@@ -2601,8 +2536,8 @@ export const baseGerman = {
   enabled: 'an',
   'DAG create/edit/delete and execution':
     'DAGs anlegen/bearbeiten/löschen und ausführen',
-  'DAG create/edit/delete, execution, and audit logs':
-    'DAGs anlegen/bearbeiten/löschen, ausführen und Prüfprotokolle',
+  'Manage workflows and runs, view project audit logs':
+    'Workflows und Ausführungen verwalten und die Auditprotokolle des Projekts lesen',
   'DAG execution only': 'Nur DAGs ausführen',
   'Delete {channel}?': '{channel} löschen?',
   'Delete {count} Run': '{count} Lauf löschen',
@@ -2752,24 +2687,6 @@ export const baseGerman = {
   'Auto-refresh is disabled after loading older events':
     'Automatisches Aktualisieren ist nach dem Laden älterer Ereignisse aus',
   'Write permission required': 'Schreibrecht nötig',
-  'Your Dagu {license} has expired. Features will be disabled on {date}. Please {action}.':
-    'Deine Dagu-{license} ist abgelaufen. Funktionen werden am {date} abgeschaltet. Bitte {action}.',
-  'Your Dagu {license} {expiry}! Please {action} to keep licensed features.':
-    'Deine Dagu-{license} {expiry}! Bitte {action}, um die lizenzierten Funktionen zu behalten.',
-  'Your Dagu {license} {expiry}. Please {action}.':
-    'Deine Dagu-{license} {expiry}. Bitte {action}.',
-  license: 'Lizenz',
-  upgrade: 'upgraden',
-  renew: 'verlängern',
-  'upgrade now': 'jetzt upgraden',
-  'renew now': 'jetzt verlängern',
-  'upgrade to avoid disruption': 'upgraden, um Unterbrechungen zu vermeiden',
-  'renew to avoid disruption': 'verlängern, um Unterbrechungen zu vermeiden',
-  soon: 'bald',
-  'This license is active on more machines than allowed. Deactivate extra machines or contact your administrator.':
-    'Diese Lizenz ist auf mehr Rechnern aktiv als erlaubt. Überzählige Rechner deaktivieren oder den Administrator fragen.',
-  'There is an issue with your license. Contact your administrator.':
-    'Mit deiner Lizenz stimmt etwas nicht. Wende dich an deinen Administrator.',
   'Open {dag} →': '{dag} öffnen →',
   'Wiki pages under {folder} or containing a {link} wikilink appear here.':
     'Hier erscheinen Wiki-Seiten unter {folder} oder mit einem Wiki-Link {link}.',
@@ -2901,212 +2818,17 @@ export const baseGerman = {
   '{done} of {total} done': '{done} von {total} erledigt',
   'Item {index}': 'Eintrag {index}',
   'Open {step} in log viewer': '{step} im Protokollbetrachter öffnen',
-  'Connected via Dagu Console': 'Über Dagu Console verbunden',
-  'Activated with a license key': 'Mit Lizenzschlüssel aktiviert',
-  'Set by an environment variable': 'Durch Umgebungsvariable gesetzt',
-  'Set by license.key in the config file':
-    'Durch license.key in der Konfigurationsdatei gesetzt',
-  'Loaded from a license file': 'Aus Lizenzdatei geladen',
-  'license.key in the config file activates this license again when Dagu restarts. Remove it to stop using the license.':
-    'license.key in der Konfigurationsdatei aktiviert diese Lizenz beim Neustart von Dagu wieder. Zum Beenden der Lizenz entfernen.',
-  'The license file is loaded again when Dagu restarts. Remove it to stop using the license.':
-    'Die Lizenzdatei wird beim Neustart von Dagu wieder geladen. Zum Beenden der Lizenz die Datei entfernen.',
-  'Dagu Console could not be reached. Try again later.':
-    'Dagu Console nicht erreichbar. Später erneut versuchen.',
-  'Last check-in': 'Letzte Anmeldung',
-  'Not yet': 'Noch nicht',
-  'Checking…': 'Wird geprüft…',
-  'Check now': 'Jetzt prüfen',
-  'Server ID': 'Server-ID',
-  'Copy server ID': 'Server-ID kopieren',
-  'License ID': 'Lizenz-ID',
-  'Server name': 'Servername',
-  'Reports as {name}': 'Meldet als {name}',
-  'Leave empty to use the name the server reports.':
-    'Leer lassen für den Namen, den der Server meldet.',
-  'Disconnecting frees this server’s slot in Dagu Console and returns it to community mode.':
-    'Trennen gibt den Platz dieses Servers in der Dagu Console frei und schaltet ihn in den Community-Modus.',
-  'Manage in Dagu Console': 'In der Dagu Console verwalten',
-  'Disconnecting...': 'Wird getrennt …',
-  Disconnect: 'Trennen',
-  'Disconnected here, but Dagu Console could not be reached. Disconnect this server in Dagu Console to free its slot.':
-    'Hier getrennt, aber Dagu Console war nicht erreichbar. Den Server in der Dagu Console trennen, um seinen Platz freizugeben.',
-  'Disconnected. Running in community mode.':
-    'Getrennt. Läuft im Community-Modus.',
-  'Disconnect this server': 'Diesen Server trennen',
-  'Paid features become unavailable on this server and its slot in Dagu Console is freed for another server. Existing API keys remain active.':
-    'Bezahlfunktionen sind auf diesem Server nicht mehr verfügbar, sein Platz in der Dagu Console wird für einen anderen Server frei. Vorhandene API-Schlüssel bleiben aktiv.',
-  'Could not start connecting to Dagu Cloud.':
-    'Verbindung zu Dagu Cloud konnte nicht gestartet werden.',
-  'Could not cancel the request. Try again.':
-    'Anfrage konnte nicht abgebrochen werden. Erneut versuchen.',
-  'Expires in {time}': 'Läuft ab in {time}',
-  'Waiting for approval': 'Wartet auf Freigabe',
-  'This server’s license is set by DAGU_LICENSE or DAGU_LICENSE_KEY. Fix or remove it to connect from Dagu Console.':
-    'Die Lizenz dieses Servers kommt aus DAGU_LICENSE oder DAGU_LICENSE_KEY. Zum Verbinden aus der Dagu Console korrigieren oder entfernen.',
-  'Approve this server in Dagu Console. Check that the console shows this code:':
-    'Diesen Server in der Dagu Console freigeben. Prüfen, dass die Console diesen Code zeigt:',
-  'Your browser blocked the new tab. Open Dagu Console to continue.':
-    'Dein Browser hat den neuen Tab blockiert. Zum Weitermachen die Dagu Console öffnen.',
-  'Open Dagu Console': 'Dagu Console öffnen',
-  'Enter a server key or license key from Dagu Console.':
-    'Server- oder Lizenzschlüssel aus der Dagu Console eingeben.',
-  Monitoring: 'Überwachung',
-  'Set in configuration': 'In der Konfiguration gesetzt',
-  Sends: 'Sendet',
-  'Every entry but successful reads':
-    'Alle Einträge außer erfolgreichen Lesezugriffen',
-  'Every entry': 'Alle Einträge',
-  "Dagu Console keeps a copy of this server's audit entries, so the record of who did what outlives the server.":
-    'Dagu Console bewahrt eine Kopie der Prüfeinträge dieses Servers auf, damit die Aufzeichnung, wer was getan hat, den Server überdauert.',
-  'Each entry sent carries its time, category, action, and result; the user ID and name; the IP address; the resource, workspace, credential, and MCP tool involved; and its details. Secret values and tokens are masked when an entry is written and again before it is sent.':
-    'Jeder gesendete Eintrag enthält Zeit, Kategorie, Aktion und Ergebnis; Benutzer-ID und Name; die IP-Adresse; die betroffene Ressource, den Arbeitsbereich, die Zugangsdaten und das MCP-Werkzeug; sowie seine Details. Geheime Werte und Tokens werden beim Schreiben eines Eintrags und erneut vor dem Senden maskiert.',
-  "Dagu Console stores them in the United States, for the workspace's audit retention.":
-    'Dagu Console speichert sie in den Vereinigten Staaten, für die Aufbewahrungsdauer der Prüfprotokolle des Arbeitsbereichs.',
-  'cloud.audit in the server configuration sets this. It takes effect with local audit on and a plan that includes audit logs. Change it there and restart Dagu.':
-    'Das setzt cloud.audit in der Serverkonfiguration. Es greift nur bei eingeschalteter lokaler Prüfung und einem Tarif mit Prüfprotokollen. Dort ändern und Dagu neu starten.',
-  'Monitoring status unavailable': 'Überwachungsstatus nicht verfügbar',
   Reports: 'Meldungen',
-  'Last report': 'Letzte Meldung',
-  'Health only': 'Nur Zustand',
-  'Health and run status': 'Zustand und Laufstatus',
-  'cloud.report in the server configuration sets this. Change it there and restart Dagu.':
-    'Das setzt cloud.report in der Serverkonfiguration. Dort ändern und Dagu neu starten.',
-  Change: 'Ändern',
-  'Turn on': 'Einschalten',
-  'Turn off': 'Ausschalten',
-  'Turning off…': 'Wird ausgeschaltet…',
-  'View last report': 'Letzte Meldung ansehen',
-  'The last report this server sent to Dagu Console. The heartbeat secret is hidden.':
-    'Die letzte Meldung dieses Servers an die Dagu Console. Das Heartbeat-Geheimnis ist verborgen.',
-  'Could not change what this server reports.':
-    'Meldeumfang dieses Servers konnte nicht geändert werden.',
-  'Could not dismiss the notice.': 'Hinweis konnte nicht ausgeblendet werden.',
-  'Monitor this server from Dagu Console':
-    'Diesen Server aus der Dagu Console überwachen',
-  'Choose what this server reports': 'Wählen, was dieser Server meldet',
-  'Choose what to report': 'Wählen, was gemeldet wird',
-  'Dismiss monitoring notice': 'Überwachungshinweis ausblenden',
-  "Dagu Console shows this server's health on its Servers page and alerts when the server goes down. With run status, it also alerts when a workflow fails.":
-    'Dagu Console zeigt den Zustand dieses Servers auf der Seite Server und benachrichtigt, wenn der Server ausfällt. Mit Laufstatus benachrichtigt sie auch, wenn ein Workflow fehlschlägt.',
-  'What to report': 'Was gemeldet wird',
-  Health: 'Zustand',
   'Run status': 'Laufstatus',
-  'Error messages': 'Fehlermeldungen',
-  'Dagu sends no telemetry.': 'Dagu sendet keine Telemetrie.',
-  'Get an email when a workflow fails or this server goes down. Free for one server.':
-    'Erhalten Sie eine E-Mail, wenn ein Workflow fehlschlägt oder dieser Server ausfällt. Kostenlos für einen Server.',
-  'Remote MCP through Dagu Cloud': 'Remote-MCP über Dagu Cloud',
-  'Remote MCP': 'Remote-MCP',
-  'Remote MCP role': 'Remote-MCP-Rolle',
-  'Off: MCP calls are refused': 'Aus: MCP-Aufrufe werden abgelehnt',
-  'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
-    'MCP-Clients verbinden sich per OAuth mit Dagu Cloud. Dagu Cloud leitet ihre Aufrufe über eine ausgehende Verbindung dieses Servers weiter, daher sind weder eine öffentliche IP noch ein offener Port nötig.',
-  'Dagu version, OS, uptime, and service status':
-    'Dagu-Version, Betriebssystem, Laufzeit und Dienststatus',
-  'DAG and step names, run IDs, status, triggers, and times':
-    'DAG- und Schrittnamen, Lauf-IDs, Status, Auslöser und Zeiten',
-  'Queues, next scheduled runs, and workers':
-    'Warteschlangen, nächste geplante Läufe und Worker',
-  'Error messages of failed steps, up to 2 KB each, with secrets masked':
-    'Fehlermeldungen fehlgeschlagener Schritte, je bis zu 2 KB, Secrets maskiert',
-  'Never sent': 'Nie gesendet',
-  'Logs, outputs, parameters, environment, commands, DAG YAML, and secret values':
-    'Logs, Ausgaben, Parameter, Umgebung, Befehle, DAG-YAML und Secret-Werte',
-  'Viewer: read DAGs, runs, and logs': 'Betrachter: DAGs, Läufe und Logs lesen',
-  'Operator: also run DAGs': 'Operator: auch DAGs ausführen',
-  'Developer: also edit DAGs and run any command':
-    'Entwickler: auch DAGs bearbeiten und beliebige Befehle ausführen',
-  'What is sent?': 'Was wird gesendet?',
-  "Dagu Cloud emails alerts to the workspace's owners and admins.":
-    'Dagu Cloud schickt Warnungen per E-Mail an Besitzer und Admins des Arbeitsbereichs.',
-  'Dagu Cloud alerts': 'Dagu-Cloud-Warnungen',
-  'Watches this server from outside and alerts you when it goes down or a workflow fails. Free for one server.':
-    'Überwacht diesen Server von außen und benachrichtigt Sie, wenn er ausfällt oder ein Workflow fehlschlägt. Kostenlos für einen Server.',
-  'This server reports nothing to Dagu Cloud, so Dagu Cloud sends no alerts.':
-    'Dieser Server meldet nichts an Dagu Cloud, daher sendet Dagu Cloud keine Warnungen.',
-  'Alerts when this server goes down. Report run status to also get failed workflows.':
-    'Benachrichtigt, wenn dieser Server ausfällt. Melden Sie den Laufstatus, um auch fehlgeschlagene Workflows zu erhalten.',
-  "Emails the workspace's owners and admins when a workflow fails or this server goes down.":
-    'Sendet Besitzern und Admins des Arbeitsbereichs eine E-Mail, wenn ein Workflow fehlschlägt oder dieser Server ausfällt.',
-  Alerts: 'Warnungen',
-  'Manage alerts': 'Warnungen verwalten',
-  "Email to the workspace's owners and admins":
-    'E-Mail an Besitzer und Admins des Arbeitsbereichs',
-  'Email, Slack, Teams, PagerDuty, and webhooks':
-    'E-Mail, Slack, Teams, PagerDuty und Webhooks',
-  "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
-    'Benachrichtigt die in Dagu Console festgelegten E-Mail-Adressen und Kanäle, etwa Slack, Teams, PagerDuty und Webhooks, wenn dieser Server ausfällt, ein Workflow fehlschlägt oder ein geplanter Lauf nicht startet.',
-  'Health, run status, and error messages':
-    'Zustand, Laufstatus und Fehlermeldungen',
-  'Not now': 'Nicht jetzt',
-  '{plan} plan': 'Tarif {plan}',
-  'License error': 'Lizenzfehler',
   'Needs attention': 'Braucht Aufmerksamkeit',
-  'Grace period': 'Kulanzzeit',
   Expired: 'Abgelaufen',
-  'Expires in {count} day': 'Läuft in {count} Tag ab',
   'Expires in {count} days': 'Läuft in {count} Tagen ab',
-  'Not reporting': 'Meldet nicht',
-  'Not reporting since {time}': 'Meldet nicht seit {time}',
-  'Run history paused until {time}': 'Laufverlauf pausiert bis {time}',
-  'Dagu Console refused the report sent at {time}: {reason}':
-    'Dagu Console hat die um {time} gesendete Meldung abgelehnt: {reason}',
-  '{level}, last report {time}': '{level}, letzte Meldung {time}',
   Server: 'Server',
-  'License, Dagu Cloud connection, monitoring, and remote MCP for this server.':
-    'Lizenz, Verbindung zu Dagu Cloud, Überwachung und Remote-MCP für diesen Server.',
-  'Connected to {workspace}.': 'Mit {workspace} verbunden.',
-  'Connected to Dagu Cloud.': 'Mit Dagu Cloud verbunden.',
-  'License activated.': 'Lizenz aktiviert.',
   Disconnected: 'Getrennt',
   'Not connected': 'Nicht verbunden',
-  'Copy license ID': 'Lizenz-ID kopieren',
-  'Could not connect to Dagu Cloud': 'Keine Verbindung zu Dagu Cloud',
-  'Danger zone': 'Gefahrenbereich',
-  'Use a license key': 'Lizenzschlüssel verwenden',
-  'Use a different license key': 'Anderen Lizenzschlüssel verwenden',
-  'Not included': 'Nicht enthalten',
-  'License needs attention': 'Lizenz braucht Aufmerksamkeit',
-  'This license is active on more machines than allowed. Deactivate extra machines in Dagu Console.':
-    'Diese Lizenz ist auf mehr Rechnern aktiv als erlaubt. Überzählige Rechner in der Dagu Console deaktivieren.',
-  'Dagu Console reported {code} for this license.':
-    'Dagu Console meldete {code} für diese Lizenz.',
-  'Licensed features keep working until {date}.':
-    'Lizenzierte Funktionen laufen bis {date} weiter.',
-  'Licensed features keep working for a short grace period.':
-    'Lizenzierte Funktionen laufen noch kurze Zeit weiter.',
-  'Licensed features are unavailable.':
-    'Lizenzierte Funktionen sind nicht verfügbar.',
-  'License expires today': 'Lizenz läuft heute ab',
-  'License expires in {count} day': 'Lizenz läuft in {count} Tag ab',
-  'License expires in {count} days': 'Lizenz läuft in {count} Tagen ab',
-  'Licensed features stop working when it expires.':
-    'Lizenzierte Funktionen enden mit dem Ablauf.',
-  'License expired': 'Lizenz abgelaufen',
-  'Activation failed': 'Aktivierung fehlgeschlagen',
-  'Deactivation failed': 'Deaktivierung fehlgeschlagen',
-  Plan: 'Tarif',
   Expires: 'Läuft ab',
-  'License deactivated. Running in community mode.':
-    'Lizenz deaktiviert. Läuft im Community-Modus.',
-  'Monitoring only': 'Nur Überwachung',
   Free: 'Kostenlos',
-  'Included in Team and Pro': 'In Team und Pro enthalten',
-  'Connect to Dagu Cloud': 'Mit Dagu Cloud verbinden',
-  'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
-    'Das setzt cloud.remote_access in der Serverkonfiguration. Dort ändern und Dagu neu starten.',
-  'Connect for free': 'Kostenlos verbinden',
-  'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
-    'Dagu Console überwacht diesen Server nicht mehr, sein kostenloser Platz wird für einen anderen Server frei.',
-  'Public URL': 'Öffentliche URL',
-  'Receive webhooks from services on the internet, such as GitHub or Stripe, through Dagu Cloud. Deliveries wait there for up to 7 days while this server is offline.':
-    'Webhooks von Internetdiensten wie GitHub oder Stripe über die Dagu Cloud empfangen. Ist dieser Server offline, warten Zustellungen dort bis zu 7 Tage.',
-  'Only administrators can turn on a public URL.':
-    'Nur Administratoren können eine öffentliche URL einschalten.',
   URL: 'URL',
-  'The URL appears once this server connects to Dagu Cloud.':
-    'Die URL erscheint, sobald dieser Server mit der Dagu Cloud verbunden ist.',
   Sender: 'Absender',
   'Anyone with the URL': 'Jeder mit der URL',
   'Signing secret': 'Signatur-Geheimnis',
@@ -3120,30 +2842,42 @@ export const baseGerman = {
     'Ereignisse mit Kommas trennen, etwa {example}. Ein Name umfasst auch die Ereignisse darunter.',
   "In GitHub's webhook settings, set Content type to {type}.":
     'In den Webhook-Einstellungen von GitHub den Content type auf {type} setzen.',
+  'Existing relay': 'Bestehendes Relay',
+  'Relay settings': 'Relay-Einstellungen',
+  'Disable relay': 'Relay deaktivieren',
+  'Disable this relay?': 'Relay deaktivieren?',
+  'Disabling the relay permanently removes its URL and pending deliveries. The local webhook is unaffected.':
+    'Die URL und ausstehende Zustellungen werden endgültig gelöscht. Der lokale Webhook bleibt unverändert.',
+  'Missed deliveries: {expired} expired, {refused} refused.':
+    'Nicht zugestellt: {expired} abgelaufen, {refused} abgelehnt.',
+  'Rotate URL': 'URL erneuern',
+  'The current URL will stop working. Pending requests will still be delivered. Update your senders with the new URL.':
+    'Die aktuelle URL wird ungültig. Offene Anfragen werden noch zugestellt. Aktualisieren Sie die URL bei den Absendern.',
+  'Relay capacity reached. This URL is inactive.':
+    'Relay ausgelastet. Diese URL ist inaktiv.',
+  'Connecting to relay…': 'Verbindung mit Relay wird hergestellt…',
+  'Relay unavailable': 'Relay nicht verfügbar',
+  'Relay disconnected.': 'Relay getrennt.',
+  'Relay capacity reached.': 'Relay ausgelastet.',
+  'The relay does not accept public URLs.':
+    'Das Relay akzeptiert keine öffentlichen URLs.',
+  'The run queue is full. This delivery is waiting at the relay.':
+    'Die Warteschlange ist voll. Die Zustellung wartet am Relay.',
+  'Failed to turn off the public URL': 'Relay konnte nicht deaktiviert werden',
+  'Failed to replace the public URL': 'URL konnte nicht ersetzt werden',
+  'Failed to save the sender': 'Absender konnte nicht gespeichert werden',
+  'Failed to dismiss': 'Hinweis konnte nicht geschlossen werden',
   'Save sender': 'Absender speichern',
   'New secret': 'Neues Geheimnis',
-  'Dagu Cloud dropped deliveries for this URL: {expired} waited more than 7 days, and {refused} arrived while 1,000 were waiting.':
-    'Dagu Cloud hat Zustellungen für diese URL verworfen: {expired} warteten länger als 7 Tage, {refused} kamen, während 1.000 warteten.',
   Dismiss: 'Ausblenden',
-  'New URL': 'Neue URL',
-  'Turn off public URL': 'Öffentliche URL ausschalten',
   'Replace public URL': 'Öffentliche URL ersetzen',
   Replace: 'Ersetzen',
-  'Dagu Cloud drops this URL and any deliveries waiting for it.':
-    'Dagu Cloud verwirft diese URL und alle wartenden Zustellungen.',
-  'Your plan allows {count} public URLs, and this one is not among them. Turn another off, or change the plan.':
-    'Dein Tarif erlaubt {count} öffentliche URLs, diese gehört nicht dazu. Eine andere ausschalten oder den Tarif ändern.',
-  'Connecting to Dagu Cloud…': 'Verbindung zu Dagu Cloud…',
   'Recent deliveries': 'Letzte Zustellungen',
   'No deliveries yet.': 'Noch keine Zustellungen.',
   Size: 'Größe',
   Ignored: 'Ignoriert',
-  'This server is not connected to Dagu Cloud.':
-    'Dieser Server ist nicht mit der Dagu Cloud verbunden.',
   'The webhooks could not be read.':
     'Die Webhooks konnten nicht gelesen werden.',
-  'Dagu Cloud refused more public URLs than the plan allows.':
-    'Dagu Cloud hat mehr öffentliche URLs abgelehnt, als der Tarif erlaubt.',
   'Webhook Token': 'Webhook-Token',
   'Webhook HMAC Secret': 'Webhook-HMAC-Geheimnis',
   'Signing Secret': 'Signatur-Geheimnis',
@@ -3151,14 +2885,10 @@ export const baseGerman = {
     'Dieses Geheimnis jetzt in die Webhook-Einstellungen von GitHub kopieren. Es wird nicht noch einmal angezeigt!',
   "Copy this HMAC secret now. You won't be able to see it again!":
     'Dieses HMAC-Geheimnis jetzt kopieren. Es wird nicht noch einmal angezeigt!',
-  'The current URL stops working. Requests Dagu Cloud already took through it are still delivered. Give every sender the new URL.':
-    'Die aktuelle URL funktioniert nicht mehr. Bereits über sie angenommene Anfragen werden noch zugestellt. Allen Absendern die neue URL geben.',
   '{payload} is in the file named by {file}, and in the {variable} environment variable when it fits in one.':
     '{payload} steht in der von {file} genannten Datei und, wenn er hineinpasst, in der Umgebungsvariable {variable}.',
   'The public URL could not be loaded.':
     'Die öffentliche URL konnte nicht geladen werden.',
-  'The plan allows no public URLs.':
-    'Der Tarif erlaubt keine öffentlichen URLs.',
   runs: 'Läufe',
   'In progress': 'Läuft',
   'Up next': 'Als Nächstes',
@@ -3241,9 +2971,6 @@ export const baseGerman = {
     'DAG-Name darf nur Buchstaben, Ziffern, Unterstriche, Punkte und Bindestriche enthalten',
   'DAG name cannot contain spaces': 'DAG-Name darf keine Leerzeichen enthalten',
   'Retried {count}×': '{count}× wiederholt',
-  'Get an email if this server stops':
-    'E-Mail erhalten, wenn dieser Server ausfällt',
-  'Set up for free': 'Kostenlos einrichten',
   'Getting started': 'Erste Schritte',
   'Run a workflow': 'Ablauf ausführen',
   'Create your own workflow': 'Eigenen Ablauf anlegen',
@@ -3267,62 +2994,20 @@ export const baseGerman = {
   'The bundled sample simulates a flaky API call: it fails once, then succeeds on its automatic retry.':
     'Das mitgelieferte Beispiel simuliert einen instabilen API-Aufruf: Er schlägt einmal fehl und gelingt beim automatischen erneuten Versuch.',
   'Open the sample': 'Beispiel öffnen',
-  'Dagu Cloud': 'Dagu Cloud',
   'Notification channel': 'Benachrichtigungskanal',
   'Local MCP': 'Lokales MCP',
-  'Free for one server': 'Kostenlos für einen Server',
-  'Watches this server from outside: alerts when it goes down or a workflow fails.':
-    'Überwacht diesen Server von außen: benachrichtigt, wenn er ausfällt oder ein Workflow fehlschlägt.',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
     'Dieser Server sendet Fehler selbst an Slack, Teams, Telegram, E-Mail oder einen Webhook.',
-  'Clients anywhere, such as ChatGPT, connect through Dagu Cloud with OAuth. No open port or public IP.':
-    'Clients überall, etwa ChatGPT, verbinden sich über Dagu Cloud mit OAuth. Kein offener Port und keine öffentliche IP.',
-  'Set up remote MCP': 'Remote-MCP einrichten',
   'Create a workflow': 'Workflow erstellen',
   "Add a cron schedule to the workflow's YAML. The scheduler starts it on time.":
     'Fügen Sie dem YAML des Workflows einen Cron-Zeitplan hinzu. Der Scheduler startet ihn pünktlich.',
-  'Could not change remote MCP.': 'Remote-MCP konnte nicht geändert werden.',
-  'Remote MCP status unavailable': 'Remote-MCP-Status nicht verfügbar',
   Access: 'Zugriff',
   Approvals: 'Freigaben',
-  'Let MCP calls complete human tasks. Needs the Operator or Developer role.':
-    'MCP-Aufrufe Benutzeraufgaben erledigen lassen. Braucht die Rolle Operator oder Entwickler.',
   On: 'An',
-  'cloud.remote_access and cloud.remote_approvals in the server configuration set these. Change them there and restart Dagu.':
-    'Diese setzen cloud.remote_access und cloud.remote_approvals in der Serverkonfiguration. Dort ändern und Dagu neu starten.',
   Connected: 'Verbunden',
   'Connecting…': 'Verbinde…',
-  'Recent MCP calls': 'Letzte MCP-Aufrufe',
-  'No calls from Dagu Cloud yet.': 'Noch keine Aufrufe aus der Dagu Cloud.',
-  'MCP URL': 'MCP-URL',
-  'Copy MCP URL': 'MCP-URL kopieren',
-  'MCP URL copied': 'MCP-URL kopiert',
-  'Last call': 'Letzter Aufruf',
-  'No calls yet': 'Noch keine Aufrufe',
-  'Connect a client': 'Client verbinden',
-  'In Claude, open Customize, then Connectors. Select + Add, then Add custom connector. Paste the URL, select Continue, and sign in.':
-    'In Claude Anpassen und dann Konnektoren öffnen. + Hinzufügen und dann Eigenen Konnektor hinzufügen wählen. URL einfügen, Weiter wählen und anmelden.',
-  'On Team and Enterprise, an owner adds it first under Organization settings, then Connectors.':
-    'Bei Team und Enterprise fügt ein Besitzer es zuerst unter Organisationseinstellungen, dann Konnektoren hinzu.',
-  'Select +, then Add custom MCP server. Paste the URL as the Server URL, choose OAuth, confirm, and select Create as a plugin. Install the plugin, then sign in.':
-    '+ und dann Eigenen MCP-Server hinzufügen wählen. URL als Server-URL einfügen, OAuth wählen, bestätigen und Als Plugin anlegen wählen. Plugin installieren, dann anmelden.',
   'Copy command': 'Befehl kopieren',
   'Command copied': 'Befehl kopiert',
-  'Then run /mcp in Claude Code to sign in.':
-    'Dann in Claude Code /mcp ausführen, um dich anzumelden.',
-  'Other clients and connections in Dagu Cloud':
-    'Andere Clients und Verbindungen in der Dagu Cloud',
-  'Use this server from Claude, ChatGPT, and other MCP clients':
-    'Diesen Server aus Claude, ChatGPT und anderen MCP-Clients nutzen',
-  'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
-    'In Ihrem Plan enthalten. Schalten Sie Remote-MCP ein und fügen Sie dann die MCP-URL Ihrem Client hinzu.',
-  'Turn on remote MCP, then add the MCP URL to your client.':
-    'Schalten Sie Remote-MCP ein und fügen Sie dann die MCP-URL Ihrem Client hinzu.',
-  'Choose the remote MCP role': 'Remote-MCP-Rolle wählen',
-  'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
-    'Die höchste Rolle, die ein Dagu-Cloud-Benutzer auf diesem Server bekommt. Dagu Cloud kann weniger gewähren, nie mehr.',
-  'Calls never reach the terminal, users, API keys, the license, or these settings. Each carries a short-lived assertion that Dagu Cloud signs for that call alone. Turning remote MCP off closes the connection and ends the calls in flight.':
-    'Aufrufe erreichen nie Terminal, Benutzer, API-Schlüssel, Lizenz oder diese Einstellungen. Jeder trägt eine kurzlebige Bestätigung, die Dagu Cloud nur für diesen Aufruf signiert. Remote-MCP ausschalten schließt die Verbindung und beendet laufende Aufrufe.',
   'Workspaces are removed in v3.0': 'Arbeitsbereiche entfallen in v3.0',
   'These workspace settings will stop applying, and users and API keys limited to workspaces will become viewers.':
     'Diese Einstellungen des Arbeitsbereichs gelten dann nicht mehr; auf Arbeitsbereiche beschränkte Benutzer und API-Schlüssel werden zu Betrachtern.',
@@ -3596,10 +3281,12 @@ export const baseGerman = {
     'auth.builtin.service_accounts in der Serverkonfiguration legt dieses Konto und seinen Schlüssel fest. Hier lässt es sich nur abschalten und einschalten.',
   'Workflow README': 'Workflow-README',
   'Loading the workflow README...': 'Workflow-README wird geladen...',
-  'No README.md next to this workflow.': 'Keine README.md neben diesem Workflow.',
+  'No README.md next to this workflow.':
+    'Keine README.md neben diesem Workflow.',
   'You do not have permission to read this workflow README.':
     'Sie dürfen das Workflow-README nicht lesen.',
-  'Failed to load the workflow README.': 'Das Workflow-README konnte nicht geladen werden.',
+  'Failed to load the workflow README.':
+    'Das Workflow-README konnte nicht geladen werden.',
 } as const satisfies Record<BaseStaticMessage, string>;
 
 // Base entries are listed last: an existing translation always wins over a

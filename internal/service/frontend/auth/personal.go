@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc"
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/api/pathutil"
@@ -24,6 +25,7 @@ import (
 // PersonalLogin accepts explicit local bindings and OIDC RBAC grants.
 type PersonalLogin struct {
 	AccessRevision int64
+	AuditService   *audit.Service
 	cfg            personalConfig
 	sessions       personalSessions
 	loginPath      string
@@ -145,6 +147,7 @@ func personalHeaders(w http.ResponseWriter) {
 }
 
 func (p *PersonalLogin) fail(w http.ResponseWriter, r *http.Request) {
+	auditOIDCLogin(p.AuditService, r, "personal_oidc", nil)
 	http.Redirect(w, r, p.loginPath+"?error=OpenID+Connect+login+failed", http.StatusSeeOther)
 }
 
@@ -244,9 +247,10 @@ func (p *PersonalLogin) session(r *http.Request) string {
 	copyUser.OpsPermissions = decision.Permissions
 	copyUser.OpsRevision = p.AccessRevision
 	result, err := p.sessions.GenerateToken(&copyUser)
-	if err != nil {
+	if err != nil || result.Token == "" {
 		return ""
 	}
+	auditOIDCLogin(p.AuditService, r, "personal_oidc", user)
 	return result.Token
 }
 
@@ -304,12 +308,20 @@ func EvaluatePersonalPolicy(grants []PersonalGrant, accounts map[string]string, 
 	switch {
 	case bound && (local == nil || local.ID != uid || local.IsDisabled || !local.CanUsePassword() || !local.Role.Valid()):
 		d.Denial = "invalidBinding"
+	case bound && local.CustomRoleID != "" && len(grants) == 0:
+		// An explicit binding follows the password account's permissions.
+		permissions, _, err := authservice.ResolveLocalRole(local.CustomRoleID)
+		if err != nil || local.Role != model.RoleViewer {
+			d.Denial = "invalidBinding"
+		} else {
+			d.Role, d.Permissions = local.Role, permissions
+		}
 	case bound && len(grants) == 0:
 		d.Role = local.Role
 	case !grant.Role.Valid():
 		d.Denial = "unmatched"
 	// A local binding cannot bypass an active role policy or elevate the grant.
-	case bound && (len(grant.Permissions) > 0 || local.Role != grant.Role):
+	case bound && (local.CustomRoleID != "" || len(grant.Permissions) > 0 || local.Role != grant.Role):
 		d.Denial = "bindingConflict"
 	default:
 		d.Role, d.Permissions = grant.Role, grant.Permissions

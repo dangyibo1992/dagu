@@ -1431,9 +1431,6 @@ func (a *API) ExecuteDAG(ctx context.Context, request api.ExecuteDAGRequestObjec
 		"dag_name":   request.FileName,
 		"dag_run_id": dagRunId,
 	}
-	if params != "" {
-		detailsMap["params"] = params
-	}
 	if len(workerSelector) > 0 {
 		detailsMap["worker_selector"] = workerSelector
 	}
@@ -1563,9 +1560,6 @@ func (a *API) ExecuteDAGSync(ctx context.Context, request api.ExecuteDAGSyncRequ
 		"dag_name":   request.FileName,
 		"dag_run_id": dagRunId,
 		"timeout":    timeout,
-	}
-	if params != "" {
-		detailsMap["params"] = params
 	}
 	if len(workerSelector) > 0 {
 		detailsMap["worker_selector"] = workerSelector
@@ -2295,9 +2289,6 @@ func (a *API) EnqueueDAGDAGRun(ctx context.Context, request api.EnqueueDAGDAGRun
 	enqueueDetails := map[string]any{
 		"dag_name":   request.FileName,
 		"dag_run_id": dagRunId,
-	}
-	if request.Body.Params != nil && *request.Body.Params != "" {
-		enqueueDetails["params"] = *request.Body.Params
 	}
 	if len(workerSelector) > 0 {
 		enqueueDetails["worker_selector"] = workerSelector

@@ -166,6 +166,7 @@ type UserStore interface {
 
 // UserPatch contains independently updateable account fields.
 type UserPatch struct {
+	CustomRoleID    *string
 	OIDCApproval    *OIDCApproval
 	Username        *string
 	Role            *Role

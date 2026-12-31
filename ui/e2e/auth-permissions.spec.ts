@@ -4,8 +4,7 @@
 import { expect, test } from './helpers/test';
 import {
   clearSession,
-  createUser,
-  hasRBACLicenseSourceConfigured,
+  prepareRoleUser,
   loadStack,
   loginViaAPI,
   loginViaUI,
@@ -27,7 +26,9 @@ test('redirects unauthenticated users to login and allows admin sign-in', async 
   await page.getByRole('button', { name: 'Sign In' }).click();
 
   await expect(page).toHaveURL(/\/system-status$/);
-  await expect(page.getByRole('heading', { name: 'System Status' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'System Status' })
+  ).toBeVisible();
 });
 
 test('persists Japanese through admin sign-in', async ({ page }) => {
@@ -55,12 +56,10 @@ test('persists Japanese through admin sign-in', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('enforces viewer route and execute restrictions', async ({ page, request }) => {
-  test.skip(
-    !hasRBACLicenseSourceConfigured(),
-    'requires a Dagu Pro license source for RBAC user management'
-  );
-
+test('enforces viewer route and execute restrictions', async ({
+  page,
+  request,
+}) => {
   const stack = await loadStack();
   const adminToken = await loginViaAPI(
     request,
@@ -68,13 +67,13 @@ test('enforces viewer route and execute restrictions', async ({ page, request })
     stack.auth.adminPassword
   );
 
-  const viewerUsername = uniqueName('viewer');
   const viewerPassword = 'viewer-pass-123';
-  await createUser(request, adminToken, {
-    username: viewerUsername,
-    password: viewerPassword,
-    role: 'viewer',
-  });
+  const { username: viewerUsername } = await prepareRoleUser(
+    request,
+    adminToken,
+    'viewer',
+    viewerPassword
+  );
 
   const dagName = uniqueName('e2e-viewer-execute');
   const fileName = await writeLocalDAG(
@@ -103,7 +102,11 @@ steps:
   await page.goto('/remote-nodes');
   await expect(page).not.toHaveURL(/\/remote-nodes$/);
 
-  const viewerToken = await loginViaAPI(request, viewerUsername, viewerPassword);
+  const viewerToken = await loginViaAPI(
+    request,
+    viewerUsername,
+    viewerPassword
+  );
   const startResponse = await request.post(
     `/api/v1/dags/${encodeURIComponent(fileName)}/start?remoteNode=local`,
     {

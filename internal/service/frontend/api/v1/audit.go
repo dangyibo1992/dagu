@@ -9,17 +9,38 @@ import (
 
 	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/audit"
+	"github.com/dagucloud/dagu/v2/internal/auth"
 )
 
-// ListAuditLogs returns audit log entries matching the filter criteria.
-// Requires audit license and manager or admin role.
-func (a *API) ListAuditLogs(ctx context.Context, request api.ListAuditLogsRequestObject) (api.ListAuditLogsResponseObject, error) {
-	// Require manager or admin role (auth before license check)
-	if err := a.requireManagerOrAbove(ctx); err != nil {
-		return nil, err
+// Audit records require a signed-in caller even if authentication is off.
+func requireAuditAdmin(ctx context.Context) error {
+	user, ok := auth.UserFromContext(ctx)
+	if !ok || user == nil {
+		return errAuthRequired
 	}
+	if !auth.ServerRole(user.Role, user.WorkspaceAccess).IsAdmin() {
+		return errInsufficientPermissions
+	}
+	return nil
+}
 
-	if err := a.requireLicensedAudit(); err != nil {
+// ListAuditLogs returns the selected project's audit entries. Only server
+// administrators may read records outside a project.
+func (a *API) ListAuditLogs(ctx context.Context, request api.ListAuditLogsRequestObject) (api.ListAuditLogsResponseObject, error) {
+	filter := audit.QueryFilter{
+		GlobalOnly: request.Params.GlobalOnly != nil && *request.Params.GlobalOnly,
+	}
+	if scope, ok := projectScopeFrom(ctx); ok && !filter.GlobalOnly {
+		if user, ok := auth.UserFromContext(ctx); !ok || user == nil {
+			return nil, errAuthRequired
+		}
+		// A project name can be reused after deletion. Only the ID resolved
+		// by project dispatch may select the records counted and paginated.
+		if scope.Project.ID == "" || !scope.Role.CanManageAudit() {
+			return nil, errInsufficientPermissions
+		}
+		filter.ProjectID = scope.Project.ID
+	} else if err := requireAuditAdmin(ctx); err != nil {
 		return nil, err
 	}
 
@@ -32,9 +53,9 @@ func (a *API) ListAuditLogs(ctx context.Context, request api.ListAuditLogsReques
 		}
 	}
 
-	// Build filter from query parameters
-	filter := audit.QueryFilter{}
-
+	if request.Params.Search != nil {
+		filter.Search = *request.Params.Search
+	}
 	if request.Params.Category != nil {
 		filter.Category = audit.Category(*request.Params.Category)
 	}

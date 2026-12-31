@@ -293,7 +293,7 @@ func TestServiceAccounts_ProjectDeleteAudit(t *testing.T) {
 	server.Client().Delete("/api/v1/projects/payments").WithBearerToken(admin).
 		ExpectStatus(http.StatusNoContent).Send(t)
 
-	resp := server.Client().Get("/api/v1/audit?category=api_key").WithBearerToken(admin).ExpectStatus(http.StatusOK).Send(t)
+	resp := server.Client().Get("/api/v1/audit?category=api_key&globalOnly=true").WithBearerToken(admin).ExpectStatus(http.StatusOK).Send(t)
 	var logs api.AuditLogsResponse
 	resp.Unmarshal(t, &logs)
 	var deletes []api.AuditEntry

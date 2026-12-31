@@ -23,7 +23,7 @@ func (a *API) logWikiAudit(ctx context.Context, action string, details any) {
 // entries logged with it. It returns ctx as it is while projects are off,
 // while audit logging is off, and when ctx already names a project.
 func (a *API) wikiAuditContext(ctx context.Context) context.Context {
-	if a.projectAccess == nil || !a.isAuditLicensed() {
+	if a.projectAccess == nil || a.auditService == nil {
 		return ctx
 	}
 	if source, ok := audit.SourceContextFromContext(ctx); ok && source.ProjectID != "" {

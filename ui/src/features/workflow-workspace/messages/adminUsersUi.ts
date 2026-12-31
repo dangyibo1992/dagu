@@ -22,8 +22,6 @@ export default defineMessages({
     'This username is already in use.': 'This username is already in use.',
     'Could not save this account. Check the username and access settings.':
       'Could not save this account. Check the username and access settings.',
-    'This account will have full administrative access.':
-      'This account will have full administrative access.',
     'Passwords match': 'Passwords match',
     'Could not reset the password. Check the account and try again.':
       'Could not reset the password. Check the account and try again.',
@@ -46,8 +44,6 @@ export default defineMessages({
     'This username is already in use.': '该用户名已被使用。',
     'Could not save this account. Check the username and access settings.':
       '账号未能保存。请检查用户名和访问权限。',
-    'This account will have full administrative access.':
-      '此账号将拥有全部管理员权限。',
     'Passwords match': '两次输入的密码一致',
     'Could not reset the password. Check the account and try again.':
       '密码重置失败。请核对账号后重试。',
@@ -71,8 +67,6 @@ export default defineMessages({
       'このユーザー名は既に使用されています。',
     'Could not save this account. Check the username and access settings.':
       '保存できませんでした。ユーザー名とアクセス設定を確認してください。',
-    'This account will have full administrative access.':
-      'このアカウントには完全な管理者権限が付与されます。',
     'Passwords match': 'パスワードが一致しています',
     'Could not reset the password. Check the account and try again.':
       'パスワードをリセットできませんでした。アカウントを確認してもう一度お試しください。',
@@ -96,8 +90,6 @@ export default defineMessages({
       'Dieser Benutzername ist bereits vergeben.',
     'Could not save this account. Check the username and access settings.':
       'Speichern fehlgeschlagen. Prüfen Sie den Benutzernamen und die Zugriffsrechte.',
-    'This account will have full administrative access.':
-      'Dieses Konto erhält uneingeschränkte Administratorrechte.',
     'Passwords match': 'Passwörter stimmen überein',
     'Could not reset the password. Check the account and try again.':
       'Passwort konnte nicht zurückgesetzt werden. Prüfen Sie das Konto und versuchen Sie es erneut.',
@@ -121,8 +113,6 @@ export default defineMessages({
       'Ce nom d’utilisateur est déjà utilisé.',
     'Could not save this account. Check the username and access settings.':
       'Échec de l’enregistrement. Vérifiez le nom d’utilisateur et les droits d’accès.',
-    'This account will have full administrative access.':
-      'Ce compte disposera de tous les droits d’administration.',
     'Passwords match': 'Les mots de passe correspondent',
     'Could not reset the password. Check the account and try again.':
       'Impossible de réinitialiser le mot de passe. Vérifiez le compte et réessayez.',

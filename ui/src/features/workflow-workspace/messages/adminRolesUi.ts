@@ -30,14 +30,17 @@ export default defineMessages({
     'Role name': 'Role name',
     'Permissions {count}/{total}': 'Permissions {count}/{total}',
     'Remove role': 'Remove role',
-    'Changes affect assigned identities. Remove OIDC rules before deleting this role.':
-      'Changes affect assigned identities. Remove OIDC rules before deleting this role.',
+    'Remove local user assignments and OIDC rules before deleting this role.':
+      'Remove local user assignments and OIDC rules before deleting this role.',
+    'Role still assigned to a local user.':
+      'This role is still assigned to a local user.',
     'This removal takes effect when you save.':
       'This removal takes effect when you save.',
     'View, run and stop DAGs': 'View, run and stop DAGs',
     'View, run, stop, edit and delete DAGs':
       'View, run, stop, edit and delete DAGs',
-    'Developer access and audit logs': 'Developer access and audit logs',
+    'Developer access and project audit logs':
+      'Developer access and project audit logs',
     'Full system access including user management':
       'Full system access including user management',
     'Role assignments (RBAC)': 'Role assignments (RBAC)',
@@ -77,13 +80,15 @@ export default defineMessages({
     'Role name': '角色名称',
     'Permissions {count}/{total}': '权限 {count}/{total}',
     'Remove role': '移除角色',
-    'Changes affect assigned identities. Remove OIDC rules before deleting this role.':
-      '修改会影响已分配此角色的用户和组。移除角色前，请先解除对应的 OIDC 授权。',
+    'Remove local user assignments and OIDC rules before deleting this role.':
+      '删除前，请先解除本地用户和 OIDC 规则对该角色的引用。',
+    'Role still assigned to a local user.': '仍有本地用户使用此角色。',
     'This removal takes effect when you save.': '移除将在保存后生效。',
     'View, run and stop DAGs': '查看、运行和停止工作流',
     'View, run, stop, edit and delete DAGs':
       '查看、运行、停止、编辑和删除工作流',
-    'Developer access and audit logs': '开发者权限及审计日志查看权限',
+    'Developer access and project audit logs':
+      '开发者权限及项目审计日志查看权限',
     'Full system access including user management':
       '完整系统权限，包含用户管理',
     'Role assignments (RBAC)': '角色分配（RBAC）',
@@ -125,14 +130,17 @@ export default defineMessages({
     'Role name': 'ロール名',
     'Permissions {count}/{total}': '権限 {count}/{total}',
     'Remove role': 'ロールを削除',
-    'Changes affect assigned identities. Remove OIDC rules before deleting this role.':
-      '変更は割り当て先に影響します。削除する前に該当する OIDC ルールを解除してください。',
+    'Remove local user assignments and OIDC rules before deleting this role.':
+      '削除する前に、ローカルユーザーの割り当てと OIDC ルールを解除してください。',
+    'Role still assigned to a local user.':
+      'このロールはローカルユーザーに割り当てられています。',
     'This removal takes effect when you save.':
       '保存すると削除が反映されます。',
     'View, run and stop DAGs': 'ワークフローの表示・実行・停止',
     'View, run, stop, edit and delete DAGs':
       'ワークフローの表示・実行・停止・編集・削除',
-    'Developer access and audit logs': '開発者権限と監査ログの閲覧',
+    'Developer access and project audit logs':
+      '開発者権限とプロジェクト監査ログの閲覧',
     'Full system access including user management':
       'ユーザー管理を含むシステムの全権限',
     'Role assignments (RBAC)': 'ロールの割り当て（RBAC）',
@@ -174,15 +182,17 @@ export default defineMessages({
     'Role name': 'Rollenname',
     'Permissions {count}/{total}': 'Rechte {count}/{total}',
     'Remove role': 'Rolle entfernen',
-    'Changes affect assigned identities. Remove OIDC rules before deleting this role.':
-      'Änderungen betreffen alle zugewiesenen Identitäten. Vor dem Löschen die zugehörigen OIDC-Regeln entfernen.',
+    'Remove local user assignments and OIDC rules before deleting this role.':
+      'Vor dem Löschen die Zuweisungen für lokale Benutzer und die OIDC-Regeln entfernen.',
+    'Role still assigned to a local user.':
+      'Diese Rolle ist noch einem lokalen Benutzer zugewiesen.',
     'This removal takes effect when you save.':
       'Das Entfernen wird beim Speichern wirksam.',
     'View, run and stop DAGs': 'Workflows anzeigen, ausführen und stoppen',
     'View, run, stop, edit and delete DAGs':
       'Workflows anzeigen, ausführen, stoppen, bearbeiten und löschen',
-    'Developer access and audit logs':
-      'Entwicklerrechte und Zugriff auf Auditprotokolle',
+    'Developer access and project audit logs':
+      'Entwicklerrechte und Zugriff auf Projektprüfprotokolle',
     'Full system access including user management':
       'Voller Systemzugriff einschließlich Benutzerverwaltung',
     'Role assignments (RBAC)': 'Rollenzuweisungen (RBAC)',
@@ -224,15 +234,17 @@ export default defineMessages({
     'Role name': 'Nom du rôle',
     'Permissions {count}/{total}': 'Droits {count}/{total}',
     'Remove role': 'Retirer le rôle',
-    'Changes affect assigned identities. Remove OIDC rules before deleting this role.':
-      'Les modifications concernent les identités associées. Retirez les règles OIDC correspondantes avant de supprimer ce rôle.',
+    'Remove local user assignments and OIDC rules before deleting this role.':
+      'Retirez les attributions locales et les règles OIDC avant de supprimer ce rôle.',
+    'Role still assigned to a local user.':
+      'Ce rôle est encore attribué à un utilisateur local.',
     'This removal takes effect when you save.':
       'Le retrait prendra effet à l’enregistrement.',
     'View, run and stop DAGs': 'Consulter, exécuter et arrêter les workflows',
     'View, run, stop, edit and delete DAGs':
       'Consulter, exécuter, arrêter, modifier et supprimer les workflows',
-    'Developer access and audit logs':
-      'Droits de développement et accès aux journaux d’audit',
+    'Developer access and project audit logs':
+      'Droits de développement et accès aux journaux d’audit du projet',
     'Full system access including user management':
       'Accès complet au système, y compris la gestion des utilisateurs',
     'Role assignments (RBAC)': 'Attribution des rôles (RBAC)',

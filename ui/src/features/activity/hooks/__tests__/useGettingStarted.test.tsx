@@ -11,8 +11,7 @@ import {
   useCanWrite,
   useIsAdmin,
 } from '@/contexts/AuthContext';
-import { ConfigContext, type LicenseStatus } from '@/contexts/ConfigContext';
-import { LicenseContext } from '@/contexts/LicenseContext';
+import { ConfigContext } from '@/contexts/ConfigContext';
 import { useQuery } from '@/hooks/api';
 import { type GettingStarted, useGettingStarted } from '../useGettingStarted';
 
@@ -29,27 +28,6 @@ type Init = { params: { query: Record<string, unknown> } } | null;
 const useQueryMock = vi.mocked(
   useQuery as unknown as (path: string, init: Init) => unknown
 );
-
-const community: LicenseStatus = {
-  valid: false,
-  plan: '',
-  expiry: '',
-  features: [],
-  gracePeriod: false,
-  graceEndsAt: '',
-  community: true,
-  source: '',
-  warningCode: '',
-  error: '',
-};
-const licensed: LicenseStatus = {
-  ...community,
-  community: false,
-  valid: true,
-  plan: 'team',
-};
-// A server connected to Dagu Cloud, which MCP clients can reach through it.
-const connected: LicenseStatus = { ...licensed, serverId: 'srv-1' };
 
 function dag(
   name: string,
@@ -126,12 +104,10 @@ function requests(): [string, Record<string, unknown>][] {
 }
 
 function renderGettingStarted({
-  license = community,
   remoteNode = 'local',
   authMode = 'builtin',
   connectionsEnabled = false,
 }: {
-  license?: LicenseStatus;
   remoteNode?: string;
   authMode?: string;
   connectionsEnabled?: boolean;
@@ -141,9 +117,7 @@ function renderGettingStarted({
       <AppBarContext.Provider
         value={{ selectedRemoteNode: remoteNode } as never}
       >
-        <LicenseContext.Provider value={{ license, mutate: vi.fn() }}>
-          {children}
-        </LicenseContext.Provider>
+        {children}
       </AppBarContext.Provider>
     </ConfigContext.Provider>
   );
@@ -264,20 +238,17 @@ describe('useGettingStarted', () => {
     ).toEqual([]);
   });
 
-  it.each([['a user who cannot manage notifications', community, false]])(
-    'skips channels for %s',
-    (_, license, canManage) => {
-      vi.mocked(useCanChangeNotificationChannels).mockReturnValue(canManage);
-      serve({ sample: list(examples) });
+  it('skips channels for a user who cannot manage notifications', () => {
+    vi.mocked(useCanChangeNotificationChannels).mockReturnValue(false);
+    serve({ sample: list(examples) });
 
-      const { result } = renderGettingStarted({ license });
+    const { result } = renderGettingStarted();
 
-      expect(
-        requests().filter(([path]) => path === '/notification-channels')
-      ).toEqual([]);
-      expect(result.current.status).toBe('visible');
-    }
-  );
+    expect(
+      requests().filter(([path]) => path === '/notification-channels')
+    ).toEqual([]);
+    expect(result.current.status).toBe('visible');
+  });
 
   it('leaves out alerts and AI apps for a user who cannot set them up', () => {
     vi.mocked(useIsAdmin).mockReturnValue(false);
@@ -340,7 +311,7 @@ describe('useGettingStarted', () => {
 
   it('does not poll cloud remote access', () => {
     serve({ sample: list(examples), channels: { channels: [] } });
-    renderGettingStarted({ license: connected });
+    renderGettingStarted();
     expect(
       requests().filter(([path]) => path === '/license/remote-access')
     ).toEqual([]);
@@ -359,24 +330,23 @@ describe('useGettingStarted', () => {
     });
   });
 
-  // A server too old to report remote access, or to list keys, still shows
-  // the rest of its first steps.
-  it.each([['API keys', 'keys', community]])(
-    'leaves out the AI app step when %s cannot be read',
-    (_, failing, license) => {
-      serve({ sample: list(examples), channels: { channels: [] }, failing });
+  it('omits AI app setup when API keys cannot be read', () => {
+    serve({
+      sample: list(examples),
+      channels: { channels: [] },
+      failing: 'keys',
+    });
 
-      const { result } = renderGettingStarted({ license });
+    const { result } = renderGettingStarted();
 
-      expect(stepIDs(result.current)).toEqual([
-        'run',
-        'create',
-        'schedule',
-        'git',
-        'alert',
-      ]);
-    }
-  );
+    expect(stepIDs(result.current)).toEqual([
+      'run',
+      'create',
+      'schedule',
+      'git',
+      'alert',
+    ]);
+  });
 
   // API keys are issued by built-in auth, whose mode is known only for the
   // local server.

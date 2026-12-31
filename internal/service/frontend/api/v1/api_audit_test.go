@@ -29,6 +29,23 @@ func (s *restAuditStore) Query(_ context.Context, _ audit.QueryFilter) (*audit.Q
 	return &audit.QueryResult{Entries: s.entries, Total: len(s.entries)}, nil
 }
 
+func TestLocalAuditAttribution(t *testing.T) {
+	t.Parallel()
+	store := &restAuditStore{}
+	a := &API{auditService: audit.New(store)}
+	ctx := auth.WithUser(newRequestWithRESTAuditSource("").Context(), &auth.User{ID: "1", Username: "alice"})
+	a.LogAudit(ctx, audit.CategoryDAG, "dag_retry", map[string]string{"dag_name": "release", "params": "raw-input"})
+	a.LogAudit(ctx, audit.CategoryDAG, "human_task", map[string]string{"outcome": "completion_stored_resume_pending"})
+	require.Len(t, store.entries, 2)
+	entry := store.entries[0]
+	assert.Equal(t, "alice", entry.Username)
+	assert.Equal(t, "release", entry.ResourceID)
+	assert.Equal(t, "correlation-id", entry.CorrelationID)
+	assert.Equal(t, "succeeded", entry.Result)
+	assert.NotContains(t, entry.Details, "raw-input")
+	assert.Equal(t, "failed", store.entries[1].Result)
+}
+
 func TestLogRESTAuthDeniedLogsUnresolvedAPIKeyAttempts(t *testing.T) {
 	t.Parallel()
 	store := &restAuditStore{}

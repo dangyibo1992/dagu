@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { components, UserAuthProvider } from '@/api/v1/schema';
+import { components, UserAuthProvider, UserRole } from '@/api/v1/schema';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,13 +28,13 @@ import ConfirmModal from '@/components/ui/confirm-dialog';
 import {
   Ban,
   RefreshCw,
+  UserPlus,
   Search,
   Key,
   MoreHorizontal,
   Pencil,
   Trash2,
   UserCheck,
-  UserPlus,
 } from 'lucide-react';
 import {
   useCallback,
@@ -135,7 +135,14 @@ function UserList() {
   const fetchSequence = useRef(0);
 
   // Modal states
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [customRoles, setCustomRoles] = useState<
+    components['schemas']['LocalRole'][]
+  >([]);
+  const customName = (user: User) =>
+    customRoles.find((r) => r.id === user.customRoleId)?.name ??
+    user.customRoleId ??
+    '';
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
   const [pending, setPending] = useState<{
@@ -163,9 +170,10 @@ function UserList() {
     setIsLoading(true);
     setError(null);
     setUsers([]);
+    setCreating(false);
+    setCustomRoles([]);
     setManagedRoleProviders([]);
     setManagedWorkspaceAccessProviders([]);
-    setShowCreateModal(false);
     setEditingUser(null);
     setResetPasswordUser(null);
     setPending(null);
@@ -189,6 +197,7 @@ function UserList() {
         return;
       }
       setUsers(data.users || []);
+      setCustomRoles(data.customRoles ?? []);
       const roleProviders =
         data.managedRoleProviders ??
         (data.oidcWorkspaceAccessSyncEnabled ? [UserAuthProvider.oidc] : []);
@@ -251,9 +260,15 @@ function UserList() {
       setSaving(false);
     }
   };
+  const localAdmins = users.filter(
+    (user) =>
+      canUsePassword(user) && user.role === UserRole.admin && !user.isDisabled
+  );
+  const protectedAdmin =
+    localAdmins.length === 1 ? localAdmins[0]?.id : undefined;
   const username = query.trim().toLowerCase();
   const matches = users.filter((u) =>
-    [u.username, u.id, u.role].some((value) =>
+    [u.username, u.id, u.role, customName(u)].some((value) =>
       value.toLowerCase().includes(username)
     )
   );
@@ -270,14 +285,7 @@ function UserList() {
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {ts('Users')}
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            {ts('Manage user accounts and their roles')}
-          </p>
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight">{ts('Users')}</h1>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
@@ -289,15 +297,17 @@ function UserList() {
           >
             <RefreshCw aria-hidden className="size-4" />
           </Button>
-          <Button
-            onClick={() => setShowCreateModal(true)}
-            size="sm"
-            variant="primary"
-            disabled={!isAdmin}
-          >
-            <UserPlus className="size-4" aria-hidden />
-            {ts('Add user')}
-          </Button>
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={isLoading || saving || !!error}
+              onClick={() => setCreating(true)}
+            >
+              <UserPlus aria-hidden className="size-4" />
+              {t('localUsers.add')}
+            </Button>
+          )}
         </div>
       </div>
       {error && (
@@ -433,10 +443,19 @@ function UserList() {
                       </div>
                     </TableCell>
                     <TableCell className="@max-4xl:col-start-1 @max-4xl:row-start-2">
-                      <RoleBadge
-                        role={user.role}
-                        workspaceAccess={user.workspaceAccess}
-                      />
+                      {user.customRoleId ? (
+                        <Badge
+                          variant="outline"
+                          className="whitespace-normal break-all"
+                        >
+                          {customName(user)}
+                        </Badge>
+                      ) : (
+                        <RoleBadge
+                          role={user.role}
+                          workspaceAccess={user.workspaceAccess}
+                        />
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground @max-4xl:col-span-2">
                       <span className="mr-2 @4xl:hidden">{ts('Auth')}</span>
@@ -513,32 +532,37 @@ function UserList() {
                               <I18nText text={'Reset password'} />
                             </DropdownMenuItem>
                           )}
-                          {isAdmin && user.id !== currentUser?.id && (
-                            <DropdownMenuItem
-                              onClick={() =>
-                                confirmChange(
-                                  user,
-                                  user.isDisabled ? 'Enable' : 'Disable'
-                                )
-                              }
-                            >
-                              {user.isDisabled ? (
-                                <>
-                                  <UserCheck className="h-4 w-4 mr-2" />
-                                  <I18nText text={'Enable'} />
-                                </>
-                              ) : (
-                                <>
-                                  <Ban className="h-4 w-4 mr-2" />
-                                  <I18nText text={'Disable'} />
-                                </>
-                              )}
-                            </DropdownMenuItem>
-                          )}
+                          {isAdmin &&
+                            user.id !== currentUser?.id &&
+                            user.id !== protectedAdmin && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  confirmChange(
+                                    user,
+                                    user.isDisabled ? 'Enable' : 'Disable'
+                                  )
+                                }
+                              >
+                                {user.isDisabled ? (
+                                  <>
+                                    <UserCheck className="h-4 w-4 mr-2" />
+                                    <I18nText text={'Enable'} />
+                                  </>
+                                ) : (
+                                  <>
+                                    <Ban className="h-4 w-4 mr-2" />
+                                    <I18nText text={'Disable'} />
+                                  </>
+                                )}
+                              </DropdownMenuItem>
+                            )}
                           <DropdownMenuItem
                             onClick={() => confirmChange(user, 'Delete')}
                             className="text-destructive"
-                            disabled={user.id === currentUser?.id}
+                            disabled={
+                              user.id === currentUser?.id ||
+                              user.id === protectedAdmin
+                            }
                           >
                             <Trash2 className="h-4 w-4 mr-2" />
                             <I18nText text={'Delete'} />
@@ -554,28 +578,24 @@ function UserList() {
         </div>
       )}
 
-      {/* Create User Modal */}
-      <UserFormModal
-        open={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
-        onSuccess={() => {
-          setShowCreateModal(false);
-          fetchUsers();
-        }}
-      />
-
-      {/* Edit User Modal */}
-      <UserFormModal
-        open={!!editingUser}
-        user={editingUser || undefined}
-        managedRoleProviders={managedRoleProviders}
-        managedWorkspaceAccessProviders={managedWorkspaceAccessProviders}
-        onClose={() => setEditingUser(null)}
-        onSuccess={() => {
-          setEditingUser(null);
-          fetchUsers();
-        }}
-      />
+      {(editingUser || (creating && isAdmin)) && (
+        <UserFormModal
+          open
+          user={editingUser ?? undefined}
+          customRoles={customRoles}
+          protectAccess={!!editingUser && editingUser.id === protectedAdmin}
+          managedRoleProviders={managedRoleProviders}
+          managedWorkspaceAccessProviders={managedWorkspaceAccessProviders}
+          onClose={() => {
+            setEditingUser(null);
+            setCreating(false);
+          }}
+          onSuccess={() => {
+            setEditingUser(null);
+            fetchUsers();
+          }}
+        />
+      )}
 
       {/* Reset Password Modal */}
       <ResetPasswordModal

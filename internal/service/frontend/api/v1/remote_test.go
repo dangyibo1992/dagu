@@ -237,7 +237,8 @@ func TestRemoteNodeAuthorization(t *testing.T) {
 		{name: "worker invites are never created remotely", method: http.MethodPost, path: "/api/v1/workers/invites", user: admin},
 		{name: "worker invites are never deleted remotely", method: http.MethodDelete, path: "/api/v1/workers/invites/invite-1", user: admin},
 		{name: "workers are never removed remotely", method: http.MethodPost, path: "/api/v1/workers/removals", user: admin},
-		{name: "manager reads audit logs", method: http.MethodGet, path: "/api/v1/audit", user: manager, wantCall: true},
+		{name: "admin reads audit logs", method: http.MethodGet, path: "/api/v1/audit", user: admin, wantCall: true},
+		{name: "manager cannot read audit logs", method: http.MethodGet, path: "/api/v1/audit", user: manager},
 		{name: "developer cannot create an API key", method: http.MethodPost, path: "/api/v1/api-keys", user: developer, permissions: writeAndRun},
 		{name: "admin creates an API key", method: http.MethodPost, path: "/api/v1/api-keys", user: admin, wantCall: true},
 		{name: "unknown endpoints need an admin", method: http.MethodGet, path: "/api/v1/not-an-endpoint", user: developer},
@@ -331,6 +332,18 @@ func TestRemoteNodeNeedsSignIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRemoteAuditRequiresSignIn(t *testing.T) {
+	t.Parallel()
+	server := config.Server{APIBasePath: "/api/v1", Auth: config.Auth{Mode: config.AuthModeNone}}
+	var called atomic.Bool
+	router := remoteNodeRouter(t, &API{config: &config.Config{Server: server}}, recordingRemoteNode(&called))
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/audit?remoteNode=edge", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	assert.Equal(t, http.StatusUnauthorized, recorder.Code)
+	assert.False(t, called.Load())
 }
 
 // No connection or OAuth app endpoint is forwarded to a remote node, also

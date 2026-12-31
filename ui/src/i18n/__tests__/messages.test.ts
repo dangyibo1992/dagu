@@ -7,13 +7,19 @@ import { preloadStaticCatalogs } from '@/test/catalogs';
 preloadStaticCatalogs();
 
 describe('translations', () => {
-  it('keeps trial offers out of the shipped catalogs', () => {
+  it('keeps commercial prompts out of the shipped catalogs', () => {
     for (const catalog of Object.values(staticMessages)) {
       expect(
         Object.keys(catalog).filter((key) =>
-          /\btrial\b|14 days, no card/i.test(key)
+          /\btrial\b|14 days, no card|Dagu (?:Cloud|Console)|Plan & features|Manage license|Renew license|License Required|Free for one server|console\.dagu\.sh|DAGU-XXXX|renew to avoid disruption/i.test(
+            key
+          )
         )
       ).toEqual([]);
+    }
+    for (const catalog of Object.values(messages)) {
+      expect(catalog).not.toHaveProperty(['home.auditLogsPro']);
+      expect(catalog).not.toHaveProperty(['navigation.license']);
     }
     expect(translateStatic('zh-CN', 'Try it')).toBe('运行工具');
   });
@@ -52,7 +58,9 @@ describe('translations', () => {
   });
 
   it('keeps every German catalog key aligned with English', () => {
-    expect(Object.keys(messages.de).sort()).toEqual(Object.keys(messages.en).sort());
+    expect(Object.keys(messages.de).sort()).toEqual(
+      Object.keys(messages.en).sort()
+    );
   });
 
   it('names French in every language', () => {

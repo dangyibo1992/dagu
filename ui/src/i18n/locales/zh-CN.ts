@@ -17,38 +17,6 @@ import { workerAdminMessages } from '@/features/workers/messages';
 import type { BaseStaticMessage, StaticMessage } from './en';
 
 export const baseChinese = {
-  'Plan & features': '套餐与功能',
-  'Manage plan & features': '管理套餐与功能',
-  'Checking license…': '正在检查许可证…',
-  'License status unavailable': '无法获取许可证状态',
-  Community: '社区版',
-  Licensed: '已授权',
-  'Expires today': '今天到期',
-  'Ask your administrator to manage the license and available features.':
-    '请联系管理员管理许可证和可用功能。',
-  'Manage license': '管理许可证',
-  'View plans': '查看套餐',
-  'Renew license': '续订许可证',
-  'Activate a key': '激活密钥',
-  'Audit logs': '审计日志',
-  'Trace who changed or ran workflows.': '追踪谁修改或运行了工作流。',
-  'Role-based access': '基于角色的访问控制',
-  'Control what teammates can view and change.':
-    '控制团队成员可以查看和修改的内容。',
-  'Single sign-on': '单点登录',
-  'Sign in through your organization’s identity provider.':
-    '通过组织的身份提供商登录。',
-  'License status updated.': '许可证状态已更新。',
-  Included: '已包含',
-  'Setup guide': '设置指南',
-  'Open feature': '打开功能',
-  'This license is configured via an environment variable (DAGU_LICENSE or DAGU_LICENSE_KEY). To deactivate, remove the environment variable and restart Dagu.':
-    '此许可证通过环境变量（DAGU_LICENSE 或 DAGU_LICENSE_KEY）配置。要停用，请删除环境变量并重启 Dagu。',
-  'This will deactivate the license on this server. Paid features will become unavailable. Existing API keys remain active.':
-    '这将停用此服务器上的许可证。付费功能将不可用。现有 API 密钥仍保持有效。',
-  'Without a license, every user you add is an admin.':
-    '没有许可证时，您添加的每个用户都是管理员。',
-  'contact your administrator': '联系您的管理员',
   'Artifact preview': '产物预览',
   'Task artifacts': '任务产物',
   'Referenced artifacts are not available for this DAG run yet.':
@@ -227,8 +195,6 @@ export const baseChinese = {
   '(sha256=<hex>)': '(sha256=<hex>)',
   '(ungrouped)': '(未分组)',
   '(you)': '(你)',
-  '). To deactivate, remove the environment variable and restart Dagu.':
-    ')。要停用，请删除环境变量并重启 Dagu。',
   '←→ Select': '←→ 选择',
   '←→ Scroll': '←→ 滚动',
   '↑↓ Navigate': '↑↓ 导航',
@@ -248,8 +214,6 @@ export const baseChinese = {
   'Accepted Surfaces': '允许的接口',
   Action: '操作',
   Actions: '操作',
-  Activate: '激活',
-  'Activating...': '正在激活...',
   active: '活跃',
   Active: '活跃',
   'Active only': '仅活跃',
@@ -269,7 +233,6 @@ export const baseChinese = {
   'Add remote node': '添加远程节点',
   'Add route': '添加路由',
   'Add secret ref': '添加密钥引用',
-  'Add user': '添加用户',
   Admin: '管理员',
   'Admin - Full access': '管理员 - 完全访问',
   Agent: '代理',
@@ -414,8 +377,6 @@ export const baseChinese = {
   'Commands (': '命令 (',
   'Commands:': '命令:',
   'Commit Message': '提交信息',
-  community: '社区',
-  'Community Edition': '社区版',
   'Complete task': '完成任务',
   completed: '已完成',
   'Page not found': '页面不存在',
@@ -465,7 +426,6 @@ export const baseChinese = {
   Connection: '连接',
   'Connection disabled': '连接已禁用',
   Connections: '连接',
-  'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': '继续扫描',
   'Coordinator Service': '协调服务',
   Copied: '已复制',
@@ -495,7 +455,6 @@ export const baseChinese = {
   'Create key': '创建密钥',
   'Create new DAG': '新建 DAG',
   'Create New Wiki page': '创建新 Wiki 页面',
-  'Create user': '创建用户',
   'Create view': '创建视图',
   'Create your first Wiki page': '创建您的第一个 Wiki 页面',
   'Create your first workflow': '创建您的第一个工作流',
@@ -506,7 +465,6 @@ export const baseChinese = {
   Ctrl: 'Ctrl',
   Current: '当前',
   'Current item': '当前项',
-  'Current License': '当前许可证',
   'Current owner:': '当前所有者:',
   'Current time': '当前时间',
   Custom: '自定义',
@@ -554,13 +512,10 @@ export const baseChinese = {
   'Dagu uses the most specific configured scope: workflow, then workspace, then Global.':
     'Dagu 使用最具体的配置范围：工作流，然后是工作区，最后是全局。',
   'Dagu v': 'Dagu v',
-  'DAGU-XXXX-XXXX-XXXX-XXXX': 'DAGU-XXXX-XXXX-XXXX-XXXX',
   Data: '数据',
   Date: '日期',
   'Date preset': '日期预设',
   'Date range mode': '日期范围模式',
-  'Deactivate License': '停用许可证',
-  'Deactivating...': '正在停用...',
   Default: '默认',
   'Default for every workflow unless a workspace or workflow is configured.':
     '除非配置了工作区或工作流，否则这是所有工作流的默认值。',
@@ -630,7 +585,6 @@ export const baseChinese = {
   'Discard changes': '放弃更改',
   'Discard local changes to': '放弃对',
   'Disk Usage': '磁盘使用',
-  'Dismiss license expiry notification': '关闭许可证过期通知',
   'Dismiss update notification': '关闭更新通知',
   'Distributed Workers': '分布式 Worker',
   'Do you really want to delete this workflow?': '确定要删除此工作流吗？',
@@ -728,7 +682,6 @@ export const baseChinese = {
   'Expand graph': '展开图',
   'Expand rows': '展开行',
   'Expected:': '预期值:',
-  'expires today': '今日到期',
   'Export as PNG': '导出为 PNG',
   'Export as SVG': '导出为 SVG',
   'External Changes Detected': '检测到外部更改',
@@ -753,7 +706,6 @@ export const baseChinese = {
   'Fallback when the run and DAG do not choose a profile.':
     '当运行和 DAG 未选择配置文件时的回退方案。',
   false: 'false',
-  Features: '功能',
   field: '字段',
   Field: '字段',
   fields: '字段',
@@ -903,9 +855,6 @@ export const baseChinese = {
   'Last triggered:': '最后触发:',
   'Last updated:': '最后更新：',
   'Last Used': '上次使用',
-  License: '许可证',
-  'License key': '许可证密钥',
-  'License Required': '需要许可证',
   lines: '行',
   'Linking to this DAG': '链接到此 DAG',
   List: '列表',
@@ -964,7 +913,6 @@ export const baseChinese = {
   'Manage environment profiles and individual secret references used by runs.':
     '管理运行使用的环境配置文件和单个密钥引用。',
   'Manage rules': '管理规则',
-  'Manage user accounts and their roles': '管理用户账户及其角色',
   'Manage views…': '管理视图…',
   'Manage webhooks across all workflows': '跨所有工作流管理 Webhook',
   'Manage artifact views': '管理产物视图',
@@ -972,8 +920,8 @@ export const baseChinese = {
   'Manage workflow views': '管理工作流视图',
   'managed by': '由...管理',
   'Managed by': '由...管理',
-  'Manager - DAG CRUD, execution, and audit logs':
-    '管理员 - DAG 增删改查、执行与审计日志',
+  'Manager - Manage workflows and runs, view project audit logs':
+    '管理者 - 管理工作流和运行，查看项目审计日志',
   'Max Active Runs': '最大活跃运行数',
   MCP: 'MCP',
   'MCP audit entries': 'MCP 审计条目',
@@ -1240,7 +1188,6 @@ export const baseChinese = {
   Page: '页',
   'Page 1': '第 1 页',
   'page to activate one.': '页面以激活。',
-  'page to activate your license.': '页面以激活您的许可证。',
   'Page View': '页面视图',
   'Parameter editing and custom run IDs are disabled.':
     '参数编辑和自定义运行 ID 已禁用。',
@@ -1764,8 +1711,6 @@ export const baseChinese = {
   'Remote Nodes': '远程节点',
   Remove: '移除',
   'Remove this run from the queue': '从队列中移除此运行',
-  'Remove the license from this machine and return to community mode.':
-    '从此机器移除许可证并返回社区模式。',
   'Remove this workflow override and inherit the project notification rules?':
     '移除此工作流覆盖并继承项目通知规则？',
   'Remove this workflow override and inherit workspace or Global notification rules?':
@@ -2151,8 +2096,6 @@ export const baseChinese = {
     '此文件无法内联渲染。请下载以查看内容。',
   'This is a Slack Incoming Webhook URL. Select Slack as the provider.':
     '这是一个 Slack Incoming Webhook URL。请选择 Slack 作为提供商。',
-  'This license is configured via an environment variable (':
-    '此许可证通过环境变量配置 (',
   'This month': '本月',
   'This permanently removes run records, logs, artifacts, and related run data.':
     '这将永久删除运行记录、日志、工件及相关运行数据。',
@@ -2169,8 +2112,6 @@ export const baseChinese = {
   'this Wiki page': '此Wiki页面',
   'This Wiki page has been modified externally, possibly by another process or user.':
     '此 Wiki 页面已被外部修改，可能是由其他进程或用户造成的。',
-  'This will deactivate the license on this machine and return to community mode. Licensed features (audit, RBAC, SSO) will be disabled immediately.':
-    '这将停用此机器上的许可证并返回社区模式。许可功能（审计、RBAC、SSO）将立即被禁用。',
   'This will re-execute': '这将重新执行',
   'This will remove': '这将删除',
   'This workspace': '此工作区',
@@ -2187,9 +2128,7 @@ export const baseChinese = {
   'Timing:': '计时:',
   To: '收件人',
   'to a new path.': '到新路径。',
-  'to avoid disruption': '以避免中断',
   'to expose selected request headers as': '继承。将选定的请求头暴露为',
-  'to keep licensed features.': '以保留授权功能。',
   'to navigate DAGs': '以导航 DAG',
   'to navigate runs': '以导航运行',
   'to see activity here.': '的运行记录以查看活动。',
@@ -2353,7 +2292,6 @@ export const baseChinese = {
   'Back to {name}': '返回 {name}',
   Critical: '严重',
   'Create workflow': '新建工作流',
-  Deactivate: '停用',
   'Delete "{id}" from the remote repository and local disk? This will remove the file from both locations.':
     '要从远程仓库和本地磁盘删除“{id}”吗？该文件将从两个位置移除。',
   'Delete "{id}" from the remote repository? The file is already missing locally.':
@@ -2439,8 +2377,6 @@ export const baseChinese = {
   '{count} running': '{count} 个运行中',
   '{queued} queued, {running} running': '{queued} 个排队中，{running} 个运行中',
   '{scope} managed by {provider}': '{scope}由 {provider} 管理',
-  'expires in {count} day': '将在 {count} 天后到期',
-  'expires in {count} days': '将在 {count} 天后到期',
   my_new_dag: 'my_new_dag',
   my_renamed_dag: 'my_renamed_dag',
   not_started: '未开始',
@@ -2499,8 +2435,8 @@ export const baseChinese = {
   disabled: '禁用',
   enabled: '启用',
   'DAG create/edit/delete and execution': '创建、编辑、删除和执行 DAG',
-  'DAG create/edit/delete, execution, and audit logs':
-    '创建、编辑、删除和执行 DAG，并查看审计日志',
+  'Manage workflows and runs, view project audit logs':
+    '管理工作流和运行，查看项目审计日志',
   'DAG execution only': '仅执行 DAG',
   'Delete {channel}?': '删除{channel}？',
   'Delete {count} Run': '删除 {count} 个 DAG 运行',
@@ -2643,24 +2579,6 @@ export const baseChinese = {
   'Auto-refresh is disabled after loading older events':
     '加载较早事件后，自动刷新已禁用',
   'Write permission required': '需要写入权限',
-  'Your Dagu {license} has expired. Features will be disabled on {date}. Please {action}.':
-    '您的 Dagu {license}已过期。功能将于 {date} 停用。请{action}。',
-  'Your Dagu {license} {expiry}! Please {action} to keep licensed features.':
-    '您的 Dagu {license}{expiry}！请{action}以继续使用许可功能。',
-  'Your Dagu {license} {expiry}. Please {action}.':
-    '您的 Dagu {license}{expiry}。请{action}。',
-  license: '许可证',
-  upgrade: '升级',
-  renew: '续订',
-  'upgrade now': '立即升级',
-  'renew now': '立即续订',
-  'upgrade to avoid disruption': '升级以避免服务中断',
-  'renew to avoid disruption': '续订以避免服务中断',
-  soon: '不久后',
-  'This license is active on more machines than allowed. Deactivate extra machines or contact your administrator.':
-    '此许可证的激活设备数超过限制。请停用多余设备或联系管理员。',
-  'There is an issue with your license. Contact your administrator.':
-    '许可证存在问题。请联系管理员。',
   'Open {dag} →': '打开 {dag} →',
   'Wiki pages under {folder} or containing a {link} wikilink appear here.':
     '{folder}下或包含 {link} Wiki 链接的页面会显示在此处。',
@@ -2789,203 +2707,17 @@ export const baseChinese = {
   '{done} of {total} done': '已完成 {done} / {total}',
   'Item {index}': '项目 {index}',
   'Open {step} in log viewer': '在日志查看器中打开 {step}',
-  'Connected via Dagu Console': '已通过 Dagu Console 连接',
-  'Activated with a license key': '已通过许可证密钥激活',
-  'Set by an environment variable': '由环境变量设置',
-  'Set by license.key in the config file': '由配置文件中的 license.key 设置',
-  'Loaded from a license file': '从许可证文件加载',
-  'license.key in the config file activates this license again when Dagu restarts. Remove it to stop using the license.':
-    'Dagu 重启时，配置文件中的 license.key 会再次激活此许可证。如需停止使用该许可证，请将其删除。',
-  'The license file is loaded again when Dagu restarts. Remove it to stop using the license.':
-    'Dagu 重启时会再次加载许可证文件。如需停止使用该许可证，请将其删除。',
-  'Dagu Console could not be reached. Try again later.':
-    '无法连接 Dagu Console。请稍后重试。',
-  'Last check-in': '最近签到',
-  'Not yet': '尚未',
-  'Checking…': '正在检查…',
-  'Check now': '立即检查',
-  'Server ID': '服务器 ID',
-  'Copy server ID': '复制服务器 ID',
-  'License ID': '许可证 ID',
-  'Server name': '服务器名称',
-  'Reports as {name}': '上报的名称：{name}',
-  'Leave empty to use the name the server reports.':
-    '留空则使用服务器上报的名称。',
-  'Disconnecting frees this server’s slot in Dagu Console and returns it to community mode.':
-    '断开连接会释放此服务器在 Dagu Console 中占用的名额，并恢复为社区版模式。',
-  'Manage in Dagu Console': '在 Dagu Console 中管理',
-  'Disconnecting...': '正在断开连接...',
-  Disconnect: '断开连接',
-  'Disconnected here, but Dagu Console could not be reached. Disconnect this server in Dagu Console to free its slot.':
-    '已在本地断开连接，但无法连接 Dagu Console。请在 Dagu Console 中断开此服务器以释放其名额。',
-  'Disconnected. Running in community mode.':
-    '已断开连接。正在以社区版模式运行。',
-  'Disconnect this server': '断开此服务器',
-  'Paid features become unavailable on this server and its slot in Dagu Console is freed for another server. Existing API keys remain active.':
-    '此服务器将无法使用付费功能，其在 Dagu Console 中的名额将释放给其他服务器。现有 API 密钥仍然有效。',
-  'Could not start connecting to Dagu Cloud.': '无法开始连接 Dagu Cloud。',
-  'Could not cancel the request. Try again.': '无法取消请求，请重试。',
-  'Expires in {time}': '{time} 后过期',
-  'Waiting for approval': '等待批准',
-  'This server’s license is set by DAGU_LICENSE or DAGU_LICENSE_KEY. Fix or remove it to connect from Dagu Console.':
-    '此服务器的许可证由 DAGU_LICENSE 或 DAGU_LICENSE_KEY 设置。请修正或删除它，以便通过 Dagu Console 连接。',
-  'Approve this server in Dagu Console. Check that the console shows this code:':
-    '请在 Dagu Console 中批准此服务器。确认控制台显示以下代码：',
-  'Your browser blocked the new tab. Open Dagu Console to continue.':
-    '浏览器阻止了新标签页。请打开 Dagu Console 继续。',
-  'Open Dagu Console': '打开 Dagu Console',
-  'Enter a server key or license key from Dagu Console.':
-    '输入来自 Dagu Console 的服务器密钥或许可证密钥。',
-  Monitoring: '监控',
-  'Set in configuration': '在配置中设置',
-  Sends: '发送',
-  'Every entry but successful reads': '除成功读取外的所有条目',
-  'Every entry': '所有条目',
-  "Dagu Console keeps a copy of this server's audit entries, so the record of who did what outlives the server.":
-    'Dagu Console 会保留此服务器审计条目的副本，让谁做了什么的记录在服务器之外依然留存。',
-  'Each entry sent carries its time, category, action, and result; the user ID and name; the IP address; the resource, workspace, credential, and MCP tool involved; and its details. Secret values and tokens are masked when an entry is written and again before it is sent.':
-    '每个发送的条目包含时间、类别、操作和结果；用户 ID 和名称；IP 地址；涉及的资源、工作区、凭据和 MCP 工具；以及详细信息。密钥值和令牌在写入条目时以及发送前都会被遮蔽。',
-  "Dagu Console stores them in the United States, for the workspace's audit retention.":
-    'Dagu Console 将它们存储在美国，保留期限为工作区的审计保留期。',
-  'cloud.audit in the server configuration sets this. It takes effect with local audit on and a plan that includes audit logs. Change it there and restart Dagu.':
-    '由服务器配置中的 cloud.audit 设置。仅在本地审计开启且套餐包含审计日志时生效。请在配置中修改并重启 Dagu。',
-  'Monitoring status unavailable': '监控状态不可用',
   Reports: '报告内容',
-  'Last report': '最近报告',
-  'Health only': '仅健康状态',
-  'Health and run status': '健康状态和运行状态',
-  'cloud.report in the server configuration sets this. Change it there and restart Dagu.':
-    '此设置由服务器配置中的 cloud.report 决定。请在配置中修改并重启 Dagu。',
-  Change: '更改',
-  'Turn on': '开启',
-  'Turn off': '关闭',
-  'Turning off…': '正在关闭…',
-  'View last report': '查看最近报告',
-  'The last report this server sent to Dagu Console. The heartbeat secret is hidden.':
-    '此服务器最近发送到 Dagu Console 的报告。心跳密钥已隐藏。',
-  'Could not change what this server reports.': '无法更改此服务器报告的内容。',
-  'Could not dismiss the notice.': '无法关闭此通知。',
-  'Monitor this server from Dagu Console': '在 Dagu Console 中监控此服务器',
-  'Choose what this server reports': '选择此服务器报告的内容',
-  'Choose what to report': '选择报告内容',
-  'Dismiss monitoring notice': '关闭监控通知',
-  "Dagu Console shows this server's health on its Servers page and alerts when the server goes down. With run status, it also alerts when a workflow fails.":
-    'Dagu Console 会在“服务器”页面显示此服务器的健康状态，并在服务器宕机时发出通知。同时报告运行状态时，工作流失败也会发出通知。',
-  'What to report': '要报告的内容',
-  Health: '健康状态',
   'Run status': '运行状态',
-  'Error messages': '错误消息',
-  'Dagu sends no telemetry.': 'Dagu 不发送遥测数据。',
-  'Get an email when a workflow fails or this server goes down. Free for one server.':
-    '工作流失败或此服务器宕机时发送邮件通知。一台服务器免费。',
-  'Remote MCP through Dagu Cloud': '通过 Dagu Cloud 的远程 MCP',
-  'Remote MCP': '远程 MCP',
-  'Remote MCP role': '远程 MCP 角色',
-  'Off: MCP calls are refused': '关闭：拒绝 MCP 调用',
-  'MCP clients connect to Dagu Cloud with OAuth. Dagu Cloud relays their calls over an outbound connection from this server, so it needs no public IP or open port.':
-    'MCP 客户端通过 OAuth 连接 Dagu Cloud。Dagu Cloud 经由此服务器发起的出站连接中转调用，因此无需公网 IP 或开放端口。',
-  'Dagu version, OS, uptime, and service status':
-    'Dagu 版本、操作系统、运行时长和服务状态',
-  'DAG and step names, run IDs, status, triggers, and times':
-    'DAG 和步骤名称、运行 ID、状态、触发方式和时间',
-  'Queues, next scheduled runs, and workers': '队列、下次计划运行和工作节点',
-  'Error messages of failed steps, up to 2 KB each, with secrets masked':
-    '失败步骤的错误消息，每条最多 2 KB，密钥已遮蔽',
-  'Never sent': '从不发送',
-  'Logs, outputs, parameters, environment, commands, DAG YAML, and secret values':
-    '日志、输出、参数、环境变量、命令、DAG YAML 和密钥值',
-  'Viewer: read DAGs, runs, and logs': '查看者：读取 DAG、运行和日志',
-  'Operator: also run DAGs': '操作员：还可运行 DAG',
-  'Developer: also edit DAGs and run any command':
-    '开发者：还可编辑 DAG 并运行任意命令',
-  'What is sent?': '会发送什么？',
-  "Dagu Cloud emails alerts to the workspace's owners and admins.":
-    'Dagu Cloud 会通过电子邮件向工作区的所有者和管理员发送告警。',
-  'Dagu Cloud alerts': 'Dagu Cloud 告警',
-  'Watches this server from outside and alerts you when it goes down or a workflow fails. Free for one server.':
-    '从外部监控此服务器，在其宕机或工作流失败时通知你。一台服务器免费。',
-  'This server reports nothing to Dagu Cloud, so Dagu Cloud sends no alerts.':
-    '此服务器未向 Dagu Cloud 报告任何内容，因此 Dagu Cloud 不会发送告警。',
-  'Alerts when this server goes down. Report run status to also get failed workflows.':
-    '此服务器宕机时发出通知。如需同时接收失败工作流的通知，请报告运行状态。',
-  "Emails the workspace's owners and admins when a workflow fails or this server goes down.":
-    '工作流失败或此服务器宕机时，向工作区的所有者和管理员发送邮件。',
-  Alerts: '告警',
-  'Manage alerts': '管理告警',
-  "Email to the workspace's owners and admins":
-    '发送给工作区所有者和管理员的邮件',
-  'Email, Slack, Teams, PagerDuty, and webhooks':
-    '邮件、Slack、Teams、PagerDuty 和 Webhook',
-  "Alerts the emails and channels set in Dagu Console, such as Slack, Teams, PagerDuty, and webhooks, when this server goes down, a workflow fails, or a scheduled run doesn't start.":
-    '此服务器宕机、工作流失败或定时运行未启动时，向 Dagu Console 中设置的邮件和渠道（如 Slack、Teams、PagerDuty 和 Webhook）发出通知。',
-  'Health, run status, and error messages': '健康状态、运行状态和错误消息',
-  'Not now': '暂不',
-  '{plan} plan': '{plan} 套餐',
-  'License error': '许可证错误',
   'Needs attention': '需要处理',
-  'Grace period': '宽限期',
   Expired: '已过期',
-  'Expires in {count} day': '{count} 天后到期',
   'Expires in {count} days': '{count} 天后到期',
-  'Not reporting': '报告中断',
-  'Not reporting since {time}': '自 {time} 起未收到报告',
-  'Run history paused until {time}': '运行历史已暂停记录，直到 {time}',
-  'Dagu Console refused the report sent at {time}: {reason}':
-    'Dagu Console 拒绝了 {time} 发送的报告：{reason}',
-  '{level}, last report {time}': '{level}，最近报告 {time}',
   Server: '服务器',
-  'License, Dagu Cloud connection, monitoring, and remote MCP for this server.':
-    '此服务器的许可证、Dagu Cloud 连接、监控和远程 MCP。',
-  'Connected to {workspace}.': '已连接到 {workspace}。',
-  'Connected to Dagu Cloud.': '已连接到 Dagu Cloud。',
-  'License activated.': '许可证已激活。',
   Disconnected: '已断开连接',
   'Not connected': '未连接',
-  'Copy license ID': '复制许可证 ID',
-  'Could not connect to Dagu Cloud': '无法连接到 Dagu Cloud',
-  'Danger zone': '危险操作',
-  'Use a license key': '使用许可证密钥',
-  'Use a different license key': '使用其他许可证密钥',
-  'Not included': '未包含',
-  'License needs attention': '许可证需要处理',
-  'This license is active on more machines than allowed. Deactivate extra machines in Dagu Console.':
-    '此许可证激活的机器数超过了允许的数量。请在 Dagu Console 中停用多余的机器。',
-  'Dagu Console reported {code} for this license.':
-    'Dagu Console 报告此许可证存在 {code}。',
-  'Licensed features keep working until {date}.':
-    '授权功能在 {date} 之前仍可使用。',
-  'Licensed features keep working for a short grace period.':
-    '授权功能在短暂的宽限期内仍可使用。',
-  'Licensed features are unavailable.': '授权功能不可用。',
-  'License expires today': '许可证今天到期',
-  'License expires in {count} day': '许可证将在 {count} 天后到期',
-  'License expires in {count} days': '许可证将在 {count} 天后到期',
-  'Licensed features stop working when it expires.':
-    '到期后，授权功能将无法使用。',
-  'License expired': '许可证已过期',
-  'Activation failed': '激活失败',
-  'Deactivation failed': '停用失败',
-  Plan: '套餐',
   Expires: '到期日',
-  'License deactivated. Running in community mode.':
-    '许可证已停用。正在以社区版模式运行。',
-  'Monitoring only': '仅监控',
   Free: '免费',
-  'Included in Team and Pro': '包含在 Team 和 Pro 中',
-  'Connect to Dagu Cloud': '连接到 Dagu Cloud',
-  'cloud.remote_access in the server configuration sets this. Change it there and restart Dagu.':
-    '服务器配置中的 cloud.remote_access 设置了此项。请在配置中更改并重启 Dagu。',
-  'Connect for free': '免费连接',
-  'Dagu Console stops monitoring this server, and its free slot becomes available to another server.':
-    'Dagu Console 将停止监控此服务器，其免费名额可供其他服务器使用。',
-  'Public URL': '公共 URL',
-  'Receive webhooks from services on the internet, such as GitHub or Stripe, through Dagu Cloud. Deliveries wait there for up to 7 days while this server is offline.':
-    '通过 Dagu Cloud 接收来自互联网服务（如 GitHub 或 Stripe）的 Webhook。此服务器离线时，投递会在 Dagu Cloud 中等待最多 7 天。',
-  'Only administrators can turn on a public URL.':
-    '只有管理员可以开启公共 URL。',
   URL: 'URL',
-  'The URL appears once this server connects to Dagu Cloud.':
-    '此服务器连接到 Dagu Cloud 后将显示 URL。',
   Sender: '发送方',
   'Anyone with the URL': '任何持有 URL 的人',
   'Signing secret': '签名密钥',
@@ -2997,29 +2729,40 @@ export const baseChinese = {
     '用逗号分隔事件，例如 {example}。一个名称也包含其下的事件。',
   "In GitHub's webhook settings, set Content type to {type}.":
     '在 GitHub 的 Webhook 设置中，将 Content type 设为 {type}。',
+  'Existing relay': '已有公网中继',
+  'Relay settings': '中继设置',
+  'Disable relay': '停用中继',
+  'Disable this relay?': '确认停用中继？',
+  'Disabling the relay permanently removes its URL and pending deliveries. The local webhook is unaffected.':
+    '中继地址和待投递的请求将永久删除。本地 Webhook 不受影响。',
+  'Missed deliveries: {expired} expired, {refused} refused.':
+    '未投递：过期 {expired} 条，拒收 {refused} 条。',
+  'Rotate URL': '更换地址',
+  'The current URL will stop working. Pending requests will still be delivered. Update your senders with the new URL.':
+    '当前地址将失效，待投递的请求不受影响。请在发送端更新地址。',
+  'Relay capacity reached. This URL is inactive.':
+    '中继已达容量上限，此地址未生效。',
+  'Connecting to relay…': '正在连接中继…',
+  'Relay unavailable': '中继不可用',
+  'Relay disconnected.': '中继连接已断开。',
+  'Relay capacity reached.': '中继已达容量上限。',
+  'The relay does not accept public URLs.': '中继不接受公网地址。',
+  'The run queue is full. This delivery is waiting at the relay.':
+    '运行队列已满，请求暂存于中继。',
+  'Failed to turn off the public URL': '停用中继失败',
+  'Failed to replace the public URL': '更换地址失败',
+  'Failed to save the sender': '保存发送方失败',
+  'Failed to dismiss': '关闭提示失败',
   'Save sender': '保存发送方',
   'New secret': '新密钥',
-  'Dagu Cloud dropped deliveries for this URL: {expired} waited more than 7 days, and {refused} arrived while 1,000 were waiting.':
-    'Dagu Cloud 丢弃了此 URL 的投递：{expired} 个等待超过 7 天，{refused} 个在已有 1,000 个等待时到达。',
   Dismiss: '忽略',
-  'New URL': '新 URL',
-  'Turn off public URL': '关闭公共 URL',
   'Replace public URL': '替换公共 URL',
   Replace: '替换',
-  'Dagu Cloud drops this URL and any deliveries waiting for it.':
-    'Dagu Cloud 将丢弃此 URL 以及所有等待中的投递。',
-  'Your plan allows {count} public URLs, and this one is not among them. Turn another off, or change the plan.':
-    '您的套餐允许 {count} 个公共 URL，此 URL 不在其中。请关闭其他 URL 或更改套餐。',
-  'Connecting to Dagu Cloud…': '正在连接 Dagu Cloud…',
   'Recent deliveries': '最近的投递',
   'No deliveries yet.': '暂无投递。',
   Size: '大小',
   Ignored: '已忽略',
-  'This server is not connected to Dagu Cloud.':
-    '此服务器未连接到 Dagu Cloud。',
   'The webhooks could not be read.': '无法读取 Webhook。',
-  'Dagu Cloud refused more public URLs than the plan allows.':
-    'Dagu Cloud 拒绝了超出套餐允许数量的公共 URL。',
   'Webhook Token': 'Webhook 令牌',
   'Webhook HMAC Secret': 'Webhook HMAC 密钥',
   'Signing Secret': '签名密钥',
@@ -3027,12 +2770,9 @@ export const baseChinese = {
     '请立即将此密钥复制到 GitHub 的 Webhook 设置中。之后将无法再次查看！',
   "Copy this HMAC secret now. You won't be able to see it again!":
     '请立即复制此 HMAC 密钥。之后将无法再次查看！',
-  'The current URL stops working. Requests Dagu Cloud already took through it are still delivered. Give every sender the new URL.':
-    '当前 URL 将失效。Dagu Cloud 已通过它接收的请求仍会投递。请将新 URL 提供给所有发送方。',
   '{payload} is in the file named by {file}, and in the {variable} environment variable when it fits in one.':
     '{payload} 位于 {file} 指定的文件中；当其大小能放入单个环境变量时，也可通过 {variable} 环境变量获取。',
   'The public URL could not be loaded.': '无法加载公共 URL。',
-  'The plan allows no public URLs.': '当前套餐不允许公共 URL。',
   runs: '次运行',
   'In progress': '进行中',
   'Up next': '即将运行',
@@ -3112,8 +2852,6 @@ export const baseChinese = {
     'DAG 名称只能包含字母、数字、下划线、点和连字符',
   'DAG name cannot contain spaces': 'DAG 名称不能包含空格',
   'Retried {count}×': '已重试 {count} 次',
-  'Get an email if this server stops': '在此服务器停止时收到邮件',
-  'Set up for free': '免费设置',
   'Getting started': '快速入门',
   'Run a workflow': '运行一个工作流',
   'Create your own workflow': '创建您自己的工作流',
@@ -3135,62 +2873,20 @@ export const baseChinese = {
   'The bundled sample simulates a flaky API call: it fails once, then succeeds on its automatic retry.':
     '内置示例模拟一个不稳定的 API 调用：第一次失败，自动重试后成功。',
   'Open the sample': '打开示例',
-  'Dagu Cloud': 'Dagu Cloud',
   'Notification channel': '通知渠道',
   'Local MCP': '本地 MCP',
-  'Free for one server': '一台服务器免费',
-  'Watches this server from outside: alerts when it goes down or a workflow fails.':
-    '从外部监控此服务器，在其宕机或工作流失败时发出通知。',
   'This server posts failures to Slack, Teams, Telegram, email, or a webhook.':
     '此服务器自行将失败发送到 Slack、Teams、Telegram、邮件或 Webhook。',
-  'Clients anywhere, such as ChatGPT, connect through Dagu Cloud with OAuth. No open port or public IP.':
-    '任何位置的客户端（如 ChatGPT）都可通过 Dagu Cloud 以 OAuth 连接。无需开放端口或公网 IP。',
-  'Set up remote MCP': '设置远程 MCP',
   'Create a workflow': '创建工作流',
   "Add a cron schedule to the workflow's YAML. The scheduler starts it on time.":
     '在工作流的 YAML 中添加 cron 计划，调度器会按时启动它。',
-  'Could not change remote MCP.': '无法更改远程 MCP。',
-  'Remote MCP status unavailable': '无法获取远程 MCP 状态',
   Access: '访问',
   Approvals: '审批',
-  'Let MCP calls complete human tasks. Needs the Operator or Developer role.':
-    '允许 MCP 调用完成人工任务。需要“操作员”或“开发者”角色。',
   On: '开启',
-  'cloud.remote_access and cloud.remote_approvals in the server configuration set these. Change them there and restart Dagu.':
-    '服务器配置中的 cloud.remote_access 和 cloud.remote_approvals 设置了这些选项。请在配置中更改并重启 Dagu。',
   Connected: '已连接',
   'Connecting…': '正在连接…',
-  'Recent MCP calls': '最近的 MCP 调用',
-  'No calls from Dagu Cloud yet.': '尚无来自 Dagu Cloud 的调用。',
-  'MCP URL': 'MCP URL',
-  'Copy MCP URL': '复制 MCP URL',
-  'MCP URL copied': '已复制 MCP URL',
-  'Last call': '最近调用',
-  'No calls yet': '尚无调用',
-  'Connect a client': '连接客户端',
-  'In Claude, open Customize, then Connectors. Select + Add, then Add custom connector. Paste the URL, select Continue, and sign in.':
-    '在 Claude 中打开 Customize，然后选择 Connectors。选择 + Add，然后选择 Add custom connector。粘贴 URL，选择 Continue，然后登录。',
-  'On Team and Enterprise, an owner adds it first under Organization settings, then Connectors.':
-    '在 Team 和 Enterprise 方案中，需由所有者先在 Organization settings 的 Connectors 中添加。',
-  'Select +, then Add custom MCP server. Paste the URL as the Server URL, choose OAuth, confirm, and select Create as a plugin. Install the plugin, then sign in.':
-    '选择 +，然后选择 Add custom MCP server。在 Server URL 中粘贴 URL，选择 OAuth 并确认，然后选择 Create as a plugin。安装插件，然后登录。',
   'Copy command': '复制命令',
   'Command copied': '命令已复制',
-  'Then run /mcp in Claude Code to sign in.':
-    '然后在 Claude Code 中运行 /mcp 登录。',
-  'Other clients and connections in Dagu Cloud':
-    'Dagu Cloud 中的其他客户端和连接',
-  'Use this server from Claude, ChatGPT, and other MCP clients':
-    '在 Claude、ChatGPT 和其他 MCP 客户端中使用此服务器',
-  'Included in your plan. Turn on remote MCP, then add the MCP URL to your client.':
-    '已包含在您的计划中。开启远程 MCP，然后将 MCP URL 添加到您的客户端。',
-  'Turn on remote MCP, then add the MCP URL to your client.':
-    '开启远程 MCP，然后将 MCP URL 添加到您的客户端。',
-  'Choose the remote MCP role': '选择远程 MCP 角色',
-  'The highest role a Dagu Cloud user gets on this server. Dagu Cloud may grant less, never more.':
-    'Dagu Cloud 用户在此服务器上获得的最高角色。Dagu Cloud 可以授予更低的角色，但绝不会更高。',
-  'Calls never reach the terminal, users, API keys, the license, or these settings. Each carries a short-lived assertion that Dagu Cloud signs for that call alone. Turning remote MCP off closes the connection and ends the calls in flight.':
-    '调用永远无法访问终端、用户、API 密钥、许可证或这些设置。每次调用都携带 Dagu Cloud 仅为该调用签发的短期断言。关闭远程 MCP 会断开连接并终止正在进行的调用。',
   'Workspaces are removed in v3.0': '工作区将在 v3.0 中移除',
   'These workspace settings will stop applying, and users and API keys limited to workspaces will become viewers.':
     '这些工作区设置将不再生效，仅限于部分工作区的用户和 API 密钥将变为查看者。',

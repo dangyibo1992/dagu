@@ -1424,7 +1424,6 @@ function Show-Summary {
     }
     if ($Service -eq "yes") {
         Write-Host ("Workflows".PadRight(20) + (Join-Path $DaguHome "dags"))
-        Write-Host ("Free monitoring".PadRight(20) + "$ServiceUrl/license#monitoring")
     }
 }
 

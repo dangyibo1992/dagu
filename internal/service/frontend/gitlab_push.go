@@ -219,7 +219,7 @@ func (o *operations) gitLabSettings(w http.ResponseWriter, r *http.Request) {
 			"projectID": strconv.FormatInt(v.ProjectID, 10), "ref": v.SecretRef,
 			"callback": callback, "generation": strconv.FormatInt(st.Revision+1, 10),
 		}}
-		st, err = opssettings.Commit(st.Revision, actor.Username, "save", item)
+		st, err = o.commitSettings(ctx, st.Revision, actor, "save", item)
 		if errors.Is(err, opssettings.ErrConflict) {
 			opsError(w, 409, "Settings changed. Reload and try again.")
 			return

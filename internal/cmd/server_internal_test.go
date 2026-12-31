@@ -22,69 +22,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The banner names the web UI URL, the setup step while no admin exists, and
-// free monitoring only when this server could still connect to Dagu Console.
 func TestStartupBanner(t *testing.T) {
-	const url = "http://localhost:8080"
-	community := &license.Status{Community: true}
-	tests := []struct {
-		name        string
-		banner      startupBanner
-		contains    []string
-		notContains []string
-	}{
-		{
-			name:   "FirstRun",
-			banner: startupBanner{version: "v2.1.0", url: url, dagsDir: "/srv/dags", setupRequired: true, license: community},
-			contains: []string{
-				"Dagu v2.1.0 is ready",
-				"Web UI:  " + url + "\n",
-				"create the admin account at " + url + "/setup",
-				"DAGs:    /srv/dags",
-				url + "/license#monitoring",
-			},
-		},
-		{
-			name:        "Licensed",
-			banner:      startupBanner{url: url, license: &license.Status{Plan: "pro", Valid: true}},
-			notContains: []string{"Alerts:"},
-		},
-		{
-			name:        "LicenseFromEnv",
-			banner:      startupBanner{url: url, license: &license.Status{Community: true, Source: license.SourceEnvKey}},
-			notContains: []string{"Alerts:"},
-		},
-		{
-			name:        "NoLicenseManager",
-			banner:      startupBanner{url: url},
-			notContains: []string{"Alerts:"},
-		},
-		{
-			name:        "SetupDone",
-			banner:      startupBanner{url: url, license: community},
-			contains:    []string{"Alerts:"},
-			notContains: []string{"Setup:"},
-		},
-		{
-			name:   "BasePath",
-			banner: startupBanner{url: url + "/dagu", setupRequired: true, license: community},
-			contains: []string{
-				url + "/dagu/setup",
-				url + "/dagu/license#monitoring",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var out strings.Builder
-			tt.banner.write(&out)
-			for _, want := range tt.contains {
-				require.Contains(t, out.String(), want)
-			}
-			for _, unwanted := range tt.notContains {
-				require.NotContains(t, out.String(), unwanted)
-			}
-		})
+	const url = "http://localhost:8080/dagu"
+	for _, setup := range []bool{true, false} {
+		var out strings.Builder
+		banner := startupBanner{version: "v2.1.0", url: url, dagsDir: "/srv/dags", setupRequired: setup}
+		banner.write(&out)
+
+		assert.Contains(t, out.String(), "Dagu v2.1.0 is ready")
+		assert.Contains(t, out.String(), "Web UI:  "+url+"\n")
+		assert.Contains(t, out.String(), "DAGs:    /srv/dags")
+		if setup {
+			assert.Contains(t, out.String(), "create the admin account at "+url+"/setup")
+		} else {
+			assert.NotContains(t, out.String(), "Setup:")
+		}
+		assert.NotContains(t, out.String(), "/license")
+		assert.NotContains(t, out.String(), "Alerts:")
 	}
 }
 
@@ -111,20 +65,6 @@ func TestTunnelTerminal(t *testing.T) {
 			cfg.Tunnel.AllowTerminal = tt.allowTerminal
 			assert.Equal(t, tt.want, tunnelTerminal(cfg))
 		})
-	}
-}
-
-// The banner on a terminal and the log line elsewhere offer the same
-// free monitoring page, and only to a server that could still connect.
-func TestMonitoringOffer(t *testing.T) {
-	const url = "http://localhost:8080/dagu"
-	link, ok := monitoringOffer(url, &license.Status{Community: true})
-	require.True(t, ok)
-	require.Equal(t, url+"/license#monitoring", link)
-
-	for _, status := range []*license.Status{nil, {Plan: "pro", Valid: true}, {Community: true, Source: license.SourceEnvKey}} {
-		_, ok := monitoringOffer(url, status)
-		require.False(t, ok)
 	}
 }
 

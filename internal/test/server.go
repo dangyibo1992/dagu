@@ -23,6 +23,7 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/persis/store"
 	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
+	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/service/coordinator"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend/api/pathutil"
@@ -35,6 +36,9 @@ import (
 // Server represents a test HTTP server instance
 type Server struct {
 	Helper
+
+	// AuthService seeds legacy test users in the running server's indexed store.
+	AuthService *authservice.Service
 
 	// transport carries the requests of all clients of the server, so they
 	// reuse connections instead of opening one per request.
@@ -159,6 +163,7 @@ func (srv *Server) newFrontendServer(t *testing.T, listener net.Listener) (*fron
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize server stores: %w", err)
 	}
+	srv.AuthService = stores.AuthService
 	pauses := store.NewSchedulerPauseStore(srv.Backend.Collection(persis.CollectionSchedulerProcess))
 	periods := store.NewPeriodStore(
 		srv.Backend.Collection(persis.CollectionSchedulerState),

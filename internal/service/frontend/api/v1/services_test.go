@@ -79,7 +79,6 @@ func TestSchedulerPause_RoundTripRecordsActorAndReason(t *testing.T) {
 func TestSchedulerPause_MutationRequiresAdminButReadDoesNot(t *testing.T) {
 	t.Parallel()
 	server := setupSchedulerPauseServer(t)
-	adminToken := getWebhookAdminToken(t, server)
 
 	for _, u := range []struct {
 		username string
@@ -91,11 +90,11 @@ func TestSchedulerPause_MutationRequiresAdminButReadDoesNot(t *testing.T) {
 		{"operator-user", "operator1", api.UserRoleOperator},
 		{"viewer-user", "viewerpass1", api.UserRoleViewer},
 	} {
-		server.Client().Post("/api/v1/users", api.CreateUserRequest{
+		seedTestUser(t, server, api.CreateUserRequest{
 			Username: u.username,
 			Password: u.password,
 			Role:     u.role,
-		}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
+		})
 
 		resp := server.Client().Post("/api/v1/auth/login", api.LoginRequest{
 			Username: u.username,

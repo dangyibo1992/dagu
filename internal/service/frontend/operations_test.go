@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	fileaudit "github.com/dagucloud/dagu/v2/internal/persis/file/audit"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -45,7 +47,10 @@ func TestOperationsSettings(t *testing.T) {
 	t.Setenv("DAGU_OPS_KEY_FILE", key)
 	t.Setenv("DAGU_OPS_DIR", dir)
 	user := &model.User{ID: "abc", Username: "alice", Role: model.RoleViewer}
-	op := &operations{users: settingsUsers{user}, session: &Server{}, public: "https://local.example"}
+	store, err := fileaudit.New(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	op := &operations{users: settingsUsers{user}, session: &Server{auditService: audit.New(store)}, public: "https://local.example"}
 	router := chi.NewRouter()
 	op.routes(router)
 	call := func(method, body string, status int) string {
@@ -80,6 +85,35 @@ func TestOperationsSettings(t *testing.T) {
 	state, err := opssettings.Read()
 	require.NoError(t, err)
 	require.Equal(t, "topsecret", state.Items["custom"].Secrets["value"])
+	logs, err := store.Query(t.Context(), audit.QueryFilter{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, logs.Entries, 3)
+	require.Len(t, state.Audit, 3)
+	for _, change := range state.Audit {
+		require.Equal(t, "rest", change.Source)
+		require.NotEmpty(t, change.CorrelationID)
+		log, err := store.Query(t.Context(), audit.QueryFilter{CorrelationID: change.CorrelationID, Limit: 2})
+		require.NoError(t, err)
+		require.Len(t, log.Entries, 1)
+		require.Equal(t, "settings_"+change.Action, log.Entries[0].Action)
+	}
+	for _, entry := range logs.Entries {
+		require.Equal(t, user.ID, entry.UserID)
+		require.Equal(t, user.Username, entry.Username)
+		require.Empty(t, entry.ProjectID)
+		require.Equal(t, "rest", entry.Source)
+		require.Equal(t, "setting", entry.ResourceType)
+		require.Equal(t, "custom", entry.ResourceID)
+		require.Equal(t, "succeeded", entry.Result)
+		require.NotEmpty(t, entry.CorrelationID)
+		require.Empty(t, entry.Details)
+	}
+	logged, err := json.Marshal(logs.Entries)
+	require.NoError(t, err)
+	require.NotContains(t, string(logged), "topsecret")
+	require.NotContains(t, string(logged), "Bearer")
+	require.Contains(t, string(logged), "settings_test")
+	require.Contains(t, string(logged), "settings_save")
 	raw, err := os.ReadFile(filepath.Join(dir, "settings.enc"))
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "topsecret")
@@ -96,6 +130,7 @@ func TestOperationsSettings(t *testing.T) {
 	v.Fields["accounts"] = `{"subject":"abc"}`
 	save(3, 200)
 	require.NotNil(t, op.login())
+	require.Same(t, op.session.auditService, op.login().AuditService)
 	v.Secrets = nil
 	v.Fields["issuer"] = "https://replacement.example"
 	save(4, 400)
@@ -107,6 +142,10 @@ func TestOperationsSettings(t *testing.T) {
 	b, err := json.Marshal(map[string]any{"revision": 5, "item": roles})
 	require.NoError(t, err)
 	call("PUT", string(b), 200)
+	op.users = previewUsers{settingsUsers{user}, &model.User{ID: "local", Role: model.RoleViewer, CustomRoleID: "custom-1"}}
+	require.Contains(t, call("GET", "", 200), `"customRoleId":"custom-1"`)
+	require.Contains(t, call("DELETE", `{"revision":6,"kind":"roles"}`, 400), "local user")
+	op.users = settingsUsers{user}
 	delete(v.Fields, "accounts")
 	v.Fields["grants"] = `[{"kind":"group","name":"finance","role":"custom-1"}]`
 	v.Enabled = true

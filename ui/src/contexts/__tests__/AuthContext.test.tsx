@@ -17,6 +17,7 @@ import {
   useCanManageViews,
   useCanManageWebhooks,
   useCanTestNodes,
+  useCanViewAuditLogs,
   useCanWrite,
   useCanWriteCalendars,
   useCanWriteForWorkspace,
@@ -24,6 +25,7 @@ import {
   useCanWriteWorkspaceSettings,
   useWorkspaceWriteCheck,
 } from '../AuthContext';
+import { RemoteNodeProvider } from '../RemoteNodeContext';
 import { type Config, ConfigContext } from '../ConfigContext';
 import { ProjectContext, type ProjectContextValue } from '../ProjectContext';
 
@@ -160,7 +162,8 @@ describe('project-scoped permission hooks', () => {
     projectRole: UserRole,
     hooks: () => T,
     projectName = 'ops',
-    permissions?: string[]
+    permissions?: string[],
+    remoteNode = 'local'
   ) {
     localStorage.setItem(
       TOKEN_KEY,
@@ -204,7 +207,9 @@ describe('project-scoped permission hooks', () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <ConfigContext.Provider value={config}>
         <ProjectContext.Provider value={projects}>
-          <AuthProvider>{children}</AuthProvider>
+          <RemoteNodeProvider remoteNode={remoteNode}>
+            <AuthProvider>{children}</AuthProvider>
+          </RemoteNodeProvider>
         </ProjectContext.Provider>
       </ConfigContext.Provider>
     );
@@ -212,6 +217,29 @@ describe('project-scoped permission hooks', () => {
       wrapper,
     });
   }
+
+  it.each([
+    [UserRole.viewer, UserRole.manager, 'local', true],
+    [UserRole.admin, UserRole.viewer, 'local', true],
+    [UserRole.manager, UserRole.viewer, 'local', false],
+    [UserRole.developer, UserRole.developer, 'local', false],
+    [UserRole.viewer, UserRole.manager, 'edge', false],
+    [UserRole.admin, UserRole.manager, 'edge', true],
+  ] as const)(
+    'checks audit access for server %s and project %s on %s',
+    async (role, projectRole, node, allowed) => {
+      const { result } = renderInProject(
+        { id: 'u', role },
+        projectRole,
+        () => ({ audit: useCanViewAuditLogs() }),
+        'ops',
+        undefined,
+        node
+      );
+      await waitFor(() => expect(result.current.user).not.toBeNull());
+      expect(result.current.audit).toBe(allowed);
+    }
+  );
 
   it.each([
     { all: true, projectRole: UserRole.viewer, write: true, run: true },
@@ -238,6 +266,7 @@ describe('project-scoped permission hooks', () => {
           sync: useCanAccessGitSync(),
           syncWrite: useCanWriteGitSync(),
           keys: useCanManageAPIKeys(),
+          audit: useCanViewAuditLogs(),
           webhooks: useCanManageWebhooks(),
           views: useCanManageViews(),
           settings: useCanWriteWorkspaceSettings('jobs'),
@@ -256,6 +285,7 @@ describe('project-scoped permission hooks', () => {
         sync: false,
         syncWrite: false,
         keys: false,
+        audit: false,
         webhooks: false,
         views: false,
         settings: false,

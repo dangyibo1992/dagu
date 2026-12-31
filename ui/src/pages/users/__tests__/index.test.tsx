@@ -14,21 +14,21 @@ import {
 } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
-import { LicenseContext } from '@/contexts/LicenseContext';
 import { ProjectContext } from '@/contexts/ProjectContext';
 import UsersPage from '..';
 import { UserFormModal } from '../UserFormModal';
 
+const admin = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/contexts/AuthContext', () => ({
   TOKEN_KEY: 'daguToken',
   useAuth: () => ({ user: { id: 'admin' } }),
-  useIsAdmin: () => true,
+  useIsAdmin: admin,
 }));
 
 type User = components['schemas']['User'];
 type UsersListResponse = components['schemas']['UsersListResponse'];
 
-function makeConfig(features: string[] = ['rbac']): Config {
+function makeConfig(): Config {
   return {
     apiURL: '/api/v1',
     basePath: '/',
@@ -58,16 +58,6 @@ function makeConfig(features: string[] = ['rbac']): Config {
     restartCanKeepRuns: false,
     webUpgradeAvailable: false,
     permissions: { writeDags: true, runDags: true },
-    license: {
-      valid: true,
-      plan: 'pro',
-      expiry: '2027-01-01T00:00:00Z',
-      features,
-      gracePeriod: false,
-      community: false,
-      source: 'file',
-      warningCode: '',
-    },
     paths: {
       dagsDir: '',
       logDir: '',
@@ -114,10 +104,7 @@ const appBarValue = {
 
 function renderPage(
   response: components['schemas']['UsersListResponse'],
-  {
-    projectsOn = false,
-    features,
-  }: { projectsOn?: boolean; features?: string[] } = {}
+  { projectsOn = false }: { projectsOn?: boolean } = {}
 ) {
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
@@ -127,7 +114,7 @@ function renderPage(
 
   render(
     <MemoryRouter>
-      <ConfigContext.Provider value={makeConfig(features)}>
+      <ConfigContext.Provider value={makeConfig()}>
         <AppBarContext.Provider value={appBarValue}>
           <ProjectContext.Provider
             value={{
@@ -157,6 +144,7 @@ describe('UsersPage', () => {
   });
 
   afterEach(() => {
+    admin.mockReturnValue(true);
     vi.unstubAllGlobals();
     localStorage.clear();
   });
@@ -434,28 +422,95 @@ describe('UsersPage', () => {
     ).toBeVisible();
   });
 
-  it('manages users without a license', async () => {
+  it('hides local provisioning for non-administrators', async () => {
+    admin.mockReturnValue(false);
+    renderPage({
+      managedRoleProviders: [],
+      managedWorkspaceAccessProviders: [],
+      users: [makeUser({ username: 'example' })],
+    });
+    await screen.findByText('example');
+    expect(screen.queryByRole('button', { name: 'Add user' })).toBeNull();
+  });
+
+  it('checks password confirmation and creates a local viewer by default', async () => {
     const user = userEvent.setup();
-    renderPage(
+    const fetchMock = renderPage({
+      managedRoleProviders: [],
+      managedWorkspaceAccessProviders: [],
+      users: [],
+    });
+    await screen.findByText('No users found');
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    await user.type(screen.getByLabelText('Username'), 'linda');
+    await user.type(screen.getByLabelText('Password'), 'password123');
+    const confirm = screen.getByLabelText('Confirm Password');
+    await user.type(confirm, 'password12');
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Passwords do not match'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await user.type(confirm, '3');
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/users?remoteNode=local',
+      expect.objectContaining({ method: 'POST' })
+    );
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
+      username: 'linda',
+      password: 'password123',
+      role: 'viewer',
+      workspaceAccess: { all: true, grants: [] },
+    });
+    expect(screen.queryByLabelText('Password')).toBeNull();
+  });
+
+  it('uses the role ID for a custom role and never sends an elevated base role', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderPage(
       {
-        users: [
-          makeUser({
-            id: 'local-user',
-            username: 'local-user',
-            authProvider: UserAuthProvider.builtin,
-          }),
-        ],
         managedRoleProviders: [],
         managedWorkspaceAccessProviders: [],
+        users: [],
+        customRoles: [
+          { id: 'custom-ops', name: 'Operations', permissions: ['view'] },
+        ],
       },
-      { features: [] }
+      { projectsOn: true }
     );
+    await screen.findByText('No users found');
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    await user.type(screen.getByLabelText('Username'), 'lee');
+    await user.type(screen.getByLabelText('Password'), 'password123');
+    await user.type(screen.getByLabelText('Confirm Password'), 'password123');
+    await user.click(screen.getByRole('combobox', { name: 'Custom role' }));
+    await user.click(await screen.findByRole('option', { name: 'Operations' }));
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
+      role: 'viewer',
+      customRoleId: 'custom-ops',
+      projectGrants: [],
+    });
+  });
+
+  it('offers creation alongside local account actions', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      users: [
+        makeUser({
+          id: 'local-user',
+          username: 'local-user',
+          authProvider: UserAuthProvider.builtin,
+        }),
+      ],
+      managedRoleProviders: [],
+      managedWorkspaceAccessProviders: [],
+    });
 
     expect(
       await screen.findByRole('button', { name: 'Add user' })
     ).toBeVisible();
-    expect(screen.queryByText(/Without a license/)).toBeNull();
-    // The page shows Add user before the list loads.
     await user.click(
       await screen.findByRole('button', { name: 'Actions for local-user' })
     );
@@ -464,68 +519,43 @@ describe('UsersPage', () => {
     }
   });
 
-  it('creates an admin without a license', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
-    vi.stubGlobal('fetch', fetchMock);
+  it('keeps the last local admin available even to an SSO admin', async () => {
     const user = userEvent.setup();
-
-    render(
-      <ConfigContext.Provider value={makeConfig([])}>
-        <AppBarContext.Provider value={appBarValue}>
-          <UserFormModal
-            open
-            onClose={() => undefined}
-            onSuccess={() => undefined}
-          />
-        </AppBarContext.Provider>
-      </ConfigContext.Provider>
-    );
-
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.getByText('admin')).toBeVisible();
-    await user.type(screen.getByLabelText('Username'), 'alice');
-    await user.type(screen.getByLabelText('Password'), 'password123');
-    await user.click(screen.getByRole('button', { name: 'Create' }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(JSON.parse(request.body as string)).toEqual({
-      username: 'alice',
-      password: 'password123',
-      role: UserRole.admin,
+    renderPage({
+      users: [
+        makeUser({
+          id: 'rescue',
+          username: 'rescue',
+          authProvider: UserAuthProvider.builtin,
+          role: UserRole.admin,
+          workspaceAccess: { all: true, grants: [] },
+        }),
+        makeUser({ id: 'admin', role: UserRole.admin }),
+      ],
+      managedRoleProviders: [UserAuthProvider.oidc],
+      managedWorkspaceAccessProviders: [UserAuthProvider.oidc],
     });
-  });
-
-  // A server whose license has not loaded may allow other roles, so the form
-  // waits instead of creating an admin.
-  it('waits for the license before saving', () => {
-    render(
-      <ConfigContext.Provider value={makeConfig([])}>
-        <LicenseContext.Provider value={{ mutate: vi.fn() }}>
-          <AppBarContext.Provider value={appBarValue}>
-            <UserFormModal
-              open
-              onClose={() => undefined}
-              onSuccess={() => undefined}
-            />
-          </AppBarContext.Provider>
-        </LicenseContext.Provider>
-      </ConfigContext.Provider>
+    await user.click(await screen.findByTestId('user-actions-rescue'));
+    expect(screen.queryByRole('menuitem', { name: 'Disable' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
     );
-
-    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
-    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    expect(
+      screen.getByRole('menuitem', { name: 'Reset password' })
+    ).toBeVisible();
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
-  // A user given another role under a license that has since lapsed keeps
-  // it through an edit.
-  it('keeps the role of a user it edits without a license', async () => {
+  it('does not overwrite unchanged access on a rename', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
 
     render(
-      <ConfigContext.Provider value={makeConfig([])}>
+      <ConfigContext.Provider value={makeConfig()}>
         <AppBarContext.Provider value={appBarValue}>
           <UserFormModal
             open
@@ -540,7 +570,7 @@ describe('UsersPage', () => {
       </ConfigContext.Provider>
     );
 
-    expect(screen.getByText('viewer')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Role' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Update' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
@@ -678,16 +708,12 @@ describe('UsersPage', () => {
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(request.body as string)).toEqual({
       username: 'renamed@example.com',
-      workspaceAccess: {
-        all: false,
-        grants: [{ workspace: 'payments', role: UserRole.operator }],
-      },
     });
     expect(onSuccess).toHaveBeenCalledOnce();
   });
 
   // While projects are on, a user may have roles in single projects only.
-  it('creates a user with a role in one project and no server-wide role', async () => {
+  it('assigns a role in one project and no server-wide role', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
@@ -718,6 +744,10 @@ describe('UsersPage', () => {
           >
             <UserFormModal
               open
+              user={makeUser({
+                username: 'alice',
+                workspaceAccess: { all: true, grants: [] },
+              })}
               onClose={() => undefined}
               onSuccess={() => undefined}
             />
@@ -726,9 +756,13 @@ describe('UsersPage', () => {
       </ConfigContext.Provider>
     );
 
-    await user.type(screen.getByLabelText('Username'), 'alice');
-    await user.type(screen.getByLabelText('Password'), 'password123');
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await user.click(
+      screen.getByRole('combobox', { name: 'Server-wide role' })
+    );
+    await user.click(
+      screen.getByRole('option', { name: 'None, project roles only' })
+    );
+    await user.click(screen.getByRole('button', { name: 'Update' }));
     expect(
       screen.getByText(
         'Choose a server-wide role or a role in at least one project.'
@@ -741,13 +775,12 @@ describe('UsersPage', () => {
       screen.getByRole('combobox', { name: 'Payments Project roles' })
     );
     await user.click(screen.getByRole('option', { name: 'Developer' }));
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(request.body as string)).toEqual({
       username: 'alice',
-      password: 'password123',
       role: UserRole.viewer,
       workspaceAccess: { all: false, grants: [] },
       projectGrants: [{ project: 'payments', role: UserRole.developer }],

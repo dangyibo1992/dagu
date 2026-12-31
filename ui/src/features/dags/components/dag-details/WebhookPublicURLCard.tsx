@@ -11,13 +11,7 @@ import {
   WebhookPublicState,
 } from '../../../../api/v1/schema';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import ConfirmModal from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import {
@@ -27,7 +21,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import {
   Table,
   TableBody,
@@ -87,6 +80,17 @@ function formatSize(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : formatBytes(bytes);
 }
 
+// The last URL segment is a bearer secret. Keep it out of the DOM.
+function maskedRelayURL(url: string): string {
+  try {
+    const { origin, pathname } = new URL(url);
+    const token = pathname.split('/').pop() ?? '';
+    return origin + '/…/' + (token.length > 8 ? token.slice(-4) : '••••');
+  } catch {
+    return '••••';
+  }
+}
+
 function parseEvents(text: string): string[] {
   return text
     .split(',')
@@ -141,42 +145,40 @@ function WebhookPublicURLCard({
 
   const params = { path: { fileName }, query: { remoteNode } };
 
-  const run = async (action: () => Promise<void>, failure: string) => {
+  const run = async (
+    action: () => Promise<void>,
+    failure: string,
+    refresh = true
+  ) => {
     try {
       setIsSaving(true);
       setError(null);
       await action();
-      await mutate();
+      if (refresh) await mutate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : failure);
+      setError(ts(err instanceof Error ? err.message : failure));
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleEnable = () =>
-    run(async () => {
-      const { data, error } = await client.POST(
-        '/dags/{fileName}/webhook/public',
-        { params }
-      );
-      if (error || !data) {
-        throw new Error(error?.message || 'Failed to turn on the public URL');
-      }
-      onWebhookChange(data);
-    }, 'Failed to turn on the public URL');
-
   const handleDisable = () =>
-    run(async () => {
-      const { data, error } = await client.DELETE(
-        '/dags/{fileName}/webhook/public',
-        { params }
-      );
-      if (error || !data) {
-        throw new Error(error?.message || 'Failed to turn off the public URL');
-      }
-      onWebhookChange(data);
-    }, 'Failed to turn off the public URL');
+    run(
+      async () => {
+        const { data, error } = await client.DELETE(
+          '/dags/{fileName}/webhook/public',
+          { params }
+        );
+        if (error || !data) {
+          throw new Error(
+            error?.message || 'Failed to turn off the public URL'
+          );
+        }
+        onWebhookChange(data);
+      },
+      'Failed to turn off the public URL',
+      false
+    );
 
   const handleRegenerate = () =>
     run(async () => {
@@ -238,267 +240,239 @@ function WebhookPublicURLCard({
   const missed = details?.missed;
   const missedCount = (missed?.expired ?? 0) + (missed?.refused ?? 0);
 
+  if (!settings) return null;
+
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="pb-3 px-4 pt-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-sm">
-            <I18nText text={'Public URL'} />
+            <I18nText text={'Existing relay'} />
           </CardTitle>
-          <I18nProps>
-            <Switch
-              aria-label="Public URL"
-              checked={!!settings}
-              disabled={!isAdmin || isSaving}
-              onCheckedChange={(checked) =>
-                checked ? void handleEnable() : setPendingAction('disable')
-              }
-            />
-          </I18nProps>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={() => setPendingAction('disable')}
+            >
+              <I18nText text={'Disable relay'} />
+            </Button>
+          )}
         </div>
-        <CardDescription className="text-xs">
-          <I18nText
-            text={
-              'Receive webhooks from services on the internet, such as GitHub or Stripe, through Dagu Cloud. Deliveries wait there for up to 7 days while this server is offline.'
-            }
-          />
-        </CardDescription>
       </CardHeader>
       <CardContent className="px-4 pb-3 pt-0 space-y-3">
-        {error && <div className="text-xs text-destructive">{error}</div>}
-
-        {!settings && !isAdmin && (
-          <div className="text-xs text-muted-foreground">
-            <I18nText text={'Only administrators can turn on a public URL.'} />
+        {error && (
+          <div className="text-xs text-destructive" role="alert">
+            {error}
           </div>
         )}
 
-        {settings && (
-          <>
-            {loadFailed ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-destructive">
-                <I18nText text={'The public URL could not be loaded.'} />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void mutate()}
-                >
-                  <I18nText text={'Retry'} />
-                </Button>
-              </div>
-            ) : (
-              <PublicURLState details={details} />
-            )}
+        {loadFailed ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+            <I18nText text={'The public URL could not be loaded.'} />
+            <Button variant="outline" size="sm" onClick={() => void mutate()}>
+              <I18nText text={'Retry'} />
+            </Button>
+          </div>
+        ) : (
+          <PublicURLState details={details} />
+        )}
 
-            {!loadFailed && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs text-muted-foreground">
-                    <I18nText text={'URL'} />
-                  </span>
-                  {details?.url && (
+        {!loadFailed && details?.url && (
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 break-all text-xs">
+              {maskedRelayURL(details.url)}
+            </code>
+            <I18nProps>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={copied ? 'Copied' : 'Copy'}
+                className="h-6 px-2 text-muted-foreground hover:text-foreground"
+                onClick={() => handleCopy(details.url!)}
+              >
+                {copied ? (
+                  <Check className="h-3 w-3" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+              </Button>
+            </I18nProps>
+          </div>
+        )}
+
+        <details className="space-y-2">
+          <summary className="text-xs cursor-pointer">
+            <I18nText text={'Relay settings'} />
+          </summary>
+          <div className="space-y-2">
+            <span className="text-xs text-muted-foreground">
+              <I18nText text={'Sender'} />
+            </span>
+            {isAdmin ? (
+              <>
+                <div className="grid gap-2 md:grid-cols-2">
+                  <Select
+                    value={sender}
+                    onValueChange={setSender}
+                    disabled={isSaving}
+                  >
                     <I18nProps>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={copied ? 'Copied' : 'Copy'}
-                        className="h-6 px-2 text-muted-foreground hover:text-foreground"
-                        onClick={() => handleCopy(details.url!)}
-                      >
-                        {copied ? (
-                          <Check className="h-3 w-3" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </Button>
+                      <SelectTrigger aria-label="Sender" className="h-8">
+                        <SelectValue />
+                      </SelectTrigger>
+                    </I18nProps>
+                    <SelectContent>
+                      <SelectItem value={ANYONE}>
+                        <I18nText text={'Anyone with the URL'} />
+                      </SelectItem>
+                      {Object.values(WebhookPublicSender).map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {senderLabels[value]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {sender !== ANYONE && (
+                    <I18nProps>
+                      <Input
+                        type="password"
+                        aria-label="Signing secret"
+                        placeholder={secretPlaceholder}
+                        className="h-8 text-sm"
+                        autoComplete="off"
+                        value={secret}
+                        disabled={isSaving}
+                        onChange={(event) => setSecret(event.target.value)}
+                      />
                     </I18nProps>
                   )}
                 </div>
-                {details?.url ? (
-                  <div className="px-3 py-2 bg-accent rounded-md text-xs font-mono border overflow-x-auto">
-                    <span className="text-muted-foreground">POST</span>{' '}
-                    <span className="break-all">{details.url}</span>
-                  </div>
-                ) : (
-                  <div className="text-xs text-muted-foreground">
-                    <I18nText
-                      text={
-                        'The URL appears once this server connects to Dagu Cloud.'
-                      }
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <span className="text-xs text-muted-foreground">
-                <I18nText text={'Sender'} />
-              </span>
-              {isAdmin ? (
-                <>
-                  <div className="grid gap-2 md:grid-cols-2">
-                    <Select
-                      value={sender}
-                      onValueChange={setSender}
-                      disabled={isSaving}
-                    >
-                      <I18nProps>
-                        <SelectTrigger aria-label="Sender" className="h-8">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </I18nProps>
-                      <SelectContent>
-                        <SelectItem value={ANYONE}>
-                          <I18nText text={'Anyone with the URL'} />
-                        </SelectItem>
-                        {Object.values(WebhookPublicSender).map((value) => (
-                          <SelectItem key={value} value={value}>
-                            {senderLabels[value]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {sender !== ANYONE && (
-                      <I18nProps>
-                        <Input
-                          type="password"
-                          aria-label="Signing secret"
-                          placeholder={secretPlaceholder}
-                          className="h-8 text-sm"
-                          autoComplete="off"
-                          value={secret}
-                          disabled={isSaving}
-                          onChange={(event) => setSecret(event.target.value)}
-                        />
-                      </I18nProps>
-                    )}
-                  </div>
-                  <span className="block text-xs text-muted-foreground">
-                    <I18nText text={'Events'} />
-                  </span>
-                  <I18nProps>
-                    <Input
-                      aria-label="Events"
-                      placeholder="All events"
-                      className="h-8 text-sm"
-                      value={events}
-                      disabled={isSaving}
-                      onChange={(event) => setEvents(event.target.value)}
-                    />
-                  </I18nProps>
+                <span className="block text-xs text-muted-foreground">
+                  <I18nText text={'Events'} />
+                </span>
+                <I18nProps>
+                  <Input
+                    aria-label="Events"
+                    placeholder="All events"
+                    className="h-8 text-sm"
+                    value={events}
+                    disabled={isSaving}
+                    onChange={(event) => setEvents(event.target.value)}
+                  />
+                </I18nProps>
+                <div className="text-xs text-muted-foreground">
+                  <I18nTemplate
+                    text="Separate events with commas, such as {example}. A name also takes the events under it."
+                    values={{
+                      example: (
+                        <code className="bg-accent px-1 rounded-md border">
+                          push, issues.opened
+                        </code>
+                      ),
+                    }}
+                  />
+                </div>
+                {sender === WebhookPublicSender.github && (
                   <div className="text-xs text-muted-foreground">
                     <I18nTemplate
-                      text="Separate events with commas, such as {example}. A name also takes the events under it."
+                      text="In GitHub's webhook settings, set Content type to {type}."
                       values={{
-                        example: (
+                        type: (
                           <code className="bg-accent px-1 rounded-md border">
-                            push, issues.opened
+                            application/json
                           </code>
                         ),
                       }}
                     />
                   </div>
-                  {sender === WebhookPublicSender.github && (
-                    <div className="text-xs text-muted-foreground">
-                      <I18nTemplate
-                        text="In GitHub's webhook settings, set Content type to {type}."
-                        values={{
-                          type: (
-                            <code className="bg-accent px-1 rounded-md border">
-                              application/json
-                            </code>
-                          ),
-                        }}
-                      />
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => void handleSaveSender(false)}
-                    >
-                      {isSaving && (
-                        <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                      )}
-                      <I18nText text={'Save sender'} />
-                    </Button>
-                    {sender === WebhookPublicSender.github && keepsSecret && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={isSaving}
-                        onClick={() => void handleSaveSender(true)}
-                      >
-                        <I18nText text={'New secret'} />
-                      </Button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="text-xs">
-                  {settings.sender ? (
-                    senderLabels[settings.sender]
-                  ) : (
-                    <I18nText text={'Anyone with the URL'} />
-                  )}
-                  {' · '}
-                  {settings.events.length > 0 ? (
-                    settings.events.join(', ')
-                  ) : (
-                    <I18nText text={'All events'} />
-                  )}
-                </div>
-              )}
-            </div>
-
-            {missedCount > 0 && missed && (
-              <div className="rounded-md border bg-warning/10 px-3 py-2 text-xs space-y-2">
-                <div>
-                  <I18nText
-                    text={
-                      'Dagu Cloud dropped deliveries for this URL: {expired} waited more than 7 days, and {refused} arrived while 1,000 were waiting.'
-                    }
-                    values={{
-                      expired: missed.expired,
-                      refused: missed.refused,
-                    }}
-                  />
-                </div>
-                {isAdmin && (
+                )}
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={isSaving}
-                    onClick={() => void handleDismissMissed()}
+                    onClick={() => void handleSaveSender(false)}
                   >
-                    <I18nText text={'Dismiss'} />
+                    {isSaving && (
+                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                    )}
+                    <I18nText text={'Save sender'} />
                   </Button>
+                  {sender === WebhookPublicSender.github && keepsSecret && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isSaving}
+                      onClick={() => void handleSaveSender(true)}
+                    >
+                      <I18nText text={'New secret'} />
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="text-xs">
+                {settings.sender ? (
+                  senderLabels[settings.sender]
+                ) : (
+                  <I18nText text={'Anyone with the URL'} />
+                )}
+                {' · '}
+                {settings.events.length > 0 ? (
+                  settings.events.join(', ')
+                ) : (
+                  <I18nText text={'All events'} />
                 )}
               </div>
             )}
+          </div>
 
-            {!loadFailed && (
-              <Deliveries
-                fileName={fileName}
-                deliveries={details?.deliveries ?? []}
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={() => setPendingAction('regenerate')}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1" />
+              <I18nText text={'Rotate URL'} />
+            </Button>
+          )}
+        </details>
+
+        {missedCount > 0 && missed && (
+          <div className="rounded-md border bg-warning/10 px-3 py-2 text-xs space-y-2">
+            <div>
+              <I18nText
+                text={
+                  'Missed deliveries: {expired} expired, {refused} refused.'
+                }
+                values={{
+                  expired: missed.expired,
+                  refused: missed.refused,
+                }}
               />
-            )}
-
+            </div>
             {isAdmin && (
               <Button
                 variant="outline"
                 size="sm"
                 disabled={isSaving}
-                onClick={() => setPendingAction('regenerate')}
+                onClick={() => void handleDismissMissed()}
               >
-                <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                <I18nText text={'New URL'} />
+                <I18nText text={'Dismiss'} />
               </Button>
             )}
-          </>
+          </div>
+        )}
+
+        {!loadFailed && (
+          <Deliveries
+            fileName={fileName}
+            deliveries={details?.deliveries ?? []}
+          />
         )}
       </CardContent>
 
@@ -506,10 +480,12 @@ function WebhookPublicURLCard({
         <ConfirmModal
           title={
             pendingAction === 'disable'
-              ? 'Turn off public URL'
+              ? 'Disable this relay?'
               : 'Replace public URL'
           }
-          buttonText={pendingAction === 'disable' ? 'Turn off' : 'Replace'}
+          buttonText={pendingAction === 'disable' ? 'Disable relay' : 'Replace'}
+          initialFocus="cancel"
+          submitOnEnter={false}
           visible={pendingAction !== null}
           dismissModal={() => setPendingAction(null)}
           onSubmit={() => {
@@ -525,8 +501,8 @@ function WebhookPublicURLCard({
           <p>
             {ts(
               pendingAction === 'disable'
-                ? 'Dagu Cloud drops this URL and any deliveries waiting for it.'
-                : 'The current URL stops working. Requests Dagu Cloud already took through it are still delivered. Give every sender the new URL.'
+                ? 'Disabling the relay permanently removes its URL and pending deliveries. The local webhook is unaffected.'
+                : 'The current URL will stop working. Pending requests will still be delivered. Update your senders with the new URL.'
             )}
           </p>
         </ConfirmModal>
@@ -543,29 +519,28 @@ function PublicURLState({
   const { ts } = useI18n();
   switch (details?.state) {
     case WebhookPublicState.active:
-      return null;
+      return (
+        <div className="text-xs text-muted-foreground">
+          <I18nText text={'Active'} />
+        </div>
+      );
     case WebhookPublicState.overLimit:
       return (
         <div className="rounded-md border bg-warning/10 px-3 py-2 text-xs">
-          <I18nText
-            text={
-              'Your plan allows {count} public URLs, and this one is not among them. Turn another off, or change the plan.'
-            }
-            values={{ count: details.maxHooks ?? 0 }}
-          />
+          <I18nText text={'Relay capacity reached. This URL is inactive.'} />
         </div>
       );
     case WebhookPublicState.error:
       return (
         <div className="text-xs text-destructive">
-          {details.error ? ts(details.error) : null}
+          {ts(details.error || 'Relay unavailable')}
         </div>
       );
     default:
       return (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="h-3 w-3 animate-spin" />
-          <I18nText text={'Connecting to Dagu Cloud…'} />
+          <I18nText text={'Connecting to relay…'} />
         </div>
       );
   }
@@ -578,6 +553,7 @@ function Deliveries({
   fileName: string;
   deliveries: WebhookPublicDelivery[];
 }) {
+  const { ts } = useI18n();
   const remoteNode = useRemoteNode();
   return (
     <div className="space-y-1">
@@ -644,7 +620,7 @@ function Deliveries({
                   </div>
                   {delivery.error && (
                     <div className="text-muted-foreground break-words">
-                      {delivery.error}
+                      {ts(delivery.error)}
                     </div>
                   )}
                 </TableCell>

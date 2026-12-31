@@ -16,8 +16,6 @@ export const mcpClientMessages = defineMessages({
       'Open Dagu in a browser to connect an agent. Settings in Dagu Desktop shows its web address.',
     'For another client, open Dagu in a browser. Settings in Dagu Desktop shows its web address.':
       'For another client, open Dagu in a browser. Settings in Dagu Desktop shows its web address.',
-    'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.':
-      'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.',
     'Coding agents': 'Coding agents',
     'Editors and apps': 'Editors and apps',
     'Not used yet': 'Not used yet',
@@ -67,8 +65,6 @@ export const mcpClientMessages = defineMessages({
       '请在浏览器中打开 Dagu 来连接智能体。Dagu Desktop 的设置中显示其网址。',
     'For another client, open Dagu in a browser. Settings in Dagu Desktop shows its web address.':
       '要连接其他客户端，请在浏览器中打开 Dagu。Dagu Desktop 的设置中显示其网址。',
-    'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.':
-      'ChatGPT、Claude 等网页应用通过 Dagu Cloud 连接。',
     'Coding agents': '编程智能体',
     'Editors and apps': '编辑器和应用',
     'Not used yet': '尚未使用',
@@ -118,8 +114,6 @@ export const mcpClientMessages = defineMessages({
       'エージェントを接続するには、ブラウザーで Dagu を開いてください。Web アドレスは Dagu Desktop の設定に表示されます。',
     'For another client, open Dagu in a browser. Settings in Dagu Desktop shows its web address.':
       'ほかのクライアントは、ブラウザーで Dagu を開いて接続してください。Web アドレスは Dagu Desktop の設定に表示されます。',
-    'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.':
-      'ChatGPT や Claude などの Web アプリは Dagu Cloud 経由で接続します。',
     'Coding agents': 'コーディングエージェント',
     'Editors and apps': 'エディターとアプリ',
     'Not used yet': '未使用',
@@ -171,8 +165,6 @@ export const mcpClientMessages = defineMessages({
       'Öffnen Sie Dagu in einem Browser, um einen Agenten zu verbinden. Die Einstellungen von Dagu Desktop zeigen die Webadresse.',
     'For another client, open Dagu in a browser. Settings in Dagu Desktop shows its web address.':
       'Für einen anderen Client öffnen Sie Dagu in einem Browser. Die Einstellungen von Dagu Desktop zeigen die Webadresse.',
-    'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.':
-      'ChatGPT, Claude und andere Web-Apps verbinden sich über Dagu Cloud.',
     'Coding agents': 'Coding-Agenten',
     'Editors and apps': 'Editoren und Apps',
     'Not used yet': 'Noch nicht verwendet',
@@ -224,8 +216,6 @@ export const mcpClientMessages = defineMessages({
       'Ouvrez Dagu dans un navigateur pour connecter un agent. Les réglages de Dagu Desktop indiquent son adresse web.',
     'For another client, open Dagu in a browser. Settings in Dagu Desktop shows its web address.':
       'Pour un autre client, ouvrez Dagu dans un navigateur. Les réglages de Dagu Desktop indiquent son adresse web.',
-    'ChatGPT, Claude, and other apps on the web connect through Dagu Cloud.':
-      'ChatGPT, Claude et les autres applications web se connectent via Dagu Cloud.',
     'Coding agents': 'Agents de code',
     'Editors and apps': 'Éditeurs et applications',
     'Not used yet': 'Pas encore utilisé',

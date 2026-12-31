@@ -103,17 +103,6 @@ function makeConfig(authMode: Config['authMode'] = 'builtin'): Config {
       writeDags: true,
       runDags: true,
     },
-    license: {
-      valid: false,
-      plan: '',
-      expiry: '',
-      features: [],
-      gracePeriod: false,
-      graceEndsAt: '',
-      community: true,
-      source: '',
-      warningCode: '',
-    },
     paths: {
       dagsDir: '',
       logDir: '',

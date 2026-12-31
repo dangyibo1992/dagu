@@ -501,6 +501,12 @@ func TestService_KeepsLastAdmin(t *testing.T) {
 
 	admin, err := svc.CreateUser(ctx, CreateUserInput{Username: "admin", Password: "password123", Role: auth.RoleAdmin})
 	require.NoError(t, err)
+	external := auth.NewUser("external", "", auth.RoleAdmin)
+	external.AuthProvider = auth.AuthProviderOIDC
+	external.OIDCIssuer = "https://idp.example.com"
+	external.OIDCSubject = "external-admin"
+	require.NoError(t, svc.store.Create(ctx, external))
+
 	former, err := svc.CreateUser(ctx, CreateUserInput{Username: "former", Password: "password123", Role: auth.RoleAdmin})
 	require.NoError(t, err)
 	_, err = svc.UpdateUser(ctx, former.ID, UpdateUserInput{IsDisabled: new(true)})

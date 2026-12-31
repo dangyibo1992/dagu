@@ -100,6 +100,7 @@ type Config struct {
 
 // Claims represents the JWT claims.
 type Claims struct {
+	CustomRoleID   string   `json:"custom_role_id,omitempty"`
 	OpsPermissions []string `json:"ops_permissions,omitempty"`
 	OpsRevision    int64    `json:"ops_revision,omitempty"`
 	jwt.RegisteredClaims
@@ -241,6 +242,15 @@ func (s *Service) Authenticate(ctx context.Context, username, password string) (
 		return nil, ErrUserDisabled
 	}
 
+	if user.CustomRoleID != "" {
+		permissions, revision, err := ResolveLocalRole(user.CustomRoleID)
+		if err != nil || user.Role != auth.RoleViewer {
+			return nil, ErrInvalidCredentials
+		}
+		scoped := *user
+		scoped.OpsPermissions, scoped.OpsRevision = permissions, revision
+		return &scoped, nil
+	}
 	return user, nil
 }
 
@@ -264,7 +274,9 @@ func (s *Service) GenerateToken(user *auth.User) (*TokenResult, error) {
 		pwdChangedAt = user.PasswordChangedAt.UnixNano()
 	}
 	claims := &Claims{
-		OpsPermissions: user.OpsPermissions, OpsRevision: user.OpsRevision,
+		CustomRoleID:   user.CustomRoleID,
+		OpsPermissions: user.OpsPermissions,
+		OpsRevision:    user.OpsRevision,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   user.ID,
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -346,6 +358,21 @@ func (s *Service) GetUserFromToken(ctx context.Context, tokenString string) (*au
 		}
 	}
 
+	if claims.CustomRoleID != user.CustomRoleID {
+		return nil, ErrInvalidToken
+	}
+	if user.CustomRoleID != "" {
+		if !auth.SupportsOpsPermissions(ctx) || !user.CanUsePassword() || user.Role != auth.RoleViewer {
+			return nil, ErrInvalidToken
+		}
+		permissions, revision, err := ResolveLocalRole(user.CustomRoleID)
+		if err != nil || revision != claims.OpsRevision || !slices.Equal(permissions, claims.OpsPermissions) {
+			return nil, ErrInvalidToken
+		}
+		scoped := *user
+		scoped.OpsPermissions, scoped.OpsRevision = permissions, revision
+		return &scoped, nil
+	}
 	if claims.OpsRevision != 0 {
 		st, err := opssettings.Read()
 		if err != nil || st.AccessRevision != claims.OpsRevision {
@@ -365,6 +392,7 @@ func (s *Service) GetUserFromToken(ctx context.Context, tokenString string) (*au
 
 // CreateUserInput contains the input for creating a user.
 type CreateUserInput struct {
+	CustomRoleID    string
 	Username        string
 	Password        string
 	Role            auth.Role
@@ -388,11 +416,20 @@ func (s *Service) CreateUser(ctx context.Context, input CreateUserInput) (*auth.
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(input.Password), s.config.BcryptCost)
+	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+		return nil, ErrWeakPassword
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
 
 	user := auth.NewUser(input.Username, string(passwordHash), input.Role)
+	if input.CustomRoleID != "" {
+		if _, _, err := ResolveLocalRole(input.CustomRoleID); err != nil || input.Role != auth.RoleViewer {
+			return nil, ErrInvalidLocalRole
+		}
+		user.CustomRoleID = input.CustomRoleID
+	}
 	user.WorkspaceAccess = auth.CloneWorkspaceAccess(input.WorkspaceAccess)
 	user.ProjectGrants = slices.Clone(input.ProjectGrants)
 	if err := s.store.Create(ctx, user); err != nil {
@@ -417,6 +454,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]*auth.User, error) {
 // but the API handler intentionally omits it - password changes should
 // go through ChangePassword (user self-service) or ResetPassword (admin).
 type UpdateUserInput struct {
+	CustomRoleID    *string
 	Username        *string
 	Role            *auth.Role
 	WorkspaceAccess *auth.WorkspaceAccess
@@ -427,10 +465,10 @@ type UpdateUserInput struct {
 }
 
 // UpdateUser updates an existing user. It returns [ErrLastAdmin] when the
-// change would leave no enabled admin.
+// change removes the last enabled admin or the last password admin.
 func (s *Service) UpdateUser(ctx context.Context, id string, input UpdateUserInput) (*auth.User, error) {
 	// Only a role or status change can take away an admin.
-	if input.Role == nil && input.IsDisabled == nil {
+	if input.Role == nil && input.IsDisabled == nil && input.CustomRoleID == nil {
 		return s.updateUser(ctx, id, input, func() error { return nil })
 	}
 	var user *auth.User
@@ -469,6 +507,22 @@ func (s *Service) updateUser(ctx context.Context, id string, input UpdateUserInp
 		effectiveRole = role
 	}
 
+	customID := user.CustomRoleID
+	if input.CustomRoleID != nil {
+		if !user.CanUsePassword() {
+			return nil, ErrInvalidLocalRole
+		}
+		customID = *input.CustomRoleID
+		if customID != "" {
+			if _, _, err := ResolveLocalRole(customID); err != nil {
+				return nil, ErrInvalidLocalRole
+			}
+		}
+		patch.CustomRoleID = input.CustomRoleID
+	}
+	if customID != "" && effectiveRole != auth.RoleViewer {
+		return nil, ErrInvalidLocalRole
+	}
 	effectiveWorkspaceAccess := auth.CloneWorkspaceAccess(user.WorkspaceAccess)
 	if input.WorkspaceAccess != nil {
 		patch.WorkspaceAccess = auth.CloneWorkspaceAccess(input.WorkspaceAccess)
@@ -509,7 +563,7 @@ func (s *Service) updateUser(ctx context.Context, id string, input UpdateUserInp
 
 	removesAdmin := isEnabledAdmin(user) && (!effectiveRole.IsAdmin() || effectiveDisabled)
 	if removesAdmin {
-		if err := s.requireOtherAdmin(ctx, id); err != nil {
+		if err := s.requireOtherAdmin(ctx, user); err != nil {
 			return nil, err
 		}
 	}
@@ -518,14 +572,14 @@ func (s *Service) updateUser(ctx context.Context, id string, input UpdateUserInp
 	}
 	updated, err := s.store.Patch(ctx, id, patch)
 	if err == nil && removesAdmin {
-		s.warnIfNoOtherAdmin(ctx, id)
+		s.warnIfNoOtherAdmin(ctx, user)
 	}
 	return updated, err
 }
 
 // DeleteUser deletes a user by ID.
 // The currentUserID prevents users from deleting themselves. It returns
-// [ErrLastAdmin] unless an enabled admin other than the user remains.
+// [ErrLastAdmin] if it removes the last password admin or leaves no enabled admin.
 func (s *Service) DeleteUser(ctx context.Context, id string, currentUserID string) error {
 	if id == currentUserID {
 		return ErrCannotDeleteSelf
@@ -538,7 +592,7 @@ func (s *Service) DeleteUser(ctx context.Context, id string, currentUserID strin
 		// Every delete needs another enabled admin, not only the delete of an
 		// admin: a login sync can leave none, and deletes must still never
 		// empty the store and reopen first-run setup.
-		if err := s.requireOtherAdmin(ctx, id); err != nil {
+		if err := s.requireOtherAdmin(ctx, user); err != nil {
 			return err
 		}
 		if err := held(); err != nil {
@@ -548,7 +602,7 @@ func (s *Service) DeleteUser(ctx context.Context, id string, currentUserID strin
 			return err
 		}
 		if isEnabledAdmin(user) {
-			s.warnIfNoOtherAdmin(ctx, id)
+			s.warnIfNoOtherAdmin(ctx, user)
 		}
 		return nil
 	})
@@ -559,14 +613,15 @@ func isEnabledAdmin(user *auth.User) bool {
 }
 
 // requireOtherAdmin returns [ErrLastAdmin] unless an enabled admin other
-// than the user with id exists.
-func (s *Service) requireOtherAdmin(ctx context.Context, id string) error {
+// than the target exists. An external admin cannot replace the last local
+// password admin when the identity provider is unavailable.
+func (s *Service) requireOtherAdmin(ctx context.Context, user *auth.User) error {
 	users, err := s.store.List(ctx)
 	if err != nil {
 		return err
 	}
-	for _, user := range users {
-		if user.ID != id && isEnabledAdmin(user) {
+	for _, other := range users {
+		if other.ID != user.ID && isEnabledAdmin(other) && (!user.IsPasswordAdmin() || other.IsPasswordAdmin()) {
 			return nil
 		}
 	}
@@ -576,8 +631,8 @@ func (s *Service) requireOtherAdmin(ctx context.Context, id string) error {
 // warnIfNoOtherAdmin warns when no enabled admin other than the user with id
 // remains after that user lost the role. A login sync, which does not take
 // the users lock, can demote the admin that the check counted on.
-func (s *Service) warnIfNoOtherAdmin(ctx context.Context, id string) {
-	if errors.Is(s.requireOtherAdmin(ctx, id), ErrLastAdmin) {
+func (s *Service) warnIfNoOtherAdmin(ctx context.Context, user *auth.User) {
+	if errors.Is(s.requireOtherAdmin(ctx, user), ErrLastAdmin) {
 		slog.Warn("No enabled admin remains: a login sync removed the admin role from the last enabled admin")
 	}
 }

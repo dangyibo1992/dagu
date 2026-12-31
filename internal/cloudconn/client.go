@@ -1,8 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package cloudconn asks Dagu Cloud for the accounts it holds for this
-// server's workspace, and for their tokens (RFC 034, RFC 037).
+// Package cloudconn obtains tokens for previously linked GitHub repositories.
 package cloudconn
 
 import (
@@ -14,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -23,16 +21,7 @@ import (
 )
 
 const (
-	listPath  = "/api/v1/servers/connections/list"
 	tokenPath = "/api/v1/servers/connections/token" //nolint:gosec // a URL path, not a credential
-	// githubPagePath is Dagu Console's page that links GitHub accounts, and
-	// githubInstallPath the address that starts linking one.
-	githubPagePath    = "/settings/github"
-	githubInstallPath = githubPagePath + "/install"
-	// workspaceParam names the workspace that a Dagu Console link opens.
-	workspaceParam = "ws"
-	// githubWeb is where GitHub's pages are.
-	githubWeb = "https://github.com/"
 	// replyLimit bounds what is read of Dagu Cloud's answer.
 	replyLimit = 1 << 20
 	// requestTimeout bounds each request to Dagu Cloud.
@@ -55,31 +44,14 @@ const (
 )
 
 // ErrNotConnected means this server is not connected to Dagu Cloud.
-var ErrNotConnected = errors.New("this server is not connected to Dagu Cloud; connect it in the license settings")
-
-// Account is an account that Dagu Cloud holds for the workspace.
-type Account struct {
-	Provider connection.Provider `json:"provider"`
-	// Account is the account's name: an address, or a GitHub login.
-	Account string `json:"account"`
-	// AccountID is the ID Dagu Cloud keys the account by.
-	AccountID string   `json:"account_id"`
-	Scopes    []string `json:"scopes"`
-	// Status is "connected" or "needs_reconnect", with Reason.
-	Status      string `json:"status"`
-	Reason      string `json:"reason"`
-	ConnectedBy string `json:"connected_by"`
-	// ConfigureURL is GitHub's page where a GitHub account's owner chooses
-	// the repositories that the GitHub App reaches, or empty.
-	ConfigureURL string `json:"configure_url"`
-}
+var ErrNotConnected = errors.New("the saved connection is unavailable; use an HTTPS token or SSH key in Git sync settings")
 
 // TokenRequest asks for a token of one account.
 type TokenRequest struct {
 	Provider  connection.Provider
 	AccountID string
 	// Resource names what the token is for: for GitHub, one repository as
-	// owner/name, or empty for a token that only lists repositories.
+	// owner/name.
 	Resource string
 	Scopes   []string
 	// MinTTL is how long the token must stay valid.
@@ -102,16 +74,11 @@ type RefusalError struct {
 	Status  int
 	Code    string
 	Message string
-	// ConnectURL is the Dagu Console page that fixes the refusal, if any.
-	ConnectURL string
 }
 
 func (e *RefusalError) Error() string {
 	message := cmp.Or(e.Message, http.StatusText(e.Status))
-	if e.ConnectURL != "" {
-		return fmt.Sprintf("Dagu Cloud: %s (%s)", message, e.ConnectURL)
-	}
-	return "Dagu Cloud: " + message
+	return "saved GitHub connection: " + message
 }
 
 // AccountGone reports whether the refusal is about the account itself, which
@@ -124,8 +91,6 @@ func (e *RefusalError) AccountGone() bool {
 type Client struct {
 	credentials func() (license.CloudCredentials, bool)
 	http        *http.Client
-	// githubAPI is GitHub's REST API, or a fake's; empty is GitHub's.
-	githubAPI string
 }
 
 // New returns a client that reads the server's credentials from
@@ -143,53 +108,6 @@ func ForServer(store license.ActivationStore, cloudURL string) (*Client, error) 
 		return New(nil), fmt.Errorf("load the license public key: %w", err)
 	}
 	return New(license.StoredCloudCredentials(store, key, cloudURL)), nil
-}
-
-// Connected reports whether the server is connected to Dagu Cloud.
-func (c *Client) Connected() bool {
-	_, ok := c.creds()
-	return ok
-}
-
-// GitHubPage returns the URL of Dagu Console's page that links GitHub
-// accounts to the workspace, or "" while the server is not connected.
-func (c *Client) GitHubPage() string {
-	return c.consolePage(githubPagePath)
-}
-
-// GitHubInstall returns the URL that starts linking a GitHub account to the
-// workspace in Dagu Console, or "" while the server is not connected.
-func (c *Client) GitHubInstall() string {
-	return c.consolePage(githubInstallPath)
-}
-
-// consolePage returns the URL of path in Dagu Console, naming the
-// workspace, so that a session in another workspace is asked to switch.
-func (c *Client) consolePage(path string) string {
-	creds, ok := c.creds()
-	if !ok {
-		return ""
-	}
-	page := strings.TrimRight(creds.CloudURL, "/") + path
-	if creds.WorkspaceID != "" {
-		page += "?" + url.Values{workspaceParam: {creds.WorkspaceID}}.Encode()
-	}
-	return page
-}
-
-// List returns the accounts that Dagu Cloud holds for the workspace. A
-// configure URL is kept only on GitHub, as the admin follows it as one.
-func (c *Client) List(ctx context.Context) ([]Account, error) {
-	var accounts []Account
-	if err := c.post(ctx, listPath, map[string]any{}, &accounts); err != nil {
-		return nil, err
-	}
-	for i := range accounts {
-		if !strings.HasPrefix(accounts[i].ConfigureURL, githubWeb) {
-			accounts[i].ConfigureURL = ""
-		}
-	}
-	return accounts, nil
 }
 
 // Token returns a token of the account that req names.
@@ -254,12 +172,11 @@ func (c *Client) post(ctx context.Context, path string, body map[string]any, out
 	if res.StatusCode != http.StatusOK {
 		refusal := &RefusalError{Status: res.StatusCode}
 		var fields struct {
-			Code       string `json:"code"`
-			Message    string `json:"message"`
-			ConnectURL string `json:"connect_url"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
 		}
 		if json.Unmarshal(reply, &fields) == nil {
-			refusal.Code, refusal.Message, refusal.ConnectURL = fields.Code, fields.Message, fields.ConnectURL
+			refusal.Code, refusal.Message = fields.Code, fields.Message
 		}
 		return refusal
 	}

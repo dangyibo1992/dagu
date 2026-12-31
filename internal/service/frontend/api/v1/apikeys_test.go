@@ -150,14 +150,13 @@ func TestAPIKeys_RequiresAuth(t *testing.T) {
 func TestAPIKeys_RequiresAdmin(t *testing.T) {
 	t.Parallel()
 	server := setupBuiltinAuthServer(t)
-	adminToken := getAdminToken(t, server)
 
 	// Create a non-admin user
-	server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	seedTestUser(t, server, api.CreateUserRequest{
 		Username: "viewer-user",
 		Password: "viewerpass1",
 		Role:     api.UserRoleViewer,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
+	})
 
 	// Login as viewer
 	viewerResp := server.Client().Post("/api/v1/auth/login", api.LoginRequest{

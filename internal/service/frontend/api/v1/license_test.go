@@ -557,12 +557,11 @@ func TestLicenseEndpoints_RequireAdmin(t *testing.T) {
 	)
 	server.Client().Post("/api/v1/auth/setup", api.SetupRequest{Username: "admin", Password: "adminpass"}).
 		ExpectStatus(http.StatusOK).Send(t)
-	adminToken := getAdminToken(t, server)
-	server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	seedTestUser(t, server, api.CreateUserRequest{
 		Username: "viewer-connect",
 		Password: "viewerpass1",
 		Role:     api.UserRoleViewer,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
+	})
 	var viewer api.LoginResponse
 	server.Client().Post("/api/v1/auth/login", api.LoginRequest{Username: "viewer-connect", Password: "viewerpass1"}).
 		ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &viewer)
@@ -669,14 +668,12 @@ func TestActivateLicense_RequiresAdmin_BuiltinMode(t *testing.T) {
 		Password: "adminpass",
 	}).ExpectStatus(http.StatusOK).Send(t)
 
-	adminToken := getAdminToken(t, server)
-
 	// Create a viewer user.
-	server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	seedTestUser(t, server, api.CreateUserRequest{
 		Username: "viewer-user",
 		Password: "viewerpass1",
 		Role:     api.UserRoleViewer,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
+	})
 
 	// Obtain a viewer token.
 	viewerResp := server.Client().Post("/api/v1/auth/login", api.LoginRequest{
@@ -798,14 +795,12 @@ func TestDeactivateLicense_RequiresAdmin_BuiltinMode(t *testing.T) {
 		Password: "adminpass",
 	}).ExpectStatus(http.StatusOK).Send(t)
 
-	adminToken := getAdminToken(t, server)
-
 	// Create a viewer user.
-	server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	seedTestUser(t, server, api.CreateUserRequest{
 		Username: "viewer-deactivate",
 		Password: "viewerpass1",
 		Role:     api.UserRoleViewer,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
+	})
 
 	// Obtain a viewer token.
 	viewerResp := server.Client().Post("/api/v1/auth/login", api.LoginRequest{

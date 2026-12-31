@@ -448,7 +448,7 @@ paths:
 
     post:
       summary: "Create a new user"
-      description: "Creates a new user account. Requires admin role."
+      description: "Administrators can create a local password account with workspace or project access. Custom roles use viewer as the base role."
       operationId: "createUser"
       tags:
         - "users"
@@ -478,7 +478,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "Forbidden - requires admin role"
+          description: "Administrator access required"
           content:
             application/json:
               schema:
@@ -9391,10 +9391,8 @@ paths:
 
     post:
       summary: "Turn on the webhook's public URL"
-      description: |
-        Gives the webhook a public URL through Dagu Cloud. A webhook that has
-        one keeps it. The server must be connected to Dagu Cloud, and the plan
-        must allow another public URL. Admin only.
+      deprecated: true
+      description: "New public relays are unavailable. Existing relays remain readable and can be disabled."
       operationId: "enableDAGWebhookPublic"
       tags:
         - "webhooks"
@@ -9902,12 +9900,23 @@ paths:
   /audit:
     get:
       summary: "List audit log entries"
-      description: "Returns audit log entries matching the filter criteria. Manager or admin only."
+      description: "Lists local audit records for the authorized project. Only administrators can read global records."
       operationId: "listAuditLogs"
       tags:
         - "audit"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/ProjectSelector"
+        - name: globalOnly
+          in: query
+          description: "Show only records outside projects. Requires administrator access."
+          schema:
+            type: boolean
+        - name: search
+          in: query
+          description: "Match actor, action or resource."
+          schema:
+            type: string
         - name: category
           in: query
           description: "Filter by audit category (e.g., terminal, user, dag)"
@@ -10380,86 +10389,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        default:
-          description: "Unexpected error"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
-  /sync/github-accounts:
-    get:
-      summary: "List GitHub accounts for git sync"
-      description: "Lists the GitHub accounts that Dagu Cloud's GitHub App reaches for this server's workspace, each with the name of the project's connection to it, if any. Only an admin may. cloudConnected is false, with no accounts, while the server is not connected to Dagu Cloud."
-      operationId: "listSyncGitHubAccounts"
-      tags:
-        - "sync"
-      parameters:
-        - $ref: "#/components/parameters/RemoteNode"
-        - $ref: "#/components/parameters/ProjectSelector"
-      responses:
-        "200":
-          description: "The accounts"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SyncGitHubAccounts"
-        default:
-          description: "Unexpected error"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
-  /sync/github-accounts/{accountId}/repositories:
-    get:
-      summary: "List the repositories of a GitHub account"
-      description: "Lists the repositories that Dagu Cloud's GitHub App reaches in the account, up to 1,000. Only an admin may."
-      operationId: "listSyncGitHubRepositories"
-      tags:
-        - "sync"
-      parameters:
-        - $ref: "#/components/parameters/RemoteNode"
-        - $ref: "#/components/parameters/ProjectSelector"
-        - $ref: "#/components/parameters/GitHubAccountID"
-      responses:
-        "200":
-          description: "The repositories"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SyncGitHubRepositories"
-        default:
-          description: "Unexpected error"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
-  /sync/github-accounts/{accountId}/connection:
-    post:
-      summary: "Add a GitHub account to the project"
-      description: "Adds the account to the project as a GitHub connection that Dagu Cloud holds, named github-<login>, or returns the project's connection to it. write raises the connection's repository access to write, which pushing needs; nothing lowers it. Only an admin may. The change is audited."
-      operationId: "connectSyncGitHubAccount"
-      tags:
-        - "sync"
-      parameters:
-        - $ref: "#/components/parameters/RemoteNode"
-        - $ref: "#/components/parameters/ProjectSelector"
-        - $ref: "#/components/parameters/GitHubAccountID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SyncGitHubConnectionRequest"
-      responses:
-        "200":
-          description: "The project's connection to the account"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SyncGitHubConnection"
         default:
           description: "Unexpected error"
           content:
@@ -17461,14 +17390,6 @@ components:
       in: query
       description: "Name of the project to search, matched without regard to case. Omitted means every project the caller can see while projects are on, and the default project otherwise. Read only while projects are on. A project the caller cannot see answers 404, as a missing one does."
       required: false
-      schema:
-        type: string
-
-    GitHubAccountID:
-      name: accountId
-      in: path
-      description: "A GitHub account's numeric ID, as listSyncGitHubAccounts returns it"
-      required: true
       schema:
         type: string
 
@@ -26597,6 +26518,9 @@ components:
           minLength: 8
         role:
           $ref: "#/components/schemas/UserRole"
+        customRoleId:
+          type: string
+          description: "Local role definition ID. Requires viewer as the base role. Set to an empty string to remove the assignment."
         workspaceAccess:
           $ref: "#/components/schemas/WorkspaceAccess"
         projectGrants:
@@ -26617,6 +26541,9 @@ components:
           maxLength: 64
         role:
           $ref: "#/components/schemas/UserRole"
+        customRoleId:
+          type: string
+          description: "Local role definition ID. Requires viewer as the base role. Set to an empty string to remove the assignment."
         workspaceAccess:
           $ref: "#/components/schemas/WorkspaceAccess"
         projectGrants:
@@ -26637,6 +26564,9 @@ components:
           description: "User's username"
         role:
           $ref: "#/components/schemas/UserRole"
+        customRoleId:
+          type: string
+          description: "Local role definition ID. Requires viewer as the base role. Set to an empty string to remove the assignment."
         workspaceAccess:
           $ref: "#/components/schemas/WorkspaceAccess"
         projectGrants:
@@ -26671,6 +26601,19 @@ components:
       required:
         - user
 
+    LocalRole:
+      type: object
+      required: [id, name, permissions]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+
     UsersListResponse:
       type: object
       description: "Response containing list of users"
@@ -26679,6 +26622,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/User"
+        customRoles:
+          type: array
+          description: "Local roles available for password accounts on this server"
+          items:
+            $ref: "#/components/schemas/LocalRole"
         oidcWorkspaceAccessSyncEnabled:
           type: boolean
           description: "Whether OIDC workspace access is synchronized by this node"
@@ -27600,100 +27548,6 @@ components:
       required:
         - success
 
-    SyncGitHubAccounts:
-      type: object
-      required:
-        - cloudConnected
-        - accounts
-      properties:
-        cloudConnected:
-          type: boolean
-          description: "Whether the server is connected to Dagu Cloud"
-        consoleUrl:
-          type: string
-          description: "Dagu Console's page that links GitHub accounts to the workspace, present while the server is connected to Dagu Cloud"
-        installUrl:
-          type: string
-          description: "Dagu Console's address that starts linking a GitHub account to the workspace on GitHub, present while the server is connected to Dagu Cloud"
-        accounts:
-          type: array
-          items:
-            $ref: "#/components/schemas/SyncGitHubAccount"
-
-    SyncGitHubAccount:
-      type: object
-      required:
-        - accountId
-        - login
-        - status
-      properties:
-        accountId:
-          type: string
-          description: "The GitHub account's numeric ID"
-        login:
-          type: string
-        status:
-          type: string
-          enum:
-            - connected
-            - needs_reconnect
-        statusReason:
-          type: string
-        connection:
-          type: string
-          description: "The name of the project's connection to the account, if it has one"
-        configureUrl:
-          type: string
-          description: "GitHub's page where the account's owner chooses the repositories that Dagu Cloud's GitHub App reaches, when Dagu Cloud names it"
-
-    SyncGitHubRepositories:
-      type: object
-      required:
-        - repositories
-      properties:
-        repositories:
-          type: array
-          items:
-            $ref: "#/components/schemas/SyncGitHubRepository"
-
-    SyncGitHubRepository:
-      type: object
-      required:
-        - fullName
-        - url
-        - defaultBranch
-        - private
-      properties:
-        fullName:
-          type: string
-          description: "owner/name"
-        url:
-          type: string
-          description: "The HTTPS URL that git sync takes as its repository"
-        defaultBranch:
-          type: string
-        private:
-          type: boolean
-
-    SyncGitHubConnectionRequest:
-      type: object
-      additionalProperties: false
-      required:
-        - write
-      properties:
-        write:
-          type: boolean
-          description: "Whether the connection must be able to push"
-
-    SyncGitHubConnection:
-      type: object
-      required:
-        - connection
-      properties:
-        connection:
-          type: string
-          description: "The name of the project's connection to the account"
-
     SyncAuthConfig:
       type: object
       description: "Git authentication configuration"
@@ -27706,7 +27560,7 @@ components:
             - connection
         connection:
           type: string
-          description: "For type connection: the name of the project's GitHub connection, whose tokens Dagu Cloud hands out for the repository, which is then https://github.com/owner/name."
+          description: "For an existing connection only. Retain the saved name or explicitly clear it when switching to an HTTPS token or SSH key."
         token:
           type: string
           description: "Personal access token (write-only). An empty string clears it."
@@ -28328,7 +28182,7 @@ components:
 
     ConnectionProviderName:
       type: string
-      description: "github is a GitHub account that Dagu Cloud holds; git sync adds it to a project."
+      description: "github identifies a previously linked GitHub account for Git sync. New bindings are not supported."
       enum:
         - google
         - oauth2

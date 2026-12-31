@@ -313,6 +313,7 @@ func (r *feedRead) readFile(name string, size int64) (bool, error) {
 		}
 		file.LastAt = entry.Timestamp
 		r.applyCleanup(entry)
+		sanitizeRead(context.Background(), nil, entry)
 		if r.keep == nil || r.keep(entry) {
 			r.chunk.Entries = append(r.chunk.Entries, entry)
 			r.chunk.Bytes += n

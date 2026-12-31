@@ -370,7 +370,7 @@ func TestProjectParam_AuditNamesProject(t *testing.T) {
 	assert.Equal(t, "infra", entry.Project)
 
 	var listed api.AuditLogsResponse
-	server.Client().Get("/api/v1/audit?action=dag_delete").WithBearerToken(token).
+	server.Client().Get("/api/v1/audit?project=infra&action=dag_delete").WithBearerToken(token).
 		ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &listed)
 	require.Len(t, listed.Entries, 1)
 	assert.Equal(t, &infra.ID, listed.Entries[0].ProjectId)

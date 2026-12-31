@@ -11,7 +11,7 @@ import {
 } from './helpers/e2e';
 import { expect, test } from './helpers/test';
 
-test('filters users and exits a narrow create dialog without changing accounts', async ({
+test('filters users and exits a narrow edit dialog without changing accounts', async ({
   page,
 }) => {
   const { auth } = await loadStack();
@@ -31,7 +31,10 @@ test('filters users and exits a narrow create dialog without changing accounts',
   ).toBeVisible();
   await page.getByTestId('user-filter-disabled').click();
   await expect(page.getByTestId(/^user-actions-/)).toHaveCount(0);
-  await page.locator('button:has(svg.lucide-user-plus)').click();
+  await expect(page.getByRole('button', { name: 'Add user' })).toHaveCount(0);
+  await page.getByTestId('user-filter-active').click();
+  await page.getByTestId(/^user-actions-/).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(
     await page.evaluate(

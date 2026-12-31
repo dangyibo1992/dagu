@@ -120,8 +120,8 @@ type Connection struct {
 	sendMu sync.Mutex
 	state  sync.Mutex
 
-	inputBuffer []byte // accumulates input until newline for command logging
-	inEscSeq    bool   // true when processing an ANSI escape sequence
+	inputLength int  // Never retain terminal input for audit.
+	inEscSeq    bool // true when processing an ANSI escape sequence
 	closing     atomic.Bool
 
 	// onSessionEnd is called when the session event loop exits, before
@@ -312,7 +312,7 @@ func (c *Connection) readFromWebSocket(ctx context.Context, auditSvc *audit.Serv
 			}
 
 			if auditSvc != nil {
-				c.accumulateAndLogCommand(auditSvc, input)
+				c.trackCommandInput(auditSvc, input)
 			}
 
 		case MessageTypeResize:
@@ -585,17 +585,17 @@ func (c *Connection) logConnectionEnd(auditSvc *audit.Service, reason terminalEn
 	_ = auditSvc.LogTerminalConnectionEnd(ctx, c.User.ID, c.User.Username, c.ID, reason.String(), c.IPAddress)
 }
 
-func (c *Connection) logCommand(auditSvc *audit.Service, command string) {
-	if auditSvc == nil || command == "" {
+func (c *Connection) logCommand(auditSvc *audit.Service) {
+	if auditSvc == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
 	defer cancel()
-	_ = auditSvc.LogTerminalCommand(ctx, c.User.ID, c.User.Username, c.ID, command, c.IPAddress)
+	_ = auditSvc.LogTerminalCommand(ctx, c.User.ID, c.User.Username, c.ID, "", c.IPAddress)
 }
 
-// accumulateAndLogCommand accumulates input and logs complete commands when Enter is pressed.
-func (c *Connection) accumulateAndLogCommand(auditSvc *audit.Service, input []byte) {
+// trackCommandInput records submission events without capturing keystrokes.
+func (c *Connection) trackCommandInput(auditSvc *audit.Service, input []byte) {
 	for _, b := range input {
 		// Handle ANSI escape sequences (e.g., arrow keys send ESC[A, ESC[B, etc.)
 		if c.inEscSeq {
@@ -610,26 +610,26 @@ func (c *Connection) accumulateAndLogCommand(auditSvc *audit.Service, input []by
 		case 27: // ESC - start of escape sequence
 			c.inEscSeq = true
 		case '\r', '\n':
-			// Enter pressed - log the accumulated command
-			if len(c.inputBuffer) > 0 {
-				c.logCommand(auditSvc, string(c.inputBuffer))
-				c.inputBuffer = nil
+			// Record non-empty submissions only.
+			if c.inputLength > 0 {
+				c.logCommand(auditSvc)
+				c.inputLength = 0
 			}
 		case 127, '\b':
-			// Backspace - remove last character from buffer
-			if len(c.inputBuffer) > 0 {
-				c.inputBuffer = c.inputBuffer[:len(c.inputBuffer)-1]
+			// Backspace
+			if c.inputLength > 0 {
+				c.inputLength--
 			}
 		case 3:
-			// Ctrl+C - clear the buffer
-			c.inputBuffer = nil
+			// Ctrl+C - discard pending input
+			c.inputLength = 0
 		case 21:
 			// Ctrl+U - clear the line
-			c.inputBuffer = nil
+			c.inputLength = 0
 		default:
-			// Regular character - add to buffer
-			if b >= 32 && b < 127 {
-				c.inputBuffer = append(c.inputBuffer, b)
+			// Count printable input
+			if b >= 32 {
+				c.inputLength++
 			}
 		}
 	}

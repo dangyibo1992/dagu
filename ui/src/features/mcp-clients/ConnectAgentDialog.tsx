@@ -74,7 +74,7 @@ const ROLES: { role: UserRole; label: string; description: string }[] = [
   {
     role: UserRole.manager,
     label: 'Manager',
-    description: 'DAG create/edit/delete, execution, and audit logs',
+    description: 'Manage workflows and runs, view project audit logs',
   },
   {
     role: UserRole.admin,

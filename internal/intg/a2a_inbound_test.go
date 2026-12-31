@@ -21,6 +21,7 @@ import (
 
 	api "github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/a2ainbound"
+	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/intake"
 	"github.com/dagucloud/dagu/v2/internal/ir"
@@ -29,6 +30,7 @@ import (
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
 	"github.com/dagucloud/dagu/v2/internal/persis/file/projectregistry"
 	"github.com/dagucloud/dagu/v2/internal/project"
+	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/service/frontend"
 	apiv1 "github.com/dagucloud/dagu/v2/internal/service/frontend/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/test"
@@ -161,11 +163,11 @@ func (e *a2aEnv) publishTo(t *testing.T, dir, id, body string) {
 
 func (e *a2aEnv) user(t *testing.T, name string, role api.UserRole) string {
 	t.Helper()
-	resp := e.server.Client().Post("/api/v1/users", api.CreateUserRequest{Username: name, Password: "password123", Role: role}).
-		WithBearerToken(e.admin).ExpectStatus(http.StatusCreated).Send(t)
-	var body api.UserResponse
-	resp.Unmarshal(t, &body)
-	return body.User.Id
+	user, err := e.server.AuthService.CreateUser(t.Context(), authservice.CreateUserInput{
+		Username: name, Password: "password123", Role: auth.Role(role),
+	})
+	require.NoError(t, err)
+	return user.ID
 }
 
 func (e *a2aEnv) key(t *testing.T, name string, role api.UserRole, ownerID string, surfaces ...api.CreateAPIKeyRequestAllowedSurfaces) a2aKey {

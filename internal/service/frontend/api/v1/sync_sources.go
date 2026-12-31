@@ -97,6 +97,10 @@ func syncSettingsError(err error) error {
 
 func (a *API) syncSettingsUpdate(ctx context.Context, body *api.SyncConfigUpdateRequest) func(*gitsync.Config) error {
 	return func(cfg *gitsync.Config) error {
+		// Existing connections belong to the saved repository. They can be
+		// maintained or disabled, but not provisioned or moved to another URL.
+		previous := cfg.Auth
+		repository := cfg.Repository
 		// A partial update normally keeps omitted secrets. Never carry them
 		// across Git origins, even when the user first disables the source.
 		if next := body.Repository; next != nil && *next != gitsync.DisplayURL(cfg.Repository) && !gitsync.SameCredentialOrigin(cfg.Repository, *next) {
@@ -106,11 +110,33 @@ func (a *API) syncSettingsUpdate(ctx context.Context, body *api.SyncConfigUpdate
 			cfg.Auth = gitsync.AuthConfig{}
 		}
 		applyConfigUpdates(cfg, body)
+		if cfg.Auth.Type == gitsync.AuthTypeConnection {
+			if previous.Type != gitsync.AuthTypeConnection || cfg.Auth.Connection != previous.Connection || cfg.Repository != repository {
+				return &gitsync.ValidationError{Field: "auth.connection", Message: "Use an HTTPS token or SSH key for a new repository."}
+			}
+		} else if previous.Type == gitsync.AuthTypeConnection {
+			// A stale client must not silently replace a working connection.
+			if body.Auth == nil || body.Auth.Connection == nil || *body.Auth.Connection != "" || !hasReplacementKey(body.Auth) {
+				return &gitsync.ValidationError{Field: "auth", Message: "Clear the connection and provide an HTTPS token or SSH key."}
+			}
+		} else if cfg.Auth.Connection != "" && cfg.Auth.Connection != previous.Connection {
+			return &gitsync.ValidationError{Field: "auth.connection", Message: "Only saved connections can be used."}
+		}
 		if cfg.Enabled && !cfg.IsValid() {
 			return &Error{Code: api.ErrorCodeBadRequest, Message: "Git sync configuration is incomplete - repository and branch are required", HTTPStatus: http.StatusBadRequest}
 		}
 		return a.checkGitSyncConnection(ctx, cfg)
 	}
+}
+
+func hasReplacementKey(auth *api.SyncAuthConfig) bool {
+	switch auth.Type {
+	case api.SyncAuthConfigTypeToken:
+		return auth.Token != nil && *auth.Token != ""
+	case api.SyncAuthConfigTypeSsh:
+		return auth.SshKey != nil && *auth.SshKey != ""
+	}
+	return false
 }
 
 func hasSyncCredentials(auth gitsync.AuthConfig) bool {

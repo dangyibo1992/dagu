@@ -1256,42 +1256,19 @@ Rules:
 - Otherwise, as for every other project, only an admin sets the project's
   repository, branch, path in the repository, and credentials, a token or
   an SSH key, in the UI or API.
-- Instead of credentials, a project's git sync may name one of the
-  project's GitHub connections, [Spec 107](107-connections.md#providers),
-  with `auth.type` `connection` and a repository at
-  `https://github.com/owner/name`. Each pull and push asks the connection
-  for a token of that repository and sends it as HTTPS basic
-  authentication with the user `x-access-token`. No error, status, or log
-  shows the token. A save is refused with `400` unless the connection is
-  a GitHub connection of the project and, while push is on, its `repos`
-  service writes. `git_sync` in `config.yaml` takes a token or an SSH key
-  only.
-- An admin reads the GitHub accounts that Dagu Cloud holds for the
-  server's workspace, `GET /sync/github-accounts`, each with the project's
-  connection to it and, when Dagu Cloud names a page of GitHub,
-  `configureUrl`, where the account's owner chooses the repositories that
-  the app reaches. The answer also gives `consoleUrl`, Dagu Console's page
-  of the workspace's GitHub accounts, and `installUrl`, which starts
-  linking one on GitHub. Both name the server's workspace, so Dagu Console
-  asks a person signed in to another workspace to switch first. An admin also reads the repositories an account reaches,
-  `GET /sync/github-accounts/{accountId}/repositories`, up to 1,000.
-  `POST /sync/github-accounts/{accountId}/connection` adds an account to
-  the project as the connection `github-<login>`, with a number added when
-  the name is taken. The connection reads repositories, or writes when
-  the request asks. A later request to write raises the project's
-  connection to the account, and nothing lowers it. Each change is
-  audited. On a server without projects, the default project's
-  connections are those of the global workspace. These paths answer `503`
-  on a server without connections.
-- The settings dialog starts from where the repository is: GitHub, first
-  on a server connected to Dagu Cloud, or a Git URL with a token or an SSH
-  key. For GitHub the admin picks an account, then one of its
-  repositories, whose default branch becomes the branch. The list links
-  to `configureUrl`, or else to Dagu Console, to choose the repositories
-  the app reaches. Without a Dagu Cloud connection the dialog names the
-  settings page that makes one. It links a GitHub account through
-  `installUrl`, with a button when the workspace has none, and reads the
-  accounts and the repositories again when the window regains focus.
+- The settings dialog starts with a repository URL and offers an HTTPS
+  access token or SSH key. It never queries hosted GitHub accounts.
+- A repository previously linked to a GitHub connection, [Spec 107](107-connections.md#providers),
+  keeps that connection when edited or disabled. The server validates
+  the project owner, repository and push permission when enabled. The
+  existing token broker continues to issue scoped credentials for pulls
+  and pushes. New connections and reassignment to another repository
+  or account are not supported, even while sync is disabled.
+- To migrate a repository, choose **Change authentication**, provide
+  the replacement token or SSH key and save. This clears the binding
+  for this repository only. The API requires the new credential and
+  `auth.connection: ""` together. An unsuccessful save or abandoning
+  the change keeps the old configuration.
 - Initial setup of the primary repository publishes edits unless the
   admin turns that off. Additional repositories start with push off.
   The settings dialog folds the folder, commit author and auto-sync

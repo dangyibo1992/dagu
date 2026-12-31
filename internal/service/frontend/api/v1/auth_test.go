@@ -534,14 +534,11 @@ func TestLogin_DisabledUser(t *testing.T) {
 	adminToken := setupResult.Token
 
 	// Create a second user
-	createResp := server.Client().Post("/api/v1/users", api.CreateUserRequest{
+	userID := seedTestUser(t, server, api.CreateUserRequest{
 		Username: "testuser",
 		Password: "testpass123",
 		Role:     api.UserRoleDeveloper,
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
-
-	var createResult api.UserResponse
-	createResp.Unmarshal(t, &createResult)
+	})
 
 	// Verify the user can login
 	server.Client().Post("/api/v1/auth/login", api.LoginRequest{
@@ -551,7 +548,7 @@ func TestLogin_DisabledUser(t *testing.T) {
 
 	// Disable the user
 	isDisabled := true
-	server.Client().Patch("/api/v1/users/"+createResult.User.Id, api.UpdateUserRequest{
+	server.Client().Patch("/api/v1/users/"+userID, api.UpdateUserRequest{
 		IsDisabled: &isDisabled,
 	}).WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
 

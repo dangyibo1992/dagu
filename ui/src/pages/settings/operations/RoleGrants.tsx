@@ -13,7 +13,7 @@ const scope = new Map([
   ['viewer', 'View DAGs and history'],
   ['operator', 'View, run and stop DAGs'],
   ['developer', 'View, run, stop, edit and delete DAGs'],
-  ['manager', 'Developer access and audit logs'],
+  ['manager', 'Developer access and project audit logs'],
   ['admin', 'Full system access including user management'],
 ]);
 

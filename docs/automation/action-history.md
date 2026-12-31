@@ -4,7 +4,8 @@ Open **Monitoring → Events → Action history** (`/event-logs?view=actions`).
 The page reads the selected node's event store for the current project. It
 requires manager or administrator access on the server and in the project when
 roles apply. Switching projects or nodes discards the displayed page, filters
-and pagination cursor. The separately licensed Audit Logs page is independent.
+and pagination cursor. [Local audit logs](local-audit.md) have separate access
+rules, storage and retention.
 
 Use **Action** to select a change and **Search** to apply the filters. Workflow
 name, run ID and user ID are exact matches. User ID is the stable account ID

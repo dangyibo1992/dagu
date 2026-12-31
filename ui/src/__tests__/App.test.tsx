@@ -11,7 +11,6 @@ import { ProjectState, UserRole } from '@/api/v1/schema';
 import { ProjectSelector } from '@/components/project/ProjectSelector';
 import { useProjects } from '@/contexts/ProjectContext';
 import App from '../App';
-import { useLicense } from '@/hooks/useLicense';
 import { useWorkflowOverlay } from '@/features/peek/WorkflowOverlay';
 import userEvent from '@/test/userEvent';
 import { useLocation } from 'react-router-dom';
@@ -57,16 +56,12 @@ vi.mock('@/hooks/api', () => ({
 
 vi.mock('../layouts/Layout', () => ({
   default: ({ children }: { children: React.ReactNode }) => {
-    const license = useLicense();
     const { selectRemoteNode } = React.useContext(AppBarContext);
     const overlay = useWorkflowOverlay();
     const { enabled: projectsEnabled } = useProjects();
     return (
       <main>
         {projectsEnabled && <ProjectSelector />}
-        <output aria-label="Current license">
-          {license.valid ? license.plan : 'unavailable'}
-        </output>
         <button onClick={() => selectRemoteNode('remote')}>
           Select remote
         </button>
@@ -125,14 +120,6 @@ vi.mock('../pages/git-sync', () => ({ default: () => <h1>Git Sync</h1> }));
 vi.mock('../pages/home', () => ({ default: () => <h1>Home</h1> }));
 vi.mock('../pages/integrations', () => ({
   default: () => <h1>Integrations</h1>,
-}));
-vi.mock('../pages/license', () => ({
-  default: ({ children }: { children?: React.ReactNode }) => (
-    <>
-      <h1>License</h1>
-      {children}
-    </>
-  ),
 }));
 vi.mock('../pages/notification-channels', () => ({
   default: () => <h1>Notification Channels</h1>,
@@ -228,16 +215,6 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
     permissions: {
       writeDags: true,
       runDags: true,
-    },
-    license: {
-      valid: false,
-      plan: 'community',
-      expiry: '',
-      features: [],
-      gracePeriod: false,
-      community: true,
-      source: 'test',
-      warningCode: '',
     },
     paths: {
       dagsDir: '',
@@ -497,12 +474,12 @@ describe('legacy Wiki routing', () => {
   });
 });
 
-describe('App license routing', () => {
+describe('App local routes', () => {
   it.each([
     { path: '/notifications', heading: 'Notifications' },
     { path: '/notification-rules', heading: 'Notification Rules' },
     { path: '/notification-channels', heading: 'Notification Channels' },
-  ])('allows $path in community mode', async ({ path, heading }) => {
+  ])('allows $path', async ({ path, heading }) => {
     renderAt(path);
 
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
@@ -522,52 +499,56 @@ describe('App license routing', () => {
     }
   );
 
-  it('does not show the local license while a remote status is pending', async () => {
-    const config = makeConfig({ remoteNodes: 'local,remote' });
-    config.license = {
-      ...config.license,
-      valid: true,
-      community: false,
-      plan: 'pro',
-    };
-    renderAt('/home', config);
-    expect(await screen.findByLabelText('Current license')).toHaveTextContent(
-      'pro'
+  it('opens local audit logs without polling for a subscription on node changes', async () => {
+    renderAt(
+      '/audit-logs',
+      makeConfig({ authMode: 'basic', remoteNodes: 'local,remote' })
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Select remote' })
-    );
-    expect(screen.getByLabelText('Current license')).toHaveTextContent(
-      'unavailable'
-    );
-  });
-
-  it('updates licensed routes from the live license status', async () => {
-    useQueryMock.mockReturnValue({
-      data: {
-        valid: true,
-        plan: 'pro',
-        expiry: '2027-01-01T00:00:00Z',
-        features: ['audit'],
-        gracePeriod: false,
-        graceEndsAt: '',
-        community: false,
-        source: 'file',
-        warningCode: '',
-        error: '',
-      },
-    });
-
-    renderAt('/audit-logs');
-
     expect(
       await screen.findByRole('heading', { name: 'Audit Logs' })
     ).toBeVisible();
-    expect(useQueryMock).toHaveBeenCalledWith(
-      '/license/status',
-      { params: { query: { remoteNode: 'local' } } },
-      expect.objectContaining({ refreshInterval: 60_000 })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Select remote' })
     );
+    expect(useQueryMock.mock.calls.map(([path]) => path)).not.toContain(
+      '/license/status'
+    );
+  });
+
+  it('opens project audit directly without granting access to server events', async () => {
+    localStorage.setItem(TOKEN_KEY, 'token');
+    clientGetMock.mockResolvedValue({
+      response: { status: 200 },
+      data: {
+        projects: [
+          {
+            name: 'default',
+            displayName: 'default',
+            createdAt: '2026-01-01T00:00:00Z',
+            state: ProjectState.active,
+            role: UserRole.manager,
+          },
+        ],
+      },
+    });
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      Response.json(
+        String(input).endsWith('/auth/me')
+          ? {
+              user: { id: 'member', username: 'member', role: UserRole.viewer },
+            }
+          : { remoteNodes: [], type: 'object', properties: {} }
+      )
+    );
+    renderAt(
+      '/audit-logs',
+      makeConfig({ authMode: 'builtin', projectsEnabled: true })
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Audit Logs' })
+    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Events' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Action history' })).toBeNull();
   });
 
   it('redirects the legacy secrets route to the secret refs section', async () => {
@@ -684,3 +665,31 @@ describe('App in a desktop session', () => {
     }
   });
 });
+
+it.each([UserRole.admin, UserRole.manager, UserRole.viewer, null])(
+  'only allows admin access to unscoped audit logs (role %s)',
+  async (role) => {
+    if (role) {
+      localStorage.setItem(TOKEN_KEY, 'token');
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        Response.json(
+          String(input).endsWith('/auth/me')
+            ? { user: { id: 'u', username: 'u', role } }
+            : { remoteNodes: [], type: 'object', properties: {} }
+        )
+      );
+    }
+    renderAt(
+      '/audit-logs',
+      makeConfig({ authMode: role ? 'builtin' : 'none' })
+    );
+    if (role === UserRole.admin) {
+      expect(
+        await screen.findByRole('heading', { name: 'Audit Logs' })
+      ).toBeVisible();
+      return;
+    }
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(screen.queryByRole('heading', { name: 'Audit Logs' })).toBeNull();
+  }
+);

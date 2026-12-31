@@ -39,19 +39,12 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
-import { useClient, useQuery } from '@/hooks/api';
+import { useClient } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import { I18nTemplate } from '@/i18n/I18nTemplate';
-import { getQueryErrorMessage, getQueryErrorStatus } from '@/lib/queryErrors';
+import { getQueryErrorMessage } from '@/lib/queryErrors';
 import { credentialOrigin, redactGitText } from './repository';
 import { cn } from '@/lib/utils';
-import {
-  GitHubAccountField,
-  GitHubRepositoryField,
-  isGitHubRepository,
-  type GitHubAccount,
-} from './GitHubFields';
 
 type SyncConfig = components['schemas']['SyncConfigResponse'];
 type SyncConfigUpdate = components['schemas']['SyncConfigUpdateRequest'];
@@ -60,8 +53,6 @@ type SyncConfigUpdate = components['schemas']['SyncConfigUpdateRequest'];
 const DEFAULT_INTERVAL_SECONDS = 300;
 // One year. A longer interval overflows the server's timer.
 const MAX_INTERVAL_SECONDS = 31_536_000;
-// The status of a server that holds no connections.
-const HTTP_SERVICE_UNAVAILABLE = 503;
 
 /** A credential the server never returns: a new value, or its removal. */
 type Secret = { value: string; remove: boolean };
@@ -74,10 +65,7 @@ type Form = {
   branch: string;
   path: string;
   pushEnabled: boolean;
-  /** Null until set up: GitHub when Dagu Cloud can serve it, else token. */
-  authType: SyncAuthConfigType | null;
-  /** The GitHub account picked, or "" for the one the settings name. */
-  accountId: string;
+  authType: SyncAuthConfigType;
   token: Secret;
   sshKey: Secret;
   sshPassphrase: Secret;
@@ -91,13 +79,7 @@ type Form = {
 
 type Problems = Partial<
   Record<
-    | 'id'
-    | 'account'
-    | 'token'
-    | 'sshKey'
-    | 'repository'
-    | 'branch'
-    | 'interval',
+    'id' | 'token' | 'sshKey' | 'repository' | 'branch' | 'interval',
     string
   >
 >;
@@ -105,7 +87,6 @@ type Problems = Partial<
 // The field of each problem, in the order of the form.
 const PROBLEM_FIELDS: Record<keyof Problems, string> = {
   id: 'sync-source-id',
-  account: 'sync-github-account',
   repository: 'sync-repository',
   branch: 'sync-branch',
   token: 'sync-token',
@@ -123,8 +104,7 @@ function formOf(config: SyncConfig): Form {
     path: config.path ?? '',
     // A first setup publishes edits, as most syncs do.
     pushEnabled: config.repository ? (config.pushEnabled ?? false) : true,
-    authType: config.repository ? storedAuthType(config) : null,
-    accountId: '',
+    authType: storedAuthType(config),
     token: KEEP,
     sshKey: KEEP,
     sshPassphrase: KEEP,
@@ -149,13 +129,6 @@ function storedAuthType(config: SyncConfig): SyncAuthConfigType {
   }
 }
 
-/** The authentication of a sync that names its repository by URL. */
-function urlAuthType(config: SyncConfig): SyncAuthConfigType {
-  return config.auth?.type === SyncAuthConfigType.ssh
-    ? SyncAuthConfigType.ssh
-    : SyncAuthConfigType.token;
-}
-
 /** Reports whether config sets any of the options the form folds away. */
 function setsMoreOptions(config: SyncConfig): boolean {
   return !!(
@@ -164,21 +137,6 @@ function setsMoreOptions(config: SyncConfig): boolean {
     config.autoSync?.enabled ||
     config.autoSync?.onStartup ||
     config.inventoryPath
-  );
-}
-
-/**
- * The account a form shows before one is picked: the one whose connection
- * the settings name, or the only one.
- */
-function defaultAccount(
-  accounts: GitHubAccount[],
-  config: SyncConfig
-): GitHubAccount | undefined {
-  const name = config.auth?.connection;
-  return (
-    accounts.find((account) => name && account.connection === name) ??
-    (accounts.length === 1 ? accounts[0] : undefined)
   );
 }
 
@@ -204,24 +162,19 @@ function parseInterval(text: string): number | null {
     : null;
 }
 
-/**
- * The request that saves form as authType. A sync that authenticates with
- * a GitHub account names connection, the project's connection to it; any
- * other drops the connection the settings named.
- */
-function requestOf(
-  form: Form,
-  config: SyncConfig,
-  authType: SyncAuthConfigType,
-  connection?: string
-): SyncConfigUpdate {
-  const token = secretUpdate(form.token);
-  const sshKey = secretUpdate(form.sshKey);
-  const sshPassphrase = secretUpdate(form.sshPassphrase);
+function requestOf(form: Form, config: SyncConfig): SyncConfigUpdate {
+  const { authType } = form;
+  // The user can try both migration options. Keep unselected drafts local.
+  const existing = config.auth?.type === SyncAuthConfigType.connection;
+  const saveToken = !existing || authType === SyncAuthConfigType.token;
+  const saveSSH = !existing || authType === SyncAuthConfigType.ssh;
+  const token = saveToken ? secretUpdate(form.token) : undefined;
+  const sshKey = saveSSH ? secretUpdate(form.sshKey) : undefined;
+  const sshPassphrase = saveSSH ? secretUpdate(form.sshPassphrase) : undefined;
   let connectionUpdate: { connection?: string } = {};
   if (authType === SyncAuthConfigType.connection) {
-    connectionUpdate = { connection };
-  } else if (config.auth?.connection) {
+    connectionUpdate = { connection: config.auth?.connection };
+  } else if (existing || config.auth?.connection) {
     connectionUpdate = { connection: '' };
   }
   return {
@@ -394,59 +347,25 @@ function SettingsForm({
     () => fromConfig || setsMoreOptions(config)
   );
 
-  // The GitHub accounts of Dagu Cloud, read again when the window regains
-  // focus after one was linked in Dagu Console. A server that cannot hold
-  // them, without projects or connections, offers no GitHub.
-  const {
-    data: github,
-    error: githubError,
-    mutate: reloadGitHub,
-  } = useQuery(
-    '/sync/github-accounts',
-    fromConfig ? null : { params: { query: { remoteNode } } },
-    { revalidateOnFocus: true }
-  );
-  const offersGitHub =
-    getQueryErrorStatus(githubError) !== HTTP_SERVICE_UNAVAILABLE ||
-    config.auth?.type === SyncAuthConfigType.connection;
-  const authType =
-    form.authType ??
-    (github?.cloudConnected
-      ? SyncAuthConfigType.connection
-      : SyncAuthConfigType.token);
-  // The first edit keeps the authentication shown, so that accounts read
-  // later do not switch it.
-  const update = (change: (prev: Form) => Form) =>
-    setForm((prev) => change({ ...prev, authType: prev.authType ?? authType }));
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
-    update((prev) => ({ ...prev, [key]: value }));
-  const accounts = github?.accounts ?? [];
-  // An account the user picked is not replaced once it is gone.
-  const account = form.accountId
-    ? accounts.find((item) => item.accountId === form.accountId)
-    : defaultAccount(accounts, config);
-  const usesGitHub = authType === SyncAuthConfigType.connection;
-  // The Git URL's authentication, kept while GitHub is chosen.
-  const [urlAuth, setUrlAuth] = React.useState(() => urlAuthType(config));
-  const chooseGitHub = (github: boolean) => {
-    if (github === usesGitHub) return;
-    if (github) setUrlAuth(authType);
-    set('authType', github ? SyncAuthConfigType.connection : urlAuth);
-  };
-  const pushRaised =
-    form.pushEnabled && !(config.enabled && config.pushEnabled);
-  // Without the accounts, as when Dagu Cloud does not answer, settings that
-  // keep their connection and push no more than the saved sync did still
-  // save.
-  const keepsConnection =
-    !github &&
-    !form.accountId &&
-    config.auth?.type === SyncAuthConfigType.connection &&
-    !!config.auth.connection &&
-    !pushRaised;
-
-  const tokenSet = !!config.auth?.tokenSet;
-  const sshKeySet = !!config.auth?.sshKeySet;
+    setForm((prev) => ({ ...prev, [key]: value }));
+  const { authType } = form;
+  const existing = config.auth?.type === SyncAuthConfigType.connection;
+  const keepsConnection = authType === SyncAuthConfigType.connection;
+  const migrating = existing && !keepsConnection;
+  // Changing authentication must not revive dormant credentials or change
+  // the destination of the current connection.
+  const undoMigration = () =>
+    setForm((prev) => ({
+      ...prev,
+      repository: config.repository ?? '',
+      authType: SyncAuthConfigType.connection,
+      token: KEEP,
+      sshKey: KEEP,
+      sshPassphrase: KEEP,
+    }));
+  const tokenSet = !existing && !!config.auth?.tokenSet;
+  const sshKeySet = !existing && !!config.auth?.sshKeySet;
   const reusesCredential =
     (authType === SyncAuthConfigType.token &&
       tokenSet &&
@@ -483,14 +402,8 @@ function SettingsForm({
       problems.id = ts('Choose a different repository ID.');
     }
   }
-  if (form.enabled) {
-    if (usesGitHub) {
-      if (!account && !keepsConnection) {
-        problems.account = ts('Choose a GitHub account.');
-      } else if (!isGitHubRepository(form.repository)) {
-        problems.repository = ts('Choose a repository.');
-      }
-    } else if (!form.repository.trim()) {
+  if (form.enabled || migrating) {
+    if (!form.repository.trim()) {
       problems.repository = ts('Enter the repository URL.');
     }
     if (!form.branch.trim()) problems.branch = ts('Enter a branch.');
@@ -537,40 +450,7 @@ function SettingsForm({
     setSaving(true);
     setError(null);
     try {
-      // The account becomes a connection of the project first, one that
-      // writes when the sync publishes. A sync turned off asks Dagu Cloud
-      // nothing: it names the account's connection, or, without one, keeps
-      // the stored connection. So does a sync that keeps its connection
-      // and pushes no more than the saved sync did.
-      let connection: string | undefined;
-      const named = keepsConnection
-        ? config.auth?.connection
-        : account?.connection;
-      const serves =
-        !form.enabled ||
-        (!!named && named === config.auth?.connection && !pushRaised);
-      if (usesGitHub && serves) {
-        connection = named;
-      } else if (usesGitHub && account) {
-        const { data: connected, error: connectError } = await client.POST(
-          '/sync/github-accounts/{accountId}/connection',
-          {
-            params: {
-              path: { accountId: account.accountId },
-              query: { remoteNode },
-            },
-            body: { write: form.pushEnabled },
-          }
-        );
-        if (connectError || !connected) {
-          setError(
-            getQueryErrorMessage(connectError, ts('The request failed.'))
-          );
-          return;
-        }
-        connection = connected.connection;
-      }
-      const body = requestOf(form, config, authType, connection);
+      const body = requestOf(form, config);
       if (sourceId || create) delete body.inventoryPath;
       if (create) {
         const { error: createError } = await client.POST('/sync/sources', {
@@ -681,59 +561,33 @@ function SettingsForm({
                 </p>
               )
             )}
-            {offersGitHub && (
-              <ToggleGroup aria-label={ts('Repository source')}>
-                <ToggleButton
-                  value="github"
-                  groupValue={usesGitHub ? 'github' : 'url'}
-                  onClick={() => chooseGitHub(true)}
-                >
-                  GitHub
-                </ToggleButton>
-                <ToggleButton
-                  value="url"
-                  groupValue={usesGitHub ? 'github' : 'url'}
-                  onClick={() => chooseGitHub(false)}
-                >
-                  {ts('Git URL')}
-                </ToggleButton>
-              </ToggleGroup>
-            )}
-            {usesGitHub ? (
-              <>
-                <GitHubAccountField
-                  github={github}
-                  error={githubError}
-                  onRetry={() => void reloadGitHub()}
-                  account={account}
-                  onChange={(value) =>
-                    // Another account reaches other repositories.
-                    update((prev) =>
-                      value === account?.accountId
-                        ? prev
-                        : { ...prev, accountId: value, repository: '' }
-                    )
-                  }
-                  problem={shown.account}
-                />
-                {account && github && (
-                  <GitHubRepositoryField
-                    key={account.accountId}
-                    remoteNode={remoteNode}
-                    account={account}
-                    consoleUrl={github.consoleUrl}
-                    repository={form.repository}
-                    onPick={(repo) =>
-                      update((prev) => ({
-                        ...prev,
-                        repository: repo.url,
-                        branch: repo.defaultBranch,
-                      }))
-                    }
-                    problem={shown.repository}
-                  />
-                )}
-              </>
+            {keepsConnection ? (
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                    <Link2 className="size-4 shrink-0" aria-hidden />
+                    <span className="text-muted-foreground">
+                      {ts('Existing connection')}
+                    </span>
+                    <span className="break-all font-medium">
+                      {config.auth?.connection}
+                    </span>
+                  </div>
+                  {!fromConfig && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => set('authType', SyncAuthConfigType.token)}
+                    >
+                      {ts('Change authentication')}
+                    </Button>
+                  )}
+                </div>
+                <p className="break-all font-mono text-xs">
+                  {redactGitText(form.repository)}
+                </p>
+              </div>
             ) : (
               <TextField
                 id="sync-repository"
@@ -760,7 +614,7 @@ function SettingsForm({
                 mono
               />
             </div>
-            {!usesGitHub && (
+            {!keepsConnection && (
               <div className="grid items-start gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="sync-auth" className="text-sm">
@@ -806,7 +660,9 @@ function SettingsForm({
                         id="sync-ssh-passphrase"
                         label={ts('Passphrase of the SSH key')}
                         stored={
-                          !changedOrigin && !!config.auth?.sshPassphraseSet
+                          !existing &&
+                          !changedOrigin &&
+                          !!config.auth?.sshPassphraseSet
                         }
                         secret={form.sshPassphrase}
                         onChange={(value) => set('sshPassphrase', value)}
@@ -823,6 +679,25 @@ function SettingsForm({
                     />
                   )}
                 </div>
+                {migrating && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs sm:col-span-2">
+                    <span className="min-w-0 flex-1 break-words">
+                      {ts(
+                        'Saving replaces the connection {name} for this repository.',
+                        { name: config.auth?.connection ?? '' }
+                      )}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={undoMigration}
+                    >
+                      <Undo2 className="size-3" aria-hidden />
+                      {ts('Keep it')}
+                    </Button>
+                  </div>
+                )}
                 {changedDestination && reusesCredential && (
                   <p
                     role="note"

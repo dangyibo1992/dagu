@@ -11,7 +11,6 @@ import (
 	generatedapi "github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
-	"github.com/dagucloud/dagu/v2/internal/license"
 	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -62,19 +61,13 @@ func TestOIDCWorkspaceAccessSyncEnabled(t *testing.T) {
 	inactivePolicy.Server.Auth.OIDC.RoleMapping.DefaultWorkspaceAccess = config.OIDCDefaultWorkspaceAccessAll
 	syncDisabled := newOIDCWorkspaceSyncConfig()
 	syncDisabled.Server.Auth.OIDC.RoleMapping.SkipOrgRoleSync = true
-	licensedManager := license.NewTestManager(license.FeatureSSO)
-	unlicensedManager := license.NewTestManager(license.FeatureRBAC)
-
 	tests := []struct {
-		name           string
-		config         *config.Config
-		licenseManager *license.Manager
-		want           bool
+		name   string
+		config *config.Config
+		want   bool
 	}{
 		{name: "missing config", config: nil, want: false},
 		{name: "configured policy", config: configuredPolicy, want: true},
-		{name: "licensed policy", config: configuredPolicy, licenseManager: licensedManager, want: true},
-		{name: "SSO not licensed", config: configuredPolicy, licenseManager: unlicensedManager, want: false},
 		{name: "non builtin auth", config: nonBuiltin, want: false},
 		{name: "incomplete OIDC", config: incompleteOIDC, want: false},
 		{name: "inactive policy", config: inactivePolicy, want: false},
@@ -84,7 +77,7 @@ func TestOIDCWorkspaceAccessSyncEnabled(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			a := &API{config: tt.config, licenseManager: tt.licenseManager}
+			a := &API{config: tt.config}
 			mapping := a.currentOIDCMapping()
 			assert.Equal(t, tt.want, a.oidcWorkspaceSync(mapping))
 		})
@@ -210,15 +203,6 @@ func TestManagedProvidersIncludesProxySync(t *testing.T) {
 	assert.Empty(t, a.managedProviders(false))
 
 	cfg.Server.Auth.Proxy.RoleMapping.SkipOrgRoleSync = false
-	a.licenseManager = license.NewTestManager(license.FeatureRBAC)
-	assert.Empty(t, a.managedProviders(false))
-
-	a.licenseManager = license.NewTestManager(license.FeatureSSO)
-	assert.Equal(t,
-		[]generatedapi.UserAuthProvider{generatedapi.UserAuthProviderProxy},
-		a.managedProviders(false),
-	)
-
 	cfg.Server.Auth.Mode = config.AuthModeBasic
 	assert.Empty(t, a.managedProviders(false))
 }
@@ -241,4 +225,27 @@ func TestResetUserPasswordRejectsExternalUser(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, apiErr.HTTPStatus)
 	assert.Equal(t, generatedapi.ErrorCodeForbidden, apiErr.Code)
 	assert.Equal(t, "Password is managed by the authentication provider for this user", apiErr.Message)
+}
+
+type managedAccessService struct{ AuthService }
+
+func (managedAccessService) GetUser(context.Context, string) (*auth.User, error) {
+	return &auth.User{AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleViewer}, nil
+}
+
+func TestManagedAccessCannotBeOverwritten(t *testing.T) {
+	t.Parallel()
+	a := &API{config: newOIDCWorkspaceSyncConfig(), authService: managedAccessService{}}
+	ctx := auth.WithUser(t.Context(), &auth.User{Role: auth.RoleAdmin})
+	role := generatedapi.UserRoleAdmin
+	for _, body := range []generatedapi.UpdateUserRequest{
+		{Role: &role},
+		{WorkspaceAccess: &generatedapi.WorkspaceAccess{All: true}},
+		{ProjectGrants: &generatedapi.ProjectGrants{}},
+	} {
+		_, err := a.UpdateUser(ctx, generatedapi.UpdateUserRequestObject{UserId: "external", Body: &body})
+		var apiErr *Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.HTTPStatus)
+	}
 }

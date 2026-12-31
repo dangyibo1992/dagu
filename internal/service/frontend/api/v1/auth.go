@@ -6,7 +6,6 @@ package api
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -98,7 +97,7 @@ func (a *API) Setup(ctx context.Context, request api.SetupRequestObject) (api.Se
 		return nil, err
 	}
 
-	a.logAudit(ctx, audit.CategoryUser, "setup_admin", nil)
+	a.logAudit(auth.WithUser(ctx, user), audit.CategoryUser, "setup_admin", nil)
 
 	return api.Setup200JSONResponse{
 		Token:     tokenResult.Token,
@@ -136,42 +135,22 @@ func (a *API) Login(ctx context.Context, request api.LoginRequestObject) (api.Lo
 		}, nil
 	}
 
-	clientIP, _ := auth.ClientIPFromContext(ctx)
-
 	user, err := a.authService.Authenticate(ctx, request.Body.Username, request.Body.Password)
 	if err != nil {
 		if errors.Is(err, authservice.ErrInvalidCredentials) {
 			// Log failed login attempt
-			if a.isAuditLicensed() {
-				details, err := json.Marshal(map[string]string{"reason": "invalid_credentials"})
-				if err != nil {
-					logger.Warn(ctx, "Failed to marshal audit details", tag.Error(err))
-					details = []byte("{}")
-				}
-				entry := audit.NewEntry(audit.CategoryUser, "login_failed", "", request.Body.Username).
-					WithDetails(string(details)).
-					WithIPAddress(clientIP)
-				entry.Result = "failed"
-				_ = a.auditService.Log(ctx, entry)
-			}
+			a.logAudit(auth.WithUser(ctx, &auth.User{Username: request.Body.Username}), audit.CategoryUser, "login_failed", map[string]string{
+				"reason": "invalid_credentials", "result": "failed",
+			})
 			return api.Login401JSONResponse{
 				Code:    api.ErrorCodeUnauthorized,
 				Message: "Invalid username or password",
 			}, nil
 		}
 		if errors.Is(err, authservice.ErrUserDisabled) {
-			if a.isAuditLicensed() {
-				details, err := json.Marshal(map[string]string{"reason": "account_disabled"})
-				if err != nil {
-					logger.Warn(ctx, "Failed to marshal audit details", tag.Error(err))
-					details = []byte("{}")
-				}
-				entry := audit.NewEntry(audit.CategoryUser, "login_failed", "", request.Body.Username).
-					WithDetails(string(details)).
-					WithIPAddress(clientIP)
-				entry.Result = "failed"
-				_ = a.auditService.Log(ctx, entry)
-			}
+			a.logAudit(auth.WithUser(ctx, &auth.User{Username: request.Body.Username}), audit.CategoryUser, "login_failed", map[string]string{
+				"reason": "account_disabled", "result": "failed",
+			})
 			return api.Login401JSONResponse{
 				Code:    api.ErrorCodeUnauthorized,
 				Message: "Your account has been disabled",
@@ -185,7 +164,7 @@ func (a *API) Login(ctx context.Context, request api.LoginRequestObject) (api.Lo
 		return nil, err
 	}
 
-	a.logAudit(ctx, audit.CategoryUser, "login", nil)
+	a.logAudit(auth.WithUser(ctx, user), audit.CategoryUser, "login", nil)
 
 	return api.Login200JSONResponse{
 		Token:     tokenResult.Token,
@@ -279,6 +258,9 @@ func toAPIUser(user *auth.User) api.User {
 		AuthProvider:    (*api.UserAuthProvider)(&authProvider),
 	}
 
+	if user.CustomRoleID != "" {
+		apiUser.CustomRoleId = &user.CustomRoleID
+	}
 	if user.IsDisabled {
 		apiUser.IsDisabled = &user.IsDisabled
 	}

@@ -143,6 +143,44 @@ func TestStore_QueryWithPagination(t *testing.T) {
 	assert.Len(t, result.Entries, 3)
 }
 
+func TestStore_ProjectSearch(t *testing.T) {
+	store, err := New(t.TempDir(), 0)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	for _, item := range []struct{ projectID, project, action, actor, resource, details string }{
+		{"p", "team", "DEPLOY", "user", "", ""},
+		{"P", "team", "deploy", "user", "", ""},
+		{"p", "team", "edit", "DeployBot", "", ""},
+		{"p", "team", "edit", "user", "daily-deploy", ""},
+		{"p", "team", "edit", "user", "", `{"dag_name":"Deploy-DAG"}`},
+		{"p", "team", "edit", "user", "", `{"params":"deploy"}`},
+		{"", "team", "deploy", "user", "", ""},
+		{"", "", "deploy", "user", "", ""},
+	} {
+		e := audit.NewEntry(audit.CategoryDAG, item.action, "actor-id", item.actor)
+		e.Timestamp, e.ProjectID, e.Project = now, item.projectID, item.project
+		e.ResourceID, e.Details = item.resource, item.details
+		require.NoError(t, store.Append(t.Context(), e))
+	}
+
+	filter := audit.QueryFilter{ProjectID: "p", Search: " DePlOy ", Offset: 1, Limit: 1}
+	page, err := store.Query(t.Context(), filter)
+	require.NoError(t, err)
+	require.Equal(t, 4, page.Total)
+	require.Len(t, page.Entries, 1)
+	assert.Equal(t, "DeployBot", page.Entries[0].Username)
+	filter.Offset++
+	page, err = store.Query(t.Context(), filter)
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+	assert.Equal(t, "daily-deploy", page.Entries[0].ResourceID)
+
+	global, err := store.Query(t.Context(), audit.QueryFilter{GlobalOnly: true, Search: "ACTOR-ID"})
+	require.NoError(t, err)
+	require.Equal(t, 1, global.Total)
+	assert.Empty(t, global.Entries[0].Project)
+}
+
 func TestStore_QueryWithTimeRange(t *testing.T) {
 	store, err := New(t.TempDir(), 0)
 	require.NoError(t, err)
@@ -157,6 +195,40 @@ func TestStore_QueryWithTimeRange(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, result.Total, 1)
+}
+
+func TestStore_QueryUsesUTCDays(t *testing.T) {
+	store, err := New(t.TempDir(), 0)
+	require.NoError(t, err)
+	start := time.Date(2025, 1, 1, 1, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60))
+	for i := range 2 {
+		entry := audit.NewEntry(audit.CategoryUser, "login", "u", "alice")
+		entry.Timestamp = start.Add(time.Duration(i) * time.Hour).UTC()
+		require.NoError(t, store.Append(t.Context(), entry))
+	}
+	page, err := store.Query(t.Context(), audit.QueryFilter{StartTime: start, EndTime: start.Add(time.Hour)})
+	require.NoError(t, err)
+	require.Equal(t, 1, page.Total)
+	assert.True(t, start.Equal(page.Entries[0].Timestamp))
+}
+
+func TestStore_PageAcrossDays(t *testing.T) {
+	store, err := New(t.TempDir(), 0)
+	require.NoError(t, err)
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, hours := range []int{24, 96, 25, 48, 0, 50} {
+		entry := audit.NewEntry(audit.CategoryUser, "login", "u", "alice")
+		entry.Timestamp = start.Add(time.Duration(hours) * time.Hour)
+		require.NoError(t, store.Append(t.Context(), entry))
+	}
+	page, err := store.Query(t.Context(), audit.QueryFilter{
+		StartTime: start, EndTime: start.AddDate(0, 0, 5), Offset: 2, Limit: 2,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 6, page.Total)
+	require.Len(t, page.Entries, 2)
+	assert.Equal(t, start.Add(48*time.Hour), page.Entries[0].Timestamp)
+	assert.Equal(t, start.Add(25*time.Hour), page.Entries[1].Timestamp)
 }
 
 func TestStore_QueryOffsetBeyondTotal(t *testing.T) {
@@ -184,9 +256,9 @@ func TestStore_AppendMasksTheEntryOnDisk(t *testing.T) {
 	dir := t.TempDir()
 	store, err := New(dir, 0, WithMasker(audit.NewMasker(staticSecrets{"s3cr3t"})))
 	require.NoError(t, err)
-	command := "export TOKEN=s3cr3t && " + strings.Repeat("x", 300)
-	entry := audit.NewEntry(audit.CategoryTerminal, "command", "user-1", "alice").
-		WithDetails(`{"command":"` + command + `"}`)
+	name := "s3cr3t-" + strings.Repeat("x", 300)
+	entry := audit.NewEntry(audit.CategoryDAG, "dag_execute", "user-1", "alice").
+		WithDetails(`{"dag_name":"` + name + `"}`)
 
 	require.NoError(t, store.Append(context.Background(), entry))
 
@@ -197,7 +269,63 @@ func TestStore_AppendMasksTheEntryOnDisk(t *testing.T) {
 	var stored audit.Entry
 	require.NoError(t, json.Unmarshal(data, &stored))
 	assert.True(t, stored.Masked)
-	assert.Equal(t, `{"command":"export TOKEN=*******`+" && "+strings.Repeat("x", 300)+`"}`, stored.Details)
+	assert.Equal(t, `{"dag_name":"*******-`+strings.Repeat("x", 300)+`"}`, stored.Details)
+}
+
+func TestStore_UnsafeDetails(t *testing.T) {
+	for _, tc := range []struct {
+		category    audit.Category
+		input, want string
+	}{
+		{audit.CategoryTerminal, `{"connection_id":"c1","command":"echo private","reason":"private","name":"private"}`, `{"connection_id":"c1"}`},
+		{audit.CategoryDAG, `{"dag_name":"nightly","params":"private","body":{"val":"private"},"rawInput":["private"],"inputs":"private","token":"private","other":"private","name":{"value":"private"}}`, `{"dag_name":"nightly"}`},
+		{audit.CategoryDAG, "invalid private", ""},
+	} {
+		store, err := New(t.TempDir(), 0)
+		require.NoError(t, err)
+		entry := audit.NewEntry(tc.category, "action", "u", "actor").WithDetails(tc.input)
+		require.NoError(t, store.Append(t.Context(), entry))
+		path := store.auditFilePath(entry.Timestamp)
+		data, err := fileutil.ReadFile(path)
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "private")
+
+		// Legacy records can contain sensitive fields even when marked masked.
+		entry.Masked = true
+		data, err = json.Marshal(entry)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, append(data, '\n'), auditFilePermissions))
+		page, err := store.Query(t.Context(), audit.QueryFilter{})
+		require.NoError(t, err)
+		require.Len(t, page.Entries, 1)
+		assert.Equal(t, tc.want, page.Entries[0].Details)
+		chunk, err := NewFeed(store.baseDir).Read(t.Context(), audit.FeedQuery{Now: entry.Timestamp, Limit: 2})
+		require.NoError(t, err)
+		require.Len(t, chunk.Entries, 1)
+		assert.Equal(t, tc.want, chunk.Entries[0].Details)
+		assert.Equal(t, int64(len(data)+1), chunk.Bytes)
+	}
+}
+
+func TestStore_MaskLegacyEntries(t *testing.T) {
+	store, err := New(t.TempDir(), 0, WithMasker(audit.NewMasker(staticSecrets{"unregistered-before"})))
+	require.NoError(t, err)
+	entry := audit.NewEntry(audit.CategoryDAG, "update", "user", "unregistered-before")
+	entry.Details = `{"dag_name":"unregistered-before","params":"opaque-credential"}`
+	data, err := json.Marshal(entry)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(store.auditFilePath(entry.Timestamp), append(data, '\n'), auditFilePermissions))
+	page, err := store.Query(t.Context(), audit.QueryFilter{})
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+	assert.False(t, page.Entries[0].Masked)
+	assert.Equal(t, "*******", page.Entries[0].Username)
+	assert.JSONEq(t, `{"dag_name":"*******"}`, page.Entries[0].Details)
+	for _, term := range []string{"unregistered-before", "opaque-credential"} {
+		result, err := store.Query(t.Context(), audit.QueryFilter{Search: term})
+		require.NoError(t, err)
+		assert.Zero(t, result.Total)
+	}
 }
 
 // The cleaner records its run through the store, so its entry is masked too.
@@ -234,4 +362,17 @@ func TestStore_QuerySkipsOversizedLines(t *testing.T) {
 		actions = append(actions, e.Action)
 	}
 	assert.ElementsMatch(t, []string{"before", "after"}, actions)
+}
+
+func TestLocalUserAuditGrantFields(t *testing.T) {
+	entry := &audit.Entry{Category: audit.CategoryUser, Action: "user_create", Details: `{
+ "target_username":"alice","custom_role_id":"custom-ops","password":"unsafe",
+ "project_grants":[{"project":"infra","role":"operator","token":"unsafe"}],
+ "workspace_access":{"all":false,"unknown":"unsafe","grants":[{"workspace":"prod","role":"viewer","password":"unsafe"}]}
+ }`}
+	require.JSONEq(t, `{"target_username":"alice","custom_role_id":"custom-ops",
+ "project_grants":[{"project":"infra","role":"operator"}],
+ "workspace_access":{"all":false,"grants":[{"workspace":"prod","role":"viewer"}]}}`, safeDetails(entry))
+	entry.Details = `{"target_username":"alice","workspace_access":"unsafe","project_grants":{"token":"unsafe"}}`
+	require.JSONEq(t, `{"target_username":"alice"}`, safeDetails(entry))
 }

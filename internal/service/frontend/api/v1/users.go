@@ -7,12 +7,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
-	"github.com/dagucloud/dagu/v2/internal/license"
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 )
 
@@ -40,7 +41,16 @@ func (a *API) ListUsers(ctx context.Context, _ api.ListUsersRequestObject) (api.
 	for i, user := range users {
 		apiUsers[i] = grants.toAPIUser(user)
 	}
+	// Keep built-in user management available if integration settings are offline.
+	customRoles := []api.LocalRole{}
+	if roles, _, err := opssettings.Lookup("roles"); err == nil {
+		definitions, _ := authservice.RoleDefinitions(roles)
+		for _, def := range definitions {
+			customRoles = append(customRoles, api.LocalRole{Id: def.ID, Name: def.Name, Permissions: def.Permissions})
+		}
+	}
 	return api.ListUsers200JSONResponse{
+		CustomRoles:                     &customRoles,
 		Users:                           apiUsers,
 		OidcWorkspaceAccessSyncEnabled:  &workspaceSync,
 		ManagedRoleProviders:            a.managedProviders(a.oidcRoleSync(mapping)),
@@ -71,9 +81,6 @@ func (a *API) managedProviders(oidcSyncEnabled bool) []api.UserAuthProvider {
 		providers = append(providers, api.UserAuthProviderOidc)
 	}
 	if a.config == nil {
-		return providers
-	}
-	if a.licenseManager != nil && !a.licenseManager.Checker().IsFeatureEnabled(license.FeatureSSO) {
 		return providers
 	}
 	authConfig := a.config.Server.Auth
@@ -112,35 +119,10 @@ func (a *API) oidcSyncEnabled(mapping config.OIDCRoleMapping) bool {
 	if a.config == nil {
 		return false
 	}
-	if a.licenseManager != nil && !a.licenseManager.Checker().IsFeatureEnabled(license.FeatureSSO) {
-		return false
-	}
 	authConfig := a.config.Server.Auth
 	return authConfig.Mode == config.AuthModeBuiltin &&
 		authConfig.OIDC.IsConfigured() &&
 		!mapping.SkipOrgRoleSync
-}
-
-// requireLicensedAccess checks that, without an RBAC license, a user request
-// either leaves access as it is or makes the user an admin of every
-// workspace. A nil field leaves that part of access as it is.
-func (a *API) requireLicensedAccess(role *api.UserRole, access *api.WorkspaceAccess, grants *api.ProjectGrants) error {
-	if a.licenseManager != nil && a.licenseManager.Checker().IsFeatureEnabled(license.FeatureRBAC) {
-		return nil
-	}
-	if role == nil && access == nil && grants == nil {
-		return nil
-	}
-	if role == nil || *role != api.UserRoleAdmin {
-		return errRBACNotLicensed
-	}
-	if access != nil && !access.All {
-		return errRBACNotLicensed
-	}
-	if grants != nil && len(*grants) > 0 {
-		return errRBACNotLicensed
-	}
-	return nil
 }
 
 // errLastAdmin refuses a change that would leave no enabled admin.
@@ -159,6 +141,12 @@ func (a *API) CreateUser(ctx context.Context, request api.CreateUserRequestObjec
 		return nil, err
 	}
 
+	created := false
+	defer func() {
+		if !created {
+			a.logAudit(ctx, audit.CategoryUser, "user_create", map[string]string{"result": "failed"})
+		}
+	}()
 	if request.Body == nil {
 		return nil, &Error{
 			Code:       api.ErrorCodeBadRequest,
@@ -166,10 +154,11 @@ func (a *API) CreateUser(ctx context.Context, request api.CreateUserRequestObjec
 			HTTPStatus: http.StatusBadRequest,
 		}
 	}
-	if err := a.requireLicensedAccess(&request.Body.Role, request.Body.WorkspaceAccess, request.Body.ProjectGrants); err != nil {
-		return nil, err
-	}
 
+	// Scope must never silently widen when projects are off.
+	if request.Body.ProjectGrants != nil && len(*request.Body.ProjectGrants) > 0 && a.projectAccess == nil {
+		return nil, badProjectGrantError("Projects are disabled")
+	}
 	role, err := auth.ParseRole(string(request.Body.Role))
 	if err != nil {
 		return nil, &Error{
@@ -202,6 +191,7 @@ func (a *API) CreateUser(ctx context.Context, request api.CreateUserRequestObjec
 	}
 
 	user, err := a.authService.CreateUser(ctx, authservice.CreateUserInput{
+		CustomRoleID:    valueOf(request.Body.CustomRoleId),
 		Username:        request.Body.Username,
 		Password:        request.Body.Password,
 		Role:            role,
@@ -209,6 +199,9 @@ func (a *API) CreateUser(ctx context.Context, request api.CreateUserRequestObjec
 		ProjectGrants:   projectGrants,
 	})
 	if err != nil {
+		if errors.Is(err, authservice.ErrInvalidLocalRole) {
+			return nil, badWorkspaceAccessError(err.Error())
+		}
 		if errors.Is(err, auth.ErrUserAlreadyExists) {
 			return nil, &Error{
 				Code:       api.ErrorCodeAlreadyExists,
@@ -239,11 +232,16 @@ func (a *API) CreateUser(ctx context.Context, request api.CreateUserRequestObjec
 		return nil, err
 	}
 
+	created = true
 	createDetails := map[string]any{
 		"target_user_id":  user.ID,
 		"target_username": user.Username,
 		"role":            string(user.Role),
 	}
+	if user.CustomRoleID != "" {
+		createDetails["custom_role_id"] = user.CustomRoleID
+	}
+	createDetails["workspace_access"] = toAPIWorkspaceAccess(user.WorkspaceAccess)
 	if named := grants.namedGrants(user.ProjectGrants); named != nil {
 		createDetails["project_grants"] = named
 	}
@@ -300,10 +298,6 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 			HTTPStatus: http.StatusBadRequest,
 		}
 	}
-	if err := a.requireLicensedAccess(request.Body.Role, request.Body.WorkspaceAccess, request.Body.ProjectGrants); err != nil {
-		return nil, err
-	}
-
 	grants, err := a.userGrants(ctx)
 	if err != nil {
 		return nil, err
@@ -313,7 +307,10 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 	a.apiKeyWriteMu.Lock()
 	defer a.apiKeyWriteMu.Unlock()
 
-	input := authservice.UpdateUserInput{}
+	if grants == nil && request.Body.ProjectGrants != nil && len(*request.Body.ProjectGrants) > 0 {
+		return nil, badProjectGrantError("Projects are disabled")
+	}
+	input := authservice.UpdateUserInput{CustomRoleID: request.Body.CustomRoleId}
 	if request.Body.Username != nil {
 		input.Username = request.Body.Username
 	}
@@ -329,28 +326,33 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 		input.Role = &role
 	}
 	var currentUser *auth.User
-	loadCurrent := func() error {
-		if currentUser != nil {
-			return nil
-		}
-		user, err := a.authService.GetUser(ctx, request.UserId)
+	if input.Role != nil || request.Body.WorkspaceAccess != nil || request.Body.ProjectGrants != nil {
+		currentUser, err = a.authService.GetUser(ctx, request.UserId)
 		if err != nil {
 			if errors.Is(err, auth.ErrUserNotFound) {
-				return &Error{
+				return nil, &Error{
 					Code:       api.ErrorCodeNotFound,
 					Message:    "User not found",
 					HTTPStatus: http.StatusNotFound,
 				}
 			}
-			return err
-		}
-		currentUser = user
-		return nil
-	}
-	if grants != nil && request.Body.ProjectGrants != nil {
-		if err := loadCurrent(); err != nil {
 			return nil, err
 		}
+		// Use the same live policy as ListUsers. A stale form cannot override
+		// a field that the identity provider now manages.
+		mapping := a.currentOIDCMapping()
+		provider := api.UserAuthProvider(currentUser.AuthProvider)
+		changesAccess := request.Body.WorkspaceAccess != nil || request.Body.ProjectGrants != nil
+		if (input.Role != nil && slices.Contains(a.managedProviders(a.oidcRoleSync(mapping)), provider)) ||
+			(changesAccess && slices.Contains(a.managedProviders(a.oidcWorkspaceSync(mapping)), provider)) {
+			return nil, &Error{
+				Code:       api.ErrorCodeForbidden,
+				Message:    "Access is managed by the authentication provider",
+				HTTPStatus: http.StatusForbidden,
+			}
+		}
+	}
+	if grants != nil && request.Body.ProjectGrants != nil {
 		projectGrants, err := grants.projectGrants(*request.Body.ProjectGrants)
 		if err != nil {
 			return nil, err
@@ -366,9 +368,6 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 		if input.Role != nil {
 			roleForAccess = *input.Role
 		} else {
-			if err := loadCurrent(); err != nil {
-				return nil, err
-			}
 			roleForAccess = currentUser.Role
 		}
 		// A request that leaves the grants out keeps the user's own.
@@ -377,9 +376,6 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 		case input.ProjectGrants != nil:
 			hasProjectGrants = len(*input.ProjectGrants) > 0
 		case grants != nil:
-			if err := loadCurrent(); err != nil {
-				return nil, err
-			}
 			hasProjectGrants = len(currentUser.ProjectGrants) > 0
 		}
 		workspaceAccess, err := a.parseAPIKeyWorkspaceAccess(ctx, roleForAccess, request.Body.WorkspaceAccess, hasProjectGrants)
@@ -404,6 +400,9 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 	}
 
 	user, err := a.authService.UpdateUser(ctx, request.UserId, input)
+	if errors.Is(err, authservice.ErrInvalidLocalRole) {
+		return nil, badWorkspaceAccessError(err.Error())
+	}
 	if err != nil {
 		if errors.Is(err, auth.ErrUserNotFound) {
 			return nil, &Error{
@@ -439,6 +438,9 @@ func (a *API) UpdateUser(ctx context.Context, request api.UpdateUserRequestObjec
 	}
 
 	changes := map[string]any{"target_user_id": request.UserId}
+	if input.CustomRoleID != nil {
+		changes["custom_role_id"] = *input.CustomRoleID
+	}
 	if input.Username != nil {
 		changes["username"] = *input.Username
 	}

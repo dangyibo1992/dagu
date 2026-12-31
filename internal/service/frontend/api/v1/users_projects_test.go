@@ -4,10 +4,17 @@
 package api_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dagucloud/dagu/v2/api/v1"
+	"github.com/dagucloud/dagu/v2/internal/auth"
+	"github.com/dagucloud/dagu/v2/internal/opssettings"
+	authservice "github.com/dagucloud/dagu/v2/internal/service/auth"
 	"github.com/dagucloud/dagu/v2/internal/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,6 +30,16 @@ func newProjectUserRequest(username string, grants ...api.ProjectGrant) api.Crea
 		WorkspaceAccess: &api.WorkspaceAccess{All: false, Grants: []api.WorkspaceGrant{}},
 		ProjectGrants:   &grants,
 	}
+}
+
+// seedTestUser models an existing password account for tests unrelated to creation.
+func seedTestUser(t *testing.T, server test.Server, request api.CreateUserRequest) string {
+	t.Helper()
+	user, err := server.AuthService.CreateUser(t.Context(), authservice.CreateUserInput{
+		Username: request.Username, Password: request.Password, Role: auth.Role(request.Role),
+	})
+	require.NoError(t, err)
+	return user.ID
 }
 
 func createUser(t *testing.T, server test.Server, token string, request api.CreateUserRequest) api.User {
@@ -103,7 +120,7 @@ func TestUsers_ProjectGrants(t *testing.T) {
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
-			server.Client().Post("/api/v1/users", tc.request).
+			server.Client().Patch("/api/v1/users/"+created.Id, api.UpdateUserRequest{ProjectGrants: tc.request.ProjectGrants}).
 				WithBearerToken(adminToken).
 				ExpectStatus(http.StatusBadRequest).
 				Send(t)
@@ -111,32 +128,24 @@ func TestUsers_ProjectGrants(t *testing.T) {
 	}
 }
 
-// While projects are off, /users takes and returns what it did before
-// projects: grants in a request are ignored and none are returned.
+// Creation must not silently widen project grants while projects are off.
 func TestUsers_ProjectGrantsWhileOff(t *testing.T) {
 	t.Parallel()
 	server := setupBuiltinAuthServer(t)
 	adminToken := getAdminToken(t, server)
 
 	grants := api.ProjectGrants{{Project: "payments", Role: api.UserRoleDeveloper}}
-	created := createUser(t, server, adminToken, api.CreateUserRequest{
-		Username:      "dave",
-		Password:      "testpass123",
-		Role:          api.UserRoleDeveloper,
-		ProjectGrants: &grants,
-	})
+	request := api.CreateUserRequest{Username: "dave", Password: "testpass123", Role: api.UserRoleDeveloper, ProjectGrants: &grants}
+	server.Client().Post("/api/v1/users", request).WithBearerToken(adminToken).ExpectStatus(http.StatusBadRequest).Send(t)
+	request.ProjectGrants = nil
+	created := createUser(t, server, adminToken, request)
 	assert.Nil(t, created.ProjectGrants)
 	assert.Equal(t, api.UserRoleDeveloper, created.Role)
 
-	resp := server.Client().Patch("/api/v1/users/"+created.Id, api.UpdateUserRequest{ProjectGrants: &grants}).
-		WithBearerToken(adminToken).
-		ExpectStatus(http.StatusOK).
-		Send(t)
-	var updated api.UserResponse
-	resp.Unmarshal(t, &updated)
-	assert.Nil(t, updated.User.ProjectGrants)
+	server.Client().Patch("/api/v1/users/"+created.Id, api.UpdateUserRequest{ProjectGrants: &grants}).
+		WithBearerToken(adminToken).ExpectStatus(http.StatusBadRequest).Send(t)
 
-	resp = server.Client().Get("/api/v1/users").
+	resp := server.Client().Get("/api/v1/users").
 		WithBearerToken(adminToken).
 		ExpectStatus(http.StatusOK).
 		Send(t)
@@ -145,4 +154,80 @@ func TestUsers_ProjectGrantsWhileOff(t *testing.T) {
 	for _, user := range list.Users {
 		assert.Nil(t, user.ProjectGrants, user.Username)
 	}
+}
+
+func TestLocalUserCreation(t *testing.T) {
+	server := setupAuditTestServer(t)
+	admin := getAdminToken(t, server)
+	req := api.CreateUserRequest{Username: "test-local", Password: "password123", Role: api.UserRoleViewer}
+	createUser(t, server, admin, req)
+	viewer := loginAndGetToken(t, server, req.Username, req.Password)
+	server.Client().Post("/api/v1/users", req).WithBearerToken(viewer).ExpectStatus(403).Send(t)
+	server.Client().Post("/api/v1/users", req).WithBearerToken(admin).ExpectStatus(409).Send(t)
+	req.Username = "second-user"
+	for _, password := range []string{"weak", strings.Repeat("x", 73)} {
+		req.Password = password
+		server.Client().Post("/api/v1/users", req).WithBearerToken(admin).ExpectStatus(400).Send(t)
+	}
+	var logs api.AuditLogsResponse
+	server.Client().Get("/api/v1/audit?action=user_create").WithBearerToken(admin).ExpectStatus(200).Send(t).Unmarshal(t, &logs)
+	require.Len(t, logs.Entries, 4)
+	for _, entry := range logs.Entries {
+		require.Equal(t, "admin", entry.Username)
+	}
+	raw, err := json.Marshal(logs.Entries)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "test-local")
+	require.Contains(t, string(raw), "failed")
+	require.NotContains(t, string(raw), "password123")
+	require.NotContains(t, string(raw), "weak")
+}
+
+func TestLocalUserCustomRole(t *testing.T) {
+	dir := t.TempDir()
+	key := filepath.Join(dir, "key")
+	require.NoError(t, os.WriteFile(key, []byte("12345678901234567890123456789012"), 0600))
+	t.Setenv("DAGU_OPS_DIR", dir)
+	t.Setenv("DAGU_OPS_KEY_FILE", key)
+	item := opssettings.Item{Kind: "roles", Enabled: true, Fields: map[string]string{"definitions": `[{"id":"custom-run","name":"Runner","permissions":["view","execute"]}]`}}
+	state, err := opssettings.Commit(0, "admin", "save", item)
+	require.NoError(t, err)
+	server := setupAuditTestServer(t, "infra", "payments")
+	admin := getAdminToken(t, server)
+	req := newProjectUserRequest("runner", api.ProjectGrant{Project: "infra", Role: api.UserRoleOperator})
+	req.CustomRoleId = new("custom-unknown")
+	server.Client().Post("/api/v1/users", req).WithBearerToken(admin).ExpectStatus(400).Send(t)
+	req.CustomRoleId = new("custom-run")
+	badBase := api.CreateUserRequest{Username: "unsafe", Password: req.Password, Role: api.UserRoleAdmin, CustomRoleId: req.CustomRoleId}
+	server.Client().Post("/api/v1/users", badBase).WithBearerToken(admin).ExpectStatus(400).Send(t)
+	created := createUser(t, server, admin, req)
+	require.Equal(t, req.CustomRoleId, created.CustomRoleId)
+	var list api.UsersListResponse
+	server.Client().Get("/api/v1/users").WithBearerToken(admin).ExpectStatus(200).Send(t).Unmarshal(t, &list)
+	require.NotNil(t, list.CustomRoles)
+	require.Len(t, *list.CustomRoles, 1)
+	token := loginAndGetToken(t, server, req.Username, req.Password)
+	require.Equal(t, map[string]api.UserRole{"infra": api.UserRoleOperator}, projectRoles(t, server, token))
+	get := func(path string, status int) {
+		server.Client().Get("/api/v1/" + path).WithBearerToken(token).ExpectStatus(status).Send(t)
+	}
+	get("users", 403)
+	get("dags?project=infra", 200)
+	var logs api.AuditLogsResponse
+	server.Client().Get("/api/v1/audit?action=user_create&globalOnly=true").WithBearerToken(admin).ExpectStatus(200).Send(t).Unmarshal(t, &logs)
+	raw, err := json.Marshal(logs.Entries)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "custom-run")
+	require.Contains(t, string(raw), "infra")
+	require.NotContains(t, string(raw), req.Password)
+	item.Fields["definitions"] = `[{"id":"custom-run","name":"Runner","permissions":["execute"]}]`
+	_, err = opssettings.Commit(state.Revision, "admin", "save", item)
+	require.NoError(t, err)
+	get("dags?project=infra", 401)
+	token = loginAndGetToken(t, server, req.Username, req.Password)
+	get("dags?project=infra", 403)
+	server.Client().Patch("/api/v1/users/"+created.Id, api.UpdateUserRequest{CustomRoleId: new("")}).WithBearerToken(admin).ExpectStatus(200).Send(t)
+	get("dags?project=infra", 401)
+	token = loginAndGetToken(t, server, req.Username, req.Password)
+	get("dags?project=infra", 200)
 }

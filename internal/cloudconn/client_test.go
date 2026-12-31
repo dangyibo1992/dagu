@@ -5,10 +5,8 @@ package cloudconn
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 
@@ -44,7 +42,7 @@ func TestToken(t *testing.T) {
 	}, got)
 }
 
-// A refusal keeps Dagu Cloud's code, message, and the page that fixes it,
+// A refusal keeps the status and message without suggesting a console link,
 // and a server without Dagu Cloud asks nothing.
 func TestRefusal(t *testing.T) {
 	t.Parallel()
@@ -54,84 +52,16 @@ func TestRefusal(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	_, err := newTestClient(server.URL).List(t.Context())
+	_, err := newTestClient(server.URL).Token(t.Context(), TokenRequest{Provider: connection.ProviderGitHub, AccountID: "42", Resource: "acme/dags"})
 	refusal, ok := err.(*RefusalError)
 	require.True(t, ok, "got %v", err)
 	assert.Equal(t, CodeNotConnected, refusal.Code)
 	assert.True(t, refusal.AccountGone())
-	assert.Contains(t, refusal.Error(), "https://console.dagu.sh/settings/github")
+	assert.Contains(t, refusal.Error(), "no such GitHub account")
+	assert.NotContains(t, refusal.Error(), "https://console.dagu.sh/settings/github")
 
-	_, err = New(nil).List(t.Context())
+	_, err = New(nil).Token(t.Context(), TokenRequest{Provider: connection.ProviderGitHub, AccountID: "42", Resource: "acme/dags"})
 	assert.ErrorIs(t, err, ErrNotConnected)
-}
-
-// The repositories are listed page by page with a token that only lists
-// them, up to MaxGitHubRepositories.
-func TestGitHubRepositories(t *testing.T) {
-	t.Parallel()
-	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		assert.Equal(t, []any{scopeMetadataRead}, body["scopes"])
-		assert.NotContains(t, body, "resource")
-		_, _ = w.Write([]byte(`{"access_token":"ghs-meta","expires_in":3600}`))
-	}))
-	t.Cleanup(cloud.Close)
-	pages := 0
-	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "Bearer ghs-meta", r.Header.Get("Authorization"))
-		pages++
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		listed := make([]Repository, githubPage)
-		for i := range listed {
-			listed[i] = Repository{FullName: fmt.Sprintf("acme/repo-%d-%d", page, i), DefaultBranch: "main"}
-		}
-		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"repositories": listed}))
-	}))
-	t.Cleanup(github.Close)
-
-	client := newTestClient(cloud.URL)
-	client.githubAPI = github.URL
-	repositories, err := client.GitHubRepositories(t.Context(), "42")
-	require.NoError(t, err)
-	assert.Len(t, repositories, MaxGitHubRepositories)
-	assert.Equal(t, MaxGitHubRepositories/githubPage, pages)
-	assert.Equal(t, "acme/repo-1-0", repositories[0].FullName)
-}
-
-// Dagu Console's GitHub pages name the server's workspace, so that a
-// session in another workspace is asked to switch first.
-func TestGitHubPages(t *testing.T) {
-	t.Parallel()
-	client := New(func() (license.CloudCredentials, bool) {
-		return license.CloudCredentials{CloudURL: "https://console.example/", WorkspaceID: "ws-1"}, true
-	})
-	assert.Equal(t, "https://console.example/settings/github?ws=ws-1", client.GitHubPage())
-	assert.Equal(t, "https://console.example/settings/github/install?ws=ws-1", client.GitHubInstall())
-
-	assert.Empty(t, New(func() (license.CloudCredentials, bool) {
-		return license.CloudCredentials{}, false
-	}).GitHubInstall(), "a server not connected to Dagu Cloud")
-}
-
-// The admin follows an account's configure URL as GitHub's page, so the
-// list keeps it only on GitHub.
-func TestListKeepsOnlyGitHubConfigureURLs(t *testing.T) {
-	t.Parallel()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[{"provider":"github","account":"acme","configure_url":"https://github.com/settings/installations/7"},` +
-			`{"provider":"github","account":"script","configure_url":"javascript:alert(1)"},` +
-			`{"provider":"github","account":"lookalike","configure_url":"https://github.com.example/settings"}]`))
-	}))
-	t.Cleanup(server.Close)
-
-	accounts, err := newTestClient(server.URL).List(t.Context())
-	require.NoError(t, err)
-	var urls []string
-	for _, account := range accounts {
-		urls = append(urls, account.ConfigureURL)
-	}
-	assert.Equal(t, []string{"https://github.com/settings/installations/7", "", ""}, urls)
 }
 
 func newTestClient(cloudURL string) *Client {

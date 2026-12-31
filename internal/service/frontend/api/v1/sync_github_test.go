@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,63 +15,26 @@ import (
 
 	apigen "github.com/dagucloud/dagu/v2/api/v1"
 	"github.com/dagucloud/dagu/v2/internal/auth"
-	"github.com/dagucloud/dagu/v2/internal/cloudconn"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/connection"
 	"github.com/dagucloud/dagu/v2/internal/connection/connect"
-	"github.com/dagucloud/dagu/v2/internal/license"
+	"github.com/dagucloud/dagu/v2/internal/gitsync"
 	persisfile "github.com/dagucloud/dagu/v2/internal/persis/file"
 	"github.com/dagucloud/dagu/v2/internal/project"
 	"github.com/dagucloud/dagu/v2/internal/runtime"
 	"github.com/dagucloud/dagu/v2/internal/secret"
 )
 
-// An admin lists the GitHub accounts that Dagu Cloud holds, adds one as a
-// connection of the default project, or of the global workspace while
-// projects are off, and raises it to write for pushing. The listing then
-// names the connection.
-func TestSyncGitHubAccounts(t *testing.T) {
+func TestSavedGitHubScopes(t *testing.T) {
 	t.Parallel()
-	forEachSyncOwner(t, checkSyncGitHubAccounts)
-}
-
-func checkSyncGitHubAccounts(t *testing.T, projects bool, owner string) {
-	a, store := newGitHubSyncAPI(t, projects)
+	_, store := newGitHubSyncAPI(t, false)
 	ctx := asSyncUser(auth.RoleAdmin)
-
-	listed, err := a.ListSyncGitHubAccounts(ctx, apigen.ListSyncGitHubAccountsRequestObject{})
+	conn, err := store.Create(ctx, &connection.Connection{
+		Workspace: secret.GlobalWorkspace, Name: "github-acme", Provider: connection.ProviderGitHub,
+		Holder: connection.HolderCloud, CloudAccount: "42",
+		Services: []connection.Service{{Name: githubReposService, Access: connection.AccessWrite}},
+	})
 	require.NoError(t, err)
-	accounts := listed.(apigen.ListSyncGitHubAccounts200JSONResponse)
-	assert.True(t, accounts.CloudConnected)
-	assert.Equal(t, new(a.cloud.GitHubPage()), accounts.ConsoleUrl)
-	assert.True(t, strings.HasSuffix(*accounts.ConsoleUrl, "/settings/github"))
-	assert.Equal(t, new(a.cloud.GitHubInstall()), accounts.InstallUrl)
-	assert.True(t, strings.HasSuffix(*accounts.InstallUrl, "/settings/github/install"))
-	require.Len(t, accounts.Accounts, 1, "Google accounts are not listed")
-	assert.Equal(t, "Acme", accounts.Accounts[0].Login)
-	assert.Equal(t, new("https://github.com/organizations/Acme/settings/installations/7"), accounts.Accounts[0].ConfigureUrl)
-	assert.Nil(t, accounts.Accounts[0].Connection)
-
-	connect := func(write bool) string {
-		t.Helper()
-		resp, err := a.ConnectSyncGitHubAccount(ctx, apigen.ConnectSyncGitHubAccountRequestObject{
-			AccountId: "42", Body: &apigen.SyncGitHubConnectionRequest{Write: write}})
-		require.NoError(t, err)
-		return resp.(apigen.ConnectSyncGitHubAccount200JSONResponse).Connection
-	}
-	assert.Equal(t, "github-acme", connect(false))
-	conn, err := store.Get(ctx, connection.Key{Workspace: owner, Name: "github-acme"})
-	require.NoError(t, err)
-	assert.Equal(t, connection.HolderCloud, conn.Holder)
-	assert.Equal(t, "42", conn.CloudAccount)
-	assert.Equal(t, connection.AccessRead, reposAccess(conn))
-
-	assert.Equal(t, "github-acme", connect(true))
-	conn, err = store.Get(ctx, conn.Key())
-	require.NoError(t, err)
-	assert.Equal(t, connection.AccessWrite, reposAccess(conn))
-	assert.Equal(t, "github-acme", connect(false), "nothing lowers the access")
-
 	// GitHub grants write without read, which the connection does not
 	// show as a missing scope, and the connection has no grant of its own.
 	_, err = store.UpdateTokenState(ctx, conn, func(st *connection.TokenState) error {
@@ -88,15 +49,6 @@ func checkSyncGitHubAccounts(t *testing.T, projects bool, owner string) {
 	assert.Contains(t, string(shown), `"missingScopes":[]`)
 	assert.NotContains(t, string(shown), `"grant"`)
 
-	listed, err = a.ListSyncGitHubAccounts(ctx, apigen.ListSyncGitHubAccountsRequestObject{})
-	require.NoError(t, err)
-	assert.Equal(t, new("github-acme"), listed.(apigen.ListSyncGitHubAccounts200JSONResponse).Accounts[0].Connection)
-
-	_, err = a.ConnectSyncGitHubAccount(ctx, apigen.ConnectSyncGitHubAccountRequestObject{
-		AccountId: "7", Body: &apigen.SyncGitHubConnectionRequest{}})
-	assert.Equal(t, errGitHubAccountNotFound, err)
-	_, err = a.ListSyncGitHubAccounts(asSyncUser(auth.RoleManager), apigen.ListSyncGitHubAccountsRequestObject{})
-	assert.Equal(t, errInsufficientPermissions, err)
 }
 
 // A git sync that authenticates with a connection names a GitHub
@@ -124,15 +76,24 @@ func checkSyncConfigConnection(t *testing.T, projects bool, owner string) {
 		}})
 		return err
 	}
-	require.NoError(t, update("https://github.com/acme/dags.git", "github-acme", false))
+	const repo = "https://github.com/acme/dags.git"
+	// Even a known account cannot be used to set up another repository.
+	require.ErrorContains(t, update(repo, "github-acme", false), "HTTPS token")
+	svc := &configSyncService{cfg: gitsync.Config{
+		Enabled: true, Repository: repo, Branch: "main",
+		Auth: gitsync.AuthConfig{Type: gitsync.AuthTypeConnection, Connection: "github-acme"},
+	}}
+	a.syncService = svc
+	require.NoError(t, update(repo, "github-acme", false))
 	for _, tt := range []struct {
 		repository, connection string
 		push                   bool
 		want                   string
 	}{
-		{"https://github.com/acme/dags.git", "", false, "needs a connection"},
-		{"https://gitlab.com/acme/dags.git", "github-acme", false, "https://github.com/owner/name"},
-		{"https://github.com/acme/dags.git", "github-other", false, `no connection "github-other"`},
+		{repo, "", false, "HTTPS token"},
+		{"https://gitlab.com/acme/dags.git", "github-acme", false, "HTTPS token"},
+		{"https://github.com/acme/other.git", "github-acme", false, "HTTPS token"},
+		{"https://github.com/acme/dags.git", "github-other", false, "HTTPS token"},
 		{"https://github.com/acme/dags.git", "github-acme", true, "pushing needs write access"},
 	} {
 		err := update(tt.repository, tt.connection, tt.push)
@@ -143,6 +104,8 @@ func checkSyncConfigConnection(t *testing.T, projects bool, owner string) {
 		assert.Equal(t, http.StatusBadRequest, apiErr.HTTPStatus)
 	}
 
+	svc.cfg.Auth.Connection = "github-gone"
+	require.ErrorContains(t, update(repo, "github-gone", false), "no connection")
 	// A sync that is off uses no connection, so one whose connection is
 	// gone can still be turned off.
 	_, err = a.UpdateSyncConfig(ctx, apigen.UpdateSyncConfigRequestObject{Body: &apigen.UpdateSyncConfigJSONRequestBody{
@@ -150,6 +113,38 @@ func checkSyncConfigConnection(t *testing.T, projects bool, owner string) {
 		Auth: &apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeConnection, Connection: new("github-gone")},
 	}})
 	require.NoError(t, err)
+}
+
+func TestMigrateSyncConnection(t *testing.T) {
+	t.Parallel()
+	const repo = "https://github.com/acme/dags.git"
+	legacy := gitsync.Config{Repository: repo, Branch: "main",
+		Auth: gitsync.AuthConfig{Type: gitsync.AuthTypeConnection, Connection: "github-acme"}}
+	a := &API{}
+	for _, tt := range []struct {
+		name   string
+		auth   apigen.SyncAuthConfig
+		reject bool
+	}{
+		{"swap while disabled", apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeConnection, Connection: new("github-other")}, true},
+		{"stale request", apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeToken, Token: new("new")}, true},
+		{"empty replacement", apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeSsh, Connection: new(""), SshKey: new("")}, true},
+		{"token", apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeToken, Connection: new(""), Token: new("new")}, false},
+		{"ssh", apigen.SyncAuthConfig{Type: apigen.SyncAuthConfigTypeSsh, Connection: new(""), SshKey: new("new")}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &configSyncService{cfg: legacy}
+			_, _, err := svc.UpdateConfig(t.Context(), a.syncSettingsUpdate(t.Context(), &apigen.SyncConfigUpdateRequest{Auth: &tt.auth}))
+			if tt.reject {
+				require.Error(t, err)
+				assert.Equal(t, legacy, svc.cfg)
+				return
+			}
+			require.NoError(t, err)
+			assert.Empty(t, svc.cfg.Auth.Connection)
+			assert.Equal(t, string(tt.auth.Type), svc.cfg.Auth.Type)
+		})
+	}
 }
 
 // Only an admin changes a GitHub connection's access in its own settings,
@@ -182,24 +177,6 @@ func TestUpdateGitHubConnectionAccess(t *testing.T) {
 	assert.Equal(t, connection.AccessWrite, reposAccess(conn))
 }
 
-// A GitHub account added as a connection takes a name no connection of the
-// owner has, of any provider.
-func TestSyncGitHubConnectionName(t *testing.T) {
-	t.Parallel()
-	a, store := newGitHubSyncAPI(t, false)
-	ctx := asSyncUser(auth.RoleAdmin)
-	_, err := store.Create(ctx, &connection.Connection{
-		Workspace: secret.GlobalWorkspace, Name: "github-acme", Provider: connection.ProviderMCP,
-		Grant: connection.GrantStatic, Resource: "https://mcp.example.com",
-	})
-	require.NoError(t, err)
-
-	resp, err := a.ConnectSyncGitHubAccount(ctx, apigen.ConnectSyncGitHubAccountRequestObject{
-		AccountId: "42", Body: &apigen.SyncGitHubConnectionRequest{}})
-	require.NoError(t, err)
-	assert.Equal(t, "github-acme-2", resp.(apigen.ConnectSyncGitHubAccount200JSONResponse).Connection)
-}
-
 // forEachSyncOwner runs check with projects on and off, and the owner of
 // the connections of the default project's git sync.
 func forEachSyncOwner(t *testing.T, check func(t *testing.T, projects bool, owner string)) {
@@ -216,17 +193,9 @@ func forEachSyncOwner(t *testing.T, check func(t *testing.T, projects bool, owne
 }
 
 // newGitHubSyncAPI returns an API that serves the default project, bound to
-// it while projects are on, with a connection store and a Dagu Cloud that
-// holds a GitHub account, Acme with ID 42, and a Google account.
+// it while projects are on, with a connection store.
 func newGitHubSyncAPI(t *testing.T, projects bool) (*API, connection.Store) {
 	t.Helper()
-	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/servers/connections/list", r.URL.Path)
-		_, _ = w.Write([]byte(`[{"provider":"github","account":"Acme","account_id":"42","status":"connected",` +
-			`"configure_url":"https://github.com/organizations/Acme/settings/installations/7"},` +
-			`{"provider":"google","account":"ops@example.com","account_id":"g-1","status":"connected"}]`))
-	}))
-	t.Cleanup(cloud.Close)
 	cfg := &config.Config{
 		Paths:              config.PathsConfig{DataDir: t.TempDir()},
 		ProjectsEnabled:    projects,
@@ -248,9 +217,6 @@ func newGitHubSyncAPI(t *testing.T, projects bool) (*API, connection.Store) {
 		opts = append(opts, runtime.WithManagerProject(project.DefaultName))
 	}
 	a.dagRunMgr = runtime.NewManager(nil, nil, cfg, opts...)
-	a.cloud = cloudconn.New(func() (license.CloudCredentials, bool) {
-		return license.CloudCredentials{CloudURL: cloud.URL, LicenseID: "lic-1", ServerID: "srv-1", HeartbeatSecret: "secret"}, true
-	})
 	return a, store
 }
 

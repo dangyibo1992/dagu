@@ -83,8 +83,8 @@ export default defineMessages({
     'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.':
       'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.',
     'Validate roles': 'Validate roles',
-    'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
-      'Changes require SSO users to sign in again. Remove assignments before deleting a role.',
+    'After a change, affected users must sign in again.':
+      'After a change, affected users must sign in again.',
     'Create a role first.': 'Create a role first.',
     'Enter a name and select permissions for each role.':
       'Enter a name and select permissions for each role.',
@@ -130,7 +130,9 @@ export default defineMessages({
     'Loading connection status…': 'Loading connection status…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.',
-    'No audit entries.': 'No audit entries.',
+    'No settings changes.': 'No settings changes.',
+    'Settings history': 'Settings history',
+    Setting: 'Setting',
     Time: 'Time',
     'OIDC subject {index}': 'OIDC subject {index}',
     'Dagu user {index}': 'Dagu user {index}',
@@ -147,8 +149,6 @@ export default defineMessages({
     'Enter an exact group or subject and choose a role for each rule.':
       'Enter an exact group or subject and choose a role for each rule.',
     'Use one role per group or user.': 'Use one role per group or user.',
-    'Recent operations settings changes.':
-      'Recent operations settings changes.',
     'Open OIDC login': 'Open OIDC login',
     'Role definitions valid.': 'Role definitions valid.',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -250,8 +250,8 @@ export default defineMessages({
     'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.':
       '为 OIDC 用户组和用户创建具名角色。在 OIDC 选项卡分配已保存的角色。',
     'Validate roles': '验证角色',
-    'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
-      '更改后，SSO 用户需要重新登录。删除角色前请先取消分配。',
+    'After a change, affected users must sign in again.':
+      '角色变更后，受影响的用户需要重新登录。',
     'Create a role first.': '请先创建角色。',
     'Enter a name and select permissions for each role.':
       '请为每个角色填写名称并选择权限。',
@@ -296,7 +296,9 @@ export default defineMessages({
     'Loading connection status…': '正在加载连接状态…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       '每个飞书或 Lark 应用只能有一个活动长连接。相同应用 ID 若已被其他 Dagu 实例或客户端使用，卡片回调会冲突。每个事件只投递到一个连接，部分审批可能无法送达本服务器。启用前请停止其他连接或使用独立应用。',
-    'No audit entries.': '暂无审计记录。',
+    'No settings changes.': '暂无设置变更记录。',
+    'Settings history': '设置变更记录',
+    Setting: '配置项',
     Time: '时间',
     'OIDC subject {index}': 'OIDC 主体 {index}',
     'Dagu user {index}': 'Dagu 用户 {index}',
@@ -313,7 +315,6 @@ export default defineMessages({
     'Enter an exact group or subject and choose a role for each rule.':
       '请为每条规则填写准确的组名或主体并选择角色。',
     'Use one role per group or user.': '每个组或用户只能分配一个角色。',
-    'Recent operations settings changes.': '最近的运维设置变更。',
     'Open OIDC login': '打开 OIDC 登录页',
     'Role definitions valid.': '角色定义有效。',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -415,8 +416,8 @@ export default defineMessages({
     'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.':
       'OIDC グループとユーザー用に名前付きロールを作成します。保存済みロールは OIDC タブで割り当てます。',
     'Validate roles': 'ロールを検証',
-    'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
-      '変更後は SSO ユーザーの再ログインが必要です。ロールを削除する前に割り当てを解除してください。',
+    'After a change, affected users must sign in again.':
+      '変更後、対象ユーザーは再ログインが必要です。',
     'Create a role first.': '最初にロールを作成してください。',
     'Enter a name and select permissions for each role.':
       '各ロールに名前と権限を設定してください。',
@@ -463,7 +464,9 @@ export default defineMessages({
     'Loading connection status…': '接続状態を読み込み中…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Feishu と Lark の各アプリで有効にできる常時接続は 1 つです。同じアプリ ID で別の Dagu インスタンスやクライアントが接続すると、カードのコールバックが競合します。各イベントの送信先は 1 つの接続だけなので、一部の承認がこのサーバーに届かないことがあります。有効にする前に他の接続を停止するか、専用アプリを使用してください。',
-    'No audit entries.': '監査記録はありません。',
+    'No settings changes.': '設定の変更はありません。',
+    'Settings history': '設定の変更履歴',
+    Setting: '設定項目',
     Time: '時刻',
     'OIDC subject {index}': 'OIDC サブジェクト {index}',
     'Dagu user {index}': 'Dagu ユーザー {index}',
@@ -481,7 +484,6 @@ export default defineMessages({
       '各ルールに正確なグループ名またはサブジェクトを入力し、ロールを選択してください。',
     'Use one role per group or user.':
       'グループまたはユーザーごとに 1 つのロールを指定してください。',
-    'Recent operations settings changes.': '運用設定の最近の変更です。',
     'Open OIDC login': 'OIDC ログインを開く',
     'Role definitions valid.': 'ロール定義は有効です。',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -588,8 +590,8 @@ export default defineMessages({
     'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.':
       'Benannte Rollen für OIDC-Gruppen und Benutzer erstellen. Gespeicherte Rollen im Tab OIDC zuweisen.',
     'Validate roles': 'Rollen prüfen',
-    'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
-      'Nach Änderungen müssen sich SSO-Benutzer erneut anmelden. Vor dem Löschen einer Rolle die Zuweisungen entfernen.',
+    'After a change, affected users must sign in again.':
+      'Betroffene Benutzer müssen sich nach einer Änderung erneut anmelden.',
     'Create a role first.': 'Zuerst eine Rolle erstellen.',
     'Enter a name and select permissions for each role.':
       'Für jede Rolle einen Namen und Berechtigungen angeben.',
@@ -635,7 +637,9 @@ export default defineMessages({
     'Loading connection status…': 'Verbindungsstatus wird geladen …',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Jede Feishu- oder Lark-App unterstützt nur eine aktive Dauerverbindung. Verwendet eine andere Dagu-Instanz oder ein anderer Client dieselbe App-ID, können Kartenrückmeldungen verloren gehen. Pro Ereignis wird nur eine Verbindung bedient. Vor dem Aktivieren die andere Verbindung beenden oder eine eigene App verwenden.',
-    'No audit entries.': 'Keine Audit-Einträge.',
+    'No settings changes.': 'Keine Einstellungsänderungen.',
+    'Settings history': 'Änderungsverlauf',
+    Setting: 'Einstellung',
     Time: 'Zeit',
     'OIDC subject {index}': 'OIDC-Subjekt {index}',
     'Dagu user {index}': 'Dagu-Benutzer {index}',
@@ -653,8 +657,6 @@ export default defineMessages({
       'Je Regel die genaue Gruppe oder das Subjekt angeben und eine Rolle wählen.',
     'Use one role per group or user.':
       'Pro Gruppe oder Benutzer nur eine Rolle verwenden.',
-    'Recent operations settings changes.':
-      'Letzte Änderungen an den Betriebseinstellungen.',
     'Open OIDC login': 'OIDC-Anmeldung öffnen',
     'Role definitions valid.': 'Rollendefinitionen gültig.',
     'Issuer discovery succeeded. Verify sign-in separately.':
@@ -761,8 +763,8 @@ export default defineMessages({
     'Create named roles for OIDC groups and users. Assign saved roles on the OIDC tab.':
       'Créer des rôles nommés pour les groupes et utilisateurs OIDC. Attribuer les rôles enregistrés dans l’onglet OIDC.',
     'Validate roles': 'Vérifier les rôles',
-    'Changes require SSO users to sign in again. Remove assignments before deleting a role.':
-      'Après modification, les utilisateurs SSO doivent se reconnecter. Retirer les attributions avant de supprimer un rôle.',
+    'After a change, affected users must sign in again.':
+      'Après une modification, les utilisateurs concernés doivent se reconnecter.',
     'Create a role first.': 'Créer d’abord un rôle.',
     'Enter a name and select permissions for each role.':
       'Nommer chaque rôle et choisir ses autorisations.',
@@ -808,7 +810,9 @@ export default defineMessages({
     'Loading connection status…': 'Chargement de l’état de la connexion…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Chaque application Feishu ou Lark accepte une seule connexion persistante active. Si une autre instance Dagu ou un autre client utilise le même ID d’application, les rappels des cartes entrent en conflit. Chaque événement ne passe que par une connexion et certaines approbations peuvent ne jamais arriver ici. Fermer l’autre connexion ou utiliser une application dédiée avant l’activation.',
-    'No audit entries.': 'Aucune entrée d’audit.',
+    'No settings changes.': 'Aucun changement de paramètres.',
+    'Settings history': 'Historique des paramètres',
+    Setting: 'Paramètre',
     Time: 'Heure',
     'OIDC subject {index}': 'Sujet OIDC {index}',
     'Dagu user {index}': 'Utilisateur Dagu {index}',
@@ -826,8 +830,6 @@ export default defineMessages({
       'Pour chaque règle, indiquer le groupe ou le sujet exact et choisir un rôle.',
     'Use one role per group or user.':
       'Utiliser un seul rôle par groupe ou utilisateur.',
-    'Recent operations settings changes.':
-      'Modifications récentes des paramètres d’exploitation.',
     'Open OIDC login': 'Ouvrir la connexion OIDC',
     'Role definitions valid.': 'Définitions des rôles valides.',
     'Issuer discovery succeeded. Verify sign-in separately.':

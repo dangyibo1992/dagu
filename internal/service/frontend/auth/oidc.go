@@ -5,6 +5,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	oidc "github.com/coreos/go-oidc"
+	"github.com/dagucloud/dagu/v2/internal/audit"
+	model "github.com/dagucloud/dagu/v2/internal/auth"
 	"github.com/dagucloud/dagu/v2/internal/cmn/backoff"
 	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/cmn/logger"
@@ -189,6 +192,7 @@ type BuiltinOIDCConfig struct {
 	OAuth2Config   *oauth2.Config
 	Provision      *oidcprovision.Service
 	AuthService    *authservice.Service
+	AuditService   *audit.Service
 	LicenseChecker license.Checker
 	// InitialSetupComplete reports whether builtin administrator bootstrap has completed.
 	InitialSetupComplete func(context.Context) (bool, error)
@@ -263,6 +267,30 @@ func BuiltinOIDCLoginHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 	}
 }
 
+// Only a completed local sign-in supplies an actor. Provider responses and
+// unverified claims must never be recorded on a rejected callback.
+func auditOIDCLogin(svc *audit.Service, r *http.Request, method string, actor *model.User) {
+	if svc == nil {
+		return
+	}
+	action, result := "login_failed", "failed"
+	var id, username string
+	if actor != nil {
+		action, result = "login", "succeeded"
+		id, username = actor.ID, actor.Username
+	}
+	entry := audit.NewEntry(audit.CategoryUser, action, id, username)
+	entry.Source, entry.Result, entry.CredentialType = "ui", result, "oidc"
+	if ip := net.ParseIP(GetClientIP(r)); ip != nil {
+		entry.IPAddress = ip.String()
+	}
+	details, _ := json.Marshal(map[string]string{"method": method})
+	entry.Details = string(details)
+	if err := svc.Log(context.WithoutCancel(r.Context()), entry); err != nil {
+		logger.Warn(r.Context(), "Failed to record OIDC login audit")
+	}
+}
+
 // BuiltinOIDCCallbackHandler returns a handler that processes the OIDC callback.
 // It uses the provisioning service to create/lookup users and generates JWT tokens.
 func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
@@ -277,6 +305,9 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 			redirectWithError(w, r, cfg.LoginBasePath, "SSO requires an active Dagu license")
 			return
 		}
+
+		var signedIn *model.User
+		defer func() { auditOIDCLogin(cfg.AuditService, r, "oidc", signedIn) }()
 
 		// Verify state
 		stateCookie, err := r.Cookie(cookieState)
@@ -302,7 +333,7 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Exchange code for token
 		oauth2Token, err := cfg.OAuth2Config.Exchange(ctx, r.URL.Query().Get("code"))
 		if err != nil {
-			logger.Error(ctx, "OIDC token exchange failed", tag.Error(err))
+			logger.Error(ctx, "OIDC token exchange failed")
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not exchange token")
 			return
 		}
@@ -317,7 +348,7 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Verify ID token
 		idToken, err := cfg.Verifier.Verify(ctx, rawIDToken)
 		if err != nil {
-			logger.Error(ctx, "OIDC token verification failed", tag.Error(err))
+			logger.Error(ctx, "OIDC token verification failed")
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: invalid token")
 			return
 		}
@@ -340,7 +371,7 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Extract typed claims
 		var claims oidcprovision.OIDCClaims
 		if err := idToken.Claims(&claims); err != nil {
-			logger.Error(ctx, "Failed to extract OIDC claims", tag.Error(err))
+			logger.Error(ctx, "Failed to extract OIDC claims")
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not read user info")
 			return
 		}
@@ -348,7 +379,7 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Extract raw claims for role mapping
 		var rawClaims map[string]any
 		if err := idToken.Claims(&rawClaims); err != nil {
-			logger.Error(ctx, "Failed to extract raw OIDC claims", tag.Error(err))
+			logger.Error(ctx, "Failed to extract raw OIDC claims")
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not read user info")
 			return
 		}
@@ -358,7 +389,7 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Get userinfo for email (may not be in ID token)
 		userInfo, err := cfg.Provider.UserInfo(ctx, oauth2.StaticTokenSource(oauth2Token))
 		if err != nil {
-			logger.Warn(ctx, "Failed to get userinfo, using ID token claims", tag.Error(err))
+			logger.Warn(ctx, "Failed to get userinfo, using ID token claims")
 			// Continue with ID token claims if userinfo fails
 		} else if userInfo.Subject != idToken.Subject {
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: subject mismatch")
@@ -388,13 +419,10 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 			if errors.Is(err, oidcprovision.ErrEmailNotAllowed) || errors.Is(err, oidcprovision.ErrEmailRequired) ||
 				errors.Is(err, oidcprovision.ErrNoRoleFound) || errors.Is(err, authservice.ErrUserDisabled) {
 				if revokeErr := cfg.AuthService.RevokePersonalOIDC(ctx, cfg.issuer, idToken.Subject); revokeErr != nil {
-					logger.Error(ctx, "Could not revoke OIDC access", tag.Error(revokeErr))
+					logger.Error(ctx, "Could not revoke OIDC access")
 				}
 			}
-			logger.Warn(ctx, "OIDC provisioning failed",
-				slog.String("email_domain", stringutil.ExtractEmailDomain(claims.Email)),
-				slog.String("subject", claims.Subject),
-				tag.Error(err))
+			logger.Warn(ctx, "OIDC provisioning failed")
 			redirectWithError(w, r, cfg.LoginBasePath, err.Error())
 			return
 		}
@@ -403,7 +431,7 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 			verifiedEmail = claims.Email
 		}
 		if err := cfg.AuthService.RefreshBuiltinOIDC(ctx, user, verifiedEmail); err != nil {
-			logger.Error(ctx, "Could not refresh OIDC approval identity", tag.Error(err))
+			logger.Error(ctx, "Could not refresh OIDC approval identity")
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not create session")
 			return
 		}
@@ -411,10 +439,12 @@ func BuiltinOIDCCallbackHandler(cfg *BuiltinOIDCConfig) http.HandlerFunc {
 		// Generate JWT token
 		tokenResult, err := cfg.AuthService.GenerateToken(user)
 		if err != nil {
-			logger.Error(ctx, "Failed to generate JWT token", tag.Error(err))
+			logger.Error(ctx, "Failed to generate JWT token")
 			redirectWithError(w, r, cfg.LoginBasePath, "Authentication failed: could not create session")
 			return
 		}
+
+		signedIn = user
 
 		// Clear OIDC cookies
 		clearOIDCStateCookies(w, r)

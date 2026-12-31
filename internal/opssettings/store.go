@@ -22,11 +22,13 @@ type Item struct {
 	Configured []string          `json:"configured"`
 }
 type Event struct {
-	Changes string    `json:"changes,omitempty"`
-	At      time.Time `json:"at"`
-	Actor   string    `json:"actor"`
-	Action  string    `json:"action"`
-	Kind    string    `json:"kind"`
+	Source        string    `json:"source,omitempty"`
+	CorrelationID string    `json:"correlationId,omitempty"`
+	Changes       string    `json:"changes,omitempty"`
+	At            time.Time `json:"at"`
+	Actor         string    `json:"actor"`
+	Action        string    `json:"action"`
+	Kind          string    `json:"kind"`
 }
 type State struct {
 	AccessRevision int64           `json:"access_revision"`
@@ -134,14 +136,23 @@ func Lookup(kind string) (Item, bool, error) {
 // Commit writes the change and its audit event together. A single server writes
 // this file. Workers and other processes only ever read full snapshots.
 func Commit(rev int64, actor, action string, item Item) (State, error) {
-	state, saved, err := commit(rev, actor, action, item)
+	return commitEvent(rev, Event{Actor: actor, Action: action}, item)
+}
+
+// CommitFromAPI links a settings snapshot to the corresponding local audit record.
+func CommitFromAPI(rev int64, actor, action string, item Item, correlationID string) (State, error) {
+	return commitEvent(rev, Event{Actor: actor, Action: action, Source: "rest", CorrelationID: correlationID}, item)
+}
+
+func commitEvent(rev int64, event Event, item Item) (State, error) {
+	state, saved, err := commit(rev, event, item)
 	if saved {
-		notify(Change{Kind: item.Kind, Item: item, Removed: action == "delete"})
+		notify(Change{Kind: item.Kind, Item: item, Removed: event.Action == "delete"})
 	}
 	return state, err
 }
 
-func commit(rev int64, actor, action string, item Item) (State, bool, error) {
+func commit(rev int64, event Event, item Item) (State, bool, error) {
 	lock.Lock()
 	defer lock.Unlock()
 	state, err := Read()
@@ -151,7 +162,7 @@ func commit(rev int64, actor, action string, item Item) (State, bool, error) {
 	if rev != state.Revision {
 		return State{}, false, ErrConflict
 	}
-	switch action {
+	switch event.Action {
 	case "delete":
 		delete(state.Items, item.Kind)
 	case "save":
@@ -160,14 +171,15 @@ func commit(rev int64, actor, action string, item Item) (State, bool, error) {
 	default:
 		return State{}, false, errors.New("invalid operation")
 	}
-	saved := action == "save" || action == "delete"
+	saved := event.Action == "save" || event.Action == "delete"
 	if saved {
 		state.Revision++
 		if item.Kind == "oidc" || item.Kind == "roles" {
 			state.AccessRevision = state.Revision
 		}
 	}
-	err = appendEventLocked(&state, Event{At: time.Now().UTC(), Actor: actor, Action: action, Kind: item.Kind})
+	event.At, event.Kind = time.Now().UTC(), item.Kind
+	err = appendEventLocked(&state, event)
 	if err != nil {
 		return State{}, false, err
 	}

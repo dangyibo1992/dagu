@@ -32,18 +32,6 @@ import { preloadStaticCatalogs } from '@/test/catalogs';
 
 preloadStaticCatalogs();
 
-vi.mock('@/components/LicenseBadge', () => ({
-  LicenseBadge: () => <div data-testid="license-badge" />,
-}));
-
-vi.mock('@/components/LicenseBanner', () => ({
-  LicenseBanner: () => <div data-testid="license-banner" />,
-}));
-
-vi.mock('@/components/MonitoringNotice', () => ({
-  MonitoringNotice: () => <div data-testid="monitoring-notice" />,
-}));
-
 vi.mock('@/components/UpdateBanner', () => ({
   UpdateBanner: () => <div data-testid="update-banner" />,
 }));
@@ -61,9 +49,6 @@ function expectShellNotices() {
   expect(screen.getByTestId('update-banner')).toBeVisible();
   expect(screen.getByTestId('scheduler-pause-banner')).toBeVisible();
   expect(screen.getByTestId('missing-project-banner')).toBeVisible();
-  expect(screen.queryByTestId('license-badge')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('license-banner')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('monitoring-notice')).not.toBeInTheDocument();
 }
 
 const isAdmin = vi.hoisted(() => vi.fn());

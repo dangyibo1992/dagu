@@ -861,7 +861,6 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	if stores.Connections != nil && stores.Connect != nil {
 		apiOpts = append(apiOpts,
 			apiv1.WithConnections(stores.Connections, stores.Connect, stores.ToolCatalog, stores.StaticMCP),
-			apiv1.WithCloud(stores.Cloud),
 			apiv1.WithModelCatalog(stores.ModelCatalog),
 			apiv1.WithConnectionStatusRecorder(stores.RecordConnectionStatus),
 		)
@@ -1022,11 +1021,10 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 
 	srv.funcsConfig.APIBasePath = srv.config.Server.APIBasePath
 
-	// Populate license checker and manager in funcsConfig after opts
+	// Populate license checker in funcsConfig after opts
 	if srv.licenseManager != nil {
 		licenseChecker = srv.licenseManager.Checker()
 		srv.funcsConfig.LicenseChecker = licenseChecker
-		srv.funcsConfig.LicenseManager = srv.licenseManager
 		if srv.builtinOIDCCfg != nil {
 			srv.builtinOIDCCfg.LicenseChecker = licenseChecker
 		}
@@ -1051,6 +1049,12 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 
 	if srv.auditService != nil {
 		apiOpts = append(apiOpts, apiv1.WithAuditService(srv.auditService))
+		if srv.personalLogin != nil {
+			srv.personalLogin.AuditService = srv.auditService
+		}
+		if srv.builtinOIDCCfg != nil {
+			srv.builtinOIDCCfg.AuditService = srv.auditService
+		}
 	}
 	if eventSvc != nil {
 		apiOpts = append(apiOpts, apiv1.WithEventService(eventSvc))
@@ -1948,11 +1952,7 @@ func (srv *Server) setupTerminalRoute(ctx context.Context, r *chi.Mux, apiV1Base
 		shell = terminal.GetDefaultShell()
 	}
 	srv.terminalManager = terminal.NewManager(ctx, srv.config.Server.Terminal.MaxSessions)
-	var auditChecker license.Checker
-	if srv.licenseManager != nil {
-		auditChecker = srv.licenseManager.Checker()
-	}
-	termHandler := terminal.NewHandler(srv.authService, srv.auditService, auditChecker, srv.terminalManager, shell, srv.config.Tunnel.AllowTerminal)
+	termHandler := terminal.NewHandler(srv.authService, srv.auditService, srv.terminalManager, shell, srv.config.Tunnel.AllowTerminal)
 	wsPath := path.Join(apiV1BasePath, "terminal/ws")
 	r.With(auth.SocketUserMiddleware(srv.socketUser)).Get(wsPath, termHandler.ServeHTTP)
 	logger.Info(ctx, "Terminal WebSocket route configured", slog.String("path", wsPath))

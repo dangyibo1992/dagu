@@ -35,6 +35,7 @@ const (
 	remoteNodeAccessWriteAndRun
 	remoteNodeAccessDeveloper
 	remoteNodeAccessManager
+	remoteNodeAccessAudit
 	remoteNodeAccessDenied
 	// remoteNodeAccessAdminWrite needs an administrator and DAG writes.
 	remoteNodeAccessAdminWrite
@@ -237,8 +238,8 @@ var remoteNodeOperationAccess = map[string]remoteNodeAccess{
 	"DeleteWorkspace":      remoteNodeAccessDeveloper,
 	"UpdateWorkspace":      remoteNodeAccessDeveloper,
 
-	// Audit and event logs, open to managers and above.
-	"ListAuditLogs": remoteNodeAccessManager,
+	// The node's stored credential cannot enforce local project grants.
+	"ListAuditLogs": remoteNodeAccessAudit,
 	"ListEventLogs": remoteNodeAccessManager,
 
 	// Worker invite and removal changes stay on the server the admin uses,
@@ -534,11 +535,13 @@ func errRemoteNodeProfileCheck(name string) error {
 	}
 }
 
-// requireRemoteNodeAccess checks the caller against access. The caller must be
-// signed in unless authentication is off, and server permissions always apply;
-// role and workspace checks apply only where rolesApply does.
+// requireRemoteNodeAccess checks the caller against access. Audit reads
+// always need a signed-in admin. Other operations allow anonymous callers
+// when authentication is off, subject to server permissions.
 func (a *API) requireRemoteNodeAccess(ctx context.Context, access remoteNodeAccess) error {
 	switch access {
+	case remoteNodeAccessAudit:
+		return requireAuditAdmin(ctx)
 	case remoteNodeAccessDenied:
 		return errRemoteNodeOperationUnavailable
 	case remoteNodeAccessExecute:
@@ -597,7 +600,7 @@ func (access remoteNodeAccess) allows(role auth.Role) bool {
 		return role.CanWrite()
 	case remoteNodeAccessManager:
 		return role.CanManageAudit()
-	case remoteNodeAccessAdmin, remoteNodeAccessAdminWrite, remoteNodeAccessDenied:
+	case remoteNodeAccessAdmin, remoteNodeAccessAdminWrite, remoteNodeAccessAudit, remoteNodeAccessDenied:
 	}
 	return role.IsAdmin()
 }

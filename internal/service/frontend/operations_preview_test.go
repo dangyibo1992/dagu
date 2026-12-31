@@ -84,6 +84,11 @@ func TestOperationsOIDCPreview(t *testing.T) {
 	check(user, "s", "", `{"bound":true,"rules":[0],"denial":"invalidBinding"}`)
 	check(`{"kind":"user","name":"Bob","role":"admin"}`, "a", "", `{"bound":true,"denial":"unmatched"}`)
 	check("", "", "", `{"bound":false,"denial":"unmatched"}`)
+	sso.AuthProvider = model.AuthProviderBuiltin
+	sso.IsDisabled = false
+	sso.CustomRoleID = "custom-1"
+	check("", "s", "", `{"bound":true,"role":"viewer","permissions":["view","edit"]}`)
+	check(user, "s", "", `{"bound":true,"rules":[0],"denial":"bindingConflict"}`)
 	after, err := opssettings.Read()
 	require.NoError(t, err)
 	require.Equal(t, before, after)

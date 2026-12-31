@@ -45,6 +45,11 @@ func enforceOperations(next api.StrictHandlerFunc, op string) api.StrictHandlerF
 		var permission string
 		role := auth.RoleViewer
 		switch op {
+		case "ChangePassword":
+			if user.CustomRoleID != "" && user.CanUsePassword() {
+				return next(ctx, w, r, request)
+			}
+			return nil, errInsufficientPermissions
 		case "GetCurrentUser", "GetHealthStatus", "GetLicenseStatus", "ListProjects", "ListWorkspaces", "GetWorkspaceDeprecation":
 			return next(ctx, w, r, request)
 		case "ListCalendars", "GetCalendar", "PreviewCalendar":

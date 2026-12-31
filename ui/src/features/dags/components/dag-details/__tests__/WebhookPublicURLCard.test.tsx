@@ -122,20 +122,37 @@ describe('WebhookPublicURLCard', () => {
     returnsDetails(undefined);
   });
 
-  // parity:webhook-public-toggle
-  it('turns on a public URL', async () => {
-    postMock.mockResolvedValue({ data: publicWebhook });
-    const user = userEvent.setup();
-    const { onWebhookChange } = renderCard(webhook);
-
-    await user.click(screen.getByRole('switch', { name: 'Public URL' }));
-
-    await waitFor(() =>
-      expect(onWebhookChange).toHaveBeenCalledWith(publicWebhook)
+  it('hides relay setup and skips polling for local webhooks', () => {
+    renderCard(webhook);
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByText('Existing relay')).toBeNull();
+    expect(useQuery).toHaveBeenCalledWith(
+      '/dags/{fileName}/webhook/public',
+      null,
+      expect.anything()
     );
-    expect(postMock).toHaveBeenCalledWith('/dags/{fileName}/webhook/public', {
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  // parity:webhook-public-toggle
+  it('only disables an existing relay after confirmation and keeps the local webhook', async () => {
+    deleteMock.mockResolvedValue({ data: webhook });
+    const user = userEvent.setup();
+    const { onWebhookChange } = renderCard(publicWebhook);
+    await user.click(screen.getByRole('button', { name: 'Disable relay' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByText(/local webhook is unaffected/)
+    ).toBeVisible();
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Disable relay' })
+    );
+    await waitFor(() => expect(onWebhookChange).toHaveBeenCalledWith(webhook));
+    expect(deleteMock).toHaveBeenCalledWith('/dags/{fileName}/webhook/public', {
       params,
     });
+    expect(mutateMock).not.toHaveBeenCalled();
   });
 
   // parity:webhook-public-url-copy parity:webhook-public-deliveries
@@ -146,9 +163,8 @@ describe('WebhookPublicURLCard', () => {
     const user = userEvent.setup();
     renderCard(publicWebhook);
 
-    expect(
-      screen.getByText('https://hooks.dagu.sh/server/token')
-    ).toBeVisible();
+    expect(screen.getByText('https://hooks.dagu.sh/…/••••')).toBeVisible();
+    expect(screen.queryByText(activeDetails.url!)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(async () =>
       expect(await navigator.clipboard.readText()).toBe(
@@ -163,9 +179,7 @@ describe('WebhookPublicURLCard', () => {
     expect(
       screen.getByText('the signature does not match the signing secret')
     ).toBeVisible();
-    expect(
-      screen.getByText(/2 waited more than 7 days, and 1 arrived/)
-    ).toBeVisible();
+    expect(screen.getByText(/2 expired, 1 refused/)).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(mutateMock).toHaveBeenCalled());
@@ -192,6 +206,7 @@ describe('WebhookPublicURLCard', () => {
     const user = userEvent.setup();
     const { onWebhookChange, onSecretCreated } = renderCard(publicWebhook);
 
+    await user.click(screen.getByText('Relay settings'));
     await user.click(screen.getByRole('combobox', { name: 'Sender' }));
     await user.click(await screen.findByRole('option', { name: 'GitHub' }));
     await user.type(
@@ -227,7 +242,8 @@ describe('WebhookPublicURLCard', () => {
     const user = userEvent.setup();
     renderCard(publicWebhook);
 
-    await user.click(screen.getByRole('button', { name: 'New URL' }));
+    await user.click(screen.getByText('Relay settings'));
+    await user.click(screen.getByRole('button', { name: 'Rotate URL' }));
     const dialog = await screen.findByRole('dialog');
     expect(postMock).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
@@ -248,14 +264,14 @@ describe('WebhookPublicURLCard', () => {
     expect(
       screen.getByText('The public URL could not be loaded.')
     ).toBeVisible();
-    expect(screen.queryByText('Connecting to Dagu Cloud…')).toBeNull();
+    expect(screen.queryByText('Connecting to relay…')).toBeNull();
     expect(screen.queryByText('No deliveries yet.')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(mutateMock).toHaveBeenCalled();
   });
 
-  it('says when the plan leaves the URL out', () => {
+  it('reports relay capacity without upgrade prompts', () => {
     returnsDetails({
       ...activeDetails,
       state: WebhookPublicState.overLimit,
@@ -264,16 +280,18 @@ describe('WebhookPublicURLCard', () => {
     renderCard(publicWebhook);
 
     expect(
-      screen.getByText(/Your plan allows 1 public URLs/, { exact: false })
+      screen.getByText(/Relay capacity reached/, { exact: false })
     ).toBeVisible();
   });
 
-  it('lets only admins change a public URL', () => {
+  it('lets only admins change a public URL', async () => {
+    const user = userEvent.setup();
     returnsDetails(activeDetails);
     renderCard(publicWebhook, { isAdmin: false });
 
-    expect(screen.getByRole('switch', { name: 'Public URL' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'New URL' })).toBeNull();
+    await user.click(screen.getByText('Relay settings'));
+    expect(screen.queryByRole('button', { name: 'Disable relay' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rotate URL' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(screen.getByText(/Anyone with the URL · All events/)).toBeVisible();
   });

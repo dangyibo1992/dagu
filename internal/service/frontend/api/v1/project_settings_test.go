@@ -258,11 +258,8 @@ func TestProjectParam_WebhooksInProject(t *testing.T) {
 	assert.Equal(t, "infra", entry.Project)
 }
 
-// A public URL is managed in the project a request names. Two projects'
-// webhooks for DAGs of the same name each keep their own URL, sender, and
-// deliveries; the plan's limit counts the URLs of every project, which one
-// relay connection holds; and a caller with no role in the project gets
-// 404.
+// Legacy relays, senders and deliveries stay in the project that owns them.
+// Disabling a relay in one project cannot enable creation in another.
 func TestProjectParam_PublicWebhooksInProject(t *testing.T) {
 	t.Parallel()
 	server, token := setupProjectDAGsServerWith(t, func(*config.Config) {},
@@ -281,7 +278,7 @@ func TestProjectParam_PublicWebhooksInProject(t *testing.T) {
 			ExpectStatus(http.StatusCreated).Send(t)
 	}
 
-	server.Client().Post(path("", "infra"), nil).WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
+	seedLegacyRelay(t, server, "infra", "etl")
 	infra := webhook("infra")
 	require.NotNil(t, infra.Public)
 	assert.Nil(t, webhook("payments").Public)
@@ -298,7 +295,7 @@ func TestProjectParam_PublicWebhooksInProject(t *testing.T) {
 	require.Len(t, details.Deliveries, 1)
 	resp := server.Client().Post(path("", "payments"), nil).WithBearerToken(token).Send(t)
 	require.Equal(t, http.StatusBadRequest, resp.Response.StatusCode())
-	assert.Contains(t, errorMessage(t, resp), "the plan allows 1 public webhook URLs")
+	assert.Contains(t, errorMessage(t, resp), "new public relays are unavailable")
 
 	server.Client().Put(path("/sender", "infra"), api.WebhookPublicSenderRequest{Sender: new(api.WebhookPublicSenderGithub)}).
 		WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
@@ -319,8 +316,8 @@ func TestProjectParam_PublicWebhooksInProject(t *testing.T) {
 
 	server.Client().Delete(path("", "infra")).WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
 	assert.Nil(t, webhook("infra").Public)
-	server.Client().Post(path("", "payments"), nil).WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
-	assert.NotNil(t, webhook("payments").Public)
+	server.Client().Post(path("", "payments"), nil).WithBearerToken(token).ExpectStatus(http.StatusBadRequest).Send(t)
+	assert.Nil(t, webhook("payments").Public)
 }
 
 func webhookDAGNames(t *testing.T, server test.Server, token, path string) []string {

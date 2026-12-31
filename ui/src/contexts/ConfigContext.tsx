@@ -37,28 +37,6 @@ type InstallMethod =
   | 'dnf'
   | 'managed-copy';
 
-export type LicenseStatus = {
-  valid: boolean;
-  plan: string;
-  expiry: string;
-  features: string[];
-  gracePeriod: boolean;
-  graceEndsAt?: string;
-  community: boolean;
-  source: string;
-  warningCode: string;
-  error?: string;
-  // Identity fields are absent when the server predates them.
-  serverName?: string;
-  reportedName?: string;
-  licenseId?: string;
-  workspace?: string;
-  connectedVia?: components['schemas']['LicenseStatusResponse']['connectedVia'];
-  serverId?: string;
-  lastCheckIn?: string;
-  consoleUrl?: string;
-};
-
 export type WorkspaceResponse = components['schemas']['WorkspaceResponse'];
 
 export type Config = {
@@ -104,7 +82,6 @@ export type Config = {
     writeDags: boolean;
     runDags: boolean;
   };
-  license: LicenseStatus;
   paths: PathsConfig;
 };
 

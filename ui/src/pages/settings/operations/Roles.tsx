@@ -247,7 +247,7 @@ export function Roles({
             {inUse && (
               <p className="border-t px-3 py-2 text-xs text-muted-foreground">
                 {ts(
-                  'Changes affect assigned identities. Remove OIDC rules before deleting this role.'
+                  'Remove local user assignments and OIDC rules before deleting this role.'
                 )}
               </p>
             )}

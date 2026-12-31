@@ -49,7 +49,7 @@ For a longer example, try [parallel step progress](docs/automation/step-progress
 | Keep repositories and credentials separate | [Project access](docs/automation/project-safeguards.md), [Git sync and commit provenance](docs/automation/git-repositories.md), [encrypted settings](docs/automation/operations-settings.md) |
 | Build a reusable workflow | [Templates and steps](docs/automation/workflow-reuse.md), [workflow examples](docs/reference.md#workflow-examples), [Agent and MCP](docs/automation/agent-assistant.md) |
 | Request approval and handle a failure | [Feishu and Lark approvals](docs/automation/feishu.md), [notifications](docs/automation/feishu-channels.md), [safe recovery](docs/automation/safe-recovery.md) |
-| Investigate an execution | [Distributed progress](docs/automation/distributed-step-progress.md), [results](docs/automation/run-results.md), [action history](docs/automation/action-history.md) |
+| Investigate an execution | [Distributed progress](docs/automation/distributed-step-progress.md), [results](docs/automation/run-results.md), [action history](docs/automation/action-history.md), [local audit logs](docs/automation/local-audit.md) |
 
 Only trusted authors should edit workflows that run with credentials. Project permissions restrict application access. Commands can still read files and reach services available to the execution account.
 

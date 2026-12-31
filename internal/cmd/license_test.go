@@ -17,6 +17,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLegacyLicenseCommand(t *testing.T) {
+	t.Parallel()
+
+	cmd := License()
+	assert.False(t, cmd.IsAvailableCommand())
+	for _, name := range []string{"check", "deactivate"} {
+		sub, _, err := cmd.Find([]string{name})
+		require.NoError(t, err)
+		assert.Equal(t, name, sub.Name())
+	}
+}
+
 func TestPrintLicenseStatus(t *testing.T) {
 	t.Parallel()
 

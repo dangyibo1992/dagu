@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dagucloud/dagu/v2/internal/audit"
 	model "github.com/dagucloud/dagu/v2/internal/auth"
 	db "github.com/dagucloud/dagu/v2/internal/persis/store"
 	"github.com/dagucloud/dagu/v2/internal/persis/testutil"
@@ -195,6 +197,20 @@ func TestPersonalLogin(t *testing.T) {
 		})
 	}
 	signedIn(t, signIn(t, login, "group unmapped"), false)
+
+	t.Run("audit", func(t *testing.T) {
+		t.Cleanup(func() { store.user.IsDisabled = false })
+		login := open(t, "/base")
+		log := &oidcAuditStore{err: errors.New("audit storage unavailable")}
+		login.AuditService = audit.New(log)
+		signedIn(t, signIn(t, login, "group member"), true)
+		requireOIDCAudit(t, log.entries, "personal_oidc", store.user)
+		for _, name := range []string{"wrong state", "wrong nonce", "wrong subject", "disabled"} {
+			log.entries = nil
+			signedIn(t, signIn(t, login, name), false)
+			requireOIDCAudit(t, log.entries, "personal_oidc", nil)
+		}
+	})
 
 	t.Run("approval identity", func(t *testing.T) {
 		original := cfg
