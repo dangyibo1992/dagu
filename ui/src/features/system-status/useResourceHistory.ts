@@ -43,20 +43,24 @@ export function useResourceHistory(
   remoteNode: string,
   duration: string,
   live: boolean,
-  fixed?: { from: number; to: number }
+  fixed?: { from: number; to: number },
+  workerId?: string
 ) {
   const client = useClient();
   const project = useRequestProject();
   const read = useCallback<HistoryReader>(
     async (query, signal) => {
       const result = await client.GET('/services/resources/history', {
-        params: { query: { ...query, remoteNode } },
+        params: { query: { ...query, remoteNode, workerId } },
         signal,
       });
       if (result.error) throw result.error;
+      // Older remote servers ignore workerId and would show their own CPU.
+      if (workerId && query.view === 'trend' && !result.data.workerIds)
+        return {};
       return result.data;
     },
-    [client, remoteNode]
+    [client, remoteNode, workerId]
   );
   const from = fixed?.from,
     to = fixed?.to;
@@ -82,12 +86,13 @@ export function useResourceHistory(
       if (revision === rev) latest = next;
       return next;
     };
-  }, [read, duration, from, to]);
+  }, [read, project, duration, from, to]);
   const state = useSWR(
-    ['resource-history', project, remoteNode, duration, from, to],
+    ['resource-history', project, remoteNode, workerId, duration, from, to],
     fetcher,
     {
       refreshInterval: live && !fixed ? 5000 : 0,
+      keepPreviousData: false,
       refreshWhenHidden: false,
       revalidateOnFocus: live && !fixed,
       revalidateOnReconnect: live && !fixed,

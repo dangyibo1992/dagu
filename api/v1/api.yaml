@@ -7816,6 +7816,11 @@ paths:
         - "system"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - name: workerId
+          in: query
+          description: "Worker on the selected server. Omit for the server's own resources."
+          schema:
+            type: string
         - name: duration
           in: query
           description: "Duration of history to retrieve (e.g., 30m, 1h)"
@@ -26112,6 +26117,11 @@ components:
     ResourceHistory:
       type: object
       properties:
+        workerIds:
+          type: array
+          description: "Workers with retained readings, including offline workers. Returned for trends."
+          items:
+            type: string
         bucketSeconds:
           type: integer
           description: Aligned trend bucket size, zero for unaggregated samples
@@ -27417,7 +27427,7 @@ components:
           items:
             $ref: "#/components/schemas/SyncFileChange"
         lines:
-          description: "Zero-based index into commits for each source line"
+          description: "Zero-based index into commits for each source line, or -1 when history is incomplete"
           type: array
           items:
             type: integer

@@ -11,13 +11,39 @@ import (
 
 // Window uses inclusive Unix seconds. Limit selects raw pagination instead of a trend.
 type Window struct {
+	WorkerID      string
 	From, To      int64
 	Since, Anchor *int64
 	Offset, Limit int
 	Trend         bool
 }
 
-func (s *Service) Query(w Window) *ResourceHistory { return s.store.Query(w) }
+func (s *Service) Query(w Window) *ResourceHistory {
+	store := s.store
+	var ids []string
+	if w.WorkerID != "" {
+		store = nil
+	}
+	if s.workers != nil {
+		s.workers.mu.RLock()
+		if h := s.workers.byID[w.WorkerID]; h != nil {
+			store = h.store
+		}
+		if w.Trend {
+			for id := range s.workers.byID {
+				ids = append(ids, id)
+			}
+		}
+		s.workers.mu.RUnlock()
+		slices.Sort(ids)
+	}
+	h := &ResourceHistory{}
+	if store != nil {
+		h = store.Query(w)
+	}
+	h.WorkerIDs = ids
+	return h
+}
 
 // No reduction through one hour. For longer ranges, bound the number of
 // aligned buckets while retaining up to ten distinct instants per bucket.
@@ -100,11 +126,15 @@ func (s *MemoryStore) Query(w Window) *ResourceHistory {
 		return h
 	}
 	h.reserve(min(hi-lo, longestReply(width, w, h)))
-	h.Averages = s.means(lo, hi)
+	var counts [4]int
+	if w.WorkerID == "" {
+		h.Averages = s.means(lo, hi)
+	}
 	for i := lo; i < hi; {
 		t := buf.at(i).Timestamp
 		boundary := (t/width + 1) * width
-		if t >= h.KeepFrom && t < h.ReplaceFrom {
+		reuse := t >= h.KeepFrom && t < h.ReplaceFrom
+		if reuse && w.WorkerID == "" {
 			i += sort.Search(hi-i, func(j int) bool { return buf.at(i+j).Timestamp >= h.ReplaceFrom })
 			continue
 		}
@@ -120,7 +150,14 @@ func (s *MemoryStore) Query(w Window) *ResourceHistory {
 				break
 			}
 			for j, v := range p.values() {
-				if v < low[j] {
+				if w.WorkerID != "" {
+					if v < 0 {
+						continue
+					}
+					h.Averages[j] += v
+					counts[j]++
+				}
+				if v < low[j] || low[j] < 0 {
 					low[j] = v
 					chosen[2*j+1] = i
 				}
@@ -130,10 +167,18 @@ func (s *MemoryStore) Query(w Window) *ResourceHistory {
 				}
 			}
 		}
+		if reuse {
+			continue
+		}
 		chosen[9] = i - 1
 		slices.Sort(chosen[:])
 		for _, k := range slices.Compact(chosen[:]) {
 			h.add(buf.at(k))
+		}
+	}
+	for i, n := range counts {
+		if n > 0 {
+			h.Averages[i] /= float64(n)
 		}
 	}
 	return h
@@ -151,10 +196,18 @@ func (h *ResourceHistory) reserve(n int) {
 }
 
 func (h *ResourceHistory) add(p Reading) {
-	h.CPU = append(h.CPU, MetricPoint{p.Timestamp, p.CPU})
-	h.Memory = append(h.Memory, MetricPoint{p.Timestamp, p.Memory})
-	h.Disk = append(h.Disk, MetricPoint{p.Timestamp, p.Disk})
-	h.Load = append(h.Load, MetricPoint{p.Timestamp, p.Load})
+	if p.CPU >= 0 {
+		h.CPU = append(h.CPU, MetricPoint{p.Timestamp, p.CPU})
+	}
+	if p.Memory >= 0 {
+		h.Memory = append(h.Memory, MetricPoint{p.Timestamp, p.Memory})
+	}
+	if p.Disk >= 0 {
+		h.Disk = append(h.Disk, MetricPoint{p.Timestamp, p.Disk})
+	}
+	if p.Load >= 0 {
+		h.Load = append(h.Load, MetricPoint{p.Timestamp, p.Load})
+	}
 }
 
 func (s *MemoryStore) GetHistory(duration time.Duration) *ResourceHistory {

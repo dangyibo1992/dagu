@@ -10851,6 +10851,8 @@ export interface components {
             utilizationPercentage: number;
         };
         ResourceHistory: {
+            /** @description Workers with retained readings, including offline workers. Returned for trends. */
+            workerIds?: string[];
             /** @description Aligned trend bucket size, zero for unaggregated samples */
             bucketSeconds?: number;
             /** @description Raw samples within the window */
@@ -11574,7 +11576,7 @@ export interface components {
         /** @description Git attribution for a verified, synchronized text file */
         SyncLineHistory: {
             commits: components["schemas"]["SyncFileChange"][];
-            /** @description Zero-based index into commits for each source line */
+            /** @description Zero-based index into commits for each source line, or -1 when history is incomplete */
             lines: number[];
         };
         /** @description Diff between local and remote versions of a sync item */
@@ -22988,6 +22990,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Worker on the selected server. Omit for the server's own resources. */
+                workerId?: string;
                 /** @description Duration of history to retrieve (e.g., 30m, 1h) */
                 duration?: string;
                 /** @description trend preserves extrema, samples returns a raw page. Omit for legacy raw history. */

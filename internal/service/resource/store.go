@@ -16,6 +16,7 @@ type MetricPoint struct {
 
 // ResourceHistory holds the history of resource usage
 type ResourceHistory struct {
+	WorkerIDs                    []string `json:"workerIds,omitempty"`
 	Count, Offset, BucketSeconds int
 	KeepFrom, ReplaceFrom        int64
 	Averages                     [4]float64

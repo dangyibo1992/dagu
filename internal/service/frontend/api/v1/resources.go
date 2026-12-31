@@ -44,6 +44,9 @@ func (a *API) GetResourceHistory(ctx context.Context, request api.GetResourceHis
 		duration = d
 	}
 	w := resource.Window{To: now.Unix()}
+	if p.WorkerId != nil {
+		w.WorkerID = *p.WorkerId
+	}
 	if p.To != nil {
 		w.To = min(w.To, *p.To)
 	}
@@ -111,6 +114,8 @@ func (a *API) GetResourceHistory(ctx context.Context, request api.GetResourceHis
 		resp.SampleCount = &history.Count
 		resp.BucketSeconds = &history.BucketSeconds
 		if w.Trend {
+			ids := append([]string{}, history.WorkerIDs...)
+			resp.WorkerIds = &ids
 			if history.BucketSeconds != 0 {
 				averages := history.Averages[:]
 				resp.Averages = &averages

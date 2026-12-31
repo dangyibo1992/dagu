@@ -16,6 +16,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type workerResourceMonitor struct{ resource.Service }
+
+func (m *workerResourceMonitor) Query(w resource.Window) *resource.ResourceHistory {
+	if w.WorkerID != "mac" {
+		return &resource.ResourceHistory{}
+	}
+	return &resource.ResourceHistory{WorkerIDs: []string{"mac"}, CPU: []resource.MetricPoint{{Timestamp: 1, Value: 40}}}
+}
+
+func TestGetResourceHistoryWorker(t *testing.T) {
+	a := &API{config: &config.Config{}, resourceService: &workerResourceMonitor{}}
+	for _, view := range []string{"trend", "samples"} {
+		resp, err := a.GetResourceHistory(t.Context(), api.GetResourceHistoryRequestObject{
+			Params: api.GetResourceHistoryParams{WorkerId: ptrOf("mac"), View: &view},
+		})
+		require.NoError(t, err)
+		h := resp.(api.GetResourceHistory200JSONResponse)
+		require.Len(t, *h.Cpu, 1)
+		if view == "trend" {
+			require.Equal(t, []string{"mac"}, *h.WorkerIds)
+		} else {
+			require.Nil(t, h.WorkerIds)
+		}
+	}
+}
+
 func TestGetResourceHistoryDuration(t *testing.T) {
 	t.Parallel()
 

@@ -1,6 +1,7 @@
 import {
   Activity,
   Calendar,
+  ChevronDown,
   RefreshCw,
   Server,
   TriangleAlert,
@@ -88,6 +89,7 @@ function SystemStatus() {
   const appBarContext = React.useContext(AppBarContext);
   const config = useConfig();
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
+  const workerId = params.get('worker') || undefined;
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [autoRefresh, setAutoRefresh] = React.useState(true);
   // Each manual refresh reads the invites list again.
@@ -143,10 +145,16 @@ function SystemStatus() {
     remoteNode,
     duration,
     autoRefresh && (view === 'overview' || view === 'resources'),
-    fixed
+    fixed,
+    workerId
   );
 
   const workersList = useWorkersList(remoteNode, autoRefresh);
+  const workerIds = new Set(resourceData?.workerIds);
+  if (resourceData?.workerIds) {
+    for (const worker of workersList.workers ?? []) workerIds.add(worker.id);
+  }
+  if (workerId) workerIds.add(workerId);
 
   const {
     data: tunnelData,
@@ -300,16 +308,18 @@ function SystemStatus() {
             </Button>
           ))}
         </nav>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <Server aria-hidden className="size-3.5 shrink-0" />
-          {ts('Monitoring node')}
-          <bdi
-            className="min-w-0 truncate font-mono text-foreground"
-            title={remoteNode}
-          >
-            {remoteNode}
-          </bdi>
-        </span>
+        {view !== 'overview' && view !== 'resources' && (
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <Server aria-hidden className="size-3.5 shrink-0" />
+            {ts('Monitoring node')}
+            <bdi
+              className="min-w-0 truncate font-mono text-foreground"
+              title={remoteNode}
+            >
+              {remoteNode}
+            </bdi>
+          </span>
+        )}
       </div>
       {!!refreshError && (
         <div
@@ -389,10 +399,35 @@ function SystemStatus() {
       {(view === 'overview' || view === 'resources') && (
         <section className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
               <h2 className="text-base font-semibold">
                 {ts('Resource Usage')}
               </h2>
+              <label className="relative inline-flex h-8 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+                <Server aria-hidden className="size-3.5 shrink-0" />
+                <span className="shrink-0 text-muted-foreground">
+                  {ts('Monitoring node')}
+                </span>
+                <bdi className="min-w-0 truncate font-mono">
+                  {workerId ?? remoteNode}
+                </bdi>
+                <ChevronDown aria-hidden className="size-3.5 shrink-0" />
+                <select
+                  aria-label={ts('Monitoring node')}
+                  className="absolute inset-0 w-full cursor-pointer opacity-0"
+                  value={workerId ?? ''}
+                  onChange={(e) => changeParam('worker', e.target.value)}
+                >
+                  <option value="">{remoteNode}</option>
+                  {Array.from(workerIds)
+                    .sort()
+                    .map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                </select>
+              </label>
               <ResourceRangeMenu
                 preset={preset}
                 fixed={fixed}
@@ -442,6 +477,7 @@ function SystemStatus() {
               <ResourceChart
                 key={[
                   remoteNode,
+                  workerId,
                   duration,
                   fixed?.from,
                   fixed?.to,

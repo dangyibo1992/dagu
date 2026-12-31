@@ -1,15 +1,54 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { mergeHistory } from '../useResourceHistory';
+import { mergeHistory, useResourceHistory } from '../useResourceHistory';
 
-vi.mock('@/hooks/api', () => ({ useClient: vi.fn() }));
+const client = vi.hoisted(() => ({ GET: vi.fn() }));
+vi.mock('@/hooks/api', () => ({ useClient: () => client }));
 vi.mock('@/contexts/ProjectContext', () => ({ useRequestProject: vi.fn() }));
 const points = (...seconds: number[]) =>
   seconds.map((timestamp) => ({ timestamp, value: timestamp }));
 
 describe('resource history updates', () => {
+  it('isolates worker trends, cursors and sample requests from local data', async () => {
+    client.GET.mockResolvedValueOnce({
+      data: { cpu: points(10), workerIds: ['mac'] },
+    })
+      .mockResolvedValueOnce({ data: { cpu: points(20), workerIds: ['mac'] } })
+      .mockResolvedValueOnce({ data: { cpu: points(19) } });
+    const { result, rerender } = renderHook(
+      (id: string) =>
+        useResourceHistory('east', '1h', false, undefined, id || undefined),
+      { initialProps: '' }
+    );
+    await waitFor(() => expect(result.current.data?.cpu).toEqual(points(10)));
+    rerender('mac');
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.cpu).toEqual(points(20)));
+    expect(client.GET.mock.calls[1]?.[1].params.query).toMatchObject({
+      remoteNode: 'east',
+      workerId: 'mac',
+      since: undefined,
+      view: 'trend',
+    });
+    await result.current.read({ view: 'samples', limit: 12 });
+    expect(client.GET.mock.calls[2]?.[1].params.query).toMatchObject({
+      remoteNode: 'east',
+      workerId: 'mac',
+      view: 'samples',
+    });
+    rerender('');
+    expect(result.current.data?.cpu).toEqual(points(10));
+  });
+  it('does not label a legacy remote server response as worker data', async () => {
+    client.GET.mockResolvedValueOnce({ data: { cpu: points(1) } });
+    const { result } = renderHook(() =>
+      useResourceHistory('legacy', '1h', false, undefined, 'mac')
+    );
+    await waitFor(() => expect(result.current.data).toEqual({}));
+  });
   it('evicts the expired head and replaces the previous unfinished bucket', () => {
     const before = { cpu: points(1, 2, 5, 8, 11, 12), load: points(2, 8, 12) };
     const next = mergeHistory(before, {

@@ -20,15 +20,14 @@ import (
 
 // Service collects system resource metrics at regular intervals.
 type Service struct {
-	config    *config.Config
-	store     *MemoryStore
-	archive   Archive
-	pending   []Reading
-	lastPrune time.Time
-	cancel    context.CancelFunc
-	done      chan struct{}
-	mu        sync.Mutex
-	latest    atomic.Pointer[Sample]
+	historyWriter
+	config  *config.Config
+	store   *MemoryStore
+	workers *workerHistories
+	cancel  context.CancelFunc
+	done    chan struct{}
+	mu      sync.Mutex
+	latest  atomic.Pointer[Sample]
 	// cgroup reads the limits of the process's container, if it has any.
 	cgroup cgroup
 	// prevCPU is the cgroup's CPU time at the previous sample, which the
@@ -117,11 +116,12 @@ func NewService(cfg *config.Config) *Service {
 		cfg.Monitoring.Interval = defaultMonitoringInterval
 	}
 	return &Service{
-		config:     cfg,
-		store:      NewMemoryStore(cfg.Monitoring.Retention, cfg.Monitoring.Interval),
-		done:       make(chan struct{}),
-		cgroup:     cgroup{root: "/"},
-		cpuHistory: NewRingBuffer[cpuPoint](int(cpuWindow/max(time.Second, cfg.Monitoring.Interval)) + 1),
+		historyWriter: historyWriter{retention: cfg.Monitoring.Retention},
+		config:        cfg,
+		store:         NewMemoryStore(cfg.Monitoring.Retention, cfg.Monitoring.Interval),
+		done:          make(chan struct{}),
+		cgroup:        cgroup{root: "/"},
+		cpuHistory:    NewRingBuffer[cpuPoint](int(cpuWindow/max(time.Second, cfg.Monitoring.Interval)) + 1),
 	}
 }
 
@@ -233,6 +233,14 @@ func (s *Service) DiskUsedPercent() (float64, bool) {
 
 func (s *Service) loop(ctx context.Context) {
 	defer close(s.done)
+	if s.workers != nil {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.workers.run(ctx)
+		}()
+		defer func() { <-done }()
+	}
 	var flush <-chan time.Time
 	if s.archive != nil {
 		timer := time.NewTicker(5 * time.Second)
@@ -383,15 +391,22 @@ func percentOf(used, total uint64) float64 {
 	return float64(used) / float64(total) * 100
 }
 
-func (s *Service) prune(ctx context.Context) {
+type historyWriter struct {
+	archive   Archive
+	pending   []Reading
+	lastPrune time.Time
+	retention time.Duration
+}
+
+func (s *historyWriter) prune(ctx context.Context) {
 	now := time.Now()
-	if err := s.archive.Prune(ctx, now.Add(-s.config.Monitoring.Retention)); err != nil {
+	if err := s.archive.Prune(ctx, now.Add(-s.retention)); err != nil {
 		logger.Warn(ctx, "Pruning resource history", tag.Error(err))
 	}
 	s.lastPrune = now
 }
 
-func (s *Service) flush(ctx context.Context) {
+func (s *historyWriter) flush(ctx context.Context) {
 	if time.Since(s.lastPrune) >= time.Minute {
 		s.prune(ctx)
 	}

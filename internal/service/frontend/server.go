@@ -508,6 +508,9 @@ func NewServer(setup ServerConfig, opts ...ServerOption) (*Server, error) {
 	cc := setup.CoordinatorClient
 	sr := setup.ServiceRegistry
 	rs := setup.ResourceService
+	if rs != nil && setup.WorkerHeartbeatStore != nil {
+		rs.SetWorkerSource(setup.WorkerHeartbeatStore.List)
+	}
 	stores := setup.Stores
 
 	collector := telemetry.NewCollector(config.Version, dr, dagRunRepository, qs, sr)
