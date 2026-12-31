@@ -1,7 +1,7 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { mergeHistory, useResourceHistory } from '../useResourceHistory';
 
@@ -41,6 +41,43 @@ describe('resource history updates', () => {
     });
     rerender('');
     expect(result.current.data?.cpu).toEqual(points(10));
+  });
+  it('advances the cursor with sparse worker samples even when CPU is missing or stale', async () => {
+    const workerIds = ['sparse'];
+    client.GET.mockResolvedValueOnce({
+      data: { workerIds, memory: points(10, 15), disk: points(12) },
+    })
+      .mockResolvedValueOnce({
+        data: {
+          workerIds,
+          keepFrom: 10,
+          replaceFrom: 15,
+          memory: points(15),
+          cpu: points(20),
+          load: points(25),
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { workerIds, keepFrom: 15, replaceFrom: 25, load: points(25) },
+      });
+    const { result } = renderHook(() =>
+      useResourceHistory('east', '1h', false, undefined, 'sparse')
+    );
+    await waitFor(() =>
+      expect(result.current.data?.memory).toEqual(points(10, 15))
+    );
+    for (const since of [15, 25]) {
+      await act(async () => {
+        await result.current.mutate();
+      });
+      expect(client.GET.mock.lastCall?.[1].params.query.since).toBe(since);
+    }
+    expect(result.current.data).toMatchObject({
+      cpu: points(20),
+      memory: points(15),
+      disk: [],
+      load: points(25),
+    });
   });
   it('does not label a legacy remote server response as worker data', async () => {
     client.GET.mockResolvedValueOnce({ data: { cpu: points(1) } });

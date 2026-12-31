@@ -1,7 +1,6 @@
 import {
   Activity,
   Calendar,
-  ChevronDown,
   RefreshCw,
   Server,
   TriangleAlert,
@@ -12,6 +11,7 @@ import type { components } from '../../api/v1/schema';
 import { Spinner } from '@/components/ui/spinner';
 import Title from '@/components/ui/title';
 import { Button } from '@/components/ui/button';
+import { FieldSelect } from '@/components/ui/field-select';
 import { AppBarContext } from '../../contexts/AppBarContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import WorkersSummary from '../../features/dashboard/components/WorkersSummary';
@@ -52,6 +52,7 @@ const views = [
 
 function SystemStatus() {
   const resourceSyncId = React.useId();
+  const nodeSelectId = React.useId();
   const [params, setParams] = useSearchParams();
   const view =
     views.find(([id]) => id === params.get('section'))?.[0] ?? 'overview';
@@ -403,31 +404,27 @@ function SystemStatus() {
               <h2 className="text-base font-semibold">
                 {ts('Resource Usage')}
               </h2>
-              <label className="relative inline-flex h-8 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
-                <Server aria-hidden className="size-3.5 shrink-0" />
-                <span className="shrink-0 text-muted-foreground">
-                  {ts('Monitoring node')}
-                </span>
-                <bdi className="min-w-0 truncate font-mono">
-                  {workerId ?? remoteNode}
-                </bdi>
-                <ChevronDown aria-hidden className="size-3.5 shrink-0" />
-                <select
-                  aria-label={ts('Monitoring node')}
-                  className="absolute inset-0 w-full cursor-pointer opacity-0"
-                  value={workerId ?? ''}
-                  onChange={(e) => changeParam('worker', e.target.value)}
+              <div className="flex min-w-0 max-w-full items-center gap-1.5">
+                <label
+                  htmlFor={nodeSelectId}
+                  className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground"
                 >
-                  <option value="">{remoteNode}</option>
-                  {Array.from(workerIds)
-                    .sort()
-                    .map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                  <Server aria-hidden className="size-3.5" />
+                  {ts('Monitoring node')}
+                </label>
+                <FieldSelect
+                  id={nodeSelectId}
+                  className="max-w-64 font-mono"
+                  value={workerId ?? ''}
+                  onValueChange={(value) => changeParam('worker', value)}
+                  options={[
+                    { value: '', label: remoteNode },
+                    ...Array.from(workerIds)
+                      .sort()
+                      .map((id) => ({ value: id, label: id })),
+                  ]}
+                />
+              </div>
               <ResourceRangeMenu
                 preset={preset}
                 fixed={fixed}

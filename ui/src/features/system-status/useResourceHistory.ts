@@ -6,6 +6,7 @@ import useSWR from 'swr';
 import type { components, operations } from '@/api/v1/schema';
 import { useRequestProject } from '@/contexts/ProjectContext';
 import { useClient } from '@/hooks/api';
+import { isValidSample } from './metricSample';
 
 export type History = components['schemas']['ResourceHistory'];
 type Query = NonNullable<
@@ -16,6 +17,22 @@ export type HistoryReader = (
   signal?: AbortSignal
 ) => Promise<History>;
 export const seriesKeys = ['cpu', 'memory', 'disk', 'load'] as const;
+
+// Series are chronological, but a worker heartbeat may omit any metric.
+function latestSample(history: History) {
+  let latest: number | undefined;
+  for (const key of seriesKeys) {
+    const points = history[key];
+    if (!points) continue;
+    for (let i = points.length - 1; i >= 0; i--) {
+      const point = points[i];
+      if (!point || !isValidSample(point)) continue;
+      latest = Math.max(latest ?? 0, point.timestamp);
+      break;
+    }
+  }
+  return latest;
+}
 
 export function mergeHistory(
   previous: History | undefined,
@@ -70,11 +87,7 @@ export function useResourceHistory(
     return async () => {
       const rev = ++revision;
       const before = latest;
-      const cpu = before?.cpu;
-      const since =
-        from == null && cpu?.length
-          ? cpu[cpu.length - 1]?.timestamp
-          : undefined;
+      const since = from == null && before ? latestSample(before) : undefined;
       const query = { view: 'trend', duration, from, to };
       const delta = await read({ ...query, since });
       // On a retention or resolution change, previously sealed buckets are not reusable.
