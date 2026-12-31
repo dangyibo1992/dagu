@@ -83,25 +83,26 @@ func TestProbeChecksCredentialsWithoutSending(t *testing.T) {
 	assert.NotContains(t, err.Error(), "topsecret")
 }
 
-func TestDiscoverTenant(t *testing.T) {
-	for _, tc := range []struct{ data, key string }{
-		{`{"tenant_key":"team_1","display_id":"other"}`, "team_1"},
-		{`{"display_id":"other"}`, ""},
-		{`{"tenant_key":""}`, ""},
+func TestOperatorEmail(t *testing.T) {
+	for _, tc := range []struct{ user, want string }{
+		{`{"open_id":"ou_one","enterprise_email":"work@example.org","email":"personal@example.org"}`, "work@example.org"},
+		{`{"open_id":"ou_one","email":"mail@example.org"}`, "mail@example.org"},
+		{`{"open_id":"ou_one"}`, ""},
+		{`{"open_id":"ou_other","email":"mail@example.org"}`, ""},
+		{`{"open_id":"ou_one","email":"mail@example.org","status":{"is_resigned":true}}`, ""},
 	} {
-		fake := &fakeFeishu{status: 200, body: `{"code":0,"expire":7200,"tenant_access_token":"sample","data":{"tenant":` + tc.data + `}}`}
-		key, err := discoverTenant(t.Context(), "cli_demo", "secret", DomainLark, fake)
-		require.Equal(t, tc.key, key)
-		require.Equal(t, tc.key == "", err != nil)
-		require.Len(t, fake.requests, 2)
-		require.Equal(t, "https://open.larksuite.com/open-apis/tenant/v2/tenant/query", fake.requests[1].URL.String())
-		require.Equal(t, "Bearer "+"sample", fake.requests[1].Header.Get("Authorization"))
+		fake := &fakeFeishu{status: 200, body: `{"code":0,"expire":7200,"tenant_access_token":"sample","data":{"user":` + tc.user + `}}`}
+		got, err := operatorEmail(t.Context(), "cli_directory", "secret", DomainFeishu, "ou_one", fake)
+		require.Equal(t, tc.want, got)
+		require.Equal(t, tc.want == "", err != nil)
+		req := fake.requests[len(fake.requests)-1]
+		require.Equal(t, "/open-apis/contact/v3/users/ou_one", req.URL.Path)
+		require.Equal(t, "open_id", req.URL.Query().Get("user_id_type"))
 	}
-	denied := &fakeFeishu{status: 200, body: `{"code":10003,"msg":"secret"}`}
-	_, err := discoverTenant(t.Context(), "cli_demo", "secret", DomainFeishu, denied)
+	denied := &fakeFeishu{status: 403, body: `{"msg":"secret"}`}
+	_, err := operatorEmail(t.Context(), "cli_directory", "secret", DomainFeishu, "ou_one", denied)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "secret")
-	require.Len(t, denied.requests, 1)
 }
 
 func TestFeishuBoundCardKeepsDeliveryID(t *testing.T) {

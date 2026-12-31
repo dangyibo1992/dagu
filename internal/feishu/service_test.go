@@ -19,7 +19,6 @@ import (
 var testStart = time.Date(2025, time.June, 1, 12, 0, 0, 0, time.UTC)
 
 const (
-	testTenant  = "tenant-a"
 	testApp     = "cli-a"
 	testChat    = "oc-chat-1"
 	testMessage = "om-msg-1"
@@ -57,12 +56,16 @@ func newFakeDirectory() *fakeDirectory {
 	return &fakeDirectory{bindings: map[string]string{}}
 }
 
-func (d *fakeDirectory) bind(tenant, openID, userID string) {
-	d.bindings[tenant+"\x00"+openID] = userID
+func (d *fakeDirectory) bind(openID, userID string) {
+	d.bindings[openID] = userID
 }
 
-func (d *fakeDirectory) User(_ context.Context, id Identity) (string, error) {
-	userID, ok := d.bindings[id.TenantKey+"\x00"+id.OpenID]
+func (d *fakeDirectory) Email(_ context.Context, id Identity) (string, error) {
+	return id.OpenID, nil
+}
+
+func (d *fakeDirectory) User(_ context.Context, email string) (string, error) {
+	userID, ok := d.bindings[email]
 	if !ok {
 		return "", ErrUnbound
 	}
@@ -220,7 +223,7 @@ func (h *harness) newService(t *testing.T, store Store) *DecisionService {
 	return svc
 }
 
-func scopeFor() Scope { return Scope{TenantKey: testTenant, AppID: testApp, ChatID: testChat} }
+func scopeFor() Scope { return Scope{AppID: testApp, ChatID: testChat} }
 
 func targetFor(runID string) Target {
 	return Target{DAGName: "payment", RunID: runID, AttemptID: "attempt-1", StepName: "charge"}
@@ -228,7 +231,7 @@ func targetFor(runID string) Target {
 
 func identityFor() Identity {
 	return Identity{
-		TenantKey: testTenant,
+
 		AppID:     testApp,
 		OpenID:    testOpenID,
 		ChatID:    testChat,
@@ -254,7 +257,7 @@ func (h *harness) issue(t *testing.T, runID, waitingID string) Card {
 // card was issued for.
 func (h *harness) ready(t *testing.T, runID, waitingID string) Card {
 	t.Helper()
-	h.f.directory.bind(testTenant, testOpenID, testUser)
+	h.f.directory.bind(testOpenID, testUser)
 	h.f.perms.allow(testUser)
 	h.f.approvals.setWaiting(targetFor(runID), waitingID)
 	return h.issue(t, runID, waitingID)
@@ -335,9 +338,8 @@ func TestIssueRequiresACompleteScopeAndWaitingInstance(t *testing.T) {
 		scope Scope
 		wait  WaitingInstance
 	}{
-		{"no tenant", Scope{AppID: testApp, ChatID: testChat}, w},
-		{"no app", Scope{TenantKey: testTenant, ChatID: testChat}, w},
-		{"no chat", Scope{TenantKey: testTenant, AppID: testApp}, w},
+		{"no app", Scope{ChatID: testChat}, w},
+		{"no chat", Scope{AppID: testApp}, w},
 		{
 			"no step",
 			scopeFor(),
@@ -526,7 +528,7 @@ func TestUnboundIdentityIsDenied(t *testing.T) {
 	assert.Equal(t, 0, h.f.decider.Calls())
 }
 
-func TestCardIsBoundToItsTenantAppChatAndMessage(t *testing.T) {
+func TestCardIsBoundToItsAppChatAndMessage(t *testing.T) {
 	h := newHarness(t)
 	card := h.ready(t, "run-1", "wait-1")
 
@@ -534,7 +536,6 @@ func TestCardIsBoundToItsTenantAppChatAndMessage(t *testing.T) {
 		name   string
 		change func(*Identity)
 	}{
-		{"another tenant", func(id *Identity) { id.TenantKey = "tenant-b" }},
 		{"another app", func(id *Identity) { id.AppID = "cli-b" }},
 		{"another chat", func(id *Identity) { id.ChatID = "oc-chat-2" }},
 		{"another message", func(id *Identity) { id.MessageID = "om-msg-2" }},
@@ -559,7 +560,7 @@ func TestCardIsBoundToItsTenantAppChatAndMessage(t *testing.T) {
 
 func TestCardIsDeadUntilItsMessageIsRecorded(t *testing.T) {
 	h := newHarness(t)
-	h.f.directory.bind(testTenant, testOpenID, testUser)
+	h.f.directory.bind(testOpenID, testUser)
 	h.f.perms.allow(testUser)
 	h.f.approvals.setWaiting(targetFor("run-1"), "wait-1")
 

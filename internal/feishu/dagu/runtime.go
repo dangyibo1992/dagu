@@ -52,7 +52,7 @@ type CardSubmit func(ctx context.Context, e feishu.CardEvent) (feishu.CardAction
 type Config struct {
 	Project       ProjectResolver
 	ApprovalScope func(context.Context, feishu.Target, opssettings.FeishuSettings) (feishu.Scope, error)
-	// API applies step decisions and checks the bound users' rights.
+	// API applies step decisions and checks the matched users' rights.
 	API StepDecider
 	// Runs reads the runs and Users the stored users.
 	Runs  Runs
@@ -71,6 +71,8 @@ type Config struct {
 	// is feishu.DomainFeishu.
 	Domain feishu.Domain
 
+	// LookupEmail resolves the operator using the app's contact directory.
+	LookupEmail EmailLookup
 	// Probe checks the app credentials. Nil uses feishu.Probe.
 	Probe func(ctx context.Context, appID, appSecret string, domain feishu.Domain) error
 	// Messages builds the Feishu IM API. Nil uses feishu.NewSDKMessages.
@@ -123,7 +125,7 @@ type Runtime struct {
 	transport  transportStopper
 	monitor    *monitorHandle
 	cancel     context.CancelFunc
-	connection string // app, tenant, and chat the transport serves
+	connection string // app and chat the transport serves
 }
 
 type settingsSnapshot struct {
@@ -173,7 +175,20 @@ func New(cfg Config) (*Runtime, error) {
 		return nil, fmt.Errorf("open the Feishu card store: %w", err)
 	}
 	r := &Runtime{cfg: cfg, log: cfg.Logger, store: store, routesChanged: make(chan struct{}, 1)}
-	r.source = &Source{Routed: true, Runs: cfg.Runs, Users: cfg.Users, API: cfg.API, Settings: r.current, Project: cfg.Project}
+	if cfg.LookupEmail == nil {
+		cfg.LookupEmail = func(ctx context.Context, s opssettings.FeishuSettings, openID string) (string, error) {
+			email, err := feishu.OperatorEmail(ctx, s.AppID, s.AppSecret, r.domain(s), openID)
+			if err != nil {
+				if errors.Is(err, feishu.ErrUnbound) {
+					r.log.Warn("Feishu approval denied: no active operator with a readable email")
+				} else {
+					r.log.Warn("Feishu contact lookup failed. Check application permissions and directory visibility.")
+				}
+			}
+			return email, err
+		}
+	}
+	r.source = &Source{Routed: true, LookupEmail: cfg.LookupEmail, Runs: cfg.Runs, Users: cfg.Users, API: cfg.API, Settings: r.current, Project: cfg.Project}
 	r.status.Store(&opssettings.FeishuStatus{State: StateStopped})
 	return r, nil
 }
@@ -189,11 +204,6 @@ func (r *Runtime) current() (opssettings.FeishuSettings, error) {
 		return opssettings.FeishuSettings{}, errors.New("the Feishu settings were not read")
 	}
 	return s.settings, s.err
-}
-
-// DiscoverTenant resolves the tenant for a new enterprise app.
-func (r *Runtime) DiscoverTenant(ctx context.Context, s opssettings.FeishuSettings) (string, error) {
-	return feishu.DiscoverTenant(ctx, s.AppID, s.AppSecret, r.domain(s))
 }
 
 // Probe checks the credentials of a settings draft with Feishu. It sends
@@ -265,8 +275,7 @@ func (r *Runtime) apply(ctx context.Context) {
 		r.status.Store(&opssettings.FeishuStatus{State: StateUnavailable, Detail: "This server records no run events, so it cannot send approval cards."})
 		return
 	}
-	// The routes and the bindings are read live at each click and each
-	// event; only the app, the tenant, and the chat need a new connection.
+	// Routes and SSO account changes take effect without reconnecting.
 	target := connectionKey(s, r.domain(s))
 	r.mu.Lock()
 	running := r.transport != nil && r.connection == target
@@ -306,7 +315,7 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 		if scope != nil {
 			return scope(call, t, latest)
 		}
-		return feishu.DefaultScope(latest.AppID, latest.TenantKey, chat, latest.Platform), nil
+		return feishu.DefaultScope(latest.AppID, chat, latest.Platform), nil
 	}
 	decisions, err := feishu.NewDecisionService(feishu.Config{
 		Active: func(call context.Context, b feishu.Binding) bool {
@@ -343,7 +352,6 @@ func (r *Runtime) start(parent context.Context, s opssettings.FeishuSettings) er
 		},
 		Resolve:      resolve,
 		AppID:        s.AppID,
-		TenantKey:    s.TenantKey,
 		AppSecret:    s.AppSecret,
 		ChatID:       s.ChatID,
 		CardValidity: r.cfg.CardValidity,
@@ -421,7 +429,7 @@ func (r *Runtime) newConnection(s opssettings.FeishuSettings, submit CardSubmit)
 // connectionKey names what a running connection serves: everything a
 // change of which needs a new connection.
 func connectionKey(s opssettings.FeishuSettings, domain feishu.Domain) string {
-	return s.AppID + "\x00" + s.TenantKey + "\x00" + s.ChatID + "\x00" + s.AppSecret + "\x00" + string(domain)
+	return s.AppID + "\x00" + s.ChatID + "\x00" + s.AppSecret + "\x00" + string(domain)
 }
 
 // connectionState records whether the long connection is running.

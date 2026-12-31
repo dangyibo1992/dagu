@@ -16,7 +16,7 @@ import (
 )
 
 // feishuSource marks an audit entry as a decision that came from a Feishu
-// card, made as the bound Dagu user. It names no credential: the user in
+// card, made as the matched Dagu user. It names no credential: the user in
 // the context is the whole attribution.
 var feishuSource = audit.SourceContext{Source: "feishu", Surface: "feishu_card"}
 
@@ -36,7 +36,7 @@ type StepDecider interface {
 // RejectDAGRunStep, the handlers the web UI uses, so the decision gets
 // their checks, their compare-and-swap against the latest run state, their
 // resume, and their audit entries. The decision is made as the Dagu user
-// the click is bound to: the user is read afresh and the handlers enforce
+// matched to the operator. The user is read afresh and the handlers enforce
 // that user's role, so no right is borrowed from the integration or from
 // an administrator.
 type Decider struct {

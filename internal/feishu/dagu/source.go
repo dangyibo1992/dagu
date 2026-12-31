@@ -3,12 +3,12 @@
 
 // Package dagu adapts Dagu to the Feishu approval integration in
 // internal/feishu. It answers what waits for approval, maps a Feishu click
-// to the Dagu user it is bound to, applies a decision through the step
+// to the Dagu user with a matching SSO email, applies a decision through the step
 // decision handlers the web UI uses, follows the run events to send and
 // close cards, and runs the connection for the server.
 //
 // Nothing here speaks for an administrator: every decision is made as the
-// Dagu user the Feishu identity is bound to, under that user's rights at
+// Dagu user matching the Feishu operator, under that user's rights at
 // the moment of the write.
 package dagu
 
@@ -19,8 +19,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"net/mail"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/dagucloud/dagu/v2/internal/audit"
 	"github.com/dagucloud/dagu/v2/internal/auth"
@@ -31,10 +33,10 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/runtime/workspacebundle"
 )
 
-// Users reads the stored Dagu users by their immutable ID. The auth
+// Users reads the stored Dagu users for email matching. The auth
 // service implements it.
 type Users interface {
-	GetUser(ctx context.Context, id string) (*auth.User, error)
+	ListUsers(ctx context.Context) ([]*auth.User, error)
 }
 
 // Runs reads the latest attempt of a DAG run. The DAG-run repository
@@ -53,19 +55,20 @@ func LoadSettings() (opssettings.FeishuSettings, error) { return opssettings.Loa
 
 // Source answers the decision service's questions from Dagu's current
 // state and the operations settings: what waits for approval, which Dagu
-// user a Feishu identity is bound to, and whether that user may still
+// user matches the Feishu operator, and whether that user may still
 // decide. Every answer is read when it is asked for, so a wait that ended,
-// a binding that was removed, or a right that was revoked applies to the
+// an account that was disabled, or a right that was revoked applies to the
 // next click.
 type Source struct {
 	Project ProjectResolver
 	scope   projectKey
 	// Routed identities have already passed the binding and live scope checks.
-	Routed   bool
-	Runs     Runs
-	Users    Users
-	API      ExecuteChecker
-	Settings Settings
+	Routed      bool
+	LookupEmail EmailLookup
+	Runs        Runs
+	Users       Users
+	API         ExecuteChecker
+	Settings    Settings
 }
 
 // ExecuteChecker reports whether the stored user with the ID may run the
@@ -111,19 +114,43 @@ func (s *Source) forTarget(ctx context.Context, t feishu.Target) (*Source, error
 	return &Source{API: p.API, Runs: p.Runs, scope: projectKey{t.Project, t.ProjectID}}, nil
 }
 
-// User returns the Dagu user ID bound to the Feishu identity. An identity
-// from another app or tenant than the settings name is unbound, however it
-// was bound before: a card that outlived a rotated app decides nothing.
-func (s *Source) User(_ context.Context, id feishu.Identity) (string, error) {
+// EmailLookup reads the operator's email from the app directory.
+type EmailLookup func(context.Context, opssettings.FeishuSettings, string) (string, error)
+
+// Email uses only the operator from the authenticated card event.
+func (s *Source) Email(ctx context.Context, id feishu.Identity) (string, error) {
 	settings, err := s.Settings()
-	if err != nil || id.AppID != settings.AppID || id.TenantKey != settings.TenantKey || (!s.Routed && id.ChatID != settings.ChatID) {
+	if err != nil || s.LookupEmail == nil || id.OpenID == "" || id.AppID == "" || id.AppID != settings.AppID || (!s.Routed && id.ChatID != settings.ChatID) {
 		return "", feishu.ErrUnbound
 	}
-	userID, ok := settings.User(id.OpenID)
-	if !ok {
+	return s.LookupEmail(ctx, settings, id.OpenID)
+}
+
+// User matches a complete mailbox against SSO logins. Local accounts, aliases
+// and ambiguous case-insensitive matches cannot authorize a decision.
+func (s *Source) User(ctx context.Context, email string) (string, error) {
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || s.Users == nil {
 		return "", feishu.ErrUnbound
 	}
-	return userID, nil
+	users, err := s.Users.ListUsers(ctx)
+	if err != nil {
+		return "", errors.New("cannot read the Dagu user directory")
+	}
+	var id string
+	for _, u := range users {
+		if u == nil || !u.IsOIDCUser() || !strings.EqualFold(u.Username, email) {
+			continue
+		}
+		if id != "" || u.IsDisabled || u.ID == "" {
+			return "", feishu.ErrUnbound
+		}
+		id = u.ID
+	}
+	if id == "" {
+		return "", feishu.ErrUnbound
+	}
+	return id, nil
 }
 
 // CanDecide reports whether the user may decide the target now: the

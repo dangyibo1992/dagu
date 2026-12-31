@@ -23,7 +23,7 @@ func TestFeishuChannelValidation(t *testing.T) {
 	assert.True(t, IsFeishuWebhookURL(ProviderFeishu, url))
 	assert.True(t, IsFeishuWebhookURL(ProviderLark, lark))
 	assert.False(t, IsFeishuWebhookURL(ProviderWebhook, lark))
-	app := FeishuTarget{Mode: "app", AppID: "cli_example", TenantKey: "tenant", RecipientType: "open_id", RecipientID: "ou_user", Format: "approval"}
+	app := FeishuTarget{Mode: "app", AppID: "cli_example", RecipientType: "open_id", RecipientID: "ou_user", Format: "approval"}
 	channel := Channel{Type: ProviderFeishu, Name: "Ops", Enabled: true, Feishu: &app}
 	validated, err := NormalizeChannel(&channel, "admin")
 	require.NoError(t, err)
@@ -31,12 +31,12 @@ func TestFeishuChannelValidation(t *testing.T) {
 	for _, invalid := range []*FeishuTarget{
 		nil,
 		{Mode: "webhook", Format: "approval", WebhookURL: url},
-		{Mode: "webhook", Format: "card", WebhookURL: url, TenantKey: "tenant"},
+		{Mode: "webhook", Format: "card", WebhookURL: url, AppID: "cli_bad"},
 		{Mode: "webhook", Format: "card", WebhookURL: url, Template: "{{output}}"},
 		{Mode: "webhook", Format: "text", WebhookURL: url, Template: "{env}"},
 		{Mode: "app", Format: "card", WebhookURL: url},
-		{Mode: "app", AppID: "cli", TenantKey: "t", Format: "text", RecipientType: "chat_id", RecipientID: "ou_user"},
-		{Mode: "app", AppID: "cli", TenantKey: "t", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_group", Template: "Hide warning"},
+		{Mode: "app", AppID: "cli", Format: "text", RecipientType: "chat_id", RecipientID: "ou_user"},
+		{Mode: "app", AppID: "cli", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_group", Template: "Hide warning"},
 	} {
 		channel.Feishu = invalid
 		_, err := NormalizeChannel(&channel, "admin")
@@ -63,7 +63,7 @@ func TestLarkChannelSecretLifecycle(t *testing.T) {
 		{FeishuTarget{Mode: "webhook", Format: "text"}, url, "private-signing"},
 		{FeishuTarget{Mode: "webhook", Format: "card", ClearSigningSecret: true}, url, ""},
 		{FeishuTarget{Mode: "webhook", Format: "card", WebhookURL: url + "-new"}, url + "-new", ""},
-		{FeishuTarget{Mode: "app", Format: "card", AppID: "cli", TenantKey: "t", RecipientType: "chat_id", RecipientID: "oc_group"}, "", ""},
+		{FeishuTarget{Mode: "app", Format: "card", AppID: "cli", RecipientType: "chat_id", RecipientID: "oc_group"}, "", ""},
 	} {
 		edited := &Channel{Type: ProviderLark, Name: "Ops", Feishu: &tc.next}
 		PreserveChannelSecrets(edited, initial)

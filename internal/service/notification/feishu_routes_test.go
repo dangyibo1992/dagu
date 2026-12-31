@@ -17,7 +17,7 @@ import (
 
 func TestFeishuChannelBinding(t *testing.T) {
 	s := New(newMemoryStore(), nil)
-	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", TenantKey: "tenant"}
+	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo"}
 	s.feishu = &feishuDelivery{settings: func() (opssettings.FeishuSettings, error) { return app, nil }}
 	cfg := &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "email", RecipientID: "demo@example.org"}
 	input := &model.Channel{Name: "purchase", Enabled: true, Type: model.ProviderFeishu, Feishu: cfg}
@@ -30,10 +30,9 @@ func TestFeishuChannelBinding(t *testing.T) {
 	cfg.RecipientID = "demo@example.org"
 	saved, err := s.SaveChannel(t.Context(), input, "admin")
 	require.NoError(t, err)
-	require.Equal(t, "tenant", saved.Feishu.TenantKey)
 	require.Equal(t, "cli_demo", saved.Feishu.AppID)
 	input.ID = saved.ID
-	app.TenantKey = "other"
+	app.AppID = "other"
 	_, err = s.SaveChannel(t.Context(), input, "admin")
 	require.ErrorIs(t, err, model.ErrInvalidSettings)
 }
@@ -42,7 +41,7 @@ func TestFeishuApprovalPrecedence(t *testing.T) {
 	ctx := t.Context()
 	store := newMemoryStore()
 	s := New(store, nil)
-	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", TenantKey: "tenant", ChatID: "oc_old", Routes: []opssettings.FeishuRoute{{DAG: "ER", Step: "buy"}}}
+	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", ChatID: "oc_old", Routes: []opssettings.FeishuRoute{{DAG: "ER", Step: "buy"}}}
 	s.feishu = &feishuDelivery{settings: func() (opssettings.FeishuSettings, error) { return app, nil }}
 	target := feishu.Target{DAGName: "ER", StepName: "buy"}
 	check := func(chat, open string) {
@@ -53,11 +52,11 @@ func TestFeishuApprovalPrecedence(t *testing.T) {
 		require.Equal(t, open, scope.OpenID)
 	}
 	check("oc_old", "")
-	config := &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_new", AppID: "cli_demo", TenantKey: "wrong"}
+	config := &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_new", AppID: "wrong"}
 	ch := &model.Channel{Name: "purchase", Enabled: true, Type: model.ProviderFeishu, Feishu: config}
 	_, err := s.SaveChannel(ctx, ch, "admin")
 	require.ErrorIs(t, err, model.ErrInvalidSettings)
-	ch.Feishu.TenantKey = app.TenantKey
+	ch.Feishu.AppID = app.AppID
 	ch, err = s.SaveChannel(ctx, ch, "admin")
 	require.NoError(t, err)
 	waiting := []eventstore.EventType{eventstore.TypeDAGRunWaiting}
@@ -99,7 +98,7 @@ func TestFeishuApprovalPrecedence(t *testing.T) {
 func TestFeishuApprovalProjectScope(t *testing.T) {
 	ctx := t.Context()
 	s := New(newMemoryStore(), nil, WithProjectsEnabled(true), WithProject("alpha"), WithProjectID("p1"))
-	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", TenantKey: "tenant", ChatID: "oc_default", Routes: []opssettings.FeishuRoute{
+	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", ChatID: "oc_default", Routes: []opssettings.FeishuRoute{
 		{DAG: "pay", Step: "buy"}, {Project: "alpha", ProjectID: "p1", DAG: "pay", Step: "buy"},
 	}}
 	s.feishu = &feishuDelivery{settings: func() (opssettings.FeishuSettings, error) { return app, nil }}
@@ -118,7 +117,7 @@ func TestFeishuApprovalProjectScope(t *testing.T) {
 	other.ProjectID = "recreated"
 	check(other, "")
 	ch, err := s.SaveChannel(ctx, &model.Channel{Name: "buy", Enabled: true, Type: model.ProviderFeishu,
-		Feishu: &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_private", AppID: app.AppID, TenantKey: app.TenantKey}}, "admin")
+		Feishu: &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_private", AppID: app.AppID}}, "admin")
 	require.NoError(t, err)
 	waiting := []eventstore.EventType{eventstore.TypeDAGRunWaiting}
 	settings := &model.Settings{Enabled: true, DAGName: "pay", Events: waiting, Subscriptions: []model.Subscription{{ChannelID: ch.ID, Enabled: true, Events: waiting, ApprovalStep: "buy"}}}

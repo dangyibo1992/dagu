@@ -122,7 +122,6 @@ type feishuTargetRecord struct {
 	Mode             string `json:"mode"`
 	Format           string `json:"format"`
 	AppID            string `json:"appId,omitempty"`
-	TenantKey        string `json:"tenantKey,omitempty"`
 	RecipientType    string `json:"recipientType,omitempty"`
 	RecipientID      string `json:"recipientId,omitempty"`
 	Template         string `json:"template,omitempty"`
@@ -300,7 +299,6 @@ func (c notificationCodec) targetToRecord(target notification.Target) (targetRec
 			Mode:          f.Mode,
 			Format:        f.Format,
 			AppID:         f.AppID,
-			TenantKey:     f.TenantKey,
 			RecipientType: f.RecipientType,
 			RecipientID:   f.RecipientID,
 			Template:      f.Template,
@@ -544,7 +542,6 @@ func (c notificationCodec) targetFromRecord(stored targetRecord) (notification.T
 			Mode:          f.Mode,
 			Format:        f.Format,
 			AppID:         f.AppID,
-			TenantKey:     f.TenantKey,
 			RecipientType: f.RecipientType,
 			RecipientID:   f.RecipientID,
 			Template:      f.Template,

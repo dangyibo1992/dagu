@@ -72,6 +72,14 @@ type stubAuth struct {
 	users map[string]*auth.User
 }
 
+func (s stubAuth) ListUsers(context.Context) ([]*auth.User, error) {
+	var users []*auth.User
+	for _, user := range s.users {
+		users = append(users, user)
+	}
+	return users, nil
+}
+
 func (s stubAuth) GetUser(_ context.Context, id string) (*auth.User, error) {
 	user, ok := s.users[id]
 	if !ok {
@@ -114,15 +122,14 @@ func newFixture(t *testing.T) *fixture {
 		t:   t,
 		cfg: cfg,
 		auth: stubAuth{users: map[string]*auth.User{
-			fixtureBob: {ID: fixtureBob, Username: "bob", Role: auth.RoleOperator},
+			fixtureBob: {ID: fixtureBob, Username: "bob@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleOperator},
 			"u-alice":  {ID: "u-alice", Username: "alice", Role: auth.RoleOperator},
 			"u-viewer": {ID: "u-viewer", Username: "vera", Role: auth.RoleViewer},
 			"u-off":    {ID: "u-off", Username: "off", Role: auth.RoleOperator, IsDisabled: true},
 		}},
 		settings: opssettings.FeishuSettings{
-			AppID: "cli-a", TenantKey: "tenant-a", ChatID: "oc-chat",
-			Routes:   []opssettings.FeishuRoute{{DAG: fixtureDAGName, Step: "charge"}},
-			Bindings: map[string]string{fixtureOpenID: fixtureBob},
+			AppID: "cli-a", ChatID: "oc-chat",
+			Routes: []opssettings.FeishuRoute{{DAG: fixtureDAGName, Step: "charge"}},
 		},
 	}
 	f.runs = persisfile.NewDAGRunRepository(cfg)
@@ -149,7 +156,12 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, attempt.Close(ctx))
 	f.attempt = attempt.ID()
 
-	f.source = &Source{Runs: f.runs, Users: f.auth, API: f.api, Settings: func() (opssettings.FeishuSettings, error) { return f.settings, nil }}
+	f.source = &Source{LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, openID string) (string, error) {
+		if openID != fixtureOpenID {
+			return "", feishu.ErrUnbound
+		}
+		return "Bob@Example.org", nil
+	}, Runs: f.runs, Users: f.auth, API: f.api, Settings: func() (opssettings.FeishuSettings, error) { return f.settings, nil }}
 	f.decider = &Decider{API: f.api}
 	return f
 }
@@ -288,20 +300,20 @@ func TestSourceBindsIdentitiesAndRights(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 
-	identity := feishu.Identity{ChatID: "oc-chat", TenantKey: "tenant-a", AppID: "cli-a", OpenID: fixtureOpenID}
-	userID, err := f.source.User(ctx, identity)
+	identity := feishu.Identity{ChatID: "oc-chat", AppID: "cli-a", OpenID: fixtureOpenID}
+	email, err := f.source.Email(ctx, identity)
+	require.NoError(t, err)
+	userID, err := f.source.User(ctx, email)
 	require.NoError(t, err)
 	assert.Equal(t, fixtureBob, userID)
 
-	// An identity without a binding, or from another app or tenant than
-	// the settings name, is nobody.
+	// Only the configured app and recipient may resolve an operator.
 	for _, id := range []feishu.Identity{
-		{TenantKey: "tenant-a", AppID: "cli-a", ChatID: "oc-old", OpenID: fixtureOpenID},
-		{ChatID: "oc-chat", TenantKey: "tenant-a", AppID: "cli-a", OpenID: "ou-stranger"},
-		{ChatID: "oc-chat", TenantKey: "tenant-b", AppID: "cli-a", OpenID: fixtureOpenID},
-		{ChatID: "oc-chat", TenantKey: "tenant-a", AppID: "cli-other", OpenID: fixtureOpenID},
+		{AppID: "cli-a", ChatID: "oc-old", OpenID: fixtureOpenID},
+		{ChatID: "oc-chat", AppID: "cli-a", OpenID: "ou-stranger"},
+		{ChatID: "oc-chat", AppID: "cli-other", OpenID: fixtureOpenID},
 	} {
-		_, err := f.source.User(ctx, id)
+		_, err := f.source.Email(ctx, id)
 		assert.ErrorIs(t, err, feishu.ErrUnbound, id)
 	}
 
@@ -328,11 +340,22 @@ func TestSourceBindsIdentitiesAndRights(t *testing.T) {
 		assert.False(t, allowed, userID)
 	}
 
-	// Removing the binding or the route from the settings applies to the
-	// next click.
-	f.settings.Bindings = nil
-	_, err = f.source.User(ctx, identity)
-	assert.ErrorIs(t, err, feishu.ErrUnbound)
+	for _, invalid := range []string{"", "bob", "alice", "bob@other.org", "Bob <bob@example.org>"} {
+		_, err := f.source.User(ctx, invalid)
+		require.ErrorIs(t, err, feishu.ErrUnbound)
+	}
+	bob := f.auth.users[fixtureBob]
+	bob.IsDisabled = true
+	_, err = f.source.User(ctx, email)
+	require.ErrorIs(t, err, feishu.ErrUnbound)
+	bob.IsDisabled = false
+	bob.AuthProvider = auth.AuthProviderBuiltin
+	_, err = f.source.User(ctx, email)
+	require.ErrorIs(t, err, feishu.ErrUnbound)
+	bob.AuthProvider = auth.AuthProviderOIDC
+	f.auth.users["duplicate"] = &auth.User{ID: "duplicate", Username: "BOB@example.org", AuthProvider: auth.AuthProviderOIDC}
+	_, err = f.source.User(ctx, email)
+	require.ErrorIs(t, err, feishu.ErrUnbound)
 	f.settings.Routes = nil
 	allowed, err = f.source.CanDecide(ctx, fixtureBob, f.target("charge"))
 	require.NoError(t, err)
@@ -349,7 +372,7 @@ func TestDeciderApprovesAsTheBoundUser(t *testing.T) {
 	assert.Equal(t, feishu.PhaseResuming, phase)
 	node := f.node("charge")
 	assert.Equal(t, ir.NodeSucceeded, node.Status)
-	assert.Equal(t, "bob", node.ApprovedBy)
+	assert.Equal(t, "bob@example.org", node.ApprovedBy)
 	assert.Equal(t, fixtureBob, node.ApprovedByID)
 	_, err = f.source.Current(context.Background(), f.target("charge"))
 	assert.ErrorIs(t, err, feishu.ErrNotWaiting)
@@ -396,6 +419,42 @@ func TestCardRechecksProjectGrant(t *testing.T) {
 	assert.Equal(t, user.ID, f.node("charge").ApprovedByID)
 }
 
+func TestCardRetriesDirectoryFailure(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	store, err := feishu.NewFileStore(filepath.Join(t.TempDir(), "cards.json"))
+	require.NoError(t, err)
+	service, err := feishu.NewDecisionService(feishu.Config{
+		Store: store, Approvals: f.source, Directory: f.source, Permissions: f.source, Decider: f.decider,
+	})
+	require.NoError(t, err)
+	scope := feishu.DefaultScope(f.settings.AppID, f.settings.ChatID, "")
+	card, err := service.Issue(ctx, scope, f.wait("charge").Instance, 0)
+	require.NoError(t, err)
+	require.NoError(t, store.MarkSent(ctx, card.Reference, "msg"))
+	click := feishu.Callback{Card: card, Action: feishu.ActionApprove, Identity: feishu.Identity{
+		AppID: scope.AppID, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: "msg",
+	}}
+	calls := 0
+	f.source.LookupEmail = func(_ context.Context, _ opssettings.FeishuSettings, openID string) (string, error) {
+		calls++
+		require.Equal(t, fixtureOpenID, openID)
+		if calls == 1 {
+			return "", errors.New("contact lookup failed")
+		}
+		return "bob@example.org", nil
+	}
+	res, err := service.HandleAction(ctx, click)
+	require.NoError(t, err)
+	require.Equal(t, feishu.StatusDenied, res.Status)
+	require.Equal(t, ir.NodeWaiting, f.node("charge").Status)
+	res, err = service.HandleAction(ctx, click)
+	require.NoError(t, err)
+	require.Equal(t, feishu.StatusDecided, res.Status)
+	require.Equal(t, fixtureBob, f.node("charge").ApprovedByID)
+	require.Equal(t, 2, calls)
+}
+
 func TestCardRechecksRouteUnderDecisionLock(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -410,12 +469,12 @@ func TestCardRechecksRouteUnderDecisionLock(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	scope := feishu.DefaultScope(f.settings.AppID, f.settings.TenantKey, f.settings.ChatID, "")
+	scope := feishu.DefaultScope(f.settings.AppID, f.settings.ChatID, "")
 	card, err := service.Issue(ctx, scope, f.wait("charge").Instance, 0)
 	require.NoError(t, err)
 	require.NoError(t, store.MarkSent(ctx, card.Reference, "msg"))
 	res, err := service.HandleAction(ctx, feishu.Callback{Card: card, Action: feishu.ActionApprove, Identity: feishu.Identity{
-		AppID: scope.AppID, TenantKey: scope.TenantKey, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: "msg",
+		AppID: scope.AppID, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: "msg",
 	}})
 	require.NoError(t, err)
 	require.Equal(t, 2, checks)
@@ -435,7 +494,7 @@ func TestPreviousCardAfterRestart(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "cards.json")
-	scope := feishu.Scope{AppID: f.settings.AppID, TenantKey: f.settings.TenantKey, ChatID: f.settings.ChatID}
+	scope := feishu.Scope{AppID: f.settings.AppID, ChatID: f.settings.ChatID}
 	open := func() (*feishu.DecisionService, feishu.Store) {
 		store, err := feishu.NewFileStore(path)
 		require.NoError(t, err)
@@ -450,7 +509,7 @@ func TestPreviousCardAfterRestart(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, store.MarkSent(ctx, card.Reference, msg))
 		return feishu.Callback{Card: card, Action: feishu.ActionApprove, Identity: feishu.Identity{
-			AppID: scope.AppID, TenantKey: scope.TenantKey, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: msg,
+			AppID: scope.AppID, ChatID: scope.ChatID, OpenID: fixtureOpenID, MessageID: msg,
 		}}
 	}
 	service, store := open()
@@ -483,7 +542,7 @@ func TestDeciderRejectsAsTheBoundUser(t *testing.T) {
 	assert.Equal(t, feishu.PhaseDecided, phase)
 	node := f.node("charge")
 	assert.Equal(t, ir.NodeRejected, node.Status)
-	assert.Equal(t, "bob", node.RejectedBy)
+	assert.Equal(t, "bob@example.org", node.RejectedBy)
 	assert.Equal(t, fixtureBob, node.RejectedByID)
 }
 

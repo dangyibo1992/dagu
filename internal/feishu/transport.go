@@ -150,9 +150,8 @@ type LongConnection interface {
 // frame; nothing here may be inferred from a name, an address, or chat
 // membership.
 type CardEvent struct {
-	// AppID and TenantKey name the app and the tenant the event came from.
-	AppID     string
-	TenantKey string
+	// AppID names the app the event came from.
+	AppID string
 	// OpenID identifies who pressed a button.
 	OpenID string
 	// ChatID and MessageID name the chat and the message the pressed card
@@ -185,11 +184,8 @@ type TransportConfig struct {
 	// loading a newer run or persisting the original prompt.
 	StoredDisplay func(WaitingInstance) CardDisplay
 	Resolve       func(context.Context, Target) (Scope, error)
-	// AppID and TenantKey name the self-built app and the tenant the
-	// transport serves. A card action from another app or tenant is
-	// rejected at the door, before anything is claimed.
-	AppID     string
-	TenantKey string
+	// AppID identifies the self-built app accepting card actions.
+	AppID string
 	// AppSecret authenticates the app. It is needed only when the SDK
 	// adapters are built here; when MessageAPI and Connection are set it
 	// stays empty, and it is never logged, rendered, or wrapped into an
@@ -275,7 +271,7 @@ type Transport struct {
 }
 
 // NewTransport wires the transport. The decision service, the issuer, the
-// card records, the app, the tenant, and the chat are required: without any
+// card records, the app, and a destination are required: without any
 // of them a card could be sent or decided outside its binding. The SDK
 // adapters are built for the official endpoint when the caller does not
 // inject them. Building never dials Feishu; Start does.
@@ -289,8 +285,6 @@ func NewTransport(cfg TransportConfig) (*Transport, error) {
 		return nil, errors.New("feishu transport needs card records")
 	case cfg.AppID == "":
 		return nil, errors.New("feishu transport needs an app ID")
-	case cfg.TenantKey == "":
-		return nil, errors.New("feishu transport needs a tenant key")
 	case cfg.ChatID == "" && cfg.Resolve == nil:
 		return nil, errors.New("feishu transport needs a chat ID")
 	case !cfg.Domain.official():
@@ -486,8 +480,8 @@ func (t *Transport) worker(ctx context.Context) {
 }
 
 // HandleCardAction is what the long connection calls for one
-// card.action.trigger event. It verifies the event's source — the app and
-// tenant it came from, and the identity, message, and chat it names —
+// card.action.trigger event. It verifies the event's source — the app
+// it came from, and the identity, message, and chat it names —
 // accepts it for bounded asynchronous processing, and answers at once so
 // the connection responds in time. The decision runs in a handler and its
 // result shows on the card. When the queue is full the action is not
@@ -522,13 +516,10 @@ func (t *Transport) HandleCardAction(ctx context.Context, e CardEvent) (CardActi
 
 // verifiedCallback turns a delivered event into the callback the decision
 // service takes, after checking that the event really came for this app and
-// tenant and really names an identity, a message, a chat, and one of the
+// names an identity, a message, a chat, and one of the
 // two actions. Anything else is rejected whole.
 func (t *Transport) verifiedCallback(e CardEvent) (Callback, error) {
 	if e.AppID != t.cfg.AppID {
-		return Callback{}, errRejected
-	}
-	if t.cfg.TenantKey != "" && e.TenantKey != t.cfg.TenantKey {
 		return Callback{}, errRejected
 	}
 	if e.OpenID == "" || e.ChatID == "" || e.MessageID == "" {
@@ -540,7 +531,6 @@ func (t *Transport) verifiedCallback(e CardEvent) (Callback, error) {
 	}
 	return Callback{
 		Identity: Identity{
-			TenantKey: e.TenantKey,
 			AppID:     e.AppID,
 			OpenID:    e.OpenID,
 			ChatID:    e.ChatID,
@@ -654,19 +644,19 @@ func (t *Transport) issueCard(ctx context.Context, w WaitingInstance, display Ca
 	if !w.Target.complete() || w.ID == "" {
 		return errors.New("send the approval card: the waiting instance needs workflow, run, attempt, step, and an ID")
 	}
-	scope := DefaultScope(t.cfg.AppID, t.cfg.TenantKey, t.cfg.ChatID, string(t.cfg.Domain))
+	scope := DefaultScope(t.cfg.AppID, t.cfg.ChatID, string(t.cfg.Domain))
 	if t.cfg.Resolve != nil {
 		selected, err := t.cfg.Resolve(ctx, w.Target)
 		if err != nil {
 			return err
 		}
-		if selected.AppID != scope.AppID || selected.TenantKey != scope.TenantKey || selected.Platform != scope.Platform {
+		if selected.AppID != scope.AppID || selected.Platform != scope.Platform {
 			return errRejected
 		}
 		scope = selected
 	}
 	if !scope.complete() {
-		return errors.New("send the approval card: the transport needs a tenant, an app, and a chat")
+		return errors.New("send the approval card: the transport needs an app and a recipient")
 	}
 	card, err := t.cfg.Issuer.Issue(ctx, scope, w, t.cfg.CardValidity)
 	if err != nil {

@@ -102,7 +102,7 @@ const (
 	StatusExpired Status = "expired"
 	// StatusDenied means the interaction was refused before anything was
 	// claimed: the identity is unmapped, lacks permission, or does not
-	// match the card's tenant, app, chat, or message.
+	// match the card's app, chat, or message.
 	StatusDenied Status = "denied"
 	// StatusInvalid means the interaction is malformed or names no card.
 	StatusInvalid Status = "invalid"

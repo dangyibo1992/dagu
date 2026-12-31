@@ -213,7 +213,6 @@ describe('NotificationsTab', () => {
             revision: 7,
             projectId: '',
             steps: [],
-            openId: '',
           });
         return load(input, init);
       }

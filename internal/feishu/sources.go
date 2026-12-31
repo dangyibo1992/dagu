@@ -18,9 +18,8 @@ var (
 	ErrConflict = errors.New("card record changed elsewhere")
 	// ErrNotWaiting reports that nothing waits for approval on a target.
 	ErrNotWaiting = errors.New("nothing waits for approval on this run")
-	// ErrUnbound reports that no explicit binding maps a Feishu identity to
-	// a Dagu user. Identity is never inferred from a name or an address.
-	ErrUnbound = errors.New("the Feishu identity is not bound to a Dagu user")
+	// ErrUnbound reports that the operator has no unique active SSO account.
+	ErrUnbound = errors.New("no matching Feishu approver")
 	// ErrAlreadyDecided reports that Dagu has already recorded a decision
 	// for the waiting instance, so a card decision cannot be applied. The
 	// recorded decision always wins.
@@ -41,13 +40,10 @@ type Approvals interface {
 	Current(ctx context.Context, target Target) (WaitingInstance, error)
 }
 
-// Directory maps verified Feishu identities to Dagu user IDs through the
-// explicit bindings an administrator maintains. It never infers identity
-// from a name, an e-mail address, or chat membership, and chat membership is
-// never approval rights.
+// Directory resolves a callback once, then rechecks the local account at write time.
 type Directory interface {
-	// User returns the Dagu user ID bound to the identity, or ErrUnbound.
-	User(ctx context.Context, id Identity) (string, error)
+	Email(ctx context.Context, id Identity) (string, error)
+	User(ctx context.Context, email string) (string, error)
 }
 
 // Permissions answers, at decision time, whether a Dagu user may still
@@ -60,10 +56,9 @@ type Permissions interface {
 	CanDecide(ctx context.Context, userID string, target Target) (bool, error)
 }
 
-// Actor attributes a decision to the Dagu user the clicked identity is
-// bound to.
+// Actor records which Dagu user and Feishu operator decided the step.
 type Actor struct {
-	// UserID is the immutable Dagu user ID from the explicit binding.
+	// UserID is the immutable Dagu user ID.
 	UserID string `json:"userID"`
 	// OpenID is the Feishu open_id the action came from, for audit only.
 	OpenID string `json:"openID"`

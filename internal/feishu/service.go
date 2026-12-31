@@ -6,10 +6,10 @@
 //
 // A card embeds only a high-entropy opaque reference and the two restricted
 // actions. The server binds the reference to the Feishu context it was sent
-// in — tenant, app, chat, and message — and to the approval it decides:
+// in — app, chat, and message — and to the approval it decides:
 // workflow, run, attempt, step, and the exact waiting instance. Every
-// interaction is verified against that binding, against the explicit
-// binding of the Feishu identity to a Dagu user, against the user's
+// interaction is verified against that binding, against the current
+// SSO account for the Feishu operator, against the user's
 // permission at click time, against the card's validity, and against what
 // Dagu actually waits on, before anything is decided.
 //
@@ -49,8 +49,7 @@ type Config struct {
 	Active func(context.Context, Binding) bool
 	// Approvals reports what currently waits for approval in Dagu.
 	Approvals Approvals
-	// Directory maps Feishu identities to Dagu users through the explicit
-	// bindings an administrator maintains.
+	// Directory maps Feishu identities to Dagu users by email.
 	Directory Directory
 	// Permissions answers whether a user may still decide an approval.
 	Permissions Permissions
@@ -113,7 +112,7 @@ func newReference() (string, error) {
 // MarkSent records the message it was sent in.
 func (s *DecisionService) Issue(ctx context.Context, scope Scope, w WaitingInstance, validity time.Duration) (Card, error) {
 	if !scope.complete() {
-		return Card{}, errors.New("issue card: the scope needs a tenant, an app, and a chat")
+		return Card{}, errors.New("issue card: the scope needs an app and a recipient")
 	}
 	if !w.Target.complete() || w.ID == "" {
 		return Card{}, errors.New("issue card: the waiting instance needs workflow, run, attempt, step, and an ID")
@@ -194,12 +193,17 @@ func (s *DecisionService) HandleAction(ctx context.Context, cb Callback) (Result
 		return Result{}, fmt.Errorf("read card binding: %w", err)
 	}
 	if !binding.matches(cb.Identity) || (s.cfg.Active != nil && !s.cfg.Active(ctx, binding)) {
-		return denied(res, "the card does not belong to this tenant, app, chat, or message"), nil
+		return denied(res, "the card does not belong to this app, chat, or message"), nil
 	}
-	userID, err := s.cfg.Directory.User(ctx, cb.Identity)
+	// Resolve the operator before taking a decision claim or a run lock.
+	email, err := s.cfg.Directory.Email(ctx, cb.Identity)
+	if err != nil {
+		return denied(res, "could not verify the Feishu operator email"), nil
+	}
+	userID, err := s.cfg.Directory.User(ctx, email)
 	switch {
 	case errors.Is(err, ErrUnbound):
-		return denied(res, "this Feishu identity is not bound to a Dagu user"), nil
+		return denied(res, "no unique active SSO account matches the Feishu operator"), nil
 	case err != nil:
 		return Result{}, fmt.Errorf("map the Feishu identity: %w", err)
 	}
@@ -258,7 +262,7 @@ func (s *DecisionService) HandleAction(ctx context.Context, cb Callback) (Result
 		if !s.now().UTC().Before(binding.ExpiresAt) || (s.cfg.Active != nil && !s.cfg.Active(ctx, binding)) {
 			return false
 		}
-		mapped, err := s.cfg.Directory.User(ctx, cb.Identity)
+		mapped, err := s.cfg.Directory.User(ctx, email)
 		return err == nil && mapped == userID
 	}
 	phase, err := s.cfg.Decider.Decide(context.WithValue(ctx, actionCheckKey{}, check), current, cb.Action, Actor{UserID: userID, OpenID: cb.Identity.OpenID})

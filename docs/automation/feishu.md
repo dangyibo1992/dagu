@@ -12,13 +12,13 @@ before acting on the card again.
 * Use one frontend pod with built-in authentication, run events, a persistent data directory and [encrypted Operations settings](operations-settings.md). Keep the key file separate from the settings snapshot. Preserve the card database at `<data-dir>/feishu/cards.json` across restarts. It contains bindings, decisions and the event position. Restrict access to the server account.
 * In an enterprise self-built application, enable the bot, allow sending messages as the bot and updating its own interactive messages, and add the bot to the intended group. Enable the card action callback `card.action.trigger` over a long connection. Publish the application version and grant access to the intended users. The frontend needs outbound HTTPS and WebSocket access to the selected platform. No public callback endpoint is required.
 * Check for other listeners on this application before enabling the receiver. Stop conflicting consumers or use a dedicated application. Two independent consumers can receive different callbacks.
-* Collect the app ID and app secret. Allow the app to read enterprise information for automatic tenant detection. If that permission is unavailable, get the tenant key from the verified enterprise app event header (`header.tenant_key`).
+* Collect the app ID and app secret. For approval actions, let the app [read the operator’s contact record](https://open.feishu.cn/api-explorer?from=op_doc_tab&apiName=get&project=contact&resource=user&version=v3) and email. Include all approvers in its directory visibility. Informational notifications do not use this lookup.
 
 ## Configure and verify
 
 1. Sign in as a local administrator and open **Administration → Operations → Feishu approvals** at `/administration/operations`. Enter the app ID and app secret. **Test connection** checks credentials without sending a message. Enable the integration, save and check its status.
-2. Open **Advanced settings** for Lark, a manual tenant key or existing fallback groups. Existing settings retain the tenant, routes and bindings. Leave stored secrets blank unless rotating them or changing the platform, tenant or application.
-3. Under **Users**, open an approver’s actions and select **Feishu approvals**. Bind their app-specific Open ID to the active Dagu account. Clear the ID to unlink. Each approver needs permission to execute the workflow.
+2. Open **Advanced settings** for Lark or a fallback group. Leave the secret blank to retain it unless changing the platform or app ID.
+3. Use an active SSO account with an email address as its login name. On each click, Dagu looks up the operator’s Open ID in the app directory and uses the first available field in order of preference, `enterprise_email` then `email`. The entire address must match a unique SSO login, ignoring case. Keep these addresses under organizational control. The account needs permission to execute the workflow. A failed lookup leaves the approval waiting.
 4. Create an enterprise [approval channel](feishu-channels.md) for the intended group or person. Open the workflow’s **Notifications → Feishu approval permissions**, select the permitted steps and save. Separately subscribe the channel to the waiting event for each selected step. The permission dialog saves independently of the subscription draft. An empty list authorizes no steps. Verify with a harmless waiting workflow, checking the destination, run link, confirmation and audit actor.
 5. For a charge, put the account, product, quantity, exact amount or ceiling and a clear charge warning in a short plain-text approval prompt. Never put credentials, arbitrary output or logs there. If any required detail is missing, use the web UI and keep the step off the allowlist.
 
@@ -71,9 +71,9 @@ the stored decision. A recorded approval may still be waiting for other
 steps or blocked during resume. Check for queued, running or terminal status
 on the original run before taking further action.
 
-If a card is missing, check the connection, application publication, bot membership, exact workflow and step names, event storage and the intended recipient. On a refused click check the tenant, original message, identity binding, current Dagu role and whether the step still waits. A disconnected bot leaves web approval available. For an ambiguous result inspect the existing run and audit history before taking any further action. Never replay a purchase or payment from a notification.
+If a card is missing, check the connection, application publication, bot membership, exact workflow and step names, event storage and the intended recipient. On a refused click check the original message, directory email, SSO login, current Dagu role and whether the step still waits. A disconnected bot leaves web approval available. For an ambiguous result inspect the existing run and audit history before taking any further action. Never replay a purchase or payment from a notification.
 
-Remove a step or user mapping to withdraw its authorization. To rotate credentials, disable the receiver, update the app credentials and mappings, validate, then enable and check status. For rollback disable the integration and use Dagu web approvals. Preserve encrypted settings, their key, and the card database so a subsequent restart can reconcile decisions.
+Remove a step, disable the account or revoke execution rights to withdraw authorization. To rotate credentials, disable the receiver, update the app credentials, validate, then enable and check status. For rollback disable the integration and use Dagu web approvals. Preserve encrypted settings, their key, and the card database so a subsequent restart can reconcile decisions.
 
 ## Offline verification
 

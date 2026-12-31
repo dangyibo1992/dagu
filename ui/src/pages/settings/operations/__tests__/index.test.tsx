@@ -854,10 +854,8 @@ describe('OperationsSettings Feishu', () => {
   function feishuFields(overrides: Record<string, string> = {}) {
     return {
       app_id: 'cli_app123',
-      tenant_key: 'tenant_1',
       chat_id: 'oc_chat1',
       allowlist: '',
-      bindings: '',
       ...overrides,
     };
   }
@@ -871,7 +869,6 @@ describe('OperationsSettings Feishu', () => {
         enabled: false,
         configured: false,
         revision: 1,
-        bindings: 0,
         routes: 0,
         connection: { state: 'disabled' },
         ...body,
@@ -1095,7 +1092,6 @@ describe('OperationsSettings Feishu', () => {
       feishuStatus({
         enabled: true,
         configured: true,
-        bindings: 2,
         routes: 3,
         appID: 'cli_app123',
         connection: { state: 'connected', detail: 'Long connection live' },
@@ -1111,8 +1107,8 @@ describe('OperationsSettings Feishu', () => {
     );
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'GET' });
     expect(await screen.findByText('Connected')).toBeVisible();
-    expect(screen.getByLabelText('Tenant key')).not.toBeVisible();
-    expect(screen.getByText('2 linked accounts')).toBeVisible();
+    expect(screen.queryByLabelText('Tenant key')).not.toBeInTheDocument();
+    expect(screen.queryByText(/linked accounts/)).not.toBeInTheDocument();
     await user.click(screen.getByText('Advanced settings'));
     expect(screen.getByText('Long connection live')).toBeVisible();
     expect(
@@ -1126,13 +1122,13 @@ describe('OperationsSettings Feishu', () => {
     expect(screen.getByLabelText('App ID')).toHaveValue('');
   });
 
-  it('rejects invalid identifiers, a missing secret, and inactive bindings', async () => {
+  it('rejects invalid identifiers and a missing replacement secret', async () => {
     const fetchMock = installFetch(
       jsonResponse(
         snapshot({
           revision: 4,
           items: [
-            item('feishu', feishuFields({ bindings: '{"ou_bob":"user-2"}' }), {
+            item('feishu', feishuFields(), {
               enabled: true,
               configured: ['app_secret'],
             }),
@@ -1142,7 +1138,6 @@ describe('OperationsSettings Feishu', () => {
       feishuStatus({
         enabled: true,
         configured: true,
-        bindings: 1,
         connection: {
           state: 'unavailable',
           detail: 'The Feishu connection is not running on this server',
@@ -1167,17 +1162,15 @@ describe('OperationsSettings Feishu', () => {
     ).toBeVisible();
 
     await user.clear(screen.getByLabelText('App ID'));
-    await user.type(screen.getByLabelText('App ID'), 'cli_app123');
+    await user.type(screen.getByLabelText('App ID'), 'cli_other');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(
-      await screen.findByText(
-        'Feishu bindings must reference active Dagu users.'
-      )
+      await screen.findByText('Enter the Feishu app secret.')
     ).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps bindings and routes editable and rejects duplicates', async () => {
+  it('keeps routes editable and rejects duplicates', async () => {
     const users = [
       { id: 'user-1', username: 'alice', role: 'admin', disabled: false },
       { id: 'user-3', username: 'carol', role: 'operator', disabled: false },
@@ -1186,7 +1179,7 @@ describe('OperationsSettings Feishu', () => {
       jsonResponse(snapshot({ revision: 3, users })),
       feishuStatus(),
       jsonResponse(snapshot({ revision: 4, users })),
-      feishuStatus({ enabled: true, configured: true, bindings: 2, routes: 2 })
+      feishuStatus({ enabled: true, configured: true, routes: 2 })
     );
     const user = userEvent.setup();
     await renderLoaded();
@@ -1195,7 +1188,7 @@ describe('OperationsSettings Feishu', () => {
 
     await user.type(screen.getByLabelText('App ID'), 'cli_app123');
     await user.click(screen.getByText('Advanced settings'));
-    await user.type(screen.getByLabelText('Tenant key'), 'tenant_1');
+    expect(screen.queryByLabelText('Tenant key')).not.toBeInTheDocument();
     await user.type(
       screen.getByLabelText('Default approval chat ID (optional)'),
       'oc_chat1'
@@ -1208,19 +1201,9 @@ describe('OperationsSettings Feishu', () => {
     await user.type(screen.getByLabelText('Allowed step 1'), 'pay');
     await user.type(screen.getByLabelText('Allowed workflow 2'), 'payments');
     await user.type(screen.getByLabelText('Allowed step 2'), 'pay');
-    await user.click(screen.getByRole('button', { name: 'Add binding' }));
-    await user.click(screen.getByRole('button', { name: 'Add binding' }));
-    await user.type(screen.getByLabelText('Feishu open ID 1'), 'ou_bob');
-    await user.type(screen.getByLabelText('Feishu open ID 2'), 'ou_bob');
-    await chooseOption(
-      screen.getByLabelText('Bound Dagu user 1'),
-      'alice (user-1)'
-    );
-    await chooseOption(
-      screen.getByLabelText('Bound Dagu user 2'),
-      'alice (user-1)'
-    );
-
+    expect(
+      screen.queryByRole('button', { name: 'Add binding' })
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText(
@@ -1231,24 +1214,6 @@ describe('OperationsSettings Feishu', () => {
     await user.clear(screen.getByLabelText('Allowed step 2'));
     await user.type(screen.getByLabelText('Allowed step 2'), 'refund');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(
-      await screen.findByText('Each Feishu open ID can be bound only once.')
-    ).toBeVisible();
-
-    await user.clear(screen.getByLabelText('Feishu open ID 2'));
-    await user.type(screen.getByLabelText('Feishu open ID 2'), 'ou_carol');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(
-      await screen.findByText(
-        'Bind each Dagu user to one Feishu identity only.'
-      )
-    ).toBeVisible();
-
-    await chooseOption(
-      screen.getByLabelText('Bound Dagu user 2'),
-      'carol (user-3)'
-    );
-    await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Feishu approvals saved.');
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: 'PUT' });
@@ -1258,7 +1223,6 @@ describe('OperationsSettings Feishu', () => {
       fields: feishuFields({
         allowlist:
           '[{"dag":"payments","step":"pay"},{"dag":"payments","step":"refund"}]',
-        bindings: '{"ou_bob":"user-1","ou_carol":"user-3"}',
       }),
       secrets: { app_secret: 'topsecret' },
     });
@@ -1292,7 +1256,7 @@ describe('OperationsSettings Feishu', () => {
     expect(await screen.findByText('Unavailable')).toBeVisible();
 
     await user.type(screen.getByLabelText('App ID'), 'cli_app123');
-    expect(screen.getByLabelText('Tenant key')).not.toBeVisible();
+    expect(screen.queryByLabelText('Tenant key')).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('App secret'), 'topsecret');
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
 
@@ -1304,6 +1268,8 @@ describe('OperationsSettings Feishu', () => {
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: 'POST' });
     const body = bodyOf(fetchMock, 2);
     expect(body.item.kind).toBe('feishu');
+    expect(body.item.fields).not.toHaveProperty('tenant_key');
+    expect(body.item.fields).not.toHaveProperty('bindings');
     expect(body.item.secrets).toEqual({ app_secret: 'topsecret' });
     expect(await screen.findByText('Connected')).toBeVisible();
     expect(fetchMock.mock.calls[3]?.[0]).toBe(
@@ -1335,10 +1301,9 @@ describe('OperationsSettings Feishu', () => {
     );
   });
 
-  it('loads saved bindings and routes and keeps a blank secret on save', async () => {
+  it('loads saved routes and keeps a blank secret on save', async () => {
     const fields = feishuFields({
       allowlist: '[{"dag":"payments","step":"pay"}]',
-      bindings: '{"ou_alice":"user-1"}',
     });
     const fetchMock = installFetch(
       jsonResponse(
@@ -1355,7 +1320,6 @@ describe('OperationsSettings Feishu', () => {
       feishuStatus({
         enabled: true,
         configured: true,
-        bindings: 1,
         routes: 1,
         appID: 'cli_app123',
         connection: { state: 'connected' },
@@ -1366,17 +1330,14 @@ describe('OperationsSettings Feishu', () => {
           items: [item('feishu', fields, { configured: ['app_secret'] })],
         })
       ),
-      feishuStatus({ configured: true, bindings: 1, routes: 1 })
+      feishuStatus({ configured: true, routes: 1 })
     );
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
     expect(await screen.findByText('Connected')).toBeVisible();
 
-    expect(screen.getByLabelText('Feishu open ID 1')).toHaveValue('ou_alice');
-    expect(screen.getByLabelText('Bound Dagu user 1')).toHaveTextContent(
-      'alice (user-1)'
-    );
+    expect(screen.queryByLabelText('Feishu open ID 1')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Allowed workflow 1')).toHaveValue('payments');
     expect(screen.getByLabelText('Allowed step 1')).toHaveValue('pay');
     expect(screen.getByLabelText('App secret')).toHaveValue('');

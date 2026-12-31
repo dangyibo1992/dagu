@@ -68,7 +68,7 @@ func (m projectMessage) click(t *testing.T) feishu.CardEvent {
 		for _, action := range el.Actions {
 			if action.Value["action"] == "approve" {
 				require.Len(t, action.Value, 2)
-				return feishu.CardEvent{AppID: "cli_demo", TenantKey: "t_demo", OpenID: "ou_demo", ChatID: m.chat, MessageID: m.id, ActionValue: action.Value}
+				return feishu.CardEvent{AppID: "cli_demo", OpenID: "ou_demo", ChatID: m.chat, MessageID: m.id, ActionValue: action.Value}
 			}
 		}
 	}
@@ -135,12 +135,12 @@ func TestFeishuProjectIsolation(t *testing.T) {
 		ctx: ctx, stores: cache, apis: map[projectAPIKey]projectAPI{}, forgets: map[string]int{},
 		build: func(p project.Project, _ *persisfile.ProjectStores, _ bool) (*api.API, error) { return apis[p.ID], nil },
 	}}
-	user := &auth.User{ID: "operator", Username: "alice", Role: auth.RoleViewer, WorkspaceAccess: &auth.WorkspaceAccess{}, ProjectGrants: []auth.ProjectGrant{
+	user := &auth.User{ID: "operator", Username: "alice@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleViewer, WorkspaceAccess: &auth.WorkspaceAccess{}, ProjectGrants: []auth.ProjectGrant{
 		{ProjectID: projects["alpha"].ID, Role: auth.RoleOperator},
 		{ProjectID: projects["beta"].ID, Role: auth.RoleOperator},
 	}}
 	require.NoError(t, setup.Stores.UserStore.Create(ctx, user))
-	settings := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", TenantKey: "t_demo", ChatID: "oc_default", AppSecret: "fake-secret", Bindings: map[string]string{"ou_demo": user.ID}}
+	settings := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", ChatID: "oc_default", AppSecret: "fake-secret"}
 	for _, name := range []string{"alpha", "beta"} {
 		settings.Routes = append(settings.Routes, opssettings.FeishuRoute{Project: name, ProjectID: projects[name].ID, DAG: ref.Name, Step: "gate", ChatID: "oc_" + name})
 	}
@@ -152,6 +152,12 @@ func TestFeishuProjectIsolation(t *testing.T) {
 	start := func() (bridge.CardSubmit, func()) {
 		callback := make(chan bridge.CardSubmit, 1)
 		r, err := bridge.New(bridge.Config{
+			LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, id string) (string, error) {
+				if id != "ou_demo" {
+					return "", feishu.ErrUnbound
+				}
+				return "Alice@example.org", nil
+			},
 			Project: srv.feishuProject, API: apis[projects["off"].ID], Runs: setup.DAGRunRepository, Users: setup.Stores.AuthService,
 			StorePath: storePath, Events: eventstore.New(rootInbox), PollInterval: 5 * time.Millisecond,
 			Settings: func() (opssettings.FeishuSettings, error) { return settings, nil }, PublicURL: func() string { return "https://dagu.example" },

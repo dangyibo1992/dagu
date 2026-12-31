@@ -18,7 +18,7 @@ func TestNotificationFeishuChannelsRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	s, _, col := newMemoryNotificationStore(t, true)
 	webhook := &notification.FeishuTarget{Mode: "webhook", Format: "card", WebhookURL: "https://open.feishu.cn/open-apis/bot/v2/hook/private-token", SigningSecret: "private-signing", Template: "DAG {workflow}"}
-	app := &notification.FeishuTarget{Mode: "app", AppID: "cli_x", TenantKey: "tenant", RecipientType: "chat_id", RecipientID: "oc_group", Format: "approval"}
+	app := &notification.FeishuTarget{Mode: "app", AppID: "cli_x", RecipientType: "chat_id", RecipientID: "oc_group", Format: "approval"}
 	for _, ch := range []*notification.Channel{
 		{ID: "bot", Name: "Bot", Type: notification.ProviderFeishu, Enabled: true, Feishu: webhook},
 		{ID: "app", Name: "App", Type: notification.ProviderLark, Enabled: true, Feishu: app},

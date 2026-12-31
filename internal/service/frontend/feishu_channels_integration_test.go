@@ -24,7 +24,7 @@ func setupChannelApproval(t *testing.T, platform string) approvalRoute {
 	ctx := t.Context()
 	srv := delivery.New(newNotificationStores(t, nil).Notification, nil)
 	ch, err := srv.SaveChannel(ctx, &model.Channel{Name: "approval", Enabled: true, Type: model.ProviderType(platform),
-		Feishu: &model.FeishuTarget{AppID: "cli_demo", TenantKey: "t_demo", Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_demo"}}, "admin")
+		Feishu: &model.FeishuTarget{AppID: "cli_demo", Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_demo"}}, "admin")
 	require.NoError(t, err)
 	waiting := []eventstore.EventType{eventstore.TypeDAGRunWaiting}
 	_, err = srv.Save(ctx, &model.Settings{DAGName: "example", Enabled: true, Events: waiting, Subscriptions: []model.Subscription{

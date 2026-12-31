@@ -13,10 +13,8 @@ import (
 func feishuItem() Item {
 	return Item{Kind: FeishuKind, Enabled: true, Fields: map[string]string{
 		FeishuFieldAppID:     "cli_app",
-		FeishuFieldTenantKey: "tenant_1",
 		FeishuFieldChatID:    "oc_chat",
 		FeishuFieldAllowlist: `[{"step":"pay","dag":"payments"},{"dag":"payments","step":"pay"},{"dag":"deploy","step":"release"}]`,
-		FeishuFieldBindings:  `{"ou_alice":"user-alice","ou_bob":"user-bob"}`,
 	}, Secrets: map[string]string{FeishuSecretApp: "app-secret"}}
 }
 
@@ -35,11 +33,9 @@ func TestFeishuSettingsParse(t *testing.T) {
 	require.Equal(t, FeishuSettings{
 		Platform:  "feishu",
 		AppID:     "cli_app",
-		TenantKey: "tenant_1",
 		ChatID:    "oc_chat",
 		AppSecret: "app-secret",
 		Routes:    []FeishuRoute{{DAG: "deploy", Step: "release"}, {DAG: "payments", Step: "pay"}},
-		Bindings:  map[string]string{"ou_alice": "user-alice", "ou_bob": "user-bob"},
 	}, s)
 }
 
@@ -85,26 +81,11 @@ func TestFeishuDefaultDeny(t *testing.T) {
 	for _, r := range [][2]string{{"payments", "release"}, {"deploy", "pay"}, {"Payments", "pay"}, {"payments", "pay "}, {"", "pay"}, {"payments", ""}} {
 		require.False(t, s.Allows(r[0], r[1]), "%s/%s", r[0], r[1])
 	}
-	id, ok := s.User("ou_alice")
-	require.True(t, ok)
-	require.Equal(t, "user-alice", id)
-	// An identity without an explicit binding is nobody.
-	for _, openID := range []string{"ou_carol", "alice", "user-alice", ""} {
-		_, ok = s.User(openID)
-		require.False(t, ok, openID)
-	}
-
-	// An empty allowlist and empty bindings deny everything.
-	bare := feishuItem()
-	bare.Fields[FeishuFieldAllowlist], bare.Fields[FeishuFieldBindings] = "", ""
+	bare := Item{Kind: FeishuKind, Fields: map[string]string{"app_id": "cli_demo"}, Secrets: map[string]string{"app_secret": "test"}}
 	s, err = Feishu(bare)
 	require.NoError(t, err)
 	require.Empty(t, s.Routes)
-	require.Empty(t, s.Bindings)
 	require.False(t, s.Allows("payments", "pay"))
-	_, ok = s.User("ou_alice")
-	require.False(t, ok)
-
 	// Only an enabled, valid, stored integration loads; every other state
 	// is an error a caller must deny on.
 	feishuStore(t)
@@ -132,7 +113,6 @@ func TestFeishuRejectsInvalid(t *testing.T) {
 		"nul in secret":      func(v *Item) { v.Secrets[FeishuSecretApp] = "a\x00b" },
 		"missing app":        func(v *Item) { delete(v.Fields, FeishuFieldAppID) },
 		"spaced app":         func(v *Item) { v.Fields[FeishuFieldAppID] = "cli app" },
-		"missing tenant":     func(v *Item) { v.Fields[FeishuFieldTenantKey] = "" },
 		"newline in chat":    func(v *Item) { v.Fields[FeishuFieldChatID] = "oc_chat\n" },
 		"long chat":          func(v *Item) { v.Fields[FeishuFieldChatID] = strings.Repeat("a", 129) },
 		"allowlist object":   func(v *Item) { v.Fields[FeishuFieldAllowlist] = `{"dag":"payments","step":"pay"}` },
@@ -141,12 +121,6 @@ func TestFeishuRejectsInvalid(t *testing.T) {
 		"allowlist no step":  func(v *Item) { v.Fields[FeishuFieldAllowlist] = `[{"dag":"payments"}]` },
 		"allowlist blank":    func(v *Item) { v.Fields[FeishuFieldAllowlist] = `[{"dag":"payments","step":" "}]` },
 		"allowlist trailing": func(v *Item) { v.Fields[FeishuFieldAllowlist] = `[{"dag":"payments","step":"pay"}] []` },
-		"bindings array":     func(v *Item) { v.Fields[FeishuFieldBindings] = `["ou_alice"]` },
-		"bindings null":      func(v *Item) { v.Fields[FeishuFieldBindings] = `null` },
-		"bindings address":   func(v *Item) { v.Fields[FeishuFieldBindings] = `{"alice@example.com":"user-alice"}` },
-		"bindings no user":   func(v *Item) { v.Fields[FeishuFieldBindings] = `{"ou_alice":""}` },
-		"bindings padded":    func(v *Item) { v.Fields[FeishuFieldBindings] = `{"ou_alice":" user-alice"}` },
-		"bindings twice":     func(v *Item) { v.Fields[FeishuFieldBindings] = `{"ou_alice":"user-alice","ou_bob":"user-alice"}` },
 		"other kind":         func(v *Item) { v.Kind = "custom" },
 	}
 	for name, mutate := range cases {

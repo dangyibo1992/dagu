@@ -279,7 +279,7 @@ func (m *Monitor) process(ctx context.Context, s opssettings.FeishuSettings, key
 func allowedCard(s opssettings.FeishuSettings, b feishu.Binding) bool {
 	t := b.Waiting.Target
 	chat, allowed := s.ApprovalChat(t.Project, t.ProjectID, t.DAGName, t.StepName)
-	return allowed && chat != "" && b.Scope == feishu.DefaultScope(s.AppID, s.TenantKey, chat, s.Platform)
+	return allowed && chat != "" && b.Scope == feishu.DefaultScope(s.AppID, chat, s.Platform)
 }
 
 // eventRun names the root run an event changed. A nested run's event

@@ -14,11 +14,11 @@ Implement a dedicated sender with approved Feishu and Lark webhook URL validatio
 
 ## T003 · Application delivery
 
-Use the 008 client and encrypted application reference. Verify the selected domain is applied to API and long-connection clients. Resolve group and personal recipients within the tenant. Expose connection state, preview and explicit test delivery paths. Reuse one connection per application. Use fake clients to test rotation, disabled applications, cross-tenant errors and changes to a destination. Keep sender code separate from T002 until integration.
+Use the 008 client and encrypted application reference. Verify the selected domain is applied to API and long-connection clients. Resolve group and personal recipients visible to the app. Expose connection state, preview and explicit test delivery paths. Reuse one connection per application. Use fake clients to test rotation, disabled applications, mismatched app IDs and changes to a destination. Keep sender code separate from T002 until integration.
 
 ## T004 · Approval routing
 
-Integrate T002 and T003 with notification dispatch and 008. Only enabled app routes for allowlisted waiting steps can create actionable cards. Resolve route precedence before sending. Deduplicate by tenant, application, workflow, run, attempt, step, waiting instance and destination. Use the existing persistent decision record. Update cards when a web or chat decision wins. Test late responses, concurrent decisions, restart, removed bindings, unavailable delivery and rejection followed by a new run.
+Integrate T002 and T003 with notification dispatch and 008. Only enabled app routes for allowlisted waiting steps can create actionable cards. Resolve route precedence before sending. Deduplicate by platform, application, workflow, run, attempt, step, waiting instance and destination. Use the existing persistent decision record. Update cards when a web or chat decision wins. Test late responses, concurrent decisions, restart, disabled accounts, unavailable delivery and rejection followed by a new run.
 
 ## T005 · Operator interface
 

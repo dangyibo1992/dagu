@@ -10,10 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
-	model "github.com/dagucloud/dagu/v2/internal/auth"
-	"github.com/dagucloud/dagu/v2/internal/feishu"
 	"github.com/dagucloud/dagu/v2/internal/opssettings"
 	"github.com/dagucloud/dagu/v2/internal/project"
 )
@@ -21,54 +18,10 @@ import (
 // feishuLink checks enterprise app credentials and reports connection status.
 // These operations must not send messages or disclose credentials.
 type feishuLink interface {
-	DiscoverTenant(context.Context, opssettings.FeishuSettings) (string, error)
 	// Probe checks the connection with the given credentials.
 	Probe(ctx context.Context, s opssettings.FeishuSettings) error
 	// Status reports the connection state to administrators.
 	Status() opssettings.FeishuStatus
-}
-
-// resolveFeishuTenant runs only for a new credential pair with no manual tenant.
-// Never forward a saved secret to discover the identity of a replacement app.
-func (o *operations) resolveFeishuTenant(ctx context.Context, item *opssettings.Item) error {
-	fields := item.Fields
-	appID := strings.TrimSpace(fields["app_id"])
-	secret := item.Secrets["app_secret"]
-	platform := strings.TrimSpace(fields["platform"])
-	if appID == "" || strings.TrimSpace(secret) == "" || strings.ContainsRune(secret, 0) || (platform != "" && platform != "feishu" && platform != "lark") {
-		return nil
-	}
-	if o.feishu == nil {
-		return errors.New("Feishu is unavailable. Enter the tenant key in Advanced settings.")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	key, err := o.feishu.DiscoverTenant(ctx, opssettings.FeishuSettings{Platform: platform, AppID: appID, AppSecret: secret})
-	if errors.Is(err, feishu.ErrTenantLookup) || (err == nil && key == "") {
-		return errors.New("Allow the app to read tenant information or enter the tenant key in Advanced settings.")
-	}
-	if err != nil {
-		return errors.New("Could not authenticate with Feishu. Check the platform, credentials and connection.")
-	}
-	fields["tenant_key"] = key
-	return nil
-}
-
-// validateFeishu checks a feishu draft against the directory. The structure
-// must parse, and every bound user must exist and be active. A binding is
-// only ever the immutable user ID: a username or e-mail address names no
-// user, so identity is never inferred from one.
-func validateFeishu(v *opssettings.Item, users []*model.User) error {
-	s, err := opssettings.Feishu(*v)
-	if err != nil {
-		return err
-	}
-	for _, id := range s.Bindings {
-		if !slices.ContainsFunc(users, func(u *model.User) bool { return u != nil && u.ID == id && !u.IsDisabled }) {
-			return errors.New("bind each Feishu identity to an active Dagu user by user ID")
-		}
-	}
-	return nil
 }
 
 // Only the existing admin settings surface may enumerate project IDs.
@@ -132,7 +85,7 @@ func (o *operations) probeFeishu(ctx context.Context, v opssettings.Item) error 
 
 // serveFeishuStatus reports the Feishu integration to administrators:
 // whether it is enabled and holds a secret, what it points at, how many
-// bindings and routes it has, and the connection state. The connection is
+// routes it has, and the connection state. The connection is
 // "disabled" unless the integration is enabled, and only an enabled
 // integration is asked for its live state. The app secret itself never
 // appears; only whether it is stored.
@@ -159,22 +112,21 @@ func (o *operations) serveFeishuStatus(w http.ResponseWriter, r *http.Request) {
 		"enabled":    ok && item.Enabled,
 		"configured": ok && strings.TrimSpace(item.Secrets[opssettings.FeishuSecretApp]) != "",
 		"revision":   st.Revision,
-		"bindings":   0,
 		"routes":     0,
 		"connection": connection,
 	}
 	if ok {
 		if s, err := opssettings.Feishu(item); err == nil {
 			status["platform"] = s.Platform
-			status["appID"], status["tenantKey"], status["chatID"] = s.AppID, s.TenantKey, s.ChatID
-			status["bindings"], status["routes"] = len(s.Bindings), len(s.Routes)
+			status["appID"], status["chatID"] = s.AppID, s.ChatID
+			status["routes"] = len(s.Routes)
 		}
 	}
 	replyOps(w, 200, status)
 }
 
-// Only the local administrator may edit one binding or one workflow's steps.
-// Keep secrets, other bindings and unrelated project routes off these pages.
+// Only the local administrator may edit one workflow's steps.
+// Keep secrets and unrelated project routes off these pages.
 func (o *operations) feishuAccess(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -184,9 +136,9 @@ func (o *operations) feishuAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	q := r.URL.Query()
-	user, dag, name := q.Get("userId"), q.Get("dag"), q.Get("project")
-	if (dag == "") == (user == "") || user != "" && name != "" || strings.TrimSpace(dag) != dag {
-		opsError(w, 400, "Choose one user or workflow.")
+	dag, name := q.Get("dag"), q.Get("project")
+	if dag == "" || q.Has("userId") || strings.TrimSpace(dag) != dag {
+		opsError(w, 400, "Choose a workflow.")
 		return
 	}
 	st, err := opssettings.Read()
@@ -219,16 +171,9 @@ func (o *operations) feishuAccess(w http.ResponseWriter, r *http.Request) {
 	type access struct {
 		Revision  *int64   `json:"revision"`
 		ProjectID string   `json:"projectId"`
-		OpenID    *string  `json:"openId"`
 		Steps     []string `json:"steps"`
 	}
-	openID := ""
-	current := access{Revision: &st.Revision, OpenID: &openID, ProjectID: projectID, Steps: []string{}}
-	for id, owner := range s.Bindings {
-		if owner == user {
-			openID = id
-		}
-	}
+	current := access{Revision: &st.Revision, ProjectID: projectID, Steps: []string{}}
 	other := []opssettings.FeishuRoute{}
 	chats := map[string]string{}
 	for _, route := range s.Routes {
@@ -246,8 +191,7 @@ func (o *operations) feishuAccess(w http.ResponseWriter, r *http.Request) {
 	var next access
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&next) != nil || dec.Decode(&struct{}{}) != io.EOF || next.Revision == nil ||
-		user != "" && (next.OpenID == nil || len(next.Steps) > 0) || dag != "" && ((next.OpenID != nil && *next.OpenID != "") || next.Steps == nil) {
+	if dec.Decode(&next) != nil || dec.Decode(&struct{}{}) != io.EOF || next.Revision == nil || next.Steps == nil {
 		opsError(w, 400, "Invalid settings request")
 		return
 	}
@@ -256,40 +200,19 @@ func (o *operations) feishuAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item.Fields = maps.Clone(item.Fields)
-	if user != "" {
-		if owner := s.Bindings[*next.OpenID]; owner != "" && owner != user {
-			opsError(w, 400, "Each Feishu open ID can be bound only once.")
+	for _, step := range next.Steps {
+		if step == "" || strings.TrimSpace(step) != step {
+			opsError(w, 400, "Invalid approval step")
 			return
 		}
-		if s.Bindings == nil {
-			s.Bindings = map[string]string{}
-		}
-		delete(s.Bindings, openID)
-		if *next.OpenID != "" {
-			s.Bindings[*next.OpenID] = user
-		}
-		b, _ := json.Marshal(s.Bindings)
-		item.Fields["bindings"] = string(b)
-	} else {
-		for _, step := range next.Steps {
-			if step == "" || strings.TrimSpace(step) != step {
-				opsError(w, 400, "Invalid approval step")
-				return
-			}
-			route := opssettings.FeishuRoute{Project: name, ProjectID: projectID, DAG: dag, Step: step}
-			// Keep an existing route's fallback chat when it stays checked.
-			route.ChatID = chats[step]
-			other = append(other, route)
-		}
-		b, _ := json.Marshal(other)
-		item.Fields["allowlist"] = string(b)
+		route := opssettings.FeishuRoute{Project: name, ProjectID: projectID, DAG: dag, Step: step}
+		// Keep an existing route's fallback chat when it stays checked.
+		route.ChatID = chats[step]
+		other = append(other, route)
 	}
-	users, err := o.users.ListUsers(ctx)
-	if err != nil {
-		opsError(w, 503, "Cannot load users")
-		return
-	}
-	if err := validateFeishu(&item, users); err != nil {
+	b, _ := json.Marshal(other)
+	item.Fields["allowlist"] = string(b)
+	if _, err := opssettings.Feishu(item); err != nil {
 		opsError(w, 400, err.Error())
 		return
 	}

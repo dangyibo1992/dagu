@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useI18n } from '@/i18n/I18nProvider';
 import { getAuthHeaders } from '@/lib/authHeaders';
@@ -20,22 +19,20 @@ import { getAuthHeaders } from '@/lib/authHeaders';
 type Access = {
   revision: number;
   projectId: string;
-  openId: string;
   steps: string[];
 };
-type Props = (
-  | { userId: string; username: string }
-  | { dag: string; project: string; steps?: string[]; failed?: boolean }
-) & { onClose: () => void };
+type Props = {
+  dag: string;
+  project: string;
+  steps?: string[];
+  failed?: boolean;
+  onClose: () => void;
+};
 
 export function FeishuAccessDialog(props: Props) {
   const { ts } = useI18n();
   const { basePath } = useConfig();
-  const query = new URLSearchParams(
-    'userId' in props
-      ? { userId: props.userId }
-      : { dag: props.dag, project: props.project }
-  );
+  const query = new URLSearchParams({ dag: props.dag, project: props.project });
   const url =
     basePath.replace(/\/$/, '') + '/ops-settings/feishu/access?' + query;
   const [draft, update] = useState<Access>();
@@ -61,7 +58,6 @@ export function FeishuAccessDialog(props: Props) {
         }
         if (
           !Number.isInteger(result.revision) ||
-          typeof result.openId !== 'string' ||
           !Array.isArray(result.steps) ||
           !result.steps.every((step: unknown) => typeof step === 'string') ||
           typeof result.projectId !== 'string'
@@ -84,7 +80,11 @@ export function FeishuAccessDialog(props: Props) {
       const response = await fetch(url, {
         method: 'PUT',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ ...draft, openId: draft.openId.trim() }),
+        body: JSON.stringify({
+          revision: draft.revision,
+          projectId: draft.projectId,
+          steps: draft.steps,
+        }),
       });
       if (response.ok) {
         props.onClose();
@@ -109,14 +109,11 @@ export function FeishuAccessDialog(props: Props) {
       <DialogContent className="max-h-[85dvh] max-w-md overflow-auto p-4">
         <DialogHeader>
           <DialogTitle className="break-words text-sm">
-            {ts('Feishu approvals')} ·{' '}
-            {'userId' in props ? props.username : props.dag}
+            {ts('Feishu approvals')} · {props.dag}
           </DialogTitle>
           <DialogDescription className="text-xs">
             {ts(
-              'userId' in props
-                ? 'Clear the Open ID to unlink this account.'
-                : 'Only linked users with execute permission can approve selected steps.'
+              'Approvers need an SSO login matching their Feishu email and permission to run the workflow.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -126,35 +123,23 @@ export function FeishuAccessDialog(props: Props) {
           </p>
         )}
         {!draft && !failure && <p role="status">{ts('Loading…')}</p>}
-        {draft &&
-          ('userId' in props ? (
-            <label className="space-y-1.5 text-xs">
-              {ts('Feishu open_id')}
-              <Input
-                placeholder="ou_…"
-                value={draft.openId}
-                disabled={saving || stale}
-                onChange={(e) => update({ ...draft, openId: e.target.value })}
-              />
-            </label>
-          ) : (
-            <>
-              {props.failed && (
-                <p role="alert" className="text-xs text-destructive">
-                  {ts('Could not load approval steps.')}
-                </p>
-              )}
-              {props.steps === undefined && !props.failed && (
-                <p className="text-xs">{ts('Loading…')}</p>
-              )}
-              {props.steps?.length === 0 && !draft.steps.length && (
-                <p className="text-xs">
-                  {ts('No eligible approval steps found.')}
-                </p>
-              )}
-              {Array.from(
-                new Set([...(props.steps ?? []), ...draft.steps])
-              ).map((step) => (
+        {draft && (
+          <>
+            {props.failed && (
+              <p role="alert" className="text-xs text-destructive">
+                {ts('Could not load approval steps.')}
+              </p>
+            )}
+            {props.steps === undefined && !props.failed && (
+              <p className="text-xs">{ts('Loading…')}</p>
+            )}
+            {props.steps?.length === 0 && !draft.steps.length && (
+              <p className="text-xs">
+                {ts('No eligible approval steps found.')}
+              </p>
+            )}
+            {Array.from(new Set([...(props.steps ?? []), ...draft.steps])).map(
+              (step) => (
                 <label
                   key={step}
                   className="flex items-center gap-2 break-all text-xs"
@@ -174,9 +159,10 @@ export function FeishuAccessDialog(props: Props) {
                   />
                   {step}
                 </label>
-              ))}
-            </>
-          ))}
+              )
+            )}
+          </>
+        )}
         <DialogFooter>
           <Button
             size="sm"
@@ -188,9 +174,7 @@ export function FeishuAccessDialog(props: Props) {
           </Button>
           <Button
             size="sm"
-            disabled={
-              !draft || saving || stale || ('dag' in props && !props.steps)
-            }
+            disabled={!draft || saving || stale || !props.steps}
             onClick={() => void save()}
           >
             {ts('Save')}

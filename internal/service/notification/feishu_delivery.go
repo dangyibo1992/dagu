@@ -158,7 +158,7 @@ func (s *Service) sendFeishuApp(ctx context.Context, provider notificationmodel.
 	if platform == "" {
 		platform = "feishu"
 	}
-	if err != nil || settings.AppSecret == "" || settings.AppID == "" || settings.TenantKey == "" ||
+	if err != nil || settings.AppSecret == "" || settings.AppID == "" ||
 		!matchesApp(&notificationmodel.Channel{Type: provider, Feishu: &cfg}, settings) {
 		return safeErrorf("the configured application is unavailable or does not match this channel")
 	}

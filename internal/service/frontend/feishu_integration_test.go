@@ -104,14 +104,14 @@ func exerciseApproval(t *testing.T, platform string) {
 	setup.DAGRunManager = runtime.NewManager(setup.DAGRunRepository, setup.ProcRepository, cfg)
 	setup.QueueStore = persiststore.NewQueueStore(persisfile.NewBackend(cfg.Paths).Collection(persis.CollectionQueue))
 	setup.DAGRepository = testutil.NewFileDAGRepository(t.TempDir(), filedag.WithSkipExamples(true))
-	user := &auth.User{ID: "operator", Username: "alice", Role: auth.RoleOperator}
+	user := &auth.User{ID: "operator", Username: "alice@example.org", AuthProvider: auth.AuthProviderOIDC, Role: auth.RoleOperator}
 	require.NoError(t, setup.Stores.UserStore.Create(ctx, user))
 	srv, err := NewServer(setup)
 	require.NoError(t, err)
 	in := &approvalInbox{events: make(chan *eventstore.Event, 1)}
 	wire := &approvalWire{cards: make(chan string, 8), patches: make(chan string, 8)}
 	settings := opssettings.Item{Kind: "feishu", Enabled: true,
-		Fields:  map[string]string{"app_id": "cli_demo", "tenant_key": "t_demo", "chat_id": "oc_demo", "bindings": `{"ou_demo":"operator"}`, "allowlist": `[{"dag":"example","step":"gate"}]`},
+		Fields:  map[string]string{"app_id": "cli_demo", "chat_id": "oc_demo", "allowlist": `[{"dag":"example","step":"gate"}]`},
 		Secrets: map[string]string{"app_secret": "fake-secret"}}
 	if platform != "" {
 		settings.Fields["platform"] = platform
@@ -131,6 +131,12 @@ func exerciseApproval(t *testing.T, platform string) {
 		t.Helper()
 		callbacks := make(chan bridge.CardSubmit, 1)
 		r, err := bridge.New(bridge.Config{
+			LookupEmail: func(_ context.Context, _ opssettings.FeishuSettings, id string) (string, error) {
+				if id != "ou_demo" {
+					return "", feishu.ErrUnbound
+				}
+				return "Alice@example.org", nil
+			},
 			ApprovalScope: route, API: srv.apiV1, Runs: setup.DAGRunRepository, Users: srv.authService,
 			StorePath: filepath.Join(dir, "cards.json"), Events: eventstore.New(in), PollInterval: 5 * time.Millisecond,
 			Messages: func(string, string, feishu.Domain) feishu.MessageAPI { return wire },
@@ -205,7 +211,7 @@ steps:
 				if button.Value["action"] == action {
 					require.NotEmpty(t, button.Confirm)
 					require.Len(t, button.Value, 2)
-					return feishu.CardEvent{AppID: "cli_demo", TenantKey: "t_demo", OpenID: "ou_demo", ChatID: "oc_demo", MessageID: fmt.Sprintf("om_%d", wire.sends.Load()), ActionValue: button.Value}
+					return feishu.CardEvent{AppID: "cli_demo", OpenID: "ou_demo", ChatID: "oc_demo", MessageID: fmt.Sprintf("om_%d", wire.sends.Load()), ActionValue: button.Value}
 				}
 			}
 		}

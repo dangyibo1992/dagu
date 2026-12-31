@@ -256,7 +256,7 @@ func TestSentMessageTracksWhatWasSent(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 	require.NoError(t, store.SaveBinding(ctx, Binding{
 		Reference: "ref-1",
-		Scope:     Scope{TenantKey: "t", AppID: "a", ChatID: "c"},
+		Scope:     Scope{AppID: "a", ChatID: "c"},
 		Waiting: WaitingInstance{
 			Target: Target{DAGName: "d", RunID: "r", AttemptID: "at", StepName: "s"},
 			ID:     "w",

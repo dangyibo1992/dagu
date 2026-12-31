@@ -270,7 +270,6 @@ func (tr *transportHarness) newTransport(t *testing.T, tune func(*TransportConfi
 	t.Helper()
 	cfg := TransportConfig{
 		AppID:      testApp,
-		TenantKey:  testTenant,
 		ChatID:     testChat,
 		Decisions:  tr.svc.service,
 		Issuer:     tr.svc.service,
@@ -311,7 +310,6 @@ func (tr *transportHarness) newRestartTransport(t *testing.T, msgs *fakeMessages
 	t.Helper()
 	transport, err := NewTransport(TransportConfig{
 		AppID:      testApp,
-		TenantKey:  testTenant,
 		ChatID:     testChat,
 		Decisions:  tr.svc.service,
 		Issuer:     tr.svc.service,
@@ -329,7 +327,7 @@ func (tr *transportHarness) newRestartTransport(t *testing.T, msgs *fakeMessages
 // transport, the way the run lifecycle would.
 func (tr *transportHarness) sendCard(t *testing.T, runID, waitingID string) error {
 	t.Helper()
-	tr.svc.f.directory.bind(testTenant, testOpenID, testUser)
+	tr.svc.f.directory.bind(testOpenID, testUser)
 	tr.svc.f.perms.allow(testUser)
 	tr.svc.f.approvals.setWaiting(targetFor(runID), waitingID)
 	return tr.transport.SendApprovalCard(context.Background(), WaitingInstance{
@@ -356,7 +354,6 @@ func (tr *transportHarness) clickEvent(t *testing.T, waitingID string, action Ac
 	require.NoError(t, err)
 	return CardEvent{
 		AppID:     testApp,
-		TenantKey: testTenant,
 		OpenID:    testOpenID,
 		ChatID:    testChat,
 		MessageID: messageID,
@@ -374,18 +371,17 @@ func submit(t *testing.T, transport *Transport, e CardEvent) CardActionReply {
 	return reply
 }
 
-func TestTransportRejectsEventsFromAnotherAppOrTenant(t *testing.T) {
+func TestTransportRejectsEventsFromAnotherApp(t *testing.T) {
 	tr := newTransportHarness(t)
 	tr.start(t)
 	require.NoError(t, tr.sendCard(t, "run-1", "wait-1"))
 
 	for name, mutate := range map[string]func(*CardEvent){
-		"another app":    func(e *CardEvent) { e.AppID = "cli-other" },
-		"another tenant": func(e *CardEvent) { e.TenantKey = "tenant-b" },
-		"no operator":    func(e *CardEvent) { e.OpenID = "" },
-		"no chat":        func(e *CardEvent) { e.ChatID = "" },
-		"no message":     func(e *CardEvent) { e.MessageID = "" },
-		"no reference":   func(e *CardEvent) { e.ActionValue = map[string]any{"action": "approve"} },
+		"another app":  func(e *CardEvent) { e.AppID = "cli-other" },
+		"no operator":  func(e *CardEvent) { e.OpenID = "" },
+		"no chat":      func(e *CardEvent) { e.ChatID = "" },
+		"no message":   func(e *CardEvent) { e.MessageID = "" },
+		"no reference": func(e *CardEvent) { e.ActionValue = map[string]any{"action": "approve"} },
 		"another action": func(e *CardEvent) {
 			e.ActionValue = map[string]any{"reference": tr.reference(t, "wait-1"), "action": "execute"}
 		},
@@ -673,7 +669,7 @@ func TestTransportPacesCardSends(t *testing.T) {
 
 	for i, waiting := range []string{"wait-1", "wait-2", "wait-3"} {
 		runID := fmt.Sprintf("run-%d", i+1)
-		tr.svc.f.directory.bind(testTenant, testOpenID, testUser)
+		tr.svc.f.directory.bind(testOpenID, testUser)
 		tr.svc.f.perms.allow(testUser)
 		tr.svc.f.approvals.setWaiting(targetFor(runID), waiting)
 		require.NoError(t, tr.transport.SendApprovalCard(context.Background(), WaitingInstance{
@@ -723,7 +719,7 @@ func TestTransportStopHonorsItsContext(t *testing.T) {
 	})
 	tr.start(t)
 	_, err := tr.transport.HandleCardAction(context.Background(), CardEvent{
-		AppID: testApp, TenantKey: testTenant, OpenID: testOpenID,
+		AppID: testApp, OpenID: testOpenID,
 		ChatID: testChat, MessageID: testMessage,
 		ActionValue: map[string]any{"reference": "ref-stop", "action": "approve"},
 	})
@@ -771,7 +767,7 @@ func TestTransportRejectsActionsWhileStopping(t *testing.T) {
 
 	for range 32 {
 		_, err := tr.transport.HandleCardAction(context.Background(), CardEvent{
-			AppID: testApp, TenantKey: testTenant, OpenID: testOpenID,
+			AppID: testApp, OpenID: testOpenID,
 			ChatID: testChat, MessageID: testMessage,
 			ActionValue: map[string]any{"reference": "ref-stopping", "action": "approve"},
 		})
@@ -799,7 +795,6 @@ func TestTransportRestartsTheConnectionWhenItReturns(t *testing.T) {
 func TestTransportValidatesItsConfig(t *testing.T) {
 	valid := TransportConfig{
 		AppID:      testApp,
-		TenantKey:  testTenant,
 		ChatID:     testChat,
 		Decisions:  newFakeCardDecider(),
 		Issuer:     stubIssuer{},
@@ -815,7 +810,6 @@ func TestTransportValidatesItsConfig(t *testing.T) {
 		"no issuer":         func(c *TransportConfig) { c.Issuer = nil },
 		"no card records":   func(c *TransportConfig) { c.Cards = nil },
 		"no app":            func(c *TransportConfig) { c.AppID = "" },
-		"no tenant":         func(c *TransportConfig) { c.TenantKey = "" },
 		"no chat":           func(c *TransportConfig) { c.ChatID = "" },
 		"foreign domain":    func(c *TransportConfig) { c.Domain = Domain("https://example.invalid") },
 		"negative limits":   func(c *TransportConfig) { c.Handlers = -1 },
@@ -850,18 +844,17 @@ func mustStore(t *testing.T) Store {
 
 // sdkCardActionEvent builds the SDK's card action event the way a
 // card.action.trigger delivery carries it.
-func sdkCardActionEvent(appID, tenantKey, openID, chatID, messageID, reference, action string) *larkcallback.CardActionTriggerEvent {
+func sdkCardActionEvent(appID, openID, chatID, messageID, reference, action string) *larkcallback.CardActionTriggerEvent {
 	return &larkcallback.CardActionTriggerEvent{
 		EventV2Base: &larkevent.EventV2Base{
 			Header: &larkevent.EventHeader{
 				EventID:   "evt-1",
 				EventType: "card.action.trigger",
 				AppID:     appID,
-				TenantKey: tenantKey,
 			},
 		},
 		Event: &larkcallback.CardActionTriggerRequest{
-			Operator: &larkcallback.Operator{TenantKey: &tenantKey, OpenID: openID},
+			Operator: &larkcallback.Operator{OpenID: openID},
 			Action:   &larkcallback.CallBackAction{Value: map[string]any{"reference": reference, "action": action}},
 			Context:  &larkcallback.Context{OpenChatID: chatID, OpenMessageID: messageID},
 		},
@@ -869,11 +862,10 @@ func sdkCardActionEvent(appID, tenantKey, openID, chatID, messageID, reference, 
 }
 
 func TestSDKAdaptersFlattenCardEvents(t *testing.T) {
-	e := sdkCardActionEvent("cli-a", "tenant-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
+	e := sdkCardActionEvent("cli-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
 	event, ok := cardEventFromSDK(e)
 	require.True(t, ok)
 	assert.Equal(t, "cli-a", event.AppID)
-	assert.Equal(t, "tenant-a", event.TenantKey)
 	assert.Equal(t, "ou-1", event.OpenID)
 	assert.Equal(t, "oc-1", event.ChatID)
 	assert.Equal(t, "om-1", event.MessageID)
@@ -884,18 +876,18 @@ func TestSDKAdaptersFlattenCardEvents(t *testing.T) {
 	// missing header, though, leaves nothing to verify.
 	_, ok = cardEventFromSDK(nil)
 	assert.False(t, ok)
-	headless := sdkCardActionEvent("cli-a", "tenant-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
+	headless := sdkCardActionEvent("cli-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
 	headless.EventV2Base.Header = nil
 	_, ok = cardEventFromSDK(headless)
 	assert.False(t, ok)
 
-	partial := sdkCardActionEvent("cli-a", "tenant-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
+	partial := sdkCardActionEvent("cli-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
 	partial.Event.Operator = nil
 	event, ok = cardEventFromSDK(partial)
 	require.True(t, ok)
 	assert.Empty(t, event.OpenID)
 
-	partial = sdkCardActionEvent("cli-a", "tenant-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
+	partial = sdkCardActionEvent("cli-a", "ou-1", "oc-1", "om-1", "ref-1", "approve")
 	partial.Event.Context = nil
 	event, ok = cardEventFromSDK(partial)
 	require.True(t, ok)

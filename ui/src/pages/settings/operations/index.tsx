@@ -117,17 +117,14 @@ type FeishuRouteRow = {
   chatId?: string;
 };
 type ApprovalProject = { id: string; name: string; displayName?: string };
-type FeishuBindingRow = { openId: string; userId: string };
 type FeishuConnection = { state: string; detail?: string };
 type FeishuStatusPayload = {
   platform?: string;
   enabled: boolean;
   configured: boolean;
-  bindings: number;
   routes: number;
   connection: FeishuConnection;
   appID?: string;
-  tenantKey?: string;
   chatID?: string;
 };
 type Tab = OperationKind | 'audit';
@@ -242,11 +239,6 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
         label: 'App ID',
       },
       {
-        key: 'tenant_key',
-        placeholder: 'Detect automatically',
-        label: 'Tenant key',
-      },
-      {
         key: 'chat_id',
         label: 'Default approval chat ID (optional)',
         help: 'Only the default project can use this fallback chat. Explicit notification subscriptions take priority.',
@@ -256,7 +248,6 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
       {
         key: 'app_secret',
         label: 'App secret',
-        help: 'The tenant is detected when you test or save.',
       },
     ],
     testLabel: 'Test connection',
@@ -359,7 +350,14 @@ function makeDrafts(
   const drafts = {} as Record<OperationKind, Draft>;
   for (const provider of PROVIDERS) {
     const item = items.find((candidate) => candidate.kind === provider.kind);
-    const fields = { ...(item?.fields ?? {}) };
+    const fields =
+      provider.kind === 'feishu'
+        ? Object.fromEntries(
+            Object.entries(item?.fields ?? {}).filter(([key]) =>
+              ['platform', 'app_id', 'chat_id', 'allowlist'].includes(key)
+            )
+          )
+        : { ...(item?.fields ?? {}) };
     for (const field of provider.fields) {
       if (typeof fields[field.key] !== 'string') fields[field.key] = '';
     }
@@ -371,7 +369,6 @@ function makeDrafts(
     }
     if (provider.kind === 'feishu') {
       if (typeof fields.allowlist !== 'string') fields.allowlist = '';
-      if (typeof fields.bindings !== 'string') fields.bindings = '';
     }
     const secrets: Record<string, string> = {};
     for (const secret of provider.secrets) secrets[secret.key] = '';
@@ -382,21 +379,6 @@ function makeDrafts(
     };
   }
   return drafts;
-}
-
-// An app ID edit must never carry the previous app's tenant into discovery.
-function tenantForApp(
-  appId: string,
-  platform: string | undefined,
-  saved?: SettingsItem
-) {
-  if (
-    !saved ||
-    appId.trim() !== saved.fields.app_id ||
-    (platform || 'feishu') !== (saved.fields.platform || 'feishu')
-  )
-    return '';
-  return saved.fields.tenant_key ?? '';
 }
 
 function isChanged(draft: Draft, original: Draft) {
@@ -538,42 +520,6 @@ function useApprovalProjects(basePath: string, active: boolean) {
   };
 }
 
-function parseFeishuBindings(value: string): FeishuBindingRow[] {
-  if (!value.trim()) return [];
-  const parsed: unknown = JSON.parse(value);
-  // Draft rows may be incomplete or share an open ID while the user edits
-  // them, so the editor round-trips an array form.
-  if (
-    Array.isArray(parsed) &&
-    parsed.every(
-      (row) =>
-        isObject(row) &&
-        typeof row.openId === 'string' &&
-        typeof row.userId === 'string'
-    )
-  ) {
-    return parsed.map((row) => ({ openId: row.openId, userId: row.userId }));
-  }
-  if (!isStringRecord(parsed)) throw new Error('invalid bindings');
-  return Object.entries(parsed).map(([openId, userId]) => ({
-    openId,
-    userId,
-  }));
-}
-
-function serializeFeishuBindings(rows: FeishuBindingRow[]): string {
-  return rows.length === 0 ? '' : JSON.stringify(rows);
-}
-
-// The server stores the bindings as one JSON object, so duplicate keys can
-// never represent two bindings; the request converts rows back to that form.
-function feishuBindingMap(rows: FeishuBindingRow[]): string {
-  if (rows.length === 0) return '';
-  return JSON.stringify(
-    Object.fromEntries(rows.map((row) => [row.openId, row.userId]))
-  );
-}
-
 // Send only the policy fields. Never include draft credentials in a preview.
 function previewPolicy(fields: Draft['fields']) {
   try {
@@ -649,7 +595,6 @@ function validateDraft(
   if (provider.kind === 'feishu') {
     for (const [key, label] of [
       ['app_id', 'App ID'],
-      ['tenant_key', 'tenant key'],
       ['chat_id', 'chat ID'],
     ] as const) {
       const value = draft.fields[key]?.trim() ?? '';
@@ -716,33 +661,6 @@ function validateDraft(
         ? 'choose one approval destination per project, workflow and step'
         : 'Each workflow and step pair can appear only once.';
     }
-    let bindings: FeishuBindingRow[];
-    try {
-      bindings = parseFeishuBindings(draft.fields.bindings ?? '');
-    } catch {
-      return 'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.';
-    }
-    if (bindings.some((row) => !/^[A-Za-z0-9_-]{1,128}$/.test(row.openId))) {
-      return 'Bind each Feishu open ID using letters, digits, underscores, and hyphens.';
-    }
-    if (
-      bindings.some((row) => !row.userId || row.userId.trim() !== row.userId)
-    ) {
-      return 'Select a Dagu user for every Feishu binding.';
-    }
-    if (new Set(bindings.map((row) => row.openId)).size !== bindings.length) {
-      return 'Each Feishu open ID can be bound only once.';
-    }
-    if (new Set(bindings.map((row) => row.userId)).size !== bindings.length) {
-      return 'Bind each Dagu user to one Feishu identity only.';
-    }
-    if (
-      bindings.some(
-        (row) => !users.some((user) => user.id === row.userId && !user.disabled)
-      )
-    ) {
-      return 'Feishu bindings must reference active Dagu users.';
-    }
   }
   return null;
 }
@@ -760,9 +678,6 @@ function requestItem(provider: ProviderDefinition, draft: Draft) {
   if (provider.kind === 'feishu') {
     fields.allowlist = serializeFeishuRoutes(
       parseFeishuRoutes(fields.allowlist ?? '')
-    );
-    fields.bindings = feishuBindingMap(
-      parseFeishuBindings(fields.bindings ?? '')
     );
   }
   return {
@@ -1185,129 +1100,6 @@ function FeishuRoutes({
   );
 }
 
-function FeishuBindings({
-  value,
-  users,
-  disabled,
-  onChange,
-}: {
-  value: string;
-  users: SettingsUser[];
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  const { ts } = useI18n();
-  let rows: FeishuBindingRow[] = [];
-  let invalid = false;
-  try {
-    rows = parseFeishuBindings(value);
-  } catch {
-    invalid = true;
-  }
-
-  if (invalid) {
-    return (
-      <div className="space-y-1.5 md:col-span-2">
-        <label htmlFor="feishu-bindings-json" className="text-xs font-medium">
-          {ts('Bindings JSON')}
-        </label>
-        <Input
-          id="feishu-bindings-json"
-          value={value}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
-          aria-invalid="true"
-          aria-describedby="feishu-bindings-error"
-          className="h-8 px-2 font-mono text-xs"
-        />
-        <p
-          id="feishu-bindings-error"
-          role="alert"
-          className="text-xs text-destructive"
-        >
-          {ts(
-            'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.'
-          )}
-        </p>
-      </div>
-    );
-  }
-
-  const update = (next: FeishuBindingRow[]) =>
-    onChange(serializeFeishuBindings(next));
-  return (
-    <div className="space-y-2 md:col-span-2">
-      <div>
-        <h4 className="text-xs font-medium">
-          {ts('Approver bindings (optional)')}
-        </h4>
-        <p className="text-xs text-muted-foreground">
-          {ts(
-            'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.'
-          )}
-        </p>
-      </div>
-      {rows.map((row, index) => (
-        <div
-          key={index}
-          className="grid gap-2 rounded-md border border-border bg-muted/20 p-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-        >
-          <Input
-            aria-label={ts('Feishu open ID {index}', { index: index + 1 })}
-            value={row.openId}
-            disabled={disabled}
-            onChange={(event) => {
-              const next = [...rows];
-              next[index] = { ...row, openId: event.target.value };
-              update(next);
-            }}
-            placeholder={ts('Feishu open_id')}
-            autoComplete="off"
-            className="h-8 px-2"
-          />
-          <UserPicker
-            label={ts('Bound Dagu user {index}', { index: index + 1 })}
-            value={row.userId}
-            users={users}
-            disabled={disabled}
-            onValueChange={(userId) => {
-              const next = [...rows];
-              next[index] = { ...row, userId };
-              update(next);
-            }}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            onClick={() =>
-              update(rows.filter((_, rowIndex) => rowIndex !== index))
-            }
-            aria-label={ts('Remove binding {index}', { index: index + 1 })}
-          >
-            {ts('Remove')}
-          </Button>
-        </div>
-      ))}
-      {rows.length === 0 && (
-        <p className="text-xs text-muted-foreground">
-          {ts('No approver bindings.')}
-        </p>
-      )}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={disabled}
-        onClick={() => update([...rows, { openId: '', userId: '' }])}
-      >
-        {ts('Add binding')}
-      </Button>
-    </div>
-  );
-}
-
 function FeishuConnectionPanel({
   status,
   error,
@@ -1631,7 +1423,6 @@ export default function OperationsSettings({
         !isObject(payload) ||
         typeof payload.enabled !== 'boolean' ||
         typeof payload.configured !== 'boolean' ||
-        typeof payload.bindings !== 'number' ||
         typeof payload.routes !== 'number' ||
         !isObject(payload.connection) ||
         typeof payload.connection.state !== 'string'
@@ -1692,9 +1483,8 @@ export default function OperationsSettings({
     savedItem &&
     ((draft.fields.platform || 'feishu') !==
       (savedItem.fields.platform || 'feishu') ||
-      ['app_id', 'tenant_key'].some(
-        (key) => draft.fields[key]?.trim() !== savedItem.fields[key]
-      ));
+      draft.fields.app_id?.trim() !== savedItem.fields.app_id);
+
   const custom = definitions(
     data?.items.find((item) => item.kind === 'roles')?.fields.definitions
   );
@@ -1774,11 +1564,6 @@ export default function OperationsSettings({
       );
       const payload = await readJSON(response);
       if (!response.ok) {
-        if (
-          kind === 'feishu' &&
-          responseError(payload, '').includes('Advanced settings')
-        )
-          setAdvanced(true);
         throw new RequestError(
           responseError(
             payload,
@@ -2145,15 +1930,6 @@ export default function OperationsSettings({
                             fields: {
                               ...current.fields,
                               [field.key]: value,
-                              ...(kind === 'feishu'
-                                ? {
-                                    tenant_key: tenantForApp(
-                                      value,
-                                      current.fields.platform,
-                                      savedItem
-                                    ),
-                                  }
-                                : {}),
                             },
                           }))
                         }
@@ -2292,11 +2068,6 @@ export default function OperationsSettings({
                                 fields: {
                                   ...current.fields,
                                   platform,
-                                  tenant_key: tenantForApp(
-                                    current.fields.app_id ?? '',
-                                    platform,
-                                    savedItem
-                                  ),
                                 },
                                 secrets: {
                                   ...current.secrets,
@@ -2342,17 +2113,6 @@ export default function OperationsSettings({
                             }))
                           }
                         />
-                        <FeishuBindings
-                          value={draft.fields.bindings ?? ''}
-                          users={data?.users ?? []}
-                          disabled={disabled}
-                          onChange={(bindings) =>
-                            editDraft((current) => ({
-                              ...current,
-                              fields: { ...current.fields, bindings },
-                            }))
-                          }
-                        />
                       </fieldset>
                       {feishuStatus?.connection.detail && (
                         <p className="mt-2 text-xs text-muted-foreground">
@@ -2371,13 +2131,6 @@ export default function OperationsSettings({
                           '/notification-channels',
                           ts('Notification Channels'),
                           ts('Choose a group or recipient'),
-                        ],
-                        [
-                          '/users',
-                          ts('Users'),
-                          ts('{count} linked accounts', {
-                            count: feishuStatus?.bindings ?? '—',
-                          }),
                         ],
                         [
                           '/dags',

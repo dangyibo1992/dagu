@@ -474,7 +474,6 @@ describe('NotificationChannelsPage', () => {
       mode: 'app',
       format: 'approval',
       appId: 'cli_x',
-      tenantKey: 'tenant_a',
       recipientType: 'open_id',
       recipientId: 'ou_operator',
     };
@@ -509,7 +508,7 @@ describe('NotificationChannelsPage', () => {
       expect.objectContaining({
         body: expect.objectContaining({
           type: 'feishu',
-          feishu: { ...config, appId: undefined, tenantKey: undefined },
+          feishu: { ...config, appId: undefined },
         }),
       })
     );

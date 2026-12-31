@@ -16,7 +16,6 @@ type FeishuTarget struct {
 	Mode               string `json:"mode"`
 	Format             string `json:"format"`
 	AppID              string `json:"appId,omitempty"`
-	TenantKey          string `json:"tenantKey,omitempty"`
 	RecipientType      string `json:"recipientType,omitempty"`
 	RecipientID        string `json:"recipientId,omitempty"`
 	Template           string `json:"template,omitempty"`
@@ -30,7 +29,6 @@ type PublicFeishuTarget struct {
 	Mode              string `json:"mode"`
 	Format            string `json:"format"`
 	AppID             string `json:"appId,omitempty"`
-	TenantKey         string `json:"tenantKey,omitempty"`
 	RecipientType     string `json:"recipientType,omitempty"`
 	RecipientID       string `json:"recipientId,omitempty"`
 	Template          string `json:"template,omitempty"`
@@ -91,14 +89,14 @@ func (f *FeishuTarget) validate(provider ProviderType) error {
 		if f.WebhookURL != "" || f.SigningSecret != "" || f.ClearSigningSecret {
 			return fmt.Errorf("%w: an app cannot use bot credentials", ErrInvalidSettings)
 		}
-		if !feishuID.MatchString(f.AppID) || !feishuID.MatchString(f.TenantKey) {
-			return fmt.Errorf("%w: invalid application or tenant", ErrInvalidSettings)
+		if !feishuID.MatchString(f.AppID) {
+			return fmt.Errorf("%w: invalid application ID", ErrInvalidSettings)
 		}
 		if !f.ValidRecipient() {
 			return fmt.Errorf("%w: invalid Feishu recipient type or ID", ErrInvalidSettings)
 		}
 	case "webhook":
-		if f.AppID != "" || f.TenantKey != "" || f.RecipientType != "" || f.RecipientID != "" {
+		if f.AppID != "" || f.RecipientType != "" || f.RecipientID != "" {
 			return fmt.Errorf("%w: a custom bot cannot specify an application or recipient", ErrInvalidSettings)
 		}
 		if !IsFeishuWebhookURL(provider, f.WebhookURL) {

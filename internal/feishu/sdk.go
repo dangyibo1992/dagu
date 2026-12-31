@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkdispatcher "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkcallback "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkcontact "github.com/larksuite/oapi-sdk-go/v3/service/contact/v3"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
@@ -141,26 +144,41 @@ func ProbeWith(ctx context.Context, appID, appSecret string, domain Domain, http
 	return err
 }
 
-// DiscoverTenant uses the supplied credentials even if a token for this app is cached.
-func DiscoverTenant(ctx context.Context, appID, appSecret string, domain Domain) (string, error) {
-	return discoverTenant(ctx, appID, appSecret, domain, nil)
+var operatorID = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
+
+// OperatorEmail reads the operator from the app directory. Card values and
+// message recipients never supply the email used to authorize a click.
+func OperatorEmail(ctx context.Context, appID, appSecret string, domain Domain, openID string) (string, error) {
+	return operatorEmail(ctx, appID, appSecret, domain, openID, nil)
 }
 
-func discoverTenant(ctx context.Context, appID, appSecret string, domain Domain, httpClient larkcore.HttpClient) (string, error) {
-	token, err := appToken(ctx, appID, appSecret, domain, httpClient)
-	if err != nil {
-		return "", err
+func operatorEmail(ctx context.Context, appID, appSecret string, domain Domain, openID string, httpClient larkcore.HttpClient) (string, error) {
+	if !domain.official() || appID == "" || appSecret == "" || !operatorID.MatchString(openID) {
+		return "", ErrUnbound
 	}
 	client := newSDKClient(appID, appSecret, domain, httpClient)
-	resp, err := client.Tenant.V2.Tenant.Query(ctx, larkcore.WithTenantAccessToken(token))
-	if err != nil || resp == nil || !resp.Success() || resp.Data == nil || resp.Data.Tenant == nil || resp.Data.Tenant.TenantKey == nil || *resp.Data.Tenant.TenantKey == "" {
-		return "", ErrTenantLookup
+	req := larkcontact.NewGetUserReqBuilder().UserIdType("open_id").UserId(openID).Build()
+	resp, err := client.Contact.V3.User.Get(ctx, req)
+	if err != nil || resp == nil || !resp.Success() || resp.Data == nil || resp.Data.User == nil {
+		return "", errors.New("Feishu contact lookup failed")
 	}
-	return *resp.Data.Tenant.TenantKey, nil
+	u := resp.Data.User
+	if u.OpenId == nil || *u.OpenId != openID || (u.IsFrozen != nil && *u.IsFrozen) {
+		return "", ErrUnbound
+	}
+	if s := u.Status; s != nil && ((s.IsFrozen != nil && *s.IsFrozen) ||
+		(s.IsResigned != nil && *s.IsResigned) || (s.IsExited != nil && *s.IsExited) ||
+		(s.IsUnjoin != nil && *s.IsUnjoin) || (s.IsActivated != nil && !*s.IsActivated)) {
+		return "", ErrUnbound
+	}
+	// Enterprise email exists only for organizations using business mail.
+	for _, value := range []*string{u.EnterpriseEmail, u.Email} {
+		if value != nil && strings.TrimSpace(*value) != "" {
+			return strings.TrimSpace(*value), nil
+		}
+	}
+	return "", ErrUnbound
 }
-
-// ErrTenantLookup indicates that authentication succeeded but the tenant was unavailable.
-var ErrTenantLookup = errors.New("Feishu tenant lookup failed")
 
 func appToken(ctx context.Context, appID, appSecret string, domain Domain, httpClient larkcore.HttpClient) (string, error) {
 	if !domain.official() {
@@ -353,8 +371,7 @@ func cardEventFromSDK(e *larkcallback.CardActionTriggerEvent) (CardEvent, bool) 
 		return CardEvent{}, false
 	}
 	event := CardEvent{
-		AppID:     e.EventV2Base.Header.AppID,
-		TenantKey: e.EventV2Base.Header.TenantKey,
+		AppID: e.EventV2Base.Header.AppID,
 	}
 	if e.Event.Operator != nil {
 		event.OpenID = e.Event.Operator.OpenID

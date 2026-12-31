@@ -10,8 +10,6 @@ export const feishuMessages = defineMessages({
     'Work email': 'Work email',
     'Enter a valid work email for read-only notifications.':
       'Enter a valid work email for read-only notifications.',
-    'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
-      'Use the app configured in Operations. Ask an administrator for its IDs and connection status.',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
       'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.',
     'Approval cards use a fixed layout. Choose an allowlisted waiting step in workflow notifications.':
@@ -31,7 +29,6 @@ export const feishuMessages = defineMessages({
     'Notification card': 'Notification card',
     'Approval card': 'Approval card',
     'App ID': 'App ID',
-    'Tenant key': 'Tenant key',
     Recipient: 'Recipient',
     Group: 'Group',
     Person: 'Person',
@@ -53,8 +50,6 @@ export const feishuMessages = defineMessages({
       'Enter a group chat ID starting with oc_.',
     'Enter a personal Open ID starting with ou_.':
       'Enter a personal Open ID starting with ou_.',
-    'Enter the app ID and tenant key from Operations.':
-      'Enter the app ID and tenant key from Operations.',
     'Enter an official bot URL for this platform.':
       'Enter an official bot URL for this platform.',
     'Use only the listed variables and up to 4096 bytes.':
@@ -78,8 +73,6 @@ export const feishuMessages = defineMessages({
     'Work email': '企业邮箱',
     'Enter a valid work email for read-only notifications.':
       '请输入有效的企业邮箱，仅用于普通通知。',
-    'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
-      '使用系统管理中配置的应用。请向管理员确认应用 ID、租户标识和连接状态。',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
       '更换机器人地址会清除原签名密钥。启用签名后，请输入新密钥。',
     'Approval cards use a fixed layout. Choose an allowlisted waiting step in workflow notifications.':
@@ -99,7 +92,6 @@ export const feishuMessages = defineMessages({
     'Notification card': '通知卡片',
     'Approval card': '审批卡片',
     'App ID': '应用 ID',
-    'Tenant key': '租户标识',
     Recipient: '接收者',
     Group: '群聊',
     Person: '个人',
@@ -119,8 +111,6 @@ export const feishuMessages = defineMessages({
     'Enter a group chat ID starting with oc_.': '请输入以 oc_ 开头的群聊 ID。',
     'Enter a personal Open ID starting with ou_.':
       '请输入以 ou_ 开头的个人 Open ID。',
-    'Enter the app ID and tenant key from Operations.':
-      '请输入系统管理中配置的应用 ID 和租户标识。',
     'Enter an official bot URL for this platform.':
       '请输入对应平台的官方机器人地址。',
     'Use only the listed variables and up to 4096 bytes.':
@@ -144,8 +134,6 @@ export const feishuMessages = defineMessages({
     'Work email': '勤務先メール',
     'Enter a valid work email for read-only notifications.':
       '通知専用の有効な勤務先メールを入力してください。',
-    'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
-      '運用設定のアプリを使用します。ID と接続状態は管理者に確認してください。',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
       'URL を変更すると以前の署名シークレットが削除されます。署名が有効なら新しい値を入力してください。',
     'Approval cards use a fixed layout. Choose an allowlisted waiting step in workflow notifications.':
@@ -165,7 +153,6 @@ export const feishuMessages = defineMessages({
     'Notification card': '通知カード',
     'Approval card': '承認カード',
     'App ID': 'アプリ ID',
-    'Tenant key': 'テナントキー',
     Recipient: '送信先',
     Group: 'グループ',
     Person: '個人',
@@ -186,8 +173,6 @@ export const feishuMessages = defineMessages({
       'oc_ で始まるグループ ID を入力してください。',
     'Enter a personal Open ID starting with ou_.':
       'ou_ で始まる Open ID を入力してください。',
-    'Enter the app ID and tenant key from Operations.':
-      '運用設定のアプリ ID とテナントキーを入力してください。',
     'Enter an official bot URL for this platform.':
       'このプラットフォームの公式ボット URL を入力してください。',
     'Use only the listed variables and up to 4096 bytes.':
@@ -211,8 +196,6 @@ export const feishuMessages = defineMessages({
     'Work email': 'Geschäftliche E-Mail',
     'Enter a valid work email for read-only notifications.':
       'Gültige geschäftliche E-Mail für reine Benachrichtigungen eingeben.',
-    'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
-      'Die konfigurierte App verwenden. IDs und Verbindungsstatus beim Administrator erfragen.',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
       'Beim Ändern der Bot-URL wird der alte Schlüssel entfernt. Bei aktiver Signatur den neuen Schlüssel eingeben.',
     'Approval cards use a fixed layout. Choose an allowlisted waiting step in workflow notifications.':
@@ -232,7 +215,6 @@ export const feishuMessages = defineMessages({
     'Notification card': 'Benachrichtigungskarte',
     'Approval card': 'Genehmigungskarte',
     'App ID': 'App-ID',
-    'Tenant key': 'Mandantenschlüssel',
     Recipient: 'Empfänger',
     Group: 'Gruppe',
     Person: 'Person',
@@ -255,8 +237,6 @@ export const feishuMessages = defineMessages({
       'Eine Gruppen-ID mit oc_ eingeben.',
     'Enter a personal Open ID starting with ou_.':
       'Eine Open ID mit ou_ eingeben.',
-    'Enter the app ID and tenant key from Operations.':
-      'App-ID und Mandantenschlüssel aus den Betriebseinstellungen eingeben.',
     'Enter an official bot URL for this platform.':
       'Offizielle Bot-URL dieser Plattform eingeben.',
     'Use only the listed variables and up to 4096 bytes.':
@@ -280,8 +260,6 @@ export const feishuMessages = defineMessages({
     'Work email': 'E-mail professionnel',
     'Enter a valid work email for read-only notifications.':
       'Saisissez une adresse professionnelle valide pour les notifications en lecture seule.',
-    'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
-      'Utilisez l’application configurée. Demandez ses identifiants et son état de connexion à l’administrateur.',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
       'La modification de l’URL supprime le secret précédent. Saisissez le nouveau secret si la signature est activée.',
     'Approval cards use a fixed layout. Choose an allowlisted waiting step in workflow notifications.':
@@ -301,7 +279,6 @@ export const feishuMessages = defineMessages({
     'Notification card': 'Carte de notification',
     'Approval card': 'Carte d’approbation',
     'App ID': 'ID de l’application',
-    'Tenant key': 'Clé du locataire',
     Recipient: 'Destinataire',
     Group: 'Groupe',
     Person: 'Personne',
@@ -324,8 +301,6 @@ export const feishuMessages = defineMessages({
       'Saisissez un ID de groupe commençant par oc_.',
     'Enter a personal Open ID starting with ou_.':
       'Saisissez un Open ID commençant par ou_.',
-    'Enter the app ID and tenant key from Operations.':
-      'Saisissez l’ID de l’application et la clé du locataire configurés dans les paramètres.',
     'Enter an official bot URL for this platform.':
       'Saisissez l’URL officielle du robot pour cette plateforme.',
     'Use only the listed variables and up to 4096 bytes.':

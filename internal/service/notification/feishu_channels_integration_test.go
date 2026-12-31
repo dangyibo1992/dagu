@@ -73,7 +73,7 @@ func TestFeishuChannelDelivery(t *testing.T) {
 				}
 				return feishuResponse(200, `{"code":0}`), nil
 			})
-			settings := opssettings.FeishuSettings{Platform: string(tc.provider), AppID: "cli_" + tc.format, TenantKey: "tenant", AppSecret: "fixture-secret"}
+			settings := opssettings.FeishuSettings{Platform: string(tc.provider), AppID: "cli_" + tc.format, AppSecret: "fixture-secret"}
 			s.feishu.settings = func() (opssettings.FeishuSettings, error) { return settings, nil }
 			cfg := &model.FeishuTarget{Mode: tc.mode, Format: tc.format, Template: "Alert {workflow} {run} {event} {time} {url}"}
 			if tc.mode == "app" {
@@ -109,7 +109,7 @@ func TestFeishuChannelDelivery(t *testing.T) {
 
 func TestLarkApprovalChannelTest(t *testing.T) {
 	ctx := t.Context()
-	app := opssettings.FeishuSettings{AppID: "cli_rotation", TenantKey: "tenant", AppSecret: "fixture-original", Platform: "lark"}
+	app := opssettings.FeishuSettings{AppID: "cli_rotation", AppSecret: "fixture-original", Platform: "lark"}
 	var disabled bool
 	var sent, attempts int
 	var result string
@@ -141,7 +141,7 @@ func TestLarkApprovalChannelTest(t *testing.T) {
 		}
 		return app, nil
 	}
-	channel, err := s.SaveChannel(ctx, &model.Channel{Name: "Approvers", Type: model.ProviderLark, Enabled: true, Feishu: &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_approve", AppID: app.AppID, TenantKey: app.TenantKey}}, "admin")
+	channel, err := s.SaveChannel(ctx, &model.Channel{Name: "Approvers", Type: model.ProviderLark, Enabled: true, Feishu: &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "chat_id", RecipientID: "oc_approve", AppID: app.AppID}}, "admin")
 	require.NoError(t, err)
 	require.NoError(t, s.sendFeishu(ctx, channel.ToTarget(), []chatbridge.NotificationEvent{feishuFailure()}))
 	require.Zero(t, attempts)
@@ -154,9 +154,6 @@ func TestLarkApprovalChannelTest(t *testing.T) {
 	}
 	test(true)
 	require.Equal(t, 2, attempts)
-	app.TenantKey = "wrong"
-	test(false)
-	app.TenantKey = "tenant"
 	app.Platform = "feishu"
 	test(false)
 	app.Platform = "lark"
@@ -183,9 +180,9 @@ func TestFeishuHTTPStatus(t *testing.T) {
 		return feishuResponse(403, `{"code":0,"data":{"message_id":"spurious"}}`), nil
 	})
 	s.feishu.settings = func() (opssettings.FeishuSettings, error) {
-		return opssettings.FeishuSettings{AppID: "cli_status", AppSecret: "fixture-secret", TenantKey: "tenant"}, nil
+		return opssettings.FeishuSettings{AppID: "cli_status", AppSecret: "fixture-secret"}, nil
 	}
-	target := model.Target{Type: model.ProviderFeishu, Feishu: &model.FeishuTarget{Mode: "app", Format: "text", RecipientType: "chat_id", RecipientID: "oc_ops", AppID: "cli_status", TenantKey: "tenant"}}
+	target := model.Target{Type: model.ProviderFeishu, Feishu: &model.FeishuTarget{Mode: "app", Format: "text", RecipientType: "chat_id", RecipientID: "oc_ops", AppID: "cli_status"}}
 	require.Error(t, s.sendFeishu(t.Context(), target, []chatbridge.NotificationEvent{feishuFailure()}))
 }
 

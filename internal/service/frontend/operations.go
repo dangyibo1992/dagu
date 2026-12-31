@@ -52,7 +52,7 @@ var schemas = map[string]schema{
 	"custom":          {[]string{"name"}, []string{"value"}},
 	"git":             {[]string{"repo", "sha"}, nil},
 	"webhook":         {nil, []string{"url"}},
-	"feishu":          {[]string{"app_id", "tenant_key", "chat_id", "allowlist", "bindings", "platform"}, []string{"app_secret"}},
+	"feishu":          {[]string{"app_id", "chat_id", "allowlist", "platform"}, []string{"app_secret"}},
 }
 
 func (o *operations) routes(r chi.Router) {
@@ -196,21 +196,22 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	discovered := false
+	checkApp := item.Kind == opssettings.FeishuKind && r.Method == http.MethodPut && item.Secrets[opssettings.FeishuSecretApp] != ""
 	if action != "delete" {
-		if item.Kind == opssettings.FeishuKind && strings.TrimSpace(item.Fields["tenant_key"]) == "" {
-			if err := o.resolveFeishuTenant(r.Context(), &item); err != nil {
-				opsError(w, 400, err.Error())
-				return
-			}
-			discovered = item.Fields["tenant_key"] != ""
-		}
 		if err := o.prepare(&item, st.Items[item.Kind], st.Items["roles"], users, r.Method == "POST"); err != nil {
 			opsError(w, 400, err.Error())
 			return
 		}
 		if item.Kind == opssettings.FeishuKind && !o.validFeishuProjects(r.Context(), item, st.Items[item.Kind]) {
 			opsError(w, 400, "Select an active project by name and ID. Remove obsolete project routes before changing them.")
+			return
+		}
+	}
+	if checkApp {
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		if err := o.probeFeishu(ctx, item); err != nil {
+			opsError(w, 400, "Could not authenticate with Feishu. Check the platform, credentials and connection.")
 			return
 		}
 	}
@@ -221,7 +222,7 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		action = "test"
 		if item.Kind == "cloudtools_oidc" {
 			cloudRoles, err = providers.ListCloudToolsRoles(ctx, item.Fields["url"])
-		} else if !discovered {
+		} else {
 			err = o.test(ctx, item, st.Items["roles"])
 		}
 		if err != nil {
@@ -311,8 +312,8 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	for _, k := range schema.secrets {
 		if v.Secrets[k] == "" {
 			if v.Kind == opssettings.FeishuKind && old.Secrets[k] != "" &&
-				((old.Fields["platform"] == "lark") != (v.Fields["platform"] == "lark") || old.Fields["tenant_key"] != v.Fields["tenant_key"]) {
-				return errors.New("re-enter credentials when changing the platform or tenant")
+				(old.Fields["platform"] == "lark") != (v.Fields["platform"] == "lark") {
+				return errors.New("re-enter credentials when changing the platform")
 			}
 			for _, binding := range []string{"issuer", "client_id", "url", "name", "app_id"} {
 				if old.Secrets[k] != "" && v.Fields[binding] != old.Fields[binding] {
@@ -327,7 +328,7 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 	}
 	f := v.Fields
 	for _, k := range schema.fields {
-		optional := k == opssettings.FeishuFieldChatID || k == opssettings.FeishuFieldPlatform || k == "accounts" || k == "grants" || k == opssettings.FeishuFieldAllowlist || k == opssettings.FeishuFieldBindings ||
+		optional := k == opssettings.FeishuFieldChatID || k == opssettings.FeishuFieldPlatform || k == "accounts" || k == "grants" || k == opssettings.FeishuFieldAllowlist ||
 			(!test && (k == "account" || k == "path" || k == "field"))
 		if optional {
 			continue
@@ -374,7 +375,7 @@ func (o *operations) prepare(v *opssettings.Item, old, roles opssettings.Item, u
 			return errors.New("use a repository name and a full 40-character commit SHA")
 		}
 	case opssettings.FeishuKind:
-		if err := validateFeishu(v, users); err != nil {
+		if _, err := opssettings.Feishu(*v); err != nil {
 			return err
 		}
 	}

@@ -32,7 +32,7 @@ func matchesApp(c *model.Channel, app opssettings.FeishuSettings) bool {
 		platform = "feishu"
 	}
 	return c != nil && c.Feishu != nil && c.Feishu.Mode == "app" && string(c.Type) == platform &&
-		c.Feishu.AppID == app.AppID && c.Feishu.TenantKey == app.TenantKey
+		c.Feishu.AppID == app.AppID
 }
 
 func (s *Service) validateFeishuChannel(ctx context.Context, c, old *model.Channel) error {
@@ -44,7 +44,7 @@ func (s *Service) validateFeishuChannel(ctx context.Context, c, old *model.Chann
 	if c.Feishu != nil && c.Feishu.Mode == "app" && c.Enabled {
 		app, err := s.feishuSettings()
 		if err != nil || !matchesApp(c, app) {
-			return fmt.Errorf("%w: select the enabled application and tenant in Operations", model.ErrInvalidSettings)
+			return fmt.Errorf("%w: select the enabled application in Operations", model.ErrInvalidSettings)
 		}
 	}
 	return nil
@@ -90,7 +90,7 @@ func (s *Service) ApprovalScope(ctx context.Context, t feishu.Target, app opsset
 	if !allowed || t.Project != name || t.ProjectID != id {
 		return none, nil
 	}
-	scope := feishu.DefaultScope(app.AppID, app.TenantKey, chat, app.Platform)
+	scope := feishu.DefaultScope(app.AppID, chat, app.Platform)
 	cfg, err := s.GetByDAGName(ctx, t.DAGName)
 	if errors.Is(err, model.ErrSettingsNotFound) {
 		return scope, nil

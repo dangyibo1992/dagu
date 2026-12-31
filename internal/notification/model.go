@@ -1084,7 +1084,6 @@ func (t Target) ToPublic() PublicTarget {
 				Mode:              f.Mode,
 				Format:            f.Format,
 				AppID:             f.AppID,
-				TenantKey:         f.TenantKey,
 				RecipientType:     f.RecipientType,
 				RecipientID:       f.RecipientID,
 				Template:          f.Template,

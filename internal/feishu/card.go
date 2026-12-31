@@ -74,29 +74,27 @@ type WaitingInstance struct {
 	ID string `json:"id"`
 }
 
-// Scope is the Feishu context a card belongs to: the tenant, the app, and
+// Scope is the Feishu context a card belongs to: the app and
 // the chat it was issued for.
 type Scope struct {
 	// Empty platform and route retain compatibility with legacy Feishu groups.
-	Platform  string `json:"platform,omitempty"`
-	RouteID   string `json:"routeID,omitempty"`
-	OpenID    string `json:"openID,omitempty"`
-	TenantKey string `json:"tenantKey"`
-	AppID     string `json:"appId"`
-	ChatID    string `json:"chatId"`
+	Platform string `json:"platform,omitempty"`
+	RouteID  string `json:"routeID,omitempty"`
+	OpenID   string `json:"openID,omitempty"`
+	AppID    string `json:"appId"`
+	ChatID   string `json:"chatId"`
 }
 
-// complete reports whether the scope names the tenant, app, and chat a card
+// complete reports whether the scope names the app and recipient a card
 // must be bound to before it is sent.
 func (s Scope) complete() bool {
-	return s.TenantKey != "" && s.AppID != "" && ((s.ChatID != "") != (s.OpenID != ""))
+	return s.AppID != "" && ((s.ChatID != "") != (s.OpenID != ""))
 }
 
 // Identity is the verified Feishu origin of one card interaction. The
 // transport establishes every field from the signed callback; nothing here
 // may be inferred from a name, an e-mail address, or chat membership.
 type Identity struct {
-	TenantKey string
 	AppID     string
 	OpenID    string
 	ChatID    string
@@ -106,7 +104,7 @@ type Identity struct {
 // complete reports whether the interaction carries every verified field the
 // checks need.
 func (i Identity) complete() bool {
-	return i.TenantKey != "" && i.AppID != "" && i.OpenID != "" && i.ChatID != "" && i.MessageID != ""
+	return i.AppID != "" && i.OpenID != "" && i.ChatID != "" && i.MessageID != ""
 }
 
 // Binding is the server-side state one card stands for. The card itself
@@ -115,7 +113,7 @@ func (i Identity) complete() bool {
 type Binding struct {
 	// Reference is the opaque token the card embeds.
 	Reference string `json:"reference"`
-	// Scope is the tenant, app, and chat the card was issued for.
+	// Scope is the app and recipient the card was issued for.
 	Scope Scope `json:"scope"`
 	// MessageID is the message the card was sent in, recorded once by the
 	// store's MarkSent. While it is empty the card is not usable: no card
@@ -129,21 +127,20 @@ type Binding struct {
 }
 
 // matches reports whether an interaction's verified identity is the one the
-// card was bound to. Any difference — another tenant, app, chat, or message
+// card was bound to. Any difference — another app, chat, or message
 // — denies the card, so a reference copied out of one context cannot be
 // used in another.
 func (b Binding) matches(id Identity) bool {
 	return b.MessageID != "" &&
-		b.Scope.TenantKey == id.TenantKey &&
 		b.Scope.AppID == id.AppID &&
 		((b.Scope.OpenID == "" && b.Scope.ChatID == id.ChatID) || (b.Scope.OpenID != "" && b.Scope.OpenID == id.OpenID)) &&
 		b.MessageID == id.MessageID
 }
 
 // DefaultScope identifies the group used before channel routing was configured.
-func DefaultScope(app, tenant, chat, platform string) Scope {
+func DefaultScope(app, chat, platform string) Scope {
 	if platform == "feishu" {
 		platform = ""
 	}
-	return Scope{AppID: app, TenantKey: tenant, ChatID: chat, Platform: platform}
+	return Scope{AppID: app, ChatID: chat, Platform: platform}
 }

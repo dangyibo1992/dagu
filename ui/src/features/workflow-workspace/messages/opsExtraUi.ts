@@ -5,27 +5,17 @@ import { defineMessages } from './define';
 
 export default defineMessages({
   en: {
-    'Detect automatically': 'Detect automatically',
-    'The tenant is detected when you test or save.':
-      'The tenant is detected when you test or save.',
     'Use only one active connection per app to avoid missed approvals.':
       'Use only one active connection per app to avoid missed approvals.',
     'Choose a group or recipient': 'Choose a group or recipient',
-    '{count} linked accounts': '{count} linked accounts',
     'Workflow approvals': 'Workflow approvals',
     '{count} allowed steps': '{count} allowed steps',
     'Feishu approval permissions': 'Feishu approval permissions',
-    'Only linked users with execute permission can approve selected steps.':
-      'Only linked users with execute permission can approve selected steps.',
-    'Clear the Open ID to unlink this account.':
-      'Clear the Open ID to unlink this account.',
+    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
+      'Approvers need an SSO login matching their Feishu email and permission to run the workflow.',
     'Could not load approval steps.': 'Could not load approval steps.',
     'Configure the Feishu app in Operations first.':
       'Configure the Feishu app in Operations first.',
-    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
-      'Feishu is unavailable. Enter the tenant key in Advanced settings.',
-    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
-      'Allow the app to read tenant information or enter the tenant key in Advanced settings.',
     'Could not authenticate with Feishu. Check the platform, credentials and connection.':
       'Could not authenticate with Feishu. Check the platform, credentials and connection.',
     'Configure OpenID Connect sign-in and role assignments.':
@@ -81,15 +71,11 @@ export default defineMessages({
       'Handle Dagu approval steps in Feishu or Lark with an enterprise self-built app, its bot, and a long connection. Cards only go to explicitly allowed workflow steps.',
     'The app ID of the enterprise self-built application that sends the cards.':
       'The app ID of the enterprise self-built application that sends the cards.',
-    'The tenant the app belongs to. Every card is bound to this tenant.':
-      'The tenant the app belongs to. Every card is bound to this tenant.',
     'Default approval chat ID (optional)':
       'Default approval chat ID (optional)',
     'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.':
       'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.',
     'App secret': 'App secret',
-    'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.':
-      'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.',
     'Validate settings': 'Validate settings',
     'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.':
       'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.',
@@ -126,18 +112,6 @@ export default defineMessages({
       'Workflow and step names must be 256 characters or fewer.',
     'Each workflow and step pair can appear only once.':
       'Each workflow and step pair can appear only once.',
-    'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.':
-      'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.',
-    'Bind each Feishu open ID using letters, digits, underscores, and hyphens.':
-      'Bind each Feishu open ID using letters, digits, underscores, and hyphens.',
-    'Select a Dagu user for every Feishu binding.':
-      'Select a Dagu user for every Feishu binding.',
-    'Each Feishu open ID can be bound only once.':
-      'Each Feishu open ID can be bound only once.',
-    'Bind each Dagu user to one Feishu identity only.':
-      'Bind each Dagu user to one Feishu identity only.',
-    'Feishu bindings must reference active Dagu users.':
-      'Feishu bindings must reference active Dagu users.',
     'Accounts JSON': 'Accounts JSON',
     'Accounts must be a JSON object mapping subject strings to user ID strings.':
       'Accounts must be a JSON object mapping subject strings to user ID strings.',
@@ -153,12 +127,6 @@ export default defineMessages({
       'Only exact workflow and step pairs may receive a card. An empty list allows nothing.',
     'No allowed steps.': 'No allowed steps.',
     'Add allowed step': 'Add allowed step',
-    'Bindings JSON': 'Bindings JSON',
-    'Approver bindings (optional)': 'Approver bindings (optional)',
-    'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.':
-      'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.',
-    'No approver bindings.': 'No approver bindings.',
-    'Add binding': 'Add binding',
     'Loading connection status…': 'Loading connection status…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.',
@@ -170,15 +138,8 @@ export default defineMessages({
     'Allowed workflow {index}': 'Allowed workflow {index}',
     'Allowed step {index}': 'Allowed step {index}',
     'Remove allowed step {index}': 'Remove allowed step {index}',
-    'Feishu open ID {index}': 'Feishu open ID {index}',
-    'Bound Dagu user {index}': 'Bound Dagu user {index}',
-    'Remove binding {index}': 'Remove binding {index}',
     'OIDC subject (sub)': 'OIDC subject (sub)',
-    'Feishu open_id': 'Feishu open_id',
-    '{bindings} bindings · {routes} allowed steps':
-      '{bindings} bindings · {routes} allowed steps',
     'App {id}': 'App {id}',
-    'tenant key': 'tenant key',
     'chat ID': 'chat ID',
     'Enter the Feishu {label}.': 'Enter the Feishu {label}.',
     'The Feishu {label} may only use letters, digits, underscores, and hyphens.':
@@ -213,27 +174,17 @@ export default defineMessages({
       'The long connection to Feishu dropped; reconnecting.',
   },
   'zh-CN': {
-    'Detect automatically': '自动识别',
-    'The tenant is detected when you test or save.':
-      '测试或保存时自动识别企业。',
     'Use only one active connection per app to avoid missed approvals.':
       '每个应用只保留一个长连接，避免漏收审批。',
     'Choose a group or recipient': '设置接收人或群聊',
-    '{count} linked accounts': '{count} 个已绑定账号',
     'Workflow approvals': '工作流审批',
     '{count} allowed steps': '{count} 个已授权步骤',
     'Feishu approval permissions': '飞书审批授权',
-    'Only linked users with execute permission can approve selected steps.':
-      '只有已绑定且有执行权限的用户可以审批所选步骤。',
-    'Clear the Open ID to unlink this account.':
-      '留空解除绑定。审批需要工作流执行权限。',
+    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
+      '按飞书邮箱匹配 SSO 登录名，审批需有工作流执行权限。',
     'Could not load approval steps.': '无法加载审批步骤。',
     'Configure the Feishu app in Operations first.':
       '请先在运维设置中配置飞书应用。',
-    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
-      '飞书服务不可用，请在高级设置中填写租户标识。',
-    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
-      '请授予应用读取企业信息的权限，或在高级设置中填写租户标识。',
     'Could not authenticate with Feishu. Check the platform, credentials and connection.':
       '飞书认证失败，请检查平台、凭证和网络。',
     'Configure OpenID Connect sign-in and role assignments.':
@@ -288,14 +239,10 @@ export default defineMessages({
       '通过企业自建应用、机器人和长连接，在飞书或 Lark 中处理 Dagu 审批。仅明确允许的工作流步骤会发送卡片。',
     'The app ID of the enterprise self-built application that sends the cards.':
       '发送卡片的企业自建应用 ID。',
-    'The tenant the app belongs to. Every card is bound to this tenant.':
-      '应用所属租户。每张卡片均绑定到该租户。',
     'Default approval chat ID (optional)': '默认审批群 ID（可选）',
     'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.':
       '仅使用渠道路由时留空。未指定路由的允许项会发送到此群。',
     'App secret': '应用密钥',
-    'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.':
-      '该值只写不回显。更改平台、租户或应用 ID 时请重新输入。',
     'Validate settings': '验证设置',
     'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.':
       '仅在服务器上验证草稿，不保存表单、不建立长连接，也不发送消息。',
@@ -331,18 +278,6 @@ export default defineMessages({
       '工作流名称和步骤名称均不能超过 256 个字符。',
     'Each workflow and step pair can appear only once.':
       '工作流与步骤的组合不能重复。',
-    'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.':
-      '绑定关系必须是将飞书 Open ID 映射到 Dagu 用户 ID 的 JSON 对象。',
-    'Bind each Feishu open ID using letters, digits, underscores, and hyphens.':
-      '飞书 Open ID 只能包含字母、数字、下划线和连字符。',
-    'Select a Dagu user for every Feishu binding.':
-      '请为每条飞书绑定选择 Dagu 用户。',
-    'Each Feishu open ID can be bound only once.':
-      '每个飞书 Open ID 只能绑定一次。',
-    'Bind each Dagu user to one Feishu identity only.':
-      '每个 Dagu 用户只能绑定一个飞书身份。',
-    'Feishu bindings must reference active Dagu users.':
-      '飞书只能绑定已启用的 Dagu 用户。',
     'Accounts JSON': '账号 JSON',
     'Accounts must be a JSON object mapping subject strings to user ID strings.':
       '账号必须是将主体字符串映射到用户 ID 字符串的 JSON 对象。',
@@ -358,12 +293,6 @@ export default defineMessages({
       '工作流和步骤均完全匹配时才发送卡片。列表为空时不发送卡片。',
     'No allowed steps.': '暂无允许的步骤。',
     'Add allowed step': '添加允许的步骤',
-    'Bindings JSON': '绑定关系 JSON',
-    'Approver bindings (optional)': '审批人绑定（可选）',
-    'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.':
-      '将飞书 Open ID 绑定到不可变的 Dagu 用户 ID。系统不会根据姓名、邮箱或群成员身份推断用户。',
-    'No approver bindings.': '暂无审批人绑定。',
-    'Add binding': '添加绑定',
     'Loading connection status…': '正在加载连接状态…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       '每个飞书或 Lark 应用只能有一个活动长连接。相同应用 ID 若已被其他 Dagu 实例或客户端使用，卡片回调会冲突。每个事件只投递到一个连接，部分审批可能无法送达本服务器。启用前请停止其他连接或使用独立应用。',
@@ -375,15 +304,8 @@ export default defineMessages({
     'Allowed workflow {index}': '允许的工作流 {index}',
     'Allowed step {index}': '允许的步骤 {index}',
     'Remove allowed step {index}': '移除允许的步骤 {index}',
-    'Feishu open ID {index}': '飞书 Open ID {index}',
-    'Bound Dagu user {index}': '绑定的 Dagu 用户 {index}',
-    'Remove binding {index}': '移除绑定 {index}',
     'OIDC subject (sub)': 'OIDC 主体 (sub)',
-    'Feishu open_id': '飞书 open_id',
-    '{bindings} bindings · {routes} allowed steps':
-      '{bindings} 条绑定 · {routes} 个允许的步骤',
     'App {id}': '应用 {id}',
-    'tenant key': '租户密钥',
     'chat ID': '群聊 ID',
     'Enter the Feishu {label}.': '请输入飞书{label}。',
     'The Feishu {label} may only use letters, digits, underscores, and hyphens.':
@@ -415,27 +337,17 @@ export default defineMessages({
       '飞书长连接中断，正在重连。',
   },
   ja: {
-    'Detect automatically': '自動検出',
-    'The tenant is detected when you test or save.':
-      'テストまたは保存時にテナントを自動検出します。',
     'Use only one active connection per app to avoid missed approvals.':
       '承認の取りこぼしを防ぐため、アプリごとに接続は 1 つにしてください。',
     'Choose a group or recipient': 'グループまたは受信者を選択',
-    '{count} linked accounts': '連携済みアカウント {count} 件',
     'Workflow approvals': 'ワークフローの承認',
     '{count} allowed steps': '許可されたステップ {count} 件',
     'Feishu approval permissions': 'Feishu 承認権限',
-    'Only linked users with execute permission can approve selected steps.':
-      '実行権限がある連携済みユーザーのみ選択したステップを承認できます。',
-    'Clear the Open ID to unlink this account.':
-      '連携を解除するには Open ID を消去してください。',
+    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
+      '飛書のメールアドレスと一致する SSO ログイン名とワークフローの実行権限が必要です。',
     'Could not load approval steps.': '承認ステップを読み込めません。',
     'Configure the Feishu app in Operations first.':
       '先に運用設定で Feishu を設定してください。',
-    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
-      'Feishu に接続できません。詳細設定にテナントキーを入力してください。',
-    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
-      '企業情報の読み取りを許可するか、詳細設定にテナントキーを入力してください。',
     'Could not authenticate with Feishu. Check the platform, credentials and connection.':
       'Feishu の認証に失敗しました。プラットフォーム、認証情報、接続を確認してください。',
     'Configure OpenID Connect sign-in and role assignments.':
@@ -492,14 +404,10 @@ export default defineMessages({
       '企業のカスタムアプリとそのボット、常時接続を使い、Feishu または Lark で Dagu の承認を処理します。明示的に許可したワークフローのステップのみがカードを送信します。',
     'The app ID of the enterprise self-built application that sends the cards.':
       'カードを送信する企業のカスタムアプリの ID です。',
-    'The tenant the app belongs to. Every card is bound to this tenant.':
-      'アプリの所属テナントです。すべてのカードはこのテナントに紐付きます。',
     'Default approval chat ID (optional)': '既定の承認チャット ID（任意）',
     'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.':
       'チャネルルートのみを使用する場合は空欄にします。ルート未指定の許可済み承認はこのグループに届きます。',
     'App secret': 'アプリシークレット',
-    'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.':
-      '書き込み専用で、値は返されません。プラットフォーム、テナント、アプリ ID を変更する際は再入力してください。',
     'Validate settings': '設定を検証',
     'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.':
       'サーバーで下書きを検証します。保存、常時接続の開始、メッセージ送信は行いません。',
@@ -537,18 +445,6 @@ export default defineMessages({
       'ワークフロー名とステップ名は各 256 文字以内にしてください。',
     'Each workflow and step pair can appear only once.':
       'ワークフローとステップの組み合わせは重複できません。',
-    'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.':
-      '紐付けは Feishu の Open ID と Dagu ユーザー ID を対応付ける JSON オブジェクトにしてください。',
-    'Bind each Feishu open ID using letters, digits, underscores, and hyphens.':
-      'Feishu の Open ID には英数字、アンダースコア、ハイフンのみを使用できます。',
-    'Select a Dagu user for every Feishu binding.':
-      '各 Feishu の紐付けに Dagu ユーザーを選択してください。',
-    'Each Feishu open ID can be bound only once.':
-      '各 Feishu Open ID は 1 回のみ紐付けできます。',
-    'Bind each Dagu user to one Feishu identity only.':
-      '各 Dagu ユーザーに紐付けられる Feishu ID は 1 つだけです。',
-    'Feishu bindings must reference active Dagu users.':
-      'Feishu には有効な Dagu ユーザーを指定してください。',
     'Accounts JSON': 'アカウント JSON',
     'Accounts must be a JSON object mapping subject strings to user ID strings.':
       'アカウントはサブジェクト文字列をユーザー ID 文字列に対応付ける JSON オブジェクトにしてください。',
@@ -564,12 +460,6 @@ export default defineMessages({
       'ワークフローとステップが完全一致する場合のみカードを送信します。リストが空の場合は送信しません。',
     'No allowed steps.': '許可されたステップはありません。',
     'Add allowed step': '許可するステップを追加',
-    'Bindings JSON': '紐付け JSON',
-    'Approver bindings (optional)': '承認者の紐付け（任意）',
-    'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.':
-      'Feishu の Open ID を変更できない Dagu ユーザー ID に紐付けます。名前、メールアドレス、チャットへの参加状況でユーザーを推測することはありません。',
-    'No approver bindings.': '承認者の紐付けはありません。',
-    'Add binding': '紐付けを追加',
     'Loading connection status…': '接続状態を読み込み中…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Feishu と Lark の各アプリで有効にできる常時接続は 1 つです。同じアプリ ID で別の Dagu インスタンスやクライアントが接続すると、カードのコールバックが競合します。各イベントの送信先は 1 つの接続だけなので、一部の承認がこのサーバーに届かないことがあります。有効にする前に他の接続を停止するか、専用アプリを使用してください。',
@@ -581,15 +471,8 @@ export default defineMessages({
     'Allowed workflow {index}': '許可するワークフロー {index}',
     'Allowed step {index}': '許可するステップ {index}',
     'Remove allowed step {index}': '許可するステップ {index} を削除',
-    'Feishu open ID {index}': 'Feishu Open ID {index}',
-    'Bound Dagu user {index}': '紐付けた Dagu ユーザー {index}',
-    'Remove binding {index}': '紐付け {index} を削除',
     'OIDC subject (sub)': 'OIDC サブジェクト (sub)',
-    'Feishu open_id': 'Feishu の open_id',
-    '{bindings} bindings · {routes} allowed steps':
-      '紐付け {bindings} 件 · 許可するステップ {routes} 件',
     'App {id}': 'アプリ {id}',
-    'tenant key': 'テナントキー',
     'chat ID': 'チャット ID',
     'Enter the Feishu {label}.': 'Feishu の{label}を入力してください。',
     'The Feishu {label} may only use letters, digits, underscores, and hyphens.':
@@ -624,28 +507,18 @@ export default defineMessages({
       'Feishu への常時接続が切れました。再接続中です。',
   },
   de: {
-    'Detect automatically': 'Automatisch erkennen',
-    'The tenant is detected when you test or save.':
-      'Der Mandant wird beim Testen oder Speichern erkannt.',
     'Use only one active connection per app to avoid missed approvals.':
       'Pro App nur eine Verbindung verwenden, damit keine Genehmigung verloren geht.',
     'Choose a group or recipient': 'Gruppe oder Empfänger wählen',
-    '{count} linked accounts': '{count} verknüpfte Konten',
     'Workflow approvals': 'Workflow-Genehmigungen',
     '{count} allowed steps': '{count} erlaubte Schritte',
     'Feishu approval permissions': 'Feishu-Genehmigungsrechte',
-    'Only linked users with execute permission can approve selected steps.':
-      'Nur verknüpfte Benutzer mit Ausführungsrecht können die ausgewählten Schritte genehmigen.',
-    'Clear the Open ID to unlink this account.':
-      'Zum Trennen die Open ID löschen.',
+    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
+      'Für die Genehmigung müssen SSO-Anmeldename und Feishu-E-Mail übereinstimmen und Ausführungsrechte vorliegen.',
     'Could not load approval steps.':
       'Genehmigungsschritte konnten nicht geladen werden.',
     'Configure the Feishu app in Operations first.':
       'Zuerst die Feishu-App im Betrieb einrichten.',
-    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
-      'Feishu ist nicht verfügbar. Mandantenschlüssel in den erweiterten Einstellungen eingeben.',
-    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
-      'Zugriff auf Unternehmensinformationen erlauben oder den Mandantenschlüssel in den erweiterten Einstellungen eingeben.',
     'Could not authenticate with Feishu. Check the platform, credentials and connection.':
       'Feishu-Anmeldung fehlgeschlagen. Plattform, Zugangsdaten und Verbindung prüfen.',
     'Configure OpenID Connect sign-in and role assignments.':
@@ -703,15 +576,11 @@ export default defineMessages({
       'Dagu-Freigaben in Feishu oder Lark über eine eigene Unternehmens-App, ihren Bot und eine dauerhafte Verbindung bearbeiten. Nur ausdrücklich zugelassene Workflow-Schritte lösen Karten aus.',
     'The app ID of the enterprise self-built application that sends the cards.':
       'ID der unternehmenseigenen App, die die Karten sendet.',
-    'The tenant the app belongs to. Every card is bound to this tenant.':
-      'Mandant der App. Jede Karte ist an diesen Mandanten gebunden.',
     'Default approval chat ID (optional)':
       'Standard-Chat-ID für Freigaben (optional)',
     'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.':
       'Für reine Kanalrouten leer lassen. Diese Gruppe erhält zugelassene Freigaben ohne eigene Route.',
     'App secret': 'App-Geheimnis',
-    'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.':
-      'Der Wert kann nur geschrieben werden. Bei Änderungen an Plattform, Mandant oder App-ID erneut eingeben.',
     'Validate settings': 'Einstellungen prüfen',
     'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.':
       'Prüft den Entwurf auf dem Server. Das Formular wird weder gespeichert noch wird eine dauerhafte Verbindung geöffnet oder eine Nachricht gesendet.',
@@ -748,18 +617,6 @@ export default defineMessages({
       'Workflow- und Schrittnamen dürfen jeweils höchstens 256 Zeichen enthalten.',
     'Each workflow and step pair can appear only once.':
       'Jedes Paar aus Workflow und Schritt darf nur einmal vorkommen.',
-    'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.':
-      'Bindungen müssen als JSON-Objekt Feishu-Open-IDs auf Dagu-Benutzer-IDs abbilden.',
-    'Bind each Feishu open ID using letters, digits, underscores, and hyphens.':
-      'Feishu-Open-IDs dürfen nur Buchstaben, Ziffern, Unterstriche und Bindestriche enthalten.',
-    'Select a Dagu user for every Feishu binding.':
-      'Für jede Feishu-Bindung einen Dagu-Benutzer auswählen.',
-    'Each Feishu open ID can be bound only once.':
-      'Jede Feishu-Open-ID kann nur einmal gebunden werden.',
-    'Bind each Dagu user to one Feishu identity only.':
-      'Jedem Dagu-Benutzer nur eine Feishu-Identität zuordnen.',
-    'Feishu bindings must reference active Dagu users.':
-      'Feishu-Bindungen erfordern aktive Dagu-Benutzer.',
     'Accounts JSON': 'Konten-JSON',
     'Accounts must be a JSON object mapping subject strings to user ID strings.':
       'Konten als JSON-Objekt angeben, das Subjekte auf Benutzer-IDs abbildet. Beide müssen Zeichenketten sein.',
@@ -775,12 +632,6 @@ export default defineMessages({
       'Karten werden nur bei genau übereinstimmendem Workflow und Schritt versendet. Bei leerer Liste wird nichts gesendet.',
     'No allowed steps.': 'Keine zugelassenen Schritte.',
     'Add allowed step': 'Schritt zulassen',
-    'Bindings JSON': 'Bindungen (JSON)',
-    'Approver bindings (optional)': 'Genehmigerbindungen (optional)',
-    'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.':
-      'Feishu-Open-ID an eine unveränderliche Dagu-Benutzer-ID binden. Namen, E-Mail-Adressen und Chat-Mitgliedschaften dienen nie zur Identifizierung.',
-    'No approver bindings.': 'Keine Genehmigerbindungen.',
-    'Add binding': 'Bindung hinzufügen',
     'Loading connection status…': 'Verbindungsstatus wird geladen …',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Jede Feishu- oder Lark-App unterstützt nur eine aktive Dauerverbindung. Verwendet eine andere Dagu-Instanz oder ein anderer Client dieselbe App-ID, können Kartenrückmeldungen verloren gehen. Pro Ereignis wird nur eine Verbindung bedient. Vor dem Aktivieren die andere Verbindung beenden oder eine eigene App verwenden.',
@@ -792,15 +643,8 @@ export default defineMessages({
     'Allowed workflow {index}': 'Zugelassener Workflow {index}',
     'Allowed step {index}': 'Zugelassener Schritt {index}',
     'Remove allowed step {index}': 'Zugelassenen Schritt {index} entfernen',
-    'Feishu open ID {index}': 'Feishu-Open-ID {index}',
-    'Bound Dagu user {index}': 'Gebundener Dagu-Benutzer {index}',
-    'Remove binding {index}': 'Bindung {index} entfernen',
     'OIDC subject (sub)': 'OIDC-Subjekt (sub)',
-    'Feishu open_id': 'open_id bei Feishu',
-    '{bindings} bindings · {routes} allowed steps':
-      'Bindungen {bindings} · Zugelassene Schritte {routes}',
     'App {id}': 'Anwendung {id}',
-    'tenant key': 'Mandantenschlüssel',
     'chat ID': 'Chat-ID',
     'Enter the Feishu {label}.': 'Feishu-Feld „{label}“ ausfüllen.',
     'The Feishu {label} may only use letters, digits, underscores, and hyphens.':
@@ -836,28 +680,18 @@ export default defineMessages({
       'Die dauerhafte Verbindung zu Feishu wurde getrennt. Verbindung wird wiederhergestellt.',
   },
   fr: {
-    'Detect automatically': 'Détecter automatiquement',
-    'The tenant is detected when you test or save.':
-      'Le locataire est détecté lors du test ou de l’enregistrement.',
     'Use only one active connection per app to avoid missed approvals.':
       'Gardez une seule connexion par application pour recevoir toutes les approbations.',
     'Choose a group or recipient': 'Choisir un groupe ou un destinataire',
-    '{count} linked accounts': '{count} comptes liés',
     'Workflow approvals': 'Approbations des workflows',
     '{count} allowed steps': '{count} étapes autorisées',
     'Feishu approval permissions': 'Droits d’approbation Feishu',
-    'Only linked users with execute permission can approve selected steps.':
-      'Seuls les utilisateurs liés ayant le droit d’exécution peuvent approuver les étapes sélectionnées.',
-    'Clear the Open ID to unlink this account.':
-      'Effacez l’Open ID pour dissocier ce compte.',
+    'Approvers need an SSO login matching their Feishu email and permission to run the workflow.':
+      'L’identifiant SSO doit correspondre à l’adresse Feishu et le compte doit pouvoir exécuter le workflow.',
     'Could not load approval steps.':
       'Impossible de charger les étapes d’approbation.',
     'Configure the Feishu app in Operations first.':
       'Configurez d’abord Feishu dans les opérations.',
-    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
-      'Feishu est indisponible. Saisissez la clé du locataire dans les paramètres avancés.',
-    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
-      'Autorisez la lecture des informations de l’entreprise ou saisissez la clé du locataire dans les paramètres avancés.',
     'Could not authenticate with Feishu. Check the platform, credentials and connection.':
       'Échec de l’authentification Feishu. Vérifiez la plateforme, les identifiants et la connexion.',
     'Configure OpenID Connect sign-in and role assignments.':
@@ -915,15 +749,11 @@ export default defineMessages({
       'Gérer les approbations Dagu dans Feishu ou Lark à l’aide d’une application interne, de son bot et d’une connexion persistante. Seules les étapes de workflow explicitement autorisées déclenchent l’envoi de cartes.',
     'The app ID of the enterprise self-built application that sends the cards.':
       'Identifiant de l’application interne qui envoie les cartes.',
-    'The tenant the app belongs to. Every card is bound to this tenant.':
-      'Locataire de l’application. Chaque carte est liée à ce locataire.',
     'Default approval chat ID (optional)':
       'ID du groupe d’approbation par défaut (facultatif)',
     'Leave blank for channel routes only. This group receives allowlisted approvals without an explicit route.':
       'Laisser vide pour utiliser uniquement les routes de canal. Ce groupe reçoit les approbations autorisées sans route explicite.',
     'App secret': 'Secret de l’application',
-    'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.':
-      'Cette valeur est accessible en écriture seule. La saisir à nouveau après tout changement de plateforme, de locataire ou d’ID d’application.',
     'Validate settings': 'Vérifier les paramètres',
     'Testing validates this draft on the server. It does not save this form, open the long connection, or send any message.':
       'Le serveur valide le brouillon sans enregistrer le formulaire, ouvrir de connexion persistante ni envoyer de message.',
@@ -960,18 +790,6 @@ export default defineMessages({
       'Les noms de workflow et d’étape sont limités à 256 caractères chacun.',
     'Each workflow and step pair can appear only once.':
       'Chaque paire de workflow et d’étape doit être unique.',
-    'Bindings must be a JSON object mapping Feishu open IDs to Dagu user IDs.':
-      'Les associations doivent former un objet JSON reliant les Open ID Feishu aux ID utilisateur Dagu.',
-    'Bind each Feishu open ID using letters, digits, underscores, and hyphens.':
-      'Chaque Open ID Feishu ne peut contenir que des lettres, des chiffres, des tirets bas et des traits d’union.',
-    'Select a Dagu user for every Feishu binding.':
-      'Choisir un utilisateur Dagu pour chaque association Feishu.',
-    'Each Feishu open ID can be bound only once.':
-      'Chaque Open ID Feishu ne peut être associé qu’une fois.',
-    'Bind each Dagu user to one Feishu identity only.':
-      'Associer chaque utilisateur Dagu à une seule identité Feishu.',
-    'Feishu bindings must reference active Dagu users.':
-      'Les associations Feishu nécessitent des utilisateurs Dagu actifs.',
     'Accounts JSON': 'Comptes JSON',
     'Accounts must be a JSON object mapping subject strings to user ID strings.':
       'Utiliser un objet JSON associant chaque sujet à un ID utilisateur, tous deux sous forme de chaînes.',
@@ -987,12 +805,6 @@ export default defineMessages({
       'Les cartes sont envoyées uniquement si le workflow et l’étape correspondent exactement. Une liste vide bloque tout envoi.',
     'No allowed steps.': 'Aucune étape autorisée.',
     'Add allowed step': 'Autoriser une étape',
-    'Bindings JSON': 'Liaisons (JSON)',
-    'Approver bindings (optional)': 'Liaisons des approbateurs (facultatif)',
-    'Bind a Feishu open ID to an immutable Dagu user ID. Identity is never inferred from a name, an e-mail address, or chat membership.':
-      'Lier un Open ID Feishu à un ID utilisateur Dagu immuable. L’identité n’est jamais déduite du nom, de l’adresse e-mail ou de l’appartenance à un groupe.',
-    'No approver bindings.': 'Aucun approbateur lié.',
-    'Add binding': 'Ajouter une liaison',
     'Loading connection status…': 'Chargement de l’état de la connexion…',
     'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.':
       'Chaque application Feishu ou Lark accepte une seule connexion persistante active. Si une autre instance Dagu ou un autre client utilise le même ID d’application, les rappels des cartes entrent en conflit. Chaque événement ne passe que par une connexion et certaines approbations peuvent ne jamais arriver ici. Fermer l’autre connexion ou utiliser une application dédiée avant l’activation.',
@@ -1004,15 +816,8 @@ export default defineMessages({
     'Allowed workflow {index}': 'Workflow autorisé {index}',
     'Allowed step {index}': 'Étape autorisée {index}',
     'Remove allowed step {index}': 'Retirer l’étape autorisée {index}',
-    'Feishu open ID {index}': 'Open ID Feishu {index}',
-    'Bound Dagu user {index}': 'Utilisateur Dagu lié {index}',
-    'Remove binding {index}': 'Retirer la liaison {index}',
     'OIDC subject (sub)': 'Sujet OIDC (sub)',
-    'Feishu open_id': 'open_id Feishu',
-    '{bindings} bindings · {routes} allowed steps':
-      'Liaisons {bindings} · Étapes autorisées {routes}',
     'App {id}': 'Application {id}',
-    'tenant key': 'clé de locataire',
     'chat ID': 'ID de groupe',
     'Enter the Feishu {label}.': 'Renseigner le champ Feishu « {label} ».',
     'The Feishu {label} may only use letters, digits, underscores, and hyphens.':

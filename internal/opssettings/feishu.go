@@ -21,14 +21,12 @@ const FeishuKind = "feishu"
 const (
 	FeishuFieldPlatform  = "platform"
 	FeishuFieldAppID     = "app_id"
-	FeishuFieldTenantKey = "tenant_key"
 	FeishuFieldChatID    = "chat_id"
 	FeishuFieldAllowlist = "allowlist"
-	FeishuFieldBindings  = "bindings"
 	FeishuSecretApp      = "app_secret"
 )
 
-// feishuID matches the identifiers Feishu issues for apps, tenants, chats,
+// feishuID matches the identifiers Feishu issues for apps, chats,
 // and users: letters, digits, underscores, and hyphens, and nothing else.
 var feishuID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
@@ -48,14 +46,10 @@ type FeishuRoute struct {
 type FeishuSettings struct {
 	Platform  string
 	AppID     string
-	TenantKey string
 	ChatID    string
 	AppSecret string
 	// Routes lists the workflow and step pairs that may get a card.
 	Routes []FeishuRoute
-	// Bindings maps a Feishu open_id to the immutable Dagu user ID an
-	// administrator bound it to. Identity is never inferred.
-	Bindings map[string]string
 }
 
 // FeishuStatus is the live connection state of the Feishu integration as
@@ -74,7 +68,6 @@ func Feishu(v Item) (FeishuSettings, error) {
 	s := FeishuSettings{
 		Platform:  v.Fields[FeishuFieldPlatform],
 		AppID:     v.Fields[FeishuFieldAppID],
-		TenantKey: v.Fields[FeishuFieldTenantKey],
 		ChatID:    v.Fields[FeishuFieldChatID],
 		AppSecret: v.Secrets[FeishuSecretApp],
 	}
@@ -85,13 +78,13 @@ func Feishu(v Item) (FeishuSettings, error) {
 	default:
 		return FeishuSettings{}, errors.New("choose Feishu or Lark")
 	}
-	ids := []string{s.AppID, s.TenantKey}
+	ids := []string{s.AppID}
 	if s.ChatID != "" {
 		ids = append(ids, s.ChatID)
 	}
 	for _, id := range ids {
 		if !feishuID.MatchString(id) {
-			return FeishuSettings{}, errors.New("use letters, digits, underscores and hyphens for the Feishu app ID, tenant key, and chat ID")
+			return FeishuSettings{}, errors.New("use letters, digits, underscores and hyphens for the Feishu app ID and chat ID")
 		}
 	}
 	if strings.TrimSpace(s.AppSecret) == "" || strings.ContainsRune(s.AppSecret, 0) {
@@ -99,9 +92,6 @@ func Feishu(v Item) (FeishuSettings, error) {
 	}
 	var err error
 	if s.Routes, err = feishuRoutes(v.Fields[FeishuFieldAllowlist]); err != nil {
-		return FeishuSettings{}, err
-	}
-	if s.Bindings, err = feishuBindings(v.Fields[FeishuFieldBindings]); err != nil {
 		return FeishuSettings{}, err
 	}
 	return s, nil
@@ -127,13 +117,6 @@ func (s FeishuSettings) ApprovalChat(name, id, dag, step string) (string, bool) 
 		}
 	}
 	return "", false
-}
-
-// User returns the Dagu user ID bound to the Feishu open_id. An identity
-// without an explicit binding gets false; nothing is inferred from it.
-func (s FeishuSettings) User(openID string) (string, bool) {
-	id, ok := s.Bindings[openID]
-	return id, ok && id != ""
 }
 
 // LoadFeishu returns the enabled Feishu settings, or an error when the
@@ -197,31 +180,6 @@ func feishuRoutes(raw string) ([]FeishuRoute, error) {
 		return strings.Compare(a.Step, b.Step)
 	})
 	return out, nil
-}
-
-// feishuBindings parses the bindings: a JSON object mapping a Feishu
-// open_id to the immutable Dagu user ID it is bound to. An empty field binds
-// nobody. Every Dagu user may be bound through one open_id only, so a
-// second identity never inherits the first one's approval rights.
-func feishuBindings(raw string) (map[string]string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return nil, nil
-	}
-	var bindings map[string]string
-	if err := decodeJSON(raw, &bindings); err != nil || bindings == nil {
-		return nil, errors.New(`invalid bindings: use {"open_id":"Dagu user ID"}`)
-	}
-	owners := map[string]string{}
-	for openID, userID := range bindings {
-		if !feishuID.MatchString(openID) || userID == "" || strings.TrimSpace(userID) != userID {
-			return nil, errors.New("bind each Feishu open_id to a Dagu user ID")
-		}
-		if _, ok := owners[userID]; ok {
-			return nil, errors.New("bind each Dagu user to one Feishu identity only")
-		}
-		owners[userID] = openID
-	}
-	return bindings, nil
 }
 
 // decodeJSON decodes exactly one JSON value into dst, rejecting unknown

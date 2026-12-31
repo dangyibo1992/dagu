@@ -64,7 +64,7 @@ func TestFileStoreSurvivesRestart(t *testing.T) {
 	require.NoError(t, err)
 	b := Binding{
 		Reference: "ref-1",
-		Scope:     Scope{TenantKey: "t", AppID: "a", ChatID: "c"},
+		Scope:     Scope{AppID: "a", ChatID: "c"},
 		MessageID: "om-1",
 		Waiting: WaitingInstance{
 			Target: Target{DAGName: "d", RunID: "r", AttemptID: "at", StepName: "s"},
@@ -129,7 +129,7 @@ func TestFileStorePurgesExpiredCardsAndOrphans(t *testing.T) {
 	binding := func(reference string, expires time.Time) Binding {
 		return Binding{
 			Reference: reference,
-			Scope:     Scope{TenantKey: "t", AppID: "a", ChatID: "c"},
+			Scope:     Scope{AppID: "a", ChatID: "c"},
 			Waiting: WaitingInstance{
 				Target: Target{DAGName: "d", RunID: "r", AttemptID: "at", StepName: "s"},
 				ID:     reference,
@@ -177,7 +177,7 @@ func TestFileStoreBindingGuards(t *testing.T) {
 
 	b := Binding{
 		Reference: "ref-1",
-		Scope:     Scope{TenantKey: "t", AppID: "a", ChatID: "c"},
+		Scope:     Scope{AppID: "a", ChatID: "c"},
 		Waiting:   WaitingInstance{ID: "w"},
 		CreatedAt: at,
 		ExpiresAt: at.Add(time.Hour),
@@ -306,7 +306,7 @@ func TestFileStoreSettlesUnclickedCards(t *testing.T) {
 	at := testStart
 	b := Binding{
 		Reference: "ref-1",
-		Scope:     Scope{TenantKey: "t", AppID: "a", ChatID: "c"},
+		Scope:     Scope{AppID: "a", ChatID: "c"},
 		MessageID: "om-1",
 		Waiting:   WaitingInstance{ID: "w"},
 		CreatedAt: at,

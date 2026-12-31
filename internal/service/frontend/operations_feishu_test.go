@@ -36,10 +36,6 @@ func (f *fakeFeishuLink) Probe(_ context.Context, s opssettings.FeishuSettings) 
 	f.probes = append(f.probes, s)
 	return f.err
 }
-func (f *fakeFeishuLink) DiscoverTenant(context.Context, opssettings.FeishuSettings) (string, error) {
-	return "tenant_1", f.err
-}
-
 func (f *fakeFeishuLink) Status() opssettings.FeishuStatus { return f.status }
 
 func TestFeishuSettings(t *testing.T) {
@@ -75,8 +71,8 @@ func TestFeishuSettings(t *testing.T) {
 	}
 	yes, no := true, false
 	fields := func(edit func(map[string]string)) map[string]string {
-		f := map[string]string{"app_id": "cli_app", "tenant_key": "tenant_1", "chat_id": "oc_chat",
-			"allowlist": `[{"dag":"payments","step":"pay"}]`, "bindings": `{"ou_bob":"u-bob"}`}
+		f := map[string]string{"app_id": "cli_app", "chat_id": "oc_chat",
+			"allowlist": `[{"dag":"payments","step":"pay"}]`}
 		if edit != nil {
 			edit(f)
 		}
@@ -119,12 +115,13 @@ func TestFeishuSettings(t *testing.T) {
 	// write-only and the read-back only says that it is stored.
 	linkForSetup := &fakeFeishuLink{err: errors.New("topsecret")}
 	op.feishu = linkForSetup
-	auto := fields(func(f map[string]string) { delete(f, "tenant_key") })
+	auto := map[string]string{"app_id": "cli_app"}
 	put("PUT", 0, nil, auto, map[string]string{"app_secret": "topsecret"}, 400)
 	linkForSetup.err = nil
 	body := put("PUT", 0, nil, auto, map[string]string{"app_secret": "topsecret"}, 200)
 	op.feishu = nil
-	require.Contains(t, body, `"tenant_key":"tenant_1"`)
+	require.NotContains(t, body, "tenant_key")
+	require.Len(t, linkForSetup.probes, 2)
 	require.Contains(t, body, `"kind":"feishu","enabled":false`)
 	require.Contains(t, body, `"configured":["app_secret"]`)
 	require.Contains(t, call("GET", "/ops-settings", "", 200), `"configured":["app_secret"]`)
@@ -152,10 +149,10 @@ func TestFeishuSettings(t *testing.T) {
 	st = statusOf()
 	require.Equal(t, true, st["enabled"])
 	require.Equal(t, true, st["configured"])
-	require.Equal(t, float64(1), st["bindings"])
+	require.NotContains(t, st, "bindings")
 	require.Equal(t, float64(1), st["routes"])
 	require.Equal(t, "cli_app", st["appID"])
-	require.Equal(t, "tenant_1", st["tenantKey"])
+	require.NotContains(t, st, "tenantKey")
 	require.Equal(t, "oc_chat", st["chatID"])
 	require.Equal(t, map[string]any{"state": "unavailable", "detail": "The Feishu connection is not running on this server"}, st["connection"])
 
@@ -164,16 +161,10 @@ func TestFeishuSettings(t *testing.T) {
 	put("PUT", 2, &yes, fields(func(f map[string]string) { f["app_id"] = "cli_other" }), map[string]string{"app_secret": "topsecret"}, 200)
 	put("PUT", 3, &yes, fields(nil), map[string]string{"app_secret": "topsecret"}, 200)
 
-	// A binding names the immutable ID of an active Dagu user, and each
-	// Dagu user is bound through one Feishu identity. A username, an
-	// address, or an unknown or disabled user names nobody.
-	for _, bindings := range []string{`{"ou_bob":"u-missing"}`, `{"ou_bob":"u-off"}`, `{"ou_bob":"bob"}`, `{"ou_bob":"bob@example.com"}`,
-		`{"ou_bob":"u-bob","ou_carol":"u-bob"}`, `["u-bob"]`, `{"ou_bob":""}`} {
-		put("PUT", 4, &yes, fields(func(f map[string]string) { f["bindings"] = bindings }), nil, 400)
+	// Removed fields cannot supply an alternate approval identity.
+	for _, key := range []string{"tenant_key", "bindings"} {
+		put("PUT", 4, &yes, fields(func(f map[string]string) { f[key] = "x" }), nil, 400)
 	}
-	// A disabled draft is held to the same rule.
-	put("PUT", 4, &no, fields(func(f map[string]string) { f["bindings"] = `{"ou_bob":"u-off"}` }), nil, 400)
-
 	// Allowlist entries name a workflow and a step.
 	for _, allowlist := range []string{`[{"dag":"payments"}]`, `[{"dag":"payments","step":"pay","input":true}]`, `{"dag":"payments","step":"pay"}`, `[{"dag":"payments","step":"pay"}][]`} {
 		put("PUT", 4, &yes, fields(func(f map[string]string) { f["allowlist"] = allowlist }), nil, 400)
@@ -181,7 +172,7 @@ func TestFeishuSettings(t *testing.T) {
 
 	// Identifiers, fields, and secret names are strict.
 	put("PUT", 4, &yes, fields(func(f map[string]string) { f["app_id"] = "cli app" }), nil, 400)
-	put("PUT", 4, &yes, fields(func(f map[string]string) { f["tenant_key"] = "" }), nil, 400)
+	put("PUT", 4, &yes, fields(func(f map[string]string) { f["platform"] = "lark" }), nil, 400)
 	put("PUT", 4, &yes, fields(func(f map[string]string) { f["extra"] = "x" }), nil, 400)
 	put("PUT", 4, &yes, fields(nil), map[string]string{"app_secret": "", "token": "x"}, 400)
 
@@ -194,10 +185,8 @@ func TestFeishuSettings(t *testing.T) {
 	require.Len(t, link.probes, 1)
 	require.Equal(t, "topsecret", link.probes[0].AppSecret)
 	require.Equal(t, "cli_app", link.probes[0].AppID)
-	require.Equal(t, "tenant_1", link.probes[0].TenantKey)
 	require.Equal(t, "oc_chat", link.probes[0].ChatID)
 	require.Equal(t, []opssettings.FeishuRoute{{DAG: "payments", Step: "pay"}}, link.probes[0].Routes)
-	require.Equal(t, map[string]string{"ou_bob": "u-bob"}, link.probes[0].Bindings)
 	require.Equal(t, map[string]any{"state": "connected", "detail": "Long connection established"}, statusOf()["connection"])
 	link.err = errors.New("dial: refused by the fake transport")
 	require.Contains(t, put("POST", 4, &yes, fields(nil), nil, 422), "Test failed")
@@ -274,18 +263,14 @@ func TestFeishuSettings(t *testing.T) {
 	call("GET", access+"?userId=u-bob", "", 403)
 	call("PUT", access+"?dag=payments", `{"revision":8,"steps":[]}`, 403)
 	admin.Role = model.RoleAdmin
-	require.JSONEq(t, `{"revision":8,"openId":"ou_bob","steps":[],"projectId":""}`, call("GET", access+"?userId=u-bob", "", 200))
-	call("PUT", access+"?userId=u-admin", `{"revision":8,"openId":"ou_bob"}`, 400)
-	call("PUT", access+"?userId=u-admin", `{"revision":8,"openId":"ou_admin"}`, 200)
-	call("PUT", access+"?userId=u-bob", `{"revision":8,"openId":""}`, 409)
-	call("PUT", access+"?userId=u-bob", `{"revision":9,"openId":""}`, 200)
+	call("GET", access+"?userId=u-bob", "", 400)
 	_, err = reg.SetDeleting(t.Context(), p.ID, false)
 	require.NoError(t, err)
 	const scope = access + "?dag=payments&project=payments"
-	require.JSONEq(t, `{"revision":10,"projectId":"`+p.ID+`","steps":["pay"],"openId":""}`, call("GET", scope, "", 200))
-	call("PUT", scope, `{"revision":10,"projectId":"old","steps":[]}`, 409)
-	call("PUT", scope, `{"revision":10,"projectId":"`+p.ID+`","steps":["pay","review"]}`, 200)
-	call("PUT", access+"?dag=payments", `{"revision":11,"steps":["pay"]}`, 200)
+	require.JSONEq(t, `{"revision":8,"projectId":"`+p.ID+`","steps":["pay"]}`, call("GET", scope, "", 200))
+	call("PUT", scope, `{"revision":8,"projectId":"old","steps":[]}`, 409)
+	call("PUT", scope, `{"revision":8,"projectId":"`+p.ID+`","steps":["pay","review"]}`, 200)
+	call("PUT", access+"?dag=payments", `{"revision":9,"steps":["pay"]}`, 200)
 	stored, err = opssettings.Read()
 	require.NoError(t, err)
 	savedItem := stored.Items[opssettings.FeishuKind]
@@ -293,7 +278,6 @@ func TestFeishuSettings(t *testing.T) {
 	saved, err := opssettings.Feishu(savedItem)
 	require.NoError(t, err)
 	require.Equal(t, "topsecret", saved.AppSecret)
-	require.Equal(t, map[string]string{"ou_admin": "u-admin"}, saved.Bindings)
 	require.Len(t, saved.Routes, 3)
 	chat, ok := saved.ApprovalChat("payments", p.ID, "payments", "pay")
 	require.True(t, ok)

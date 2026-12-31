@@ -479,7 +479,6 @@ function deliveryInput(target: DeliveryDraft) {
       f.mode === 'app'
         ? {
             appId: f.appId?.trim(),
-            tenantKey: f.tenantKey?.trim(),
             recipientType: f.recipientType,
             recipientId: f.recipientId?.trim(),
           }

@@ -7933,13 +7933,11 @@ export interface components {
             mode: string;
             /** @description text, post, card or approval. Approval is restricted to application channels. */
             format: string;
-            /** @description Omit both appId and tenantKey to use the configured app on creation or retain the saved identity on update. */
+            /** @description Omit appId to use the configured app on creation or retain the saved identity on update. */
             appId?: string;
-            /** @description Tenant key for the configured app */
-            tenantKey?: string;
             /** @description chat_id for a group, open_id for a person, or email for read-only notifications */
             recipientType?: string;
-            /** @description Identifier within the configured application and tenant */
+            /** @description Identifier within the configured application */
             recipientId?: string;
             /** @description Optional read-only message text with {workflow}, {run}, {event}, {time} and {url} substitutions */
             template?: string;
@@ -7973,11 +7971,9 @@ export interface components {
             format: string;
             /** @description Application ID configured in Operations */
             appId?: string;
-            /** @description Tenant key for the configured app */
-            tenantKey?: string;
             /** @description chat_id for a group, open_id for a person, or email for read-only notifications */
             recipientType?: string;
-            /** @description Identifier within the configured application and tenant */
+            /** @description Identifier within the configured application */
             recipientId?: string;
             /** @description Optional read-only message text with {workflow}, {run}, {event}, {time} and {url} substitutions */
             template?: string;

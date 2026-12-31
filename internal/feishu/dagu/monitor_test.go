@@ -62,7 +62,7 @@ func TestWaitingEventAndCardCallback(t *testing.T) {
 	f := newFixture(t)
 	chat := &offlineChat{patched: make(chan string, 2)}
 	var submit CardSubmit
-	r, err := New(Config{API: f.api, Users: f.auth, Runs: f.runs, Settings: f.source.Settings,
+	r, err := New(Config{API: f.api, Users: f.auth, LookupEmail: f.source.LookupEmail, Runs: f.runs, Settings: f.source.Settings,
 		StorePath: filepath.Join(t.TempDir(), "cards.json"), Events: eventstore.New(&feed{}),
 		PollInterval: time.Millisecond,
 		Messages:     func(string, string, feishu.Domain) feishu.MessageAPI { return chat },
@@ -83,7 +83,7 @@ func TestWaitingEventAndCardCallback(t *testing.T) {
 		return err == nil && b.MessageID != ""
 	}, 3*time.Second, time.Millisecond)
 	require.Equal(t, int32(1), chat.sends.Load())
-	_, err = submit(ctx, feishu.CardEvent{AppID: b.Scope.AppID, TenantKey: b.Scope.TenantKey, ChatID: b.Scope.ChatID, OpenID: fixtureOpenID, MessageID: b.MessageID, ActionValue: map[string]any{"reference": b.Reference, "action": "approve"}})
+	_, err = submit(ctx, feishu.CardEvent{AppID: b.Scope.AppID, ChatID: b.Scope.ChatID, OpenID: fixtureOpenID, MessageID: b.MessageID, ActionValue: map[string]any{"reference": b.Reference, "action": "approve"}})
 	require.NoError(t, err)
 	select {
 	case <-chat.patched:
@@ -133,7 +133,7 @@ func TestCardDoesNotInheritLaterReview(t *testing.T) {
 	require.NoError(t, err)
 	card := feishu.Binding{
 		Reference: "old", MessageID: "message", Waiting: f.wait("charge").Instance,
-		Scope:     feishu.Scope{AppID: f.settings.AppID, TenantKey: f.settings.TenantKey, ChatID: f.settings.ChatID},
+		Scope:     feishu.Scope{AppID: f.settings.AppID, ChatID: f.settings.ChatID},
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	require.NoError(t, store.SaveBinding(ctx, card))
@@ -195,7 +195,7 @@ func TestCardBlockedResumeCanProgressOnlyForward(t *testing.T) {
 	store, err := feishu.NewFileStore(filepath.Join(t.TempDir(), "cards.json"))
 	require.NoError(t, err)
 	b := feishu.Binding{Reference: "ref", MessageID: "msg", Waiting: f.wait("charge").Instance,
-		Scope: feishu.DefaultScope(f.settings.AppID, f.settings.TenantKey, f.settings.ChatID, ""), ExpiresAt: time.Now().Add(time.Hour)}
+		Scope: feishu.DefaultScope(f.settings.AppID, f.settings.ChatID, ""), ExpiresAt: time.Now().Add(time.Hour)}
 	require.NoError(t, store.SaveBinding(ctx, b))
 	_, claimed, err := store.Claim(ctx, feishu.Decision{Reference: b.Reference, Action: feishu.ActionApprove, By: feishu.Actor{UserID: fixtureBob, OpenID: fixtureOpenID}, State: feishu.DecisionClaimed, Outcome: feishu.OutcomeUnknown, Phase: feishu.PhaseUnknown, ClaimedAt: time.Now()})
 	require.NoError(t, err)
@@ -244,7 +244,7 @@ func TestMonitorRecovery(t *testing.T) {
 	require.Equal(t, 1, sender.sends)
 	m, c = open()
 	require.Len(t, m.retry, 1)
-	b := feishu.Binding{Reference: "card", MessageID: "msg", Waiting: f.wait("charge").Instance, Scope: feishu.Scope{AppID: f.settings.AppID, TenantKey: f.settings.TenantKey, ChatID: f.settings.ChatID}, ExpiresAt: time.Now().Add(time.Hour)}
+	b := feishu.Binding{Reference: "card", MessageID: "msg", Waiting: f.wait("charge").Instance, Scope: feishu.Scope{AppID: f.settings.AppID, ChatID: f.settings.ChatID}, ExpiresAt: time.Now().Add(time.Hour)}
 	require.NoError(t, store.SaveBinding(ctx, b))
 	_, err = f.decide(f.decider, f.wait("charge"), feishu.ActionApprove, fixtureBob)
 	require.NoError(t, err)
@@ -258,7 +258,6 @@ func TestMonitorRecovery(t *testing.T) {
 	for _, rotate := range []func(*opssettings.FeishuSettings){
 		func(s *opssettings.FeishuSettings) { s.ChatID = "different" },
 		func(s *opssettings.FeishuSettings) { s.AppID = "other" },
-		func(s *opssettings.FeishuSettings) { s.TenantKey = "other" },
 		func(s *opssettings.FeishuSettings) {
 			s.Routes = []opssettings.FeishuRoute{{DAG: fixtureDAGName, Step: "other"}}
 		},
@@ -352,14 +351,14 @@ func TestLarkPersonalApprovalRevocation(t *testing.T) {
 			var submit CardSubmit
 			var revoked atomic.Bool
 			checked := make(chan struct{}, 2)
-			r, err := New(Config{API: f.api, Users: f.auth, Runs: f.runs, Settings: f.source.Settings,
+			r, err := New(Config{API: f.api, Users: f.auth, LookupEmail: f.source.LookupEmail, Runs: f.runs, Settings: f.source.Settings,
 				StorePath: filepath.Join(t.TempDir(), "cards.json"), Events: eventstore.New(&feed{}), PollInterval: time.Millisecond,
 				ApprovalScope: func(_ context.Context, _ feishu.Target, s opssettings.FeishuSettings) (feishu.Scope, error) {
 					if revoked.Load() {
 						checked <- struct{}{}
 						return feishu.Scope{}, nil
 					}
-					return feishu.Scope{AppID: s.AppID, TenantKey: s.TenantKey, OpenID: fixtureOpenID, Platform: "lark", RouteID: "personal"}, nil
+					return feishu.Scope{AppID: s.AppID, OpenID: fixtureOpenID, Platform: "lark", RouteID: "personal"}, nil
 				},
 				Messages: func(_, _ string, d feishu.Domain) feishu.MessageAPI {
 					require.Equal(t, feishu.DomainLark, d)
@@ -387,7 +386,7 @@ func TestLarkPersonalApprovalRevocation(t *testing.T) {
 				return err == nil && b.MessageID != ""
 			}, 3*time.Second, time.Millisecond)
 			// The private chat's generated ID differs from the user's Open ID.
-			click := feishu.CardEvent{AppID: b.Scope.AppID, TenantKey: b.Scope.TenantKey, ChatID: "oc_private", OpenID: fixtureOpenID, MessageID: b.MessageID, ActionValue: map[string]any{"reference": b.Reference, "action": "approve"}}
+			click := feishu.CardEvent{AppID: b.Scope.AppID, ChatID: "oc_private", OpenID: fixtureOpenID, MessageID: b.MessageID, ActionValue: map[string]any{"reference": b.Reference, "action": "approve"}}
 			revoked.Store(disabled)
 			_, err = submit(ctx, click)
 			require.NoError(t, err)
