@@ -162,7 +162,7 @@ func (s *Service) sendFeishuApp(ctx context.Context, provider notificationmodel.
 		!matchesApp(&notificationmodel.Channel{Type: provider, Feishu: &cfg}, settings) {
 		return safeErrorf("the configured application is unavailable or does not match this channel")
 	}
-	if !(cfg.RecipientType == "chat_id" && strings.HasPrefix(cfg.RecipientID, "oc_") || cfg.RecipientType == "open_id" && strings.HasPrefix(cfg.RecipientID, "ou_")) {
+	if !cfg.ValidRecipient() {
 		return safeErrorf("invalid Feishu recipient")
 	}
 	client := feishu.NewSDKMessagesWithHTTP(settings.AppID, settings.AppSecret, feishu.Domain(platform), s.feishuHTTP())

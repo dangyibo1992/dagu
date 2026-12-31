@@ -5,6 +5,11 @@ import { defineMessages } from '@/features/workflow-workspace/messages/define';
 
 export const feishuMessages = defineMessages({
   en: {
+    'Uses the enterprise app configured in Operations.':
+      'Uses the enterprise app configured in Operations.',
+    'Work email': 'Work email',
+    'Enter a valid work email for read-only notifications.':
+      'Enter a valid work email for read-only notifications.',
     'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
       'Use the app configured in Operations. Ask an administrator for its IDs and connection status.',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
@@ -68,6 +73,11 @@ export const feishuMessages = defineMessages({
       'Read-only notifications. Choose an app approval card to enable decisions.',
   },
   'zh-CN': {
+    'Uses the enterprise app configured in Operations.':
+      '使用运维设置中的企业应用。',
+    'Work email': '企业邮箱',
+    'Enter a valid work email for read-only notifications.':
+      '请输入有效的企业邮箱，仅用于普通通知。',
     'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
       '使用系统管理中配置的应用。请向管理员确认应用 ID、租户标识和连接状态。',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
@@ -129,6 +139,11 @@ export const feishuMessages = defineMessages({
       '此渠道仅发送通知。需要审批时，请选择应用审批卡片。',
   },
   ja: {
+    'Uses the enterprise app configured in Operations.':
+      '運用設定の企業アプリを使用します。',
+    'Work email': '勤務先メール',
+    'Enter a valid work email for read-only notifications.':
+      '通知専用の有効な勤務先メールを入力してください。',
     'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
       '運用設定のアプリを使用します。ID と接続状態は管理者に確認してください。',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
@@ -191,6 +206,11 @@ export const feishuMessages = defineMessages({
       '通知専用です。承認にはアプリの承認カードを選択してください。',
   },
   de: {
+    'Uses the enterprise app configured in Operations.':
+      'Nutzt die im Betrieb konfigurierte Unternehmens-App.',
+    'Work email': 'Geschäftliche E-Mail',
+    'Enter a valid work email for read-only notifications.':
+      'Gültige geschäftliche E-Mail für reine Benachrichtigungen eingeben.',
     'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
       'Die konfigurierte App verwenden. IDs und Verbindungsstatus beim Administrator erfragen.',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':
@@ -255,6 +275,11 @@ export const feishuMessages = defineMessages({
       'Nur Benachrichtigungen. Für Entscheidungen eine App-Genehmigungskarte auswählen.',
   },
   fr: {
+    'Uses the enterprise app configured in Operations.':
+      'Utilise l’application d’entreprise configurée dans les opérations.',
+    'Work email': 'E-mail professionnel',
+    'Enter a valid work email for read-only notifications.':
+      'Saisissez une adresse professionnelle valide pour les notifications en lecture seule.',
     'Use the app configured in Operations. Ask an administrator for its IDs and connection status.':
       'Utilisez l’application configurée. Demandez ses identifiants et son état de connexion à l’administrateur.',
     'Changing the bot URL drops the old signing secret. Enter the new secret if signing is enabled.':

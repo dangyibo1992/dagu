@@ -70,6 +70,8 @@ func (o *operations) routes(r chi.Router) {
 	r.Get(path+"/users", o.manageSSOUsers)
 	r.Put(path+"/users", o.manageSSOUsers)
 	r.Get(path+"/feishu/status", o.serveFeishuStatus)
+	r.Get(path+"/feishu/access", o.feishuAccess)
+	r.Put(path+"/feishu/access", o.feishuAccess)
 	r.Get(path+"/feishu/projects", o.serveFeishuProjects)
 }
 
@@ -194,7 +196,15 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	discovered := false
 	if action != "delete" {
+		if item.Kind == opssettings.FeishuKind && strings.TrimSpace(item.Fields["tenant_key"]) == "" {
+			if err := o.resolveFeishuTenant(r.Context(), &item); err != nil {
+				opsError(w, 400, err.Error())
+				return
+			}
+			discovered = item.Fields["tenant_key"] != ""
+		}
 		if err := o.prepare(&item, st.Items[item.Kind], st.Items["roles"], users, r.Method == "POST"); err != nil {
 			opsError(w, 400, err.Error())
 			return
@@ -211,7 +221,7 @@ func (o *operations) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		action = "test"
 		if item.Kind == "cloudtools_oidc" {
 			cloudRoles, err = providers.ListCloudToolsRoles(ctx, item.Fields["url"])
-		} else {
+		} else if !discovered {
 			err = o.test(ctx, item, st.Items["roles"])
 		}
 		if err != nil {

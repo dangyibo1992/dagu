@@ -20683,13 +20683,13 @@ components:
           description: "text, post, card or approval. Approval is restricted to application channels."
         appId:
           type: string
-          description: "Application ID configured in Operations"
+          description: "Omit both appId and tenantKey to use the configured app on creation or retain the saved identity on update."
         tenantKey:
           type: string
           description: "Tenant key for the configured app"
         recipientType:
           type: string
-          description: "chat_id for a group or open_id for an individual"
+          description: "chat_id for a group, open_id for a person, or email for read-only notifications"
         recipientId:
           type: string
           description: "Identifier within the configured application and tenant"
@@ -20758,7 +20758,7 @@ components:
           description: "Tenant key for the configured app"
         recipientType:
           type: string
-          description: "chat_id for a group or open_id for an individual"
+          description: "chat_id for a group, open_id for a person, or email for read-only notifications"
         recipientId:
           type: string
           description: "Identifier within the configured application and tenant"

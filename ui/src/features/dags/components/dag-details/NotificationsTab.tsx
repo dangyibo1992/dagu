@@ -23,7 +23,11 @@ import {
   NotificationEventType,
   NotificationProviderType,
 } from '../../../../api/v1/schema';
-import { useCanChangeNotificationChannels } from '../../../../contexts/AuthContext';
+import { FeishuAccessDialog } from '@/pages/settings/operations/FeishuAccessDialog';
+import {
+  useIsAdmin,
+  useCanChangeNotificationChannels,
+} from '../../../../contexts/AuthContext';
 import { useConfig } from '../../../../contexts/ConfigContext';
 import { useRequestProject } from '../../../../contexts/ProjectContext';
 import { useRemoteNode } from '../../../../contexts/RemoteNodeContext';
@@ -286,12 +290,23 @@ function NotificationsTab({
   const hasDAGDestinations =
     draft.targets.length > 0 || draft.subscriptions.length > 0;
 
-  const needsSteps = draft.subscriptions.some((sub) =>
-    isApprovalChannel(channels.find((channel) => channel.id === sub.channelId))
-  );
+  const canAuthorize =
+    useIsAdmin() && config.authMode === 'builtin' && remoteNode === 'local';
+  const [accessFor, setAccessFor] = useState('');
+  const scopeKey = JSON.stringify([project, fileName]);
+  const accessOpen = canAuthorize && accessFor === scopeKey;
+  const [stepsFailed, setStepsFailed] = useState(false);
+  const needsSteps =
+    accessOpen ||
+    draft.subscriptions.some((sub) =>
+      isApprovalChannel(
+        channels.find((channel) => channel.id === sub.channelId)
+      )
+    );
   const [approvalSteps, setApprovalSteps] = useState<string[]>();
   useEffect(() => {
     setApprovalSteps(undefined);
+    setStepsFailed(false);
     if (!needsSteps) return;
     const controller = new AbortController();
     void fetch(
@@ -299,11 +314,12 @@ function NotificationsTab({
       { headers: authHeaders(), signal: controller.signal }
     )
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error();
         const { dag } = (await response.json()) as {
           dag?: components['schemas']['DAGDetails'];
         };
-        if (!controller.signal.aborted && dag) {
+        if (!dag) throw new Error();
+        if (!controller.signal.aborted) {
           setApprovalSteps(
             (dag.steps || [])
               .filter(
@@ -317,7 +333,7 @@ function NotificationsTab({
         }
       })
       .catch(() => {
-        /* The exact name can still be entered and checked by the server. */
+        if (!controller.signal.aborted) setStepsFailed(true);
       });
     return () => controller.abort();
   }, [config.apiURL, fileName, query, needsSteps]);
@@ -682,6 +698,27 @@ function NotificationsTab({
         }}
       />
 
+      {canAuthorize && (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setAccessFor(scopeKey)}
+          >
+            {ts('Feishu approval permissions')}
+          </Button>
+        </div>
+      )}
+      {accessOpen && (
+        <FeishuAccessDialog
+          key={scopeKey}
+          dag={fileName}
+          project={project}
+          steps={approvalSteps}
+          failed={stepsFailed}
+          onClose={() => setAccessFor('')}
+        />
+      )}
       {hasDAGSettings ? (
         <DAGSubscriptionsSection
           approvalSteps={approvalSteps}

@@ -36,6 +36,10 @@ func (f *fakeFeishuLink) Probe(_ context.Context, s opssettings.FeishuSettings) 
 	f.probes = append(f.probes, s)
 	return f.err
 }
+func (f *fakeFeishuLink) DiscoverTenant(context.Context, opssettings.FeishuSettings) (string, error) {
+	return "tenant_1", f.err
+}
+
 func (f *fakeFeishuLink) Status() opssettings.FeishuStatus { return f.status }
 
 func TestFeishuSettings(t *testing.T) {
@@ -113,7 +117,14 @@ func TestFeishuSettings(t *testing.T) {
 	put("PUT", 0, &yes, fields(nil), nil, 400)
 	// Saving without enabled keeps the integration off; the secret is
 	// write-only and the read-back only says that it is stored.
-	body := put("PUT", 0, nil, fields(nil), map[string]string{"app_secret": "topsecret"}, 200)
+	linkForSetup := &fakeFeishuLink{err: errors.New("topsecret")}
+	op.feishu = linkForSetup
+	auto := fields(func(f map[string]string) { delete(f, "tenant_key") })
+	put("PUT", 0, nil, auto, map[string]string{"app_secret": "topsecret"}, 400)
+	linkForSetup.err = nil
+	body := put("PUT", 0, nil, auto, map[string]string{"app_secret": "topsecret"}, 200)
+	op.feishu = nil
+	require.Contains(t, body, `"tenant_key":"tenant_1"`)
 	require.Contains(t, body, `"kind":"feishu","enabled":false`)
 	require.Contains(t, body, `"configured":["app_secret"]`)
 	require.Contains(t, call("GET", "/ops-settings", "", 200), `"configured":["app_secret"]`)
@@ -256,6 +267,37 @@ func TestFeishuSettings(t *testing.T) {
 	require.JSONEq(t, `{"projects":[]}`, call("GET", projects, "", 200))
 	put("PUT", 7, &no, forProject(p.ID, "oc_other"), nil, 400)
 	put("PUT", 7, &no, forProject(p.ID, "oc_new"), nil, 200)
+
+	// The scoped editor never exposes other accounts or accepts a stale save.
+	const access = "/ops-settings/feishu/access"
+	admin.Role = model.RoleViewer
+	call("GET", access+"?userId=u-bob", "", 403)
+	call("PUT", access+"?dag=payments", `{"revision":8,"steps":[]}`, 403)
+	admin.Role = model.RoleAdmin
+	require.JSONEq(t, `{"revision":8,"openId":"ou_bob","steps":[],"projectId":""}`, call("GET", access+"?userId=u-bob", "", 200))
+	call("PUT", access+"?userId=u-admin", `{"revision":8,"openId":"ou_bob"}`, 400)
+	call("PUT", access+"?userId=u-admin", `{"revision":8,"openId":"ou_admin"}`, 200)
+	call("PUT", access+"?userId=u-bob", `{"revision":8,"openId":""}`, 409)
+	call("PUT", access+"?userId=u-bob", `{"revision":9,"openId":""}`, 200)
+	_, err = reg.SetDeleting(t.Context(), p.ID, false)
+	require.NoError(t, err)
+	const scope = access + "?dag=payments&project=payments"
+	require.JSONEq(t, `{"revision":10,"projectId":"`+p.ID+`","steps":["pay"],"openId":""}`, call("GET", scope, "", 200))
+	call("PUT", scope, `{"revision":10,"projectId":"old","steps":[]}`, 409)
+	call("PUT", scope, `{"revision":10,"projectId":"`+p.ID+`","steps":["pay","review"]}`, 200)
+	call("PUT", access+"?dag=payments", `{"revision":11,"steps":["pay"]}`, 200)
+	stored, err = opssettings.Read()
+	require.NoError(t, err)
+	savedItem := stored.Items[opssettings.FeishuKind]
+	require.False(t, savedItem.Enabled)
+	saved, err := opssettings.Feishu(savedItem)
+	require.NoError(t, err)
+	require.Equal(t, "topsecret", saved.AppSecret)
+	require.Equal(t, map[string]string{"ou_admin": "u-admin"}, saved.Bindings)
+	require.Len(t, saved.Routes, 3)
+	chat, ok := saved.ApprovalChat("payments", p.ID, "payments", "pay")
+	require.True(t, ok)
+	require.Equal(t, "oc_new", chat)
 
 	// Without the key file the status cannot be read.
 	require.NoError(t, os.WriteFile(key, []byte(strings.Repeat("Y", 40)), 0600))

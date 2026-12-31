@@ -137,25 +137,51 @@ func Probe(ctx context.Context, appID, appSecret string, domain Domain) error {
 // ProbeWith is Probe over the given HTTP client. Tests inject one that
 // answers for Feishu.
 func ProbeWith(ctx context.Context, appID, appSecret string, domain Domain, httpClient larkcore.HttpClient) error {
+	_, err := appToken(ctx, appID, appSecret, domain, httpClient)
+	return err
+}
+
+// DiscoverTenant uses the supplied credentials even if a token for this app is cached.
+func DiscoverTenant(ctx context.Context, appID, appSecret string, domain Domain) (string, error) {
+	return discoverTenant(ctx, appID, appSecret, domain, nil)
+}
+
+func discoverTenant(ctx context.Context, appID, appSecret string, domain Domain, httpClient larkcore.HttpClient) (string, error) {
+	token, err := appToken(ctx, appID, appSecret, domain, httpClient)
+	if err != nil {
+		return "", err
+	}
+	client := newSDKClient(appID, appSecret, domain, httpClient)
+	resp, err := client.Tenant.V2.Tenant.Query(ctx, larkcore.WithTenantAccessToken(token))
+	if err != nil || resp == nil || !resp.Success() || resp.Data == nil || resp.Data.Tenant == nil || resp.Data.Tenant.TenantKey == nil || *resp.Data.Tenant.TenantKey == "" {
+		return "", ErrTenantLookup
+	}
+	return *resp.Data.Tenant.TenantKey, nil
+}
+
+// ErrTenantLookup indicates that authentication succeeded but the tenant was unavailable.
+var ErrTenantLookup = errors.New("Feishu tenant lookup failed")
+
+func appToken(ctx context.Context, appID, appSecret string, domain Domain, httpClient larkcore.HttpClient) (string, error) {
 	if !domain.official() {
-		return errors.New("Feishu is reached only at its official endpoints")
+		return "", errors.New("Feishu is reached only at its official endpoints")
 	}
 	resp, err := newSDKClient(appID, appSecret, domain, httpClient).
 		GetTenantAccessTokenBySelfBuiltApp(ctx, &larkcore.SelfBuiltTenantAccessTokenReq{AppID: appID, AppSecret: appSecret})
 	if err != nil {
 		// The SDK's error text may quote the request; keep none of it.
-		return errors.New("Feishu could not be reached")
+		return "", errors.New("Feishu could not be reached")
 	}
 	if resp == nil {
-		return errors.New("Feishu returned no answer")
+		return "", errors.New("Feishu returned no answer")
 	}
 	if !resp.Success() {
-		return fmt.Errorf("Feishu rejected the app credentials (code %d)", resp.Code)
+		return "", fmt.Errorf("Feishu rejected the app credentials (code %d)", resp.Code)
 	}
 	if resp.TenantAccessToken == "" {
-		return errors.New("Feishu returned no token for the app")
+		return "", errors.New("Feishu returned no token for the app")
 	}
-	return nil
+	return resp.TenantAccessToken, nil
 }
 
 // SendCard posts one interactive card into the chat and returns the message
@@ -179,7 +205,7 @@ func (m *SDKMessages) SendBoundCard(ctx context.Context, scope Scope, reference,
 }
 
 func (m *SDKMessages) sendMessage(ctx context.Context, recipientType, recipientID, msgType, content, reference string) (string, error) {
-	if recipientID == "" || (recipientType != "chat_id" && recipientType != "open_id") {
+	if recipientID == "" || (recipientType != "chat_id" && recipientType != "open_id" && (recipientType != "email" || reference != "")) {
 		return "", errors.New("invalid Feishu recipient")
 	}
 	if msgType != "text" && msgType != "post" && msgType != "interactive" {

@@ -682,17 +682,25 @@ export function feishuError(
   const validID = (value?: string) =>
     /^[A-Za-z0-9_-]{1,128}$/.test(value?.trim() || '');
   if (f.mode === 'app') {
-    if (!validID(f.appId) || !validID(f.tenantKey))
-      return 'Enter the app ID and tenant key from Operations.';
-    const prefix = f.recipientType === 'chat_id' ? 'oc_' : 'ou_';
-    if (
-      !validID(f.recipientId) ||
-      !f.recipientId?.trim().startsWith(prefix) ||
-      f.recipientId.trim().length <= 3
-    )
-      return prefix === 'oc_'
-        ? 'Enter a group chat ID starting with oc_.'
-        : 'Enter a personal Open ID starting with ou_.';
+    if (f.recipientType === 'email') {
+      const email = f.recipientId?.trim() || '';
+      if (
+        f.format === 'approval' ||
+        email.length > 254 ||
+        !/^[^@\s<>]+@[^@\s<>]+$/.test(email)
+      )
+        return 'Enter a valid work email for read-only notifications.';
+    } else {
+      const prefix = f.recipientType === 'chat_id' ? 'oc_' : 'ou_';
+      if (
+        !validID(f.recipientId) ||
+        !f.recipientId?.trim().startsWith(prefix) ||
+        f.recipientId.trim().length <= 3
+      )
+        return prefix === 'oc_'
+          ? 'Enter a group chat ID starting with oc_.'
+          : 'Enter a personal Open ID starting with ou_.';
+    }
   } else {
     if (f.format === 'approval')
       return 'Custom bots cannot receive approval actions.';

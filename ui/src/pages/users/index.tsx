@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { components, UserAuthProvider } from '@/api/v1/schema';
+import { FeishuAccessDialog } from '@/pages/settings/operations/FeishuAccessDialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +32,7 @@ import {
   Search,
   Key,
   MoreHorizontal,
+  MessageSquare,
   Pencil,
   Trash2,
   UserCheck,
@@ -136,6 +138,11 @@ function UserList() {
 
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [feishuUser, setFeishuUser] = useState<User | null>(null);
+  const canBindFeishu =
+    isAdmin &&
+    config.authMode === 'builtin' &&
+    appBarContext.selectedRemoteNode === 'local';
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
   const [pending, setPending] = useState<{
@@ -505,6 +512,14 @@ function UserList() {
                             <Pencil className="h-4 w-4 mr-2" />
                             <I18nText text={'Edit'} />
                           </DropdownMenuItem>
+                          {canBindFeishu && (
+                            <DropdownMenuItem
+                              onClick={() => setFeishuUser(user)}
+                            >
+                              <MessageSquare className="mr-2 size-4" />
+                              {ts('Feishu approvals')}
+                            </DropdownMenuItem>
+                          )}
                           {isAdmin && canUsePassword(user) && (
                             <DropdownMenuItem
                               onClick={() => setResetPasswordUser(user)}
@@ -554,6 +569,14 @@ function UserList() {
         </div>
       )}
 
+      {canBindFeishu && feishuUser && (
+        <FeishuAccessDialog
+          key={feishuUser.id}
+          userId={feishuUser.id}
+          username={feishuUser.username}
+          onClose={() => setFeishuUser(null)}
+        />
+      )}
       {/* Create User Modal */}
       <UserFormModal
         open={showCreateModal}

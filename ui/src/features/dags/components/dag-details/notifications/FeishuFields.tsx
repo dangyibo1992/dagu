@@ -71,7 +71,14 @@ export function FeishuFields({
             className={selectStyle}
             id={id + 'format'}
             value={f.format}
-            onValueChange={(format) => update({ format })}
+            onValueChange={(format) =>
+              update({
+                format,
+                ...(format === 'approval' && f.recipientType === 'email'
+                  ? { recipientType: 'chat_id', recipientId: '' }
+                  : {}),
+              })
+            }
             options={[
               { value: 'text', label: ts('Plain text') },
               { value: 'post', label: ts('Rich text') },
@@ -84,30 +91,9 @@ export function FeishuFields({
       {app ? (
         <>
           <p className="text-xs text-muted-foreground">
-            {ts(
-              'Use the app configured in Operations. Ask an administrator for its IDs and connection status.'
-            )}
+            {ts('Uses the enterprise app configured in Operations.')}
           </p>
           <div className="grid gap-3 @xl:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={id + 'app'}>{ts('App ID')}</Label>
-              <Input
-                id={id + 'app'}
-                required
-                value={f.appId ?? ''}
-                placeholder="cli_…"
-                onChange={(e) => update({ appId: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={id + 'tenant'}>{ts('Tenant key')}</Label>
-              <Input
-                id={id + 'tenant'}
-                required
-                value={f.tenantKey ?? ''}
-                onChange={(e) => update({ tenantKey: e.target.value })}
-              />
-            </div>
             <div className="space-y-2">
               <Label htmlFor={id + 'kind'}>{ts('Recipient')}</Label>
               <FieldSelect
@@ -120,18 +106,34 @@ export function FeishuFields({
                 options={[
                   { value: 'chat_id', label: ts('Group') },
                   { value: 'open_id', label: ts('Person') },
+                  ...(!approval
+                    ? [{ value: 'email', label: ts('Work email') }]
+                    : []),
                 ]}
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor={id + 'recipient'}>
-                {ts(group ? 'Group chat ID' : 'Open ID')}
+                {ts(
+                  group
+                    ? 'Group chat ID'
+                    : f.recipientType === 'email'
+                      ? 'Work email'
+                      : 'Open ID'
+                )}
               </Label>
               <Input
                 id={id + 'recipient'}
                 required
                 value={f.recipientId ?? ''}
-                placeholder={group ? 'oc_…' : 'ou_…'}
+                type={f.recipientType === 'email' ? 'email' : 'text'}
+                placeholder={
+                  group
+                    ? 'oc_…'
+                    : f.recipientType === 'email'
+                      ? 'name@example.com'
+                      : 'ou_…'
+                }
                 onChange={(e) => update({ recipientId: e.target.value })}
               />
             </div>

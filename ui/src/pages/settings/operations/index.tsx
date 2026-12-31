@@ -7,6 +7,8 @@ import {
   Search,
   KeyRound,
   FlaskConical,
+  RefreshCw,
+  ChevronRight,
   LockKeyhole,
   Save,
   Trash2,
@@ -241,6 +243,7 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
       },
       {
         key: 'tenant_key',
+        placeholder: 'Detect automatically',
         label: 'Tenant key',
       },
       {
@@ -253,10 +256,10 @@ const PROVIDERS: [ProviderDefinition, ...ProviderDefinition[]] = [
       {
         key: 'app_secret',
         label: 'App secret',
-        help: 'Write-only; it is never returned. Re-enter it when changing platform, tenant or App ID.',
+        help: 'The tenant is detected when you test or save.',
       },
     ],
-    testLabel: 'Validate settings',
+    testLabel: 'Test connection',
   },
   {
     kind: 'roles',
@@ -379,6 +382,21 @@ function makeDrafts(
     };
   }
   return drafts;
+}
+
+// An app ID edit must never carry the previous app's tenant into discovery.
+function tenantForApp(
+  appId: string,
+  platform: string | undefined,
+  saved?: SettingsItem
+) {
+  if (
+    !saved ||
+    appId.trim() !== saved.fields.app_id ||
+    (platform || 'feishu') !== (saved.fields.platform || 'feishu')
+  )
+    return '';
+  return saved.fields.tenant_key ?? '';
 }
 
 function isChanged(draft: Draft, original: Draft) {
@@ -635,7 +653,7 @@ function validateDraft(
       ['chat_id', 'chat ID'],
     ] as const) {
       const value = draft.fields[key]?.trim() ?? '';
-      if (!value && key === 'chat_id') continue;
+      if (!value && key !== 'app_id') continue;
       if (!value) return ts('Enter the Feishu {label}.', { label: ts(label) });
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
         return ts(
@@ -1322,54 +1340,28 @@ function FeishuConnectionPanel({
             }
     : null;
   return (
-    <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-xs font-medium text-foreground">
-          {ts('Connection')}
-        </h4>
-        {status?.appID && (
-          <span>{status.platform === 'lark' ? 'Lark' : ts('Feishu')}</span>
-        )}
-        {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
-        <span className="min-w-0 flex-1" />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={onReload}
-        >
-          {ts('Refresh status')}
-        </Button>
-      </div>
-      <div aria-live="polite">
-        {error ? (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
-        ) : !status ? (
-          <p>{ts('Loading connection status…')}</p>
-        ) : (
-          <p className="break-words">
-            {status.connection.detail ? (
-              ts(status.connection.detail)
-            ) : (
-              <>
-                {ts('{bindings} bindings · {routes} allowed steps', {
-                  bindings: status.bindings,
-                  routes: status.routes,
-                })}
-                {status.appID && <> · {ts('App {id}', { id: status.appID })}</>}
-              </>
-            )}
-          </p>
-        )}
-      </div>
-      <p>
-        {ts(
-          'A Feishu app serves exactly one active long connection. This also applies to Lark. If another Dagu instance or client is already connected with the same App ID, card callbacks conflict: Feishu delivers each event to one connection only, so some approvals may never reach this server. Stop the other connection or use a dedicated app before enabling.'
-        )}
-      </p>
+    <div
+      className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+      aria-live="polite"
+    >
+      {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+      {status?.platform === 'lark' && <span>Lark</span>}
+      {error && (
+        <span role="alert" className="text-destructive">
+          {error}
+        </span>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        title={ts('Refresh status')}
+        aria-label={ts('Refresh status')}
+        disabled={disabled}
+        onClick={onReload}
+      >
+        <RefreshCw aria-hidden className="size-3.5" />
+      </Button>
     </div>
   );
 }
@@ -1553,6 +1545,7 @@ export default function OperationsSettings({
   }, [error, notice]);
   const [stale, setStale] = React.useState(false);
   const [loadFailed, setLoadFailed] = React.useState(false);
+  const [advanced, setAdvanced] = React.useState(false);
   const [feishuStatus, setFeishuStatus] =
     React.useState<FeishuStatusPayload | null>(null);
   const [feishuStatusError, setFeishuStatusError] = React.useState<
@@ -1753,6 +1746,7 @@ export default function OperationsSettings({
         savedItem?.fields.allowlist ?? ''
       );
       if (validationError) {
+        if (kind === 'feishu') setAdvanced(true);
         setError(validationError);
         setNotice(null);
         return;
@@ -1780,6 +1774,11 @@ export default function OperationsSettings({
       );
       const payload = await readJSON(response);
       if (!response.ok) {
+        if (
+          kind === 'feishu' &&
+          responseError(payload, '').includes('Advanced settings')
+        )
+          setAdvanced(true);
         throw new RequestError(
           responseError(
             payload,
@@ -2027,6 +2026,15 @@ export default function OperationsSettings({
                         ? 'CloudTools'
                         : ts(provider.name)}
                     </h3>
+                    {kind === 'feishu' && (
+                      <FeishuConnectionPanel
+                        status={feishuStatus}
+                        error={feishuStatusError}
+                        disabled={busy !== null || feishuStatusBusy}
+                        onReload={() => void loadFeishuStatus()}
+                      />
+                    )}
+
                     {section === 'cloudtools' && (
                       <div
                         role="tablist"
@@ -2105,7 +2113,7 @@ export default function OperationsSettings({
                 <fieldset
                   disabled={disabled}
                   className={
-                    kind === 'cloudtools_oidc'
+                    kind === 'cloudtools_oidc' || kind === 'feishu'
                       ? 'grid min-w-0 gap-3'
                       : 'grid min-w-0 gap-3 sm:grid-cols-2'
                   }
@@ -2122,70 +2130,35 @@ export default function OperationsSettings({
                       }
                     />
                   )}
-                  {kind === 'feishu' && (
-                    <label className="block space-y-1.5 text-xs font-medium">
-                      <span>{ts('Platform')}</span>
-                      <FieldSelect
-                        className="h-8 w-full px-2.5 text-xs"
-                        aria-label={ts('Platform')}
+                  {provider.fields
+                    .filter((f) => kind !== 'feishu' || f.key === 'app_id')
+                    .map((field) => (
+                      <FieldEditor
+                        key={field.key}
+                        id={`${instanceId}-${kind}-${field.key}`}
+                        definition={field}
+                        value={draft.fields[field.key] ?? ''}
                         disabled={disabled}
-                        value={draft.fields.platform || 'feishu'}
-                        onValueChange={(platform) => {
+                        onChange={(value) =>
                           editDraft((current) => ({
                             ...current,
-                            fields: { ...current.fields, platform },
-                            secrets: { ...current.secrets, app_secret: '' },
-                          }));
-                        }}
-                        options={[
-                          { value: 'feishu', label: 'Feishu' },
-                          { value: 'lark', label: 'Lark' },
-                        ]}
-                      />
-                    </label>
-                  )}
-                  {provider.fields.map((field) => (
-                    <FieldEditor
-                      key={field.key}
-                      id={`${instanceId}-${kind}-${field.key}`}
-                      definition={field}
-                      value={draft.fields[field.key] ?? ''}
-                      disabled={disabled}
-                      onChange={(value) =>
-                        editDraft((current) => ({
-                          ...current,
-                          fields: { ...current.fields, [field.key]: value },
-                        }))
-                      }
-                    />
-                  ))}
-
-                  {kind === 'feishu' && (
-                    <>
-                      <FeishuRoutes
-                        directory={directory}
-                        value={draft.fields.allowlist ?? ''}
-                        disabled={disabled}
-                        onChange={(allowlist) =>
-                          editDraft((current) => ({
-                            ...current,
-                            fields: { ...current.fields, allowlist },
+                            fields: {
+                              ...current.fields,
+                              [field.key]: value,
+                              ...(kind === 'feishu'
+                                ? {
+                                    tenant_key: tenantForApp(
+                                      value,
+                                      current.fields.platform,
+                                      savedItem
+                                    ),
+                                  }
+                                : {}),
+                            },
                           }))
                         }
                       />
-                      <FeishuBindings
-                        value={draft.fields.bindings ?? ''}
-                        users={data?.users ?? []}
-                        disabled={disabled}
-                        onChange={(bindings) =>
-                          editDraft((current) => ({
-                            ...current,
-                            fields: { ...current.fields, bindings },
-                          }))
-                        }
-                      />
-                    </>
-                  )}
+                    ))}
                 </fieldset>
                 {kind === 'cloudtools_oidc' && data && (
                   <CloudToolsRoles
@@ -2294,14 +2267,144 @@ export default function OperationsSettings({
                 )}
 
                 {kind === 'feishu' && (
-                  <FeishuConnectionPanel
-                    status={feishuStatus}
-                    error={feishuStatusError}
-                    disabled={busy !== null || feishuStatusBusy}
-                    onReload={() => void loadFeishuStatus()}
-                  />
-                )}
+                  <>
+                    <details
+                      open={advanced}
+                      onToggle={(e) => setAdvanced(e.currentTarget.open)}
+                    >
+                      <summary className="cursor-pointer text-xs font-medium">
+                        {ts('Advanced settings')}
+                      </summary>
+                      <fieldset
+                        className="grid min-w-0 gap-3 pt-3 sm:grid-cols-2"
+                        disabled={disabled}
+                      >
+                        <label className="block space-y-1.5 text-xs font-medium">
+                          <span>{ts('Platform')}</span>
+                          <FieldSelect
+                            className="h-8 w-full px-2.5 text-xs"
+                            aria-label={ts('Platform')}
+                            disabled={disabled}
+                            value={draft.fields.platform || 'feishu'}
+                            onValueChange={(platform) => {
+                              editDraft((current) => ({
+                                ...current,
+                                fields: {
+                                  ...current.fields,
+                                  platform,
+                                  tenant_key: tenantForApp(
+                                    current.fields.app_id ?? '',
+                                    platform,
+                                    savedItem
+                                  ),
+                                },
+                                secrets: {
+                                  ...current.secrets,
+                                  app_secret: '',
+                                },
+                              }));
+                            }}
+                            options={[
+                              { value: 'feishu', label: 'Feishu' },
+                              { value: 'lark', label: 'Lark' },
+                            ]}
+                          />
+                        </label>
+                        {provider.fields
+                          .filter((f) => f.key !== 'app_id')
+                          .map((field) => (
+                            <FieldEditor
+                              key={field.key}
+                              id={`${instanceId}-${kind}-${field.key}`}
+                              definition={field}
+                              value={draft.fields[field.key] ?? ''}
+                              disabled={disabled}
+                              onChange={(value) =>
+                                editDraft((current) => ({
+                                  ...current,
+                                  fields: {
+                                    ...current.fields,
+                                    [field.key]: value,
+                                  },
+                                }))
+                              }
+                            />
+                          ))}
 
+                        <FeishuRoutes
+                          directory={directory}
+                          value={draft.fields.allowlist ?? ''}
+                          disabled={disabled}
+                          onChange={(allowlist) =>
+                            editDraft((current) => ({
+                              ...current,
+                              fields: { ...current.fields, allowlist },
+                            }))
+                          }
+                        />
+                        <FeishuBindings
+                          value={draft.fields.bindings ?? ''}
+                          users={data?.users ?? []}
+                          disabled={disabled}
+                          onChange={(bindings) =>
+                            editDraft((current) => ({
+                              ...current,
+                              fields: { ...current.fields, bindings },
+                            }))
+                          }
+                        />
+                      </fieldset>
+                      {feishuStatus?.connection.detail && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {ts(feishuStatus.connection.detail)}
+                        </p>
+                      )}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {ts(
+                          'Use only one active connection per app to avoid missed approvals.'
+                        )}
+                      </p>
+                    </details>
+                    <div className="divide-y border-t text-xs">
+                      {[
+                        [
+                          '/notification-channels',
+                          ts('Notification Channels'),
+                          ts('Choose a group or recipient'),
+                        ],
+                        [
+                          '/users',
+                          ts('Users'),
+                          ts('{count} linked accounts', {
+                            count: feishuStatus?.bindings ?? '—',
+                          }),
+                        ],
+                        [
+                          '/dags',
+                          ts('Workflow approvals'),
+                          ts('{count} allowed steps', {
+                            count: feishuStatus?.routes ?? '—',
+                          }),
+                        ],
+                      ].map(([path, label, detail]) => (
+                        <a
+                          key={path}
+                          href={basePath.replace(/\/$/, '') + path}
+                          className="flex flex-wrap items-center gap-2 py-2.5 hover:underline"
+                        >
+                          <span className="font-medium">{label}</span>
+                          <span className="ml-auto text-muted-foreground">
+                            {detail}
+                          </span>
+                          <ChevronRight
+                            aria-hidden
+                            className="size-3.5 text-muted-foreground"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  </>
+                )}
                 {kind === 'oidc' && savedItem?.enabled && (
                   <a
                     href={`${basePath}/personal-oidc/start`}

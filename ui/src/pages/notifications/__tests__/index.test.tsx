@@ -492,8 +492,8 @@ describe('NotificationChannelsPage', () => {
     await user.click(screen.getByLabelText('Provider'));
     await user.click(screen.getByRole('option', { name: 'Feishu' }));
     const editor = within(screen.getByRole('dialog'));
-    await user.type(editor.getByLabelText('App ID'), 'cli_x');
-    await user.type(editor.getByLabelText('Tenant key'), 'tenant_a');
+    expect(editor.queryByLabelText('App ID')).toBeNull();
+    expect(editor.queryByLabelText('Tenant key')).toBeNull();
     await chooseOption(editor.getByLabelText('Recipient'), 'Person');
     await user.type(editor.getByLabelText('Open ID'), 'ou_operator');
     await chooseOption(
@@ -507,10 +507,29 @@ describe('NotificationChannelsPage', () => {
     expect(mocks.client.POST).toHaveBeenCalledWith(
       '/notification-channels',
       expect.objectContaining({
-        body: expect.objectContaining({ type: 'feishu', feishu: config }),
+        body: expect.objectContaining({
+          type: 'feishu',
+          feishu: { ...config, appId: undefined, tenantKey: undefined },
+        }),
       })
     );
     expect(await screen.findByText(/ou_operator/)).toBeVisible();
+  });
+
+  it('offers email for notifications and clears it for approval actions', async () => {
+    const user = userEvent.setup();
+    renderChannelsPage({});
+    await user.click(screen.getByRole('button', { name: 'Add channel' }));
+    await chooseOption(screen.getByLabelText('Provider'), 'Feishu');
+    const editor = within(screen.getByRole('dialog'));
+    await chooseOption(editor.getByLabelText('Recipient'), 'Work email');
+    await user.type(editor.getByLabelText('Work email'), 'ops@example.org');
+    await chooseOption(
+      editor.getByLabelText('Message format'),
+      'Approval card'
+    );
+    expect(editor.getByLabelText('Group chat ID')).toHaveValue('');
+    expect(editor.queryByLabelText('Work email')).toBeNull();
   });
 
   it('drops approval mode and clears entered webhook credentials when switching delivery modes', async () => {

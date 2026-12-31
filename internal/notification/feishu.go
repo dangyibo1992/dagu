@@ -5,6 +5,7 @@ package notification
 
 import (
 	"fmt"
+	"net/mail"
 	"regexp"
 	"strings"
 )
@@ -58,6 +59,17 @@ func IsFeishuWebhookURL(provider ProviderType, raw string) bool {
 	return ok && feishuID.MatchString(token)
 }
 
+// ValidRecipient limits email delivery to read-only notifications. Approval
+// scopes require a stable Feishu group or personal identifier.
+func (f *FeishuTarget) ValidRecipient() bool {
+	if f.RecipientType == "email" {
+		address, err := mail.ParseAddress(f.RecipientID)
+		return f.Format != "approval" && len(f.RecipientID) <= 254 && err == nil && address.Address == f.RecipientID && !strings.ContainsAny(f.RecipientID, " \t\n\r")
+	}
+	return feishuID.MatchString(f.RecipientID) && len(f.RecipientID) > 3 &&
+		(f.RecipientType == "chat_id" && strings.HasPrefix(f.RecipientID, "oc_") || f.RecipientType == "open_id" && strings.HasPrefix(f.RecipientID, "ou_"))
+}
+
 func (f *FeishuTarget) validate(provider ProviderType) error {
 	if f == nil {
 		return fmt.Errorf("%w: feishu channel configuration is required", ErrInvalidSettings)
@@ -82,8 +94,7 @@ func (f *FeishuTarget) validate(provider ProviderType) error {
 		if !feishuID.MatchString(f.AppID) || !feishuID.MatchString(f.TenantKey) {
 			return fmt.Errorf("%w: invalid application or tenant", ErrInvalidSettings)
 		}
-		if !feishuID.MatchString(f.RecipientID) || len(f.RecipientID) <= 3 ||
-			!(f.RecipientType == "chat_id" && strings.HasPrefix(f.RecipientID, "oc_") || f.RecipientType == "open_id" && strings.HasPrefix(f.RecipientID, "ou_")) {
+		if !f.ValidRecipient() {
 			return fmt.Errorf("%w: invalid Feishu recipient type or ID", ErrInvalidSettings)
 		}
 	case "webhook":

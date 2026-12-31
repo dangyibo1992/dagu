@@ -387,6 +387,23 @@ func (s *Service) SaveChannel(ctx context.Context, channel *notificationmodel.Ch
 		channel.CreatedAt = existing.CreatedAt
 		notificationmodel.PreserveChannelSecrets(channel, existing)
 	}
+	if f := channel.Feishu; f != nil && f.Mode == "app" && f.AppID == "" && f.TenantKey == "" {
+		// Pin the current identity once. An edit cannot silently migrate a
+		// destination to a different tenant when the integration changes.
+		target := *f
+		if existing != nil && existing.Type == channel.Type && existing.Feishu != nil && existing.Feishu.Mode == "app" {
+			target.AppID, target.TenantKey = existing.Feishu.AppID, existing.Feishu.TenantKey
+		} else {
+			app, err := s.feishuSettings()
+			if err != nil || (app.Platform != "" && string(channel.Type) != app.Platform) || (app.Platform == "" && channel.Type != notificationmodel.ProviderFeishu) {
+				return nil, fmt.Errorf("%w: enable the matching application in Operations", notificationmodel.ErrInvalidSettings)
+			}
+			target.AppID, target.TenantKey = app.AppID, app.TenantKey
+		}
+		copyChannel := *channel
+		copyChannel.Feishu = &target
+		channel = &copyChannel
+	}
 	normalized, err := notificationmodel.NormalizeChannel(channel, updatedBy)
 	if err != nil {
 		return nil, err

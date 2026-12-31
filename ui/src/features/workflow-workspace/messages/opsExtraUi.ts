@@ -5,6 +5,29 @@ import { defineMessages } from './define';
 
 export default defineMessages({
   en: {
+    'Detect automatically': 'Detect automatically',
+    'The tenant is detected when you test or save.':
+      'The tenant is detected when you test or save.',
+    'Use only one active connection per app to avoid missed approvals.':
+      'Use only one active connection per app to avoid missed approvals.',
+    'Choose a group or recipient': 'Choose a group or recipient',
+    '{count} linked accounts': '{count} linked accounts',
+    'Workflow approvals': 'Workflow approvals',
+    '{count} allowed steps': '{count} allowed steps',
+    'Feishu approval permissions': 'Feishu approval permissions',
+    'Only linked users with execute permission can approve selected steps.':
+      'Only linked users with execute permission can approve selected steps.',
+    'Clear the Open ID to unlink this account.':
+      'Clear the Open ID to unlink this account.',
+    'Could not load approval steps.': 'Could not load approval steps.',
+    'Configure the Feishu app in Operations first.':
+      'Configure the Feishu app in Operations first.',
+    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
+      'Feishu is unavailable. Enter the tenant key in Advanced settings.',
+    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
+      'Allow the app to read tenant information or enter the tenant key in Advanced settings.',
+    'Could not authenticate with Feishu. Check the platform, credentials and connection.':
+      'Could not authenticate with Feishu. Check the platform, credentials and connection.',
     'Configure OpenID Connect sign-in and role assignments.':
       'Configure OpenID Connect sign-in and role assignments.',
     'Issuer URL': 'Issuer URL',
@@ -190,6 +213,29 @@ export default defineMessages({
       'The long connection to Feishu dropped; reconnecting.',
   },
   'zh-CN': {
+    'Detect automatically': '自动识别',
+    'The tenant is detected when you test or save.':
+      '测试或保存时自动识别企业。',
+    'Use only one active connection per app to avoid missed approvals.':
+      '每个应用只保留一个长连接，避免漏收审批。',
+    'Choose a group or recipient': '设置接收人或群聊',
+    '{count} linked accounts': '{count} 个已绑定账号',
+    'Workflow approvals': '工作流审批',
+    '{count} allowed steps': '{count} 个已授权步骤',
+    'Feishu approval permissions': '飞书审批授权',
+    'Only linked users with execute permission can approve selected steps.':
+      '只有已绑定且有执行权限的用户可以审批所选步骤。',
+    'Clear the Open ID to unlink this account.':
+      '留空解除绑定。审批需要工作流执行权限。',
+    'Could not load approval steps.': '无法加载审批步骤。',
+    'Configure the Feishu app in Operations first.':
+      '请先在运维设置中配置飞书应用。',
+    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
+      '飞书服务不可用，请在高级设置中填写租户标识。',
+    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
+      '请授予应用读取企业信息的权限，或在高级设置中填写租户标识。',
+    'Could not authenticate with Feishu. Check the platform, credentials and connection.':
+      '飞书认证失败，请检查平台、凭证和网络。',
     'Configure OpenID Connect sign-in and role assignments.':
       '配置 OpenID Connect 登录与角色分配。',
     'Issuer URL': '签发者 URL',
@@ -369,6 +415,29 @@ export default defineMessages({
       '飞书长连接中断，正在重连。',
   },
   ja: {
+    'Detect automatically': '自動検出',
+    'The tenant is detected when you test or save.':
+      'テストまたは保存時にテナントを自動検出します。',
+    'Use only one active connection per app to avoid missed approvals.':
+      '承認の取りこぼしを防ぐため、アプリごとに接続は 1 つにしてください。',
+    'Choose a group or recipient': 'グループまたは受信者を選択',
+    '{count} linked accounts': '連携済みアカウント {count} 件',
+    'Workflow approvals': 'ワークフローの承認',
+    '{count} allowed steps': '許可されたステップ {count} 件',
+    'Feishu approval permissions': 'Feishu 承認権限',
+    'Only linked users with execute permission can approve selected steps.':
+      '実行権限がある連携済みユーザーのみ選択したステップを承認できます。',
+    'Clear the Open ID to unlink this account.':
+      '連携を解除するには Open ID を消去してください。',
+    'Could not load approval steps.': '承認ステップを読み込めません。',
+    'Configure the Feishu app in Operations first.':
+      '先に運用設定で Feishu を設定してください。',
+    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
+      'Feishu に接続できません。詳細設定にテナントキーを入力してください。',
+    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
+      '企業情報の読み取りを許可するか、詳細設定にテナントキーを入力してください。',
+    'Could not authenticate with Feishu. Check the platform, credentials and connection.':
+      'Feishu の認証に失敗しました。プラットフォーム、認証情報、接続を確認してください。',
     'Configure OpenID Connect sign-in and role assignments.':
       'OpenID Connect のログインとロール割り当てを設定します。',
     'Issuer URL': '発行者 URL',
@@ -555,6 +624,30 @@ export default defineMessages({
       'Feishu への常時接続が切れました。再接続中です。',
   },
   de: {
+    'Detect automatically': 'Automatisch erkennen',
+    'The tenant is detected when you test or save.':
+      'Der Mandant wird beim Testen oder Speichern erkannt.',
+    'Use only one active connection per app to avoid missed approvals.':
+      'Pro App nur eine Verbindung verwenden, damit keine Genehmigung verloren geht.',
+    'Choose a group or recipient': 'Gruppe oder Empfänger wählen',
+    '{count} linked accounts': '{count} verknüpfte Konten',
+    'Workflow approvals': 'Workflow-Genehmigungen',
+    '{count} allowed steps': '{count} erlaubte Schritte',
+    'Feishu approval permissions': 'Feishu-Genehmigungsrechte',
+    'Only linked users with execute permission can approve selected steps.':
+      'Nur verknüpfte Benutzer mit Ausführungsrecht können die ausgewählten Schritte genehmigen.',
+    'Clear the Open ID to unlink this account.':
+      'Zum Trennen die Open ID löschen.',
+    'Could not load approval steps.':
+      'Genehmigungsschritte konnten nicht geladen werden.',
+    'Configure the Feishu app in Operations first.':
+      'Zuerst die Feishu-App im Betrieb einrichten.',
+    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
+      'Feishu ist nicht verfügbar. Mandantenschlüssel in den erweiterten Einstellungen eingeben.',
+    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
+      'Zugriff auf Unternehmensinformationen erlauben oder den Mandantenschlüssel in den erweiterten Einstellungen eingeben.',
+    'Could not authenticate with Feishu. Check the platform, credentials and connection.':
+      'Feishu-Anmeldung fehlgeschlagen. Plattform, Zugangsdaten und Verbindung prüfen.',
     'Configure OpenID Connect sign-in and role assignments.':
       'Anmeldung und Rollenzuweisungen für OpenID Connect konfigurieren.',
     'Issuer URL': 'Aussteller-URL',
@@ -743,6 +836,30 @@ export default defineMessages({
       'Die dauerhafte Verbindung zu Feishu wurde getrennt. Verbindung wird wiederhergestellt.',
   },
   fr: {
+    'Detect automatically': 'Détecter automatiquement',
+    'The tenant is detected when you test or save.':
+      'Le locataire est détecté lors du test ou de l’enregistrement.',
+    'Use only one active connection per app to avoid missed approvals.':
+      'Gardez une seule connexion par application pour recevoir toutes les approbations.',
+    'Choose a group or recipient': 'Choisir un groupe ou un destinataire',
+    '{count} linked accounts': '{count} comptes liés',
+    'Workflow approvals': 'Approbations des workflows',
+    '{count} allowed steps': '{count} étapes autorisées',
+    'Feishu approval permissions': 'Droits d’approbation Feishu',
+    'Only linked users with execute permission can approve selected steps.':
+      'Seuls les utilisateurs liés ayant le droit d’exécution peuvent approuver les étapes sélectionnées.',
+    'Clear the Open ID to unlink this account.':
+      'Effacez l’Open ID pour dissocier ce compte.',
+    'Could not load approval steps.':
+      'Impossible de charger les étapes d’approbation.',
+    'Configure the Feishu app in Operations first.':
+      'Configurez d’abord Feishu dans les opérations.',
+    'Feishu is unavailable. Enter the tenant key in Advanced settings.':
+      'Feishu est indisponible. Saisissez la clé du locataire dans les paramètres avancés.',
+    'Allow the app to read tenant information or enter the tenant key in Advanced settings.':
+      'Autorisez la lecture des informations de l’entreprise ou saisissez la clé du locataire dans les paramètres avancés.',
+    'Could not authenticate with Feishu. Check the platform, credentials and connection.':
+      'Échec de l’authentification Feishu. Vérifiez la plateforme, les identifiants et la connexion.',
     'Configure OpenID Connect sign-in and role assignments.':
       'Configurer la connexion OpenID Connect et l’attribution des rôles.',
     'Issuer URL': 'URL de l’émetteur',

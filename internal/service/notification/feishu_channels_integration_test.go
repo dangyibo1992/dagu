@@ -28,6 +28,7 @@ func TestFeishuChannelDelivery(t *testing.T) {
 		{model.ProviderFeishu, "open.feishu.cn", "webhook", "", "", "card", "interactive"},
 		{model.ProviderLark, "open.larksuite.com", "app", "chat_id", "oc_ops", "text", "text"},
 		{model.ProviderFeishu, "open.feishu.cn", "app", "open_id", "ou_person", "post", "post"},
+		{model.ProviderFeishu, "open.feishu.cn", "app", "email", "demo@example.org", "card", "interactive"},
 		{model.ProviderLark, "open.larksuite.com", "app", "open_id", "ou_person", "card", "interactive"},
 	} {
 		t.Run(string(tc.provider)+"/"+tc.mode+"/"+tc.format, func(t *testing.T) {
@@ -76,8 +77,7 @@ func TestFeishuChannelDelivery(t *testing.T) {
 			s.feishu.settings = func() (opssettings.FeishuSettings, error) { return settings, nil }
 			cfg := &model.FeishuTarget{Mode: tc.mode, Format: tc.format, Template: "Alert {workflow} {run} {event} {time} {url}"}
 			if tc.mode == "app" {
-				cfg.AppID = settings.AppID
-				cfg.TenantKey = settings.TenantKey
+				// New channels inherit the configured application at save time.
 				cfg.RecipientType = tc.recipientType
 				cfg.RecipientID = tc.recipient
 			} else {

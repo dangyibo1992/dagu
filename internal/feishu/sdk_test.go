@@ -30,7 +30,10 @@ type fakeFeishu struct {
 
 func (f *fakeFeishu) Do(req *http.Request) (*http.Response, error) {
 	f.requests = append(f.requests, req)
-	body, _ := io.ReadAll(req.Body)
+	var body []byte
+	if req.Body != nil {
+		body, _ = io.ReadAll(req.Body)
+	}
 	var fields map[string]string
 	_ = json.Unmarshal(body, &fields)
 	f.bodies = append(f.bodies, fields)
@@ -78,6 +81,27 @@ func TestProbeChecksCredentialsWithoutSending(t *testing.T) {
 	err := ProbeWith(context.Background(), "cli-a", "topsecret", Domain("https://evil.example"), nil)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "topsecret")
+}
+
+func TestDiscoverTenant(t *testing.T) {
+	for _, tc := range []struct{ data, key string }{
+		{`{"tenant_key":"team_1","display_id":"other"}`, "team_1"},
+		{`{"display_id":"other"}`, ""},
+		{`{"tenant_key":""}`, ""},
+	} {
+		fake := &fakeFeishu{status: 200, body: `{"code":0,"expire":7200,"tenant_access_token":"sample","data":{"tenant":` + tc.data + `}}`}
+		key, err := discoverTenant(t.Context(), "cli_demo", "secret", DomainLark, fake)
+		require.Equal(t, tc.key, key)
+		require.Equal(t, tc.key == "", err != nil)
+		require.Len(t, fake.requests, 2)
+		require.Equal(t, "https://open.larksuite.com/open-apis/tenant/v2/tenant/query", fake.requests[1].URL.String())
+		require.Equal(t, "Bearer "+"sample", fake.requests[1].Header.Get("Authorization"))
+	}
+	denied := &fakeFeishu{status: 200, body: `{"code":10003,"msg":"secret"}`}
+	_, err := discoverTenant(t.Context(), "cli_demo", "secret", DomainFeishu, denied)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "secret")
+	require.Len(t, denied.requests, 1)
 }
 
 func TestFeishuBoundCardKeepsDeliveryID(t *testing.T) {

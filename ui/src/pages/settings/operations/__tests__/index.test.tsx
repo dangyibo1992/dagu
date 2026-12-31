@@ -915,6 +915,7 @@ describe('OperationsSettings Feishu', () => {
         })
       )
     );
+    await user.click(screen.getByText('Advanced settings'));
     return { mock, user };
   }
 
@@ -1046,7 +1047,7 @@ describe('OperationsSettings Feishu', () => {
       await screen.findByText(/Cannot load approval projects/)
     ).toBeVisible();
     expect(screen.queryByText('private value')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Validate settings' }));
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(mock).toHaveBeenCalledTimes(3);
     mock.mockResolvedValueOnce(
       jsonResponse({
@@ -1077,6 +1078,7 @@ describe('OperationsSettings Feishu', () => {
     const user = userEvent.setup();
     await renderLoaded();
     await user.click(screen.getByRole('tab', { name: 'Feishu approvals' }));
+    await user.click(screen.getByText('Advanced settings'));
     const platform = screen.getByLabelText('Platform');
     expect(platform).toHaveTextContent('Feishu');
     await chooseOption(platform, 'Lark');
@@ -1109,9 +1111,12 @@ describe('OperationsSettings Feishu', () => {
     );
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'GET' });
     expect(await screen.findByText('Connected')).toBeVisible();
+    expect(screen.getByLabelText('Tenant key')).not.toBeVisible();
+    expect(screen.getByText('2 linked accounts')).toBeVisible();
+    await user.click(screen.getByText('Advanced settings'));
     expect(screen.getByText('Long connection live')).toBeVisible();
     expect(
-      screen.getByText(/A Feishu app serves exactly one active long connection/)
+      screen.getByText(/Use only one active connection per app/)
     ).toBeVisible();
     expect(screen.getByLabelText('App secret')).toHaveAttribute(
       'type',
@@ -1189,6 +1194,7 @@ describe('OperationsSettings Feishu', () => {
     await screen.findByText('Disabled');
 
     await user.type(screen.getByLabelText('App ID'), 'cli_app123');
+    await user.click(screen.getByText('Advanced settings'));
     await user.type(screen.getByLabelText('Tenant key'), 'tenant_1');
     await user.type(
       screen.getByLabelText('Default approval chat ID (optional)'),
@@ -1286,13 +1292,9 @@ describe('OperationsSettings Feishu', () => {
     expect(await screen.findByText('Unavailable')).toBeVisible();
 
     await user.type(screen.getByLabelText('App ID'), 'cli_app123');
-    await user.type(screen.getByLabelText('Tenant key'), 'tenant_1');
-    await user.type(
-      screen.getByLabelText('Default approval chat ID (optional)'),
-      'oc_chat1'
-    );
+    expect(screen.getByLabelText('Tenant key')).not.toBeVisible();
     await user.type(screen.getByLabelText('App secret'), 'topsecret');
-    await user.click(screen.getByRole('button', { name: 'Validate settings' }));
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
 
     expect(
       await screen.findByText('Feishu settings are valid. No message was sent.')

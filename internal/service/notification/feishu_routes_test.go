@@ -15,6 +15,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestFeishuChannelBinding(t *testing.T) {
+	s := New(newMemoryStore(), nil)
+	app := opssettings.FeishuSettings{Platform: "feishu", AppID: "cli_demo", TenantKey: "tenant"}
+	s.feishu = &feishuDelivery{settings: func() (opssettings.FeishuSettings, error) { return app, nil }}
+	cfg := &model.FeishuTarget{Mode: "app", Format: "approval", RecipientType: "email", RecipientID: "demo@example.org"}
+	input := &model.Channel{Name: "purchase", Enabled: true, Type: model.ProviderFeishu, Feishu: cfg}
+	_, err := s.SaveChannel(t.Context(), input, "admin")
+	require.ErrorIs(t, err, model.ErrInvalidSettings)
+	cfg.Format = "card"
+	cfg.RecipientID = "not an email"
+	_, err = s.SaveChannel(t.Context(), input, "admin")
+	require.ErrorIs(t, err, model.ErrInvalidSettings)
+	cfg.RecipientID = "demo@example.org"
+	saved, err := s.SaveChannel(t.Context(), input, "admin")
+	require.NoError(t, err)
+	require.Equal(t, "tenant", saved.Feishu.TenantKey)
+	require.Equal(t, "cli_demo", saved.Feishu.AppID)
+	input.ID = saved.ID
+	app.TenantKey = "other"
+	_, err = s.SaveChannel(t.Context(), input, "admin")
+	require.ErrorIs(t, err, model.ErrInvalidSettings)
+}
+
 func TestFeishuApprovalPrecedence(t *testing.T) {
 	ctx := t.Context()
 	store := newMemoryStore()

@@ -13,12 +13,13 @@ import { defaultWorkspaceSelection } from '@/lib/workspace';
 import { projectsOn, WithProjectsOn } from '@/test/projects';
 import NotificationsTab from '../NotificationsTab';
 
-const commandAccess = vi.hoisted(() => ({ canManage: true }));
+const commandAccess = vi.hoisted(() => ({ canManage: true, admin: false }));
 
 vi.mock('@/contexts/AuthContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/AuthContext')>()),
   useCanManageCommandChannels: () => commandAccess.canManage,
   useCommandChannelsEnabled: () => true,
+  useIsAdmin: () => commandAccess.admin,
   useCanChangeNotificationChannels: () => true,
 }));
 
@@ -129,6 +130,7 @@ function renderTab(
 
 beforeEach(() => {
   commandAccess.canManage = true;
+  commandAccess.admin = false;
   fetchMock.mockReset();
   dagSettingsResponse = () => emptyResponse(404);
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
@@ -188,6 +190,48 @@ afterEach(() => {
 
 // parity:test-notifications-tab parity:api-notifications-incidents-wiki
 describe('NotificationsTab', () => {
+  it('loads only eligible steps for local approval permissions on demand', async () => {
+    commandAccess.admin = true;
+    const user = userEvent.setup();
+    const load = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/v1/dags/example?remoteNode=local')
+          return jsonResponse({
+            dag: {
+              steps: [
+                { name: 'buy', approval: {} },
+                { name: 'input', approval: { required: ['why'] } },
+                { name: 'job' },
+              ],
+            },
+          });
+        if (
+          String(input) === '/ops-settings/feishu/access?dag=example&project='
+        )
+          return jsonResponse({
+            revision: 7,
+            projectId: '',
+            steps: [],
+            openId: '',
+          });
+        return load(input, init);
+      }
+    );
+    renderTab('local', vi.fn());
+    await user.click(
+      await screen.findByRole('button', { name: 'Feishu approval permissions' })
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(
+      await dialog.findByRole('checkbox', { name: 'buy' })
+    ).not.toBeChecked();
+    expect(dialog.queryAllByRole('checkbox')).toHaveLength(1);
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock.mock.calls.some(([, req]) => req?.method === 'PUT')).toBe(
+      false
+    );
+  });
   // parity:notif-header-actions parity:notif-configure-override
   // parity:notif-save parity:notif-reset-override
   it('reports unsaved changes after configure, a save, an edit and a reset', async () => {

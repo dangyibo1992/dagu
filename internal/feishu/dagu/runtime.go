@@ -191,6 +191,11 @@ func (r *Runtime) current() (opssettings.FeishuSettings, error) {
 	return s.settings, s.err
 }
 
+// DiscoverTenant resolves the tenant for a new enterprise app.
+func (r *Runtime) DiscoverTenant(ctx context.Context, s opssettings.FeishuSettings) (string, error) {
+	return feishu.DiscoverTenant(ctx, s.AppID, s.AppSecret, r.domain(s))
+}
+
 // Probe checks the credentials of a settings draft with Feishu. It sends
 // no message, and its error names neither the secret nor Feishu's words.
 func (r *Runtime) Probe(ctx context.Context, s opssettings.FeishuSettings) error {

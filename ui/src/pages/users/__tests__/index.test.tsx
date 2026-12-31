@@ -180,6 +180,31 @@ describe('UsersPage', () => {
     expect(screen.getByText('Local')).toBeVisible();
   });
 
+  it('opens Feishu bindings using the immutable Dagu user ID', async () => {
+    const user = userEvent.setup();
+    const mock = renderPage({
+      users: [makeUser({ id: 'uid7' })],
+      managedRoleProviders: [],
+      managedWorkspaceAccessProviders: [],
+    });
+    await user.click(await screen.findByTestId('user-actions-uid7'));
+    mock.mockResolvedValueOnce(
+      Response.json({
+        revision: 1,
+        projectId: '',
+        steps: [],
+        openId: 'ou_bound',
+      })
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Feishu approvals' })
+    );
+    expect(await screen.findByDisplayValue('ou_bound')).toBeVisible();
+    expect(mock.mock.calls[mock.mock.calls.length - 1]?.[0]).toBe(
+      '/ops-settings/feishu/access?userId=uid7'
+    );
+  });
+
   it('marks only the OIDC role as managed for role-only sync', async () => {
     renderPage({
       users: [makeUser()],
