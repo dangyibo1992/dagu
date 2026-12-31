@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /**
- * The two text tools of a YAML view: apply every quick fix, and format.
+ * Text tools for a YAML view.
  *
  * @module features/dags/components/dag-editor
  */
 import { AlignLeft, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ProgressExample } from '@/features/visual-editor/ProgressExample';
 import { useI18n } from '@/i18n/I18nProvider';
 
 export interface YamlToolsProps {
@@ -29,7 +30,7 @@ export interface YamlToolsProps {
   onFormat(): void;
 }
 
-/** Two icon buttons for the header of a YAML view. */
+/** Compact actions for the header of a YAML view. */
 export function YamlTools({
   scope = 'file',
   fixCount,
@@ -86,6 +87,7 @@ export function YamlTools({
       >
         <AlignLeft className="h-4 w-4" aria-hidden="true" />
       </Button>
+      <ProgressExample />
     </>
   );
 }

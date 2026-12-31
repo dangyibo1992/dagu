@@ -13,7 +13,6 @@ import type { components } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { PanelMessage } from '@/components/ui/panel-message';
-import { StatusDot } from '@/components/ui/status-dot';
 import {
   PANEL_HEADER_CLASS,
   PANEL_ZONE_SHELL_CLASS,
@@ -23,13 +22,13 @@ import { StepDetails } from '@/features/dags/components/step-details/StepDetails
 import { getStoredDrawerWidth } from '@/features/dags/components/step-details/StepSideDrawer';
 import {
   PanelRowTitle,
-  ROW_PANEL_HEADER_CLASS,
   usePanelInToolbarRow,
 } from '@/features/visual-editor/canvas/toolbarHost';
 import type {
   StepCommand,
   StepCommandGates,
 } from '@/features/visual-editor/contracts';
+import { isEphemeralRun } from '@/features/visual-editor/run/inputProvenance';
 import { useI18n } from '@/i18n/I18nProvider';
 import { cn } from '@/lib/utils';
 import { useWorkspaceEditor } from '../canvas/WorkspaceEditorContext';
@@ -39,6 +38,7 @@ import { Z } from '../zLayers';
 import { StepDeclared } from './StepDeclared';
 import { stepDefinitionOf } from './stepDefinition';
 import { StepFacts } from './StepFacts';
+import { StepFactsLine } from './StepFactsLine';
 import { StepRunTabs } from './StepRunTabs';
 
 type ApiStep = components['schemas']['Step'];
@@ -89,11 +89,10 @@ export function StepPanel({
   placement = 'zone',
 }: StepPanelProps) {
   const inColumn = placement === 'column';
-  // In a zone with a row of toolbars the row has the title and the Close
-  // button from md; the toolbars end before the button.
+  // Keep the close slot in the toolbar. The title stays with its live status.
   const inRow = usePanelInToolbarRow() && !inColumn;
   const { ts } = useI18n();
-  const { dagData, fileName, run } = useWorkspaceData('StepPanel');
+  const { dagData, run } = useWorkspaceData('StepPanel');
   const { handle } = useWorkspaceEditor();
   const node = run.nodeByStep.get(step);
   // The draft that the canvas shows, else the saved file; the run has the
@@ -128,10 +127,6 @@ export function StepPanel({
     return () => window.clearTimeout(timer);
   }, [openedAt]);
 
-  const statusDot = node && (
-    <StatusDot kind="step" status={node.status} decorative />
-  );
-
   return (
     <aside
       ref={ref}
@@ -159,29 +154,22 @@ export function StepPanel({
           : { width: getStoredDrawerWidth(), maxWidth: panelMaxWidth() }
       }
     >
-      {inRow && (
-        <PanelRowTitle
-          leading={statusDot}
-          subtitle={dagData.dag?.name ?? fileName}
+      {inRow && <PanelRowTitle closeLabel={ts('Close')} onClose={onClose} />}
+      <header className={cn(PANEL_HEADER_CLASS, 'h-auto min-h-10 py-1')}>
+        <h2
+          className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
           title={step}
-          closeLabel={ts('Close')}
-          onClose={onClose}
+        >
+          {step}
+        </h2>
+        <StepFactsLine
+          node={node}
+          testRun={isEphemeralRun(run.details)}
+          inline
         />
-      )}
-      <header
-        className={cn(PANEL_HEADER_CLASS, inRow && ROW_PANEL_HEADER_CLASS)}
-      >
-        {statusDot}
-        <div className="min-w-0 flex-1 leading-tight">
-          <p className="truncate text-[11px] text-muted-foreground">
-            {dagData.dag?.name ?? fileName}
-          </p>
-          <h2 className="truncate text-sm font-semibold text-foreground">
-            {step}
-          </h2>
-        </div>
         {!inColumn && (
           <IconButton
+            className={inRow ? 'md:hidden' : undefined}
             icon={X}
             size="sm"
             label={ts('Close')}
@@ -193,6 +181,7 @@ export function StepPanel({
         <StepRunTabs
           // The tab chosen for one step is not the tab of the next one.
           key={step}
+          factsInHeader
           step={step}
           runId={run.ref?.runId ?? null}
           declared={

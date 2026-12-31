@@ -580,6 +580,8 @@ export interface VisualCanvasProps {
    * each side. A small preview that leaves no room for editing uses less.
    */
   fitPadding?: number;
+  /** Fit the whole graph on open and resize until the user pans or zooms. */
+  fitToViewport?: boolean;
 }
 
 /* Host seams of the visual editor. Absent props keep the classic behaviour. */

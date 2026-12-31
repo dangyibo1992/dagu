@@ -99,8 +99,8 @@ export interface StepFactsProps {
   onOpenNodes?(): void;
   /**
    * 'details' is the Details tab of the step panel. It leaves out what the
-   * panel shows around it: the status, the repeat policy, the log and run
-   * buttons, the commands and the outputs.
+   * panel shows around it: the status, elapsed time, retries, repeat policy,
+   * log and run buttons, commands and outputs.
    */
   variant?: 'full' | 'details';
 }
@@ -646,9 +646,10 @@ function OutputsSection({
   );
 }
 
-function TimingFacts({ node }: { node: ApiNode }) {
+function TimingFacts({ node, full }: { node: ApiNode; full: boolean }) {
   const { ts } = useI18n();
-  const duration = useStepElapsed(node);
+  // StepFactsLine already owns the live timer above the panel tabs.
+  const duration = useStepElapsed(full ? node : null);
   const startedAt = formatAbsoluteTime(node.startedAt);
   const finishedAt = formatAbsoluteTime(node.finishedAt);
   const active = isActiveNodeStatus(node.status);
@@ -664,7 +665,9 @@ function TimingFacts({ node }: { node: ApiNode }) {
       </span>,
     ]);
   }
-  if (node.retryCount > 0) rows.push(['Retries', String(node.retryCount)]);
+  if (full && node.retryCount > 0) {
+    rows.push(['Retries', String(node.retryCount)]);
+  }
   if (node.doneCount > 1) {
     rows.push([
       'Completions',
@@ -827,7 +830,7 @@ export function StepFacts({
         />
       )}
       <ConnectionFacts node={node} holder={holder} onOpenNodes={openNodes} />
-      <TimingFacts node={node} />
+      <TimingFacts node={node} full={full} />
       {full && <RepeatPolicy node={node} />}
       <ManualAudit node={node} />
 

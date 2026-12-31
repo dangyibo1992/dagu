@@ -191,22 +191,19 @@ describe('StepPanel', () => {
     vi.restoreAllMocks();
   });
 
-  it('is a landmark named by its step, with the workflow name and a close button', () => {
+  it('names the step without repeating the workflow in its header', () => {
     const { onClose } = setup({ details: failedBuild() });
     const panel = screen.getByRole('complementary', {
       name: 'Details of build',
     });
     expect(within(panel).getByRole('heading', { name: 'build' })).toBeVisible();
-    expect(panel).toHaveTextContent(DAG_NAME);
+    expect(panel.querySelector('header')).not.toHaveTextContent(DAG_NAME);
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // In a zone with a row of toolbars, the row has the title at the left and
-  // the Close button at the right end, in the band of the toolbars; the bar
-  // of the panel stays for a window below md, where the row is hidden.
-  it('puts the step name and the Close button in the row of the toolbars', () => {
+  it('keeps the title beside its status with the close button in the toolbar', () => {
     const { onClose } = setup({
       details: failedBuild(),
       host: document.createElement('div'),
@@ -214,10 +211,10 @@ describe('StepPanel', () => {
     const panel = screen.getByRole('complementary', {
       name: 'Details of build',
     });
-    const title = within(panel).getByTestId('panel-row-title');
-    expect(title).toHaveTextContent('build');
-    expect(title).toHaveTextContent(DAG_NAME);
-    expect(panel.querySelector('header')).toHaveClass('md:hidden');
+    expect(within(panel).queryByTestId('panel-row-title')).toBeNull();
+    const header = panel.querySelector('header');
+    expect(header).toHaveTextContent('build');
+    expect(header).toContainElement(screen.getByTestId('ww-step-facts-line'));
     const slot = panel.querySelector('[data-panel-close="row"]');
     expect(slot).not.toBeNull();
     fireEvent.click(within(slot as HTMLElement).getByRole('button'));
@@ -283,6 +280,33 @@ describe('StepPanel', () => {
     expect(screen.queryByRole('button', { name: 'Change status' })).toBeNull();
   });
 
+  it('keeps a single live status and duration across Details and Log', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-01-15T02:00:05Z'));
+    const build = node('build', NodeStatus.Running, {
+      statusLabel: NodeStatusLabel.running,
+      startedAt: '2026-01-15T02:00:00Z',
+      finishedAt: '',
+      retryCount: 1,
+    });
+    setup({ details: run('r1', [build], Status.Running) });
+    const panel = screen.getByTestId('ww-step-panel');
+    const line = screen.getByTestId('ww-step-facts-line');
+    expect(panel.querySelector('header')).toContainElement(line);
+    expect(line).not.toHaveClass('border-b');
+    expect(within(line).getByText('Running')).toBeVisible();
+    expect(within(panel).getByText('5s')).toBeVisible();
+    expect(panel.querySelectorAll('.animate-spin')).toHaveLength(1);
+    expect(within(panel).getByTestId('retry-count')).toBeVisible();
+    expect(within(panel).getByText('Started')).toBeVisible();
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Log' }));
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(within(line).getByText('7s')).toBeVisible();
+    expect(within(line).getByText('Running')).toBeVisible();
+  });
+
   it('opens on Details with the run facts and the definition of the run', () => {
     setup({ details: failedBuild() });
     expect(screen.getByRole('tab', { name: 'Details' })).toHaveAttribute(
@@ -294,6 +318,8 @@ describe('StepPanel', () => {
       'exit status 2'
     );
     expect(within(details).getByText('Started')).toBeInTheDocument();
+    expect(within(details).getByText('Finished')).toBeInTheDocument();
+    expect(screen.getByText('3s')).toBeVisible();
     expect(within(details).getByText('Definition')).toBeInTheDocument();
     expect(within(details).getByText('Commands')).toBeInTheDocument();
     expect(within(details).getByText('Depends On')).toBeInTheDocument();

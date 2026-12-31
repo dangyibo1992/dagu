@@ -304,6 +304,7 @@ function CanvasView({
   onLauncher,
   onStepClick,
   fitPadding = FIT_PADDING,
+  fitToViewport = false,
 }: VisualCanvasProps): ReactElement {
   const { ts } = useI18n();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -396,18 +397,20 @@ function CanvasView({
       maxZoom: 1.25,
       inset: fitInset,
       readableFrom,
-      ...(agent
-        ? {
-            readableZoom: AGENT_READABLE_ZOOM,
-            readableFloor: AGENT_READABLE_FLOOR,
-          }
-        : large
-          ? { readableZoom: OVERVIEW_READABLE_ZOOM, overview: true }
-          : {}),
+      ...(fitToViewport
+        ? {}
+        : agent
+          ? {
+              readableZoom: AGENT_READABLE_ZOOM,
+              readableFloor: AGENT_READABLE_FLOOR,
+            }
+          : large
+            ? { readableZoom: OVERVIEW_READABLE_ZOOM, overview: true }
+            : {}),
     }),
-    [fitInset, agent, large, readableFrom, fitPadding]
+    [fitInset, agent, large, readableFrom, fitPadding, fitToViewport]
   );
-  const fitOptions = useMemo(
+  const readableOptions = useMemo(
     () => ({
       ...overviewOptions,
       readableZoom: agent ? AGENT_READABLE_ZOOM : AUTO_FIT_READABLE,
@@ -418,6 +421,8 @@ function CanvasView({
     }),
     [overviewOptions, agent]
   );
+  // A short sub-run pane needs the same bounds as the explicit Fit command.
+  const fitOptions = fitToViewport ? overviewOptions : readableOptions;
   const columns = agent ? agentColumns(canvasWidth) : undefined;
   // The launchers are roots of the layout and of the drawing, never of the
   // graph: the edits, the keys and the export read `graph`.
@@ -843,9 +848,9 @@ function CanvasView({
     undefined,
     // A panel or a dock that shrinks the canvas moves the graph only if it
     // would cut it.
-    () => keepGraphInView(),
+    fitToViewport ? undefined : () => keepGraphInView(),
     // A canvas that grows keeps the zoom too.
-    () => growView(GLIDE)
+    fitToViewport ? undefined : () => growView(GLIDE)
   );
   const {
     onUserMove: stopAutoFit,

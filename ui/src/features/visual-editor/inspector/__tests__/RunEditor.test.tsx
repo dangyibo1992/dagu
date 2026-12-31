@@ -55,6 +55,28 @@ describe('RunEditor layout', () => {
 });
 
 describe('RunEditor', () => {
+  it('offers progress reporting from the command field without replacing its contents', async () => {
+    const user = userEvent.setup();
+    const onEdit = setup(oneLine);
+    await user.click(
+      screen.getByRole('button', { name: 'Step progress example' })
+    );
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'with phase(name, total=len(items)) as advance:'
+    );
+    expect(screen.getByRole('textbox', { name: 'Command' })).toHaveValue(
+      'make build'
+    );
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the progress example out of read-only fields', () => {
+    setup(oneLine, true);
+    expect(
+      screen.queryByRole('button', { name: 'Step progress example' })
+    ).toBeNull();
+  });
+
   it('keeps the editor and its draft while changing the script height', async () => {
     const onEdit = setup(runStep);
     const editor = await findFieldEditor();

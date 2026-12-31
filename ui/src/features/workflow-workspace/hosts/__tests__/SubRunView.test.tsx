@@ -185,6 +185,32 @@ function renderView() {
 }
 
 describe('SubRunView', () => {
+  it('shows a single run status and leaves the step badge to Details when open', async () => {
+    render(
+      <MemoryRouter>
+        <SubRunOpenProvider value={vi.fn()}>
+          <SubRunView
+            run={{
+              ...run,
+              status: Status.Running,
+              statusLabel: StatusLabel.running,
+            }}
+            initialStep="extract"
+          />
+        </SubRunOpenProvider>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText('Execution in progress')).not.toBeInTheDocument();
+    const pane = screen.getByRole('complementary', {
+      name: 'Details of extract',
+    });
+    expect(pane.querySelector('header')).toHaveTextContent('Succeeded');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Details' }));
+    expect(pane.querySelector('header')).not.toHaveTextContent('Succeeded');
+    expect(screen.getByTestId('step-facts')).toBeInTheDocument();
+  });
+
   it('draws the steps of the run with their state', async () => {
     renderView();
 

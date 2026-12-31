@@ -1664,6 +1664,42 @@ describe('VisualCanvas', () => {
         expect(rect.right).toBeLessThanOrEqual(sizes.width - 24);
       };
 
+      it('fits all four sub-run steps, including after Activity resizes', () => {
+        vi.useFakeTimers();
+        sizes.width = 1045;
+        sizes.height = 356;
+        const chain = longGraph(4);
+        const { view } = renderWithView({
+          graph: chain,
+          readOnly: true,
+          direction: 'TB',
+          fitToViewport: true,
+          fitPadding: 0.04,
+        });
+        const checkSteps = () => chain.nodes.forEach((n) => inFreeArea(n.key));
+        const initialZoom = viewport().zoom;
+        checkSteps();
+        settleCanvas();
+
+        resize(1045, 650);
+        act(() => vi.advanceTimersByTime(400));
+        expect(viewport().zoom).toBeGreaterThan(initialZoom);
+        checkSteps();
+
+        resize(1045, 260);
+        act(() => vi.advanceTimersByTime(400));
+        expect(viewport().zoom).toBeLessThan(initialZoom);
+        checkSteps();
+
+        act(() => view.zoomTo(1));
+        const manual = viewport();
+        resize(1045, 356);
+        act(() => vi.advanceTimersByTime(400));
+        expect(viewport()).toEqual(manual);
+        act(() => view.fitView());
+        checkSteps();
+      });
+
       // The keys move the selection: the view follows it, at the same zoom.
       it('brings the step of an arrow key into the free area', () => {
         sizes.height = 600;

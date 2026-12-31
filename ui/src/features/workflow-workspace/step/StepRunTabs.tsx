@@ -111,6 +111,8 @@ export interface StepRunTabsProps {
   details?: ReactNode;
   /** Controls between the facts line and the tab strip. */
   toolbar?: ReactNode;
+  /** The step panel already renders the facts next to its title. */
+  factsInHeader?: boolean;
 }
 
 /**
@@ -202,6 +204,7 @@ function StepRunTabsView({
   declared,
   details: detailsBody,
   toolbar,
+  factsInHeader,
   run,
   context,
   ownSubRuns = false,
@@ -285,7 +288,9 @@ function StepRunTabsView({
       data-run-id={runId ?? undefined}
       className="flex h-full min-h-64 flex-col"
     >
-      <StepFactsLine node={node} testRun={isEphemeralRun(details)} />
+      {!factsInHeader && (
+        <StepFactsLine node={node} testRun={isEphemeralRun(details)} />
+      )}
       {toolbar}
       <RunTabsPane<StepTab>
         tabs={tabs}

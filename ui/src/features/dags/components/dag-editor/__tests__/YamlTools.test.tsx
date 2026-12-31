@@ -2,12 +2,80 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { copyText } from '@/lib/clipboard';
 import { formatAbsoluteTime } from '@/lib/dagRunTiming';
+import userEvent from '@/test/userEvent';
 import { DraftRecoveryCard } from '../DraftRecoveryCard';
 import { YamlTools } from '../YamlTools';
 
+vi.mock('@/lib/clipboard', () => ({ copyText: vi.fn() }));
+
 describe('YamlTools', () => {
+  it('copies the runnable parallel example or just the helper without editing the file', async () => {
+    const user = userEvent.setup();
+    const edit = vi.fn();
+    const submit = vi.fn();
+    vi.mocked(copyText).mockResolvedValue(true);
+    render(
+      <form onSubmit={submit}>
+        <YamlTools fixCount={0} canFormat onFixAll={edit} onFormat={edit} />
+      </form>
+    );
+    const trigger = screen.getByRole('button', {
+      name: 'Step progress example',
+    });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: 'Copy full YAML' }));
+    const example = readFileSync(
+      resolve(
+        __dirname,
+        '../../../../../../../examples/step-progress/parallel.yaml'
+      ),
+      'utf8'
+    ).replace(/\r\n/g, '\n');
+    expect(copyText).toHaveBeenLastCalledWith(example);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Copy Python helper' })
+    );
+    const helper = vi.mocked(copyText).mock.calls.slice(-1)[0]?.[0];
+    expect(helper).toContain('def phase(name, total):');
+    expect(helper).toContain('file=sys.stderr, flush=True');
+    expect(helper).not.toContain('ThreadPoolExecutor');
+    expect(helper).not.toContain('steps:');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(edit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('shows the complete YAML for manual copying if clipboard access fails', async () => {
+    const user = userEvent.setup();
+    vi.mocked(copyText).mockResolvedValue(false);
+    render(
+      <YamlTools
+        scope="step"
+        fixCount={0}
+        canFormat
+        onFixAll={vi.fn()}
+        onFormat={vi.fn()}
+      />
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Step progress example' })
+    );
+    await user.click(screen.getByRole('button', { name: 'Copy full YAML' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Copy failed');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('details')).toHaveAttribute('open');
+    expect(dialog.querySelector('details pre')?.textContent).toBe(
+      vi.mocked(copyText).mock.calls.slice(-1)[0]?.[0]
+    );
+  });
+
   it('applies the quick fixes when some exist', () => {
     const onFixAll = vi.fn();
     render(

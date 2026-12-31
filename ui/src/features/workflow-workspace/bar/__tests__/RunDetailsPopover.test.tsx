@@ -299,15 +299,15 @@ describe('RunDetailsPopover', () => {
 
   // parity:overview-progress-bar parity:overview-scheduler-log-button
   // parity:overview-execution-status-message
-  it('shows the status message, the steps done and the log button of an active run', async () => {
+  it('shows one status, the steps done and the log button of an active run', async () => {
     renderButton(
       details({ status: Status.Running, statusLabel: StatusLabel.running }),
       { isActive: true }
     );
     const dialog = await open();
-    expect(
-      within(dialog).getByText('Execution in progress')
-    ).toBeInTheDocument();
+    const status = within(dialog).getByTestId('ww-run-details-status');
+    expect(status).toHaveTextContent('Running');
+    expect(status).not.toHaveTextContent('Execution in progress');
     const bar = within(dialog).getByRole('progressbar', {
       name: 'Run progress',
     });

@@ -38,6 +38,8 @@ export interface DetailsCanvasProps {
   className?: string;
   /** Margin around the graph when it fits; the canvas default otherwise. */
   fitPadding?: number;
+  /** Fit all steps on open and resize until the user pans or zooms. */
+  fitToViewport?: boolean;
   /**
    * The workflow whose layout direction the canvas uses: its file, as the
    * editor keys it. Default: the name of the DAG.
@@ -73,6 +75,7 @@ export function DetailsCanvas({
   selectedStepName,
   className,
   fitPadding,
+  fitToViewport,
   directionScope,
 }: DetailsCanvasProps): ReactElement {
   const { ts } = useI18n();
@@ -148,6 +151,7 @@ export function DetailsCanvas({
         }}
         onDirectionChange={setDirection}
         fitPadding={fitPadding}
+        fitToViewport={fitToViewport}
         toolbarEnd={end}
         toolbarStart={toolbarStart}
         exportName={dag.name}

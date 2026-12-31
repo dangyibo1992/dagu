@@ -36,16 +36,26 @@ export function exitCodeOf(node: ApiNode): number | null {
 export function StepFactsLine({
   node,
   testRun = false,
+  inline = false,
 }: {
   node: ApiNode | null | undefined;
   /** The run is a test run of an unsaved draft, which the server drops. */
   testRun?: boolean;
+  inline?: boolean;
 }) {
   if (!node) return null;
-  return <FactsLine node={node} testRun={testRun} />;
+  return <FactsLine node={node} testRun={testRun} inline={inline} />;
 }
 
-function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
+function FactsLine({
+  node,
+  testRun,
+  inline,
+}: {
+  node: ApiNode;
+  testRun: boolean;
+  inline: boolean;
+}) {
   const { ts } = useI18n();
   const duration = useStepElapsed(node);
   const exitCode = exitCodeOf(node);
@@ -56,7 +66,12 @@ function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
   return (
     <div
       data-testid="ww-step-facts-line"
-      className="flex h-8 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-border px-2 text-xs text-muted-foreground"
+      className={cn(
+        'flex items-center whitespace-nowrap text-xs text-muted-foreground',
+        inline
+          ? 'max-w-[72%] flex-wrap justify-end gap-x-2 gap-y-1'
+          : 'h-8 shrink-0 gap-3 overflow-hidden border-b border-border px-2'
+      )}
     >
       <span
         data-testid="ww-step-facts-status"
@@ -69,7 +84,10 @@ function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
         {ts(nodeStatusText(node.status))}
       </span>
       {duration && (
-        <span data-testid="ww-step-duration" className={ELAPSED_SLOT}>
+        <span
+          data-testid="ww-step-duration"
+          className={cn(ELAPSED_SLOT, inline && 'text-right')}
+        >
           {duration}
         </span>
       )}
@@ -96,7 +114,10 @@ function FactsLine({ node, testRun }: { node: ApiNode; testRun: boolean }) {
         </>
       )}
       {testRun && (
-        <span data-testid="ww-step-test-run" className="ml-auto shrink-0">
+        <span
+          data-testid="ww-step-test-run"
+          className={cn('shrink-0', !inline && 'ml-auto')}
+        >
           {ts('Test run, not kept')}
         </span>
       )}

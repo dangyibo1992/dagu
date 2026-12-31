@@ -25,11 +25,11 @@ import {
   useState,
   type ReactElement,
 } from 'react';
-import { NodeStatus, Stream, type components } from '@/api/v1/schema';
+import { NodeStatus, Status, Stream, type components } from '@/api/v1/schema';
 import { CopyButton } from '@/components/ui/copy-button';
 import { IconButton } from '@/components/ui/icon-button';
 import StatusChip from '@/components/ui/status-chip';
-import { StatusDot } from '@/components/ui/status-dot';
+import NodeStatusChip from '@/features/dags/components/common/NodeStatusChip';
 import { TabStrip, tabStripTabId } from '@/components/ui/tab-strip';
 import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import { RunMetaLine } from '@/features/dag-runs/components/common/RunMetaLine';
@@ -112,6 +112,7 @@ export function SubRunView({
   onChanged?(): void;
 }): ReactElement {
   const dag = useMemo(() => dagOfRun(run), [run]);
+  const fileName = usePageFile(run);
   const overlay = useMemo(() => buildRunOverlay(run), [run]);
   // A run that waits for a person opens on the step that waits.
   const [picked, setPicked] = useState<string | null>(
@@ -146,7 +147,9 @@ export function SubRunView({
           <StatusChip status={run.status} size="sm">
             {run.statusLabel}
           </StatusChip>
-          <RunStatusMessage status={run.status} />
+          {run.status === Status.Waiting && (
+            <RunStatusMessage status={run.status} />
+          )}
           <SubRunLink run={run} />
         </div>
         <RunMetaLine dagRun={run} />
@@ -159,6 +162,9 @@ export function SubRunView({
             dag={dag}
             overlay={overlay}
             className="h-full min-h-0"
+            directionScope={fileName}
+            fitToViewport
+            fitPadding={0.04}
             onSelectStep={setPicked}
             onOpenStep={openStep}
           />
@@ -446,15 +452,14 @@ function RunStepPane({
       )}
     >
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
-        <StatusDot kind="step" status={node.status} decorative />
-        <div className="min-w-0 flex-1 leading-tight">
-          <h3 className="truncate text-sm font-semibold text-foreground">
-            {step}
-          </h3>
-          <p className="truncate text-[11px] text-muted-foreground">
+        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+          {step}
+        </h3>
+        {tab === 'log' && (
+          <NodeStatusChip status={node.status} size="sm">
             {node.statusLabel}
-          </p>
-        </div>
+          </NodeStatusChip>
+        )}
         <IconButton icon={X} size="sm" label={ts('Close')} onClick={onClose} />
       </header>
       <TabStrip

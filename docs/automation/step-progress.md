@@ -5,6 +5,37 @@ can report sequential work (V1), parallel work (V2), or both in one step.
 The step is still the unit of retry. Phase reports cannot change the exit code,
 start another command, approve a wait or resume execution at a checkpoint.
 
+## Start from the editor
+
+To see a child workflow's steps, expand **Sub-runs** in the parent step's
+details. The step list uses the recorded run state and requires no script
+changes. Enable phase reporting only to show work **inside** a command.
+
+In the editable YAML toolbar, open **Step progress example**. The command
+and script fields offer the same example under **Progress**. Both actions
+copy text to the clipboard and leave your current draft untouched.
+
+- **Copy full YAML** gives you a [runnable Python 3 workflow](../../examples/step-progress/parallel.yaml).
+  Paste it into a new workflow to try two concurrent batches.
+- **Copy Python helper** gives you the imports and `phase` function for an
+  existing Python script. Paste it once, turn on `progress: true` for the
+  command step and wrap each batch as shown below. Replace `process(item)`
+  with your own operation.
+
+```python
+with phase(name, total=len(items)) as advance:
+    for item in items:
+        process(item)
+        advance()
+```
+
+Each call creates a separate V2 phase ID. Call `advance()` once per completed
+item. The helper writes complete events to stderr under a thread lock, leaving
+stdout free for results. It reports success on normal exit and failure before
+re-raising an exception. The program owns concurrency and must propagate
+worker exceptions. The example calls `result()` on each future. Python's
+standard library is sufficient and existing V1 events continue to work.
+
 ## Try it locally
 
 Set `progress: true` on a local `run` or `action: exec` step, or a
@@ -27,8 +58,9 @@ dagu start examples/step-progress/parallel.yaml
 Open the run in Dagu using the same data directory. Select the step and open
 **Progress**. In the shell example, **patch** shows 26/40 (65%) for five
 seconds. **verify** shows a message and elapsed time without a percentage.
-In the parallel example, two threads report **Batch** with IDs `a` and `b`.
-Watch `a` finish while `b` continues. Running phases appear first in start
+In the parallel example, two threads report **Batch A** and **Batch B**.
+Watch the four-item batch finish while the eight-item batch continues.
+Running phases appear first in start
 order, followed by finished phases in reverse start order. Refresh the page
 to see the saved phases.
 Use **View log** to inspect the program's original output. Treat all phase

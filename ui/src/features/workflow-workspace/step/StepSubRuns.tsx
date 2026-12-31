@@ -1,17 +1,17 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChevronDown, ChevronRight, GitBranch, Layers } from 'lucide-react';
-import { useMemo, useState, type MouseEvent } from 'react';
-import { StatusLabel, type components } from '@/api/v1/schema';
-import RelativeTime from '@/components/ui/relative-time';
+import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { NodeStatus, StatusLabel, type components } from '@/api/v1/schema';
 import { useI18n } from '@/i18n/I18nProvider';
-import { statusLabelText } from '@/lib/status-utils';
+import { runStatusText, statusLabelText } from '@/lib/status-utils';
+import { statusMarkText, statusTone } from '@/lib/statusPalette';
 import { cn } from '@/lib/utils';
 import type { ApiDAGRunDetails, ApiNode } from '../contracts';
 import { useSubRuns } from '../data/useSubRuns';
-import { useWorkspaceRun } from '../data/useWorkspaceRun';
 import { RunStatusDot } from '../executions/RunStatusDot';
+import { StepSubRunSteps, useExpandedSubRun } from './StepSubRunSteps';
 import {
   allSubRunsOf,
   subDagNameOf,
@@ -22,16 +22,18 @@ import {
 type SubRunDetail = components['schemas']['SubDAGRunDetail'];
 type StatusFilter = 'all' | StatusLabel;
 
-// Chips appear in this order, each only while it has runs.
-const STATUS_ORDER: StatusLabel[] = [
+const STATUS_ORDER = [
   StatusLabel.running,
+  StatusLabel.waiting,
   StatusLabel.queued,
   StatusLabel.succeeded,
   StatusLabel.partially_succeeded,
   StatusLabel.failed,
   StatusLabel.aborted,
+  StatusLabel.rejected,
   StatusLabel.not_started,
 ];
+const PAGE_SIZE = 32;
 
 export interface StepSubRunsProps {
   node: ApiNode;
@@ -41,222 +43,282 @@ export interface StepSubRunsProps {
   parentSubDAGRunId?: string;
 }
 
-function isNewTab(e: MouseEvent): boolean {
-  return e.metaKey || e.ctrlKey;
+export function StepSubRuns(props: StepSubRunsProps) {
+  const { holder, node } = props;
+  // A filter or explicitly collapsed child belongs to this step of this attempt.
+  return (
+    <SubRuns
+      key={JSON.stringify([holder.dagRunId, holder.attemptId, node.step.name])}
+      {...props}
+    />
+  );
 }
 
-/**
- * The child runs of one step. One child opens on a click; several list with
- * status filters and open one by one or through the parallel picker.
- */
-export function StepSubRuns({
-  node,
-  holder,
-  parentSubDAGRunId,
-}: StepSubRunsProps) {
+function SubRuns({ node, holder, parentSubDAGRunId }: StepSubRunsProps) {
   const { ts } = useI18n();
-  const run = useWorkspaceRun();
   const open = useSubRunOpener();
-  const children = allSubRunsOf(node);
-  const several = children.length > 1;
-  const { subRuns } = useSubRuns(several ? run.ref : null, parentSubDAGRunId);
-  const [expanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState<StatusFilter>('all');
   const opener = useStepSubRunsOpener();
   const subDagName = subDagNameOf(node);
+  const children = useMemo(() => allSubRunsOf(node), [node]);
+  const several = children.length > 1;
+  const { subRuns } = useSubRuns(
+    several
+      ? {
+          name: holder.rootDAGRunName || holder.name,
+          runId: holder.rootDAGRunId || holder.dagRunId,
+        }
+      : null,
+    parentSubDAGRunId
+  );
+  const [expanded, setExpanded] = useState(
+    node.status !== NodeStatus.Success && node.status !== NodeStatus.Skipped
+  );
+  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // undefined follows the first active/problem run; null is an explicit collapse.
+  const [picked, setPicked] = useState<string | null>();
 
-  // The statuses come from the sub-run list; only the children of this step count.
-  const detailById = useMemo(() => {
-    const ids = new Set(children.map((c) => c.dagRunId));
-    const map = new Map<string, SubRunDetail>();
-    for (const detail of subRuns) {
-      if (ids.has(detail.dagRunId)) map.set(detail.dagRunId, detail);
-    }
-    return map;
-  }, [children, subRuns]);
-
-  const rows = useMemo(() => {
-    const indexed = children.map((child, index) => ({
-      child,
-      index,
-      detail: detailById.get(child.dagRunId),
-    }));
-    if (detailById.size === 0) return indexed;
-    // Newest first, as SubDAGRunsList, once timings are known. A child that
-    // is not listed yet, or has no start time, comes last in its own order.
-    const startOf = (row: (typeof indexed)[number]) => {
-      const t = Date.parse(row.detail?.startedAt ?? '');
-      return Number.isFinite(t) ? t : -Infinity;
-    };
-    return [...indexed].sort(
-      (a, b) => startOf(b) - startOf(a) || a.index - b.index
+  const { rows, filters } = useMemo(() => {
+    const details = new Map<string, SubRunDetail>(
+      subRuns.map((d) => [d.dagRunId, d])
     );
-  }, [children, detailById]);
-
-  const filters = useMemo(() => {
     const counts = new Map<StatusLabel, number>();
-    for (const row of rows) {
-      const label = row.detail?.statusLabel;
-      if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
-    }
-    const list: { value: StatusFilter; label: string; count: number }[] = [
+    const rows = children.map((child, index) => {
+      const detail = details.get(child.dagRunId);
+      if (detail)
+        counts.set(
+          detail.statusLabel,
+          (counts.get(detail.statusLabel) ?? 0) + 1
+        );
+      const start = Date.parse(detail?.startedAt ?? '');
+      return {
+        child,
+        index,
+        detail,
+        start: Number.isFinite(start) ? start : -Infinity,
+      };
+    });
+    // Keep the original indices for the picker and the deep links.
+    rows.sort((a, b) => b.start - a.start || a.index - b.index);
+    const filters: { value: StatusFilter; label: string; count: number }[] = [
       { value: 'all', label: 'All', count: rows.length },
     ];
     for (const status of STATUS_ORDER) {
       const count = counts.get(status);
-      if (count) {
-        list.push({ value: status, label: statusLabelText(status), count });
-      }
+      if (count)
+        filters.push({ value: status, label: statusLabelText(status), count });
     }
-    return list;
-  }, [rows]);
-
+    return { rows, filters };
+  }, [children, subRuns]);
+  // The last running child may have finished while filtered.
+  const activeFilter = filters.some((f) => f.value === filter) ? filter : 'all';
   const shown =
-    filter === 'all'
+    activeFilter === 'all'
       ? rows
-      : rows.filter((row) => row.detail?.statusLabel === filter);
-
-  if (children.length === 0) return null;
-
+      : rows.filter((row) => row.detail?.statusLabel === activeFilter);
+  const visible = shown.slice(0, limit);
+  const first =
+    visible.find((r) => r.detail?.statusLabel === StatusLabel.running) ??
+    visible.find(
+      (r) =>
+        r.detail?.statusLabel === StatusLabel.failed ||
+        r.detail?.statusLabel === StatusLabel.waiting
+    ) ??
+    visible[0];
+  const selected =
+    !several || expanded
+      ? picked === undefined
+        ? first?.child.dagRunId
+        : visible.find((r) => r.child.dagRunId === picked)?.child.dagRunId
+      : undefined;
+  const result = useExpandedSubRun(holder, selected);
+  const childNodes = result.run?.nodes;
+  const done = childNodes?.filter(
+    (n) => n.status === NodeStatus.Success
+  ).length;
+  if (!children.length) return null;
   const linkClass =
-    'text-left text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm';
-  const linkTitle = ts('Open the sub-run (Cmd/Ctrl+Click opens a new tab)');
-
-  if (!several) {
-    const child = children[0]!;
-    return (
-      <ul className="space-y-1" data-testid="ww-step-subruns">
-        <li className="space-y-1">
-          <button
-            type="button"
-            className={cn(linkClass, 'inline-flex items-center gap-1')}
-            title={linkTitle}
-            onClick={(e) =>
-              open({ node, index: 0, holder, newTab: isNewTab(e) })
-            }
-          >
-            <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-            {ts('Open sub-run: {name}', {
-              name: child.dagName || subDagName,
-            })}
-          </button>
-          {child.params && (
-            <div className="text-xs text-muted-foreground">
-              {ts('Parameters:')}{' '}
-              <span className="font-mono">{child.params}</span>
-            </div>
-          )}
-        </li>
-      </ul>
-    );
-  }
-
+    'text-left text-xs font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm';
   return (
     <div
-      className="space-y-1 text-xs text-muted-foreground"
+      className="min-w-0 space-y-1 text-xs text-muted-foreground"
       data-testid="ww-step-subruns"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          className={cn(linkClass, 'inline-flex items-center gap-1')}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? (
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="h-3 w-3" aria-hidden="true" />
-          )}
-          {shown.length === children.length
-            ? ts('Multiple executions: {count} sub-runs', {
-                count: children.length,
-              })
-            : ts('Multiple executions: {visible} of {total} sub-runs', {
-                visible: shown.length,
-                total: children.length,
-              })}
-        </button>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs font-medium hover:bg-muted"
-          onClick={() => opener.open(node, holder)}
-        >
-          <Layers className="h-3 w-3" aria-hidden="true" />
-          {ts('Choose sub-run')}
-        </button>
-      </div>
-
-      {expanded && filters.length > 2 && (
-        <div className="ml-4 flex flex-wrap items-center gap-1">
-          {filters.map((f) => {
-            const active = filter === f.value;
-            return (
-              <button
-                key={f.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(f.value)}
-                className={cn(
-                  'rounded px-1.5 py-0.5 text-xs transition-colors',
-                  active
-                    ? 'bg-primary/15 text-primary'
-                    : 'bg-muted text-muted-foreground hover:bg-accent'
-                )}
-              >
-                {ts(f.label)}
-                <span
+      {several && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className={cn(
+                linkClass,
+                'inline-flex items-center gap-1 whitespace-nowrap'
+              )}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? (
+                <ChevronDown className="size-3" aria-hidden />
+              ) : (
+                <ChevronRight className="size-3" aria-hidden />
+              )}
+              {shown.length === children.length
+                ? ts('Multiple executions: {count} sub-runs', {
+                    count: children.length,
+                  })
+                : ts('Multiple executions: {visible} of {total} sub-runs', {
+                    visible: shown.length,
+                    total: children.length,
+                  })}
+            </button>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs font-medium hover:bg-muted"
+              onClick={() => opener.open(node, holder)}
+            >
+              <Layers className="size-3" aria-hidden />
+              {ts('Choose sub-run')}
+            </button>
+          </div>
+          {expanded && filters.length > 2 && (
+            <div className="ml-4 flex flex-wrap items-center gap-1">
+              {filters.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  aria-pressed={activeFilter === f.value}
+                  onClick={() => {
+                    setFilter(f.value);
+                    setLimit(PAGE_SIZE);
+                    setPicked(undefined);
+                  }}
                   className={cn(
-                    'ml-1',
-                    active ? 'text-primary' : 'text-muted-foreground'
+                    'rounded px-1.5 py-0.5 text-xs transition-colors',
+                    activeFilter === f.value
+                      ? 'bg-muted font-medium text-foreground'
+                      : 'hover:bg-accent'
                   )}
                 >
-                  {f.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {expanded && (
-        <div className="ml-4 space-y-1 border-l border-border pl-3">
-          {shown.length === 0 ? (
-            <div className="py-2 italic">
-              {ts('No sub-runs match the selected filter')}
+                  {ts(f.label)}
+                  <span className="ml-1 tabular-nums">{f.count}</span>
+                </button>
+              ))}
             </div>
-          ) : (
-            <ul className="space-y-1">
-              {shown.map(({ child, index, detail }) => (
-                <li key={child.dagRunId} className="py-1">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className={linkClass}
-                      title={linkTitle}
-                      onClick={(e) =>
-                        open({ node, index, holder, newTab: isNewTab(e) })
-                      }
-                    >
-                      #{String(index + 1).padStart(2, '0')}:{' '}
-                      {child.dagName || subDagName}
-                    </button>
-                    {detail?.startedAt && (
-                      <RelativeTime
-                        className="block text-xs text-muted-foreground"
-                        timestamp={detail.startedAt}
-                      />
+          )}
+        </>
+      )}
+      {(!several || expanded) && (
+        <>
+          <ul className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-1 pr-1">
+            {visible.map(({ child, index, detail }) => {
+              const active = selected === child.dagRunId;
+              const label = several
+                ? `#${String(index + 1).padStart(2, '0')}: ${child.dagName || subDagName}`
+                : ts('Open sub-run: {name}', {
+                    name: child.dagName || subDagName,
+                  });
+              const status =
+                (active ? result.run?.status : undefined) ?? detail?.status;
+              return (
+                <li
+                  key={child.dagRunId}
+                  className="col-span-full grid grid-cols-subgrid"
+                >
+                  <div className="col-span-full grid grid-cols-subgrid items-center rounded-sm hover:bg-muted/50">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-expanded={active}
+                        aria-label={
+                          ts('Steps') +
+                          ' · ' +
+                          (several ? label : child.dagName || subDagName)
+                        }
+                        className="rounded p-1.5 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                        onClick={() =>
+                          setPicked(active ? null : child.dagRunId)
+                        }
+                      >
+                        {active ? (
+                          <ChevronDown aria-hidden className="size-3" />
+                        ) : (
+                          <ChevronRight aria-hidden className="size-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className={cn(linkClass, 'max-w-[65%] truncate py-1')}
+                        title={ts(
+                          'Open the sub-run (Cmd/Ctrl+Click opens a new tab)'
+                        )}
+                        onClick={(e) =>
+                          open({
+                            node,
+                            index,
+                            holder,
+                            newTab: e.ctrlKey || e.metaKey,
+                          })
+                        }
+                      >
+                        {label}
+                      </button>
+                      {several && child.params && (
+                        <bdi
+                          className="min-w-0 truncate font-mono"
+                          title={child.params}
+                        >
+                          {child.params}
+                        </bdi>
+                      )}
+                    </div>
+                    {active && !!childNodes?.length && (
+                      <span
+                        title={ts('Succeeded') + ' / ' + ts('Steps')}
+                        className="justify-self-end whitespace-nowrap tabular-nums"
+                      >
+                        {done} / {childNodes.length}
+                      </span>
                     )}
-                    {detail && <RunStatusDot status={detail.status} />}
+                    {status !== undefined && (
+                      <span
+                        className={cn(
+                          'col-start-3 inline-flex items-center justify-self-end gap-1 whitespace-nowrap',
+                          statusMarkText(statusTone(status))
+                        )}
+                      >
+                        <RunStatusDot status={status} />
+                        <span aria-hidden>{ts(runStatusText(status))}</span>
+                      </span>
+                    )}
                   </div>
-                  {child.params && (
-                    <div className="mt-1 font-mono">{child.params}</div>
+                  {!several && child.params && (
+                    <div className="col-span-full ml-6 [overflow-wrap:anywhere]">
+                      {ts('Parameters:')}{' '}
+                      <span className="font-mono">{child.params}</span>
+                    </div>
+                  )}
+                  {active && (
+                    <StepSubRunSteps
+                      key={result.run?.attemptId}
+                      result={result}
+                      onOpen={(step, newTab) =>
+                        open({ node, index, holder, step, newTab })
+                      }
+                    />
                   )}
                 </li>
-              ))}
-            </ul>
+              );
+            })}
+          </ul>
+          {shown.length > limit && (
+            <button
+              type="button"
+              className={linkClass}
+              onClick={() => setLimit(limit + PAGE_SIZE)}
+            >
+              {ts('Show more')} (+{shown.length - limit})
+            </button>
           )}
-        </div>
+        </>
       )}
       {opener.picker}
     </div>

@@ -279,7 +279,7 @@ describe('StepFacts details variant', () => {
     );
   }
 
-  it('keeps the error, the times and the audit of the step', () => {
+  it('keeps the error, timestamps and audit without repeating the facts line', () => {
     renderDetails(
       node('a', NodeStatus.Failed, {
         statusLabel: NodeStatusLabel.failed,
@@ -292,9 +292,11 @@ describe('StepFacts details variant', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('exit status 2');
-    for (const label of ['Started', 'Finished', 'Duration', 'Retries']) {
+    for (const label of ['Started', 'Finished']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+    expect(screen.queryByText('Duration')).toBeNull();
+    expect(screen.queryByText('Retries')).toBeNull();
     expect(screen.getByText('Rejected by:')).toBeInTheDocument();
     expect(screen.getByText('wrong input')).toBeInTheDocument();
   });

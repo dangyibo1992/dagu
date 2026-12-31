@@ -10,6 +10,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { I18nText } from '@/i18n/I18nText';
 import { forShellField } from '@/features/visual-editor/references';
 import { cn } from '@/lib/utils';
+import { ProgressExample } from '../../ProgressExample';
 import { FieldIssues } from '../FieldIssues';
 import { MonacoField } from '../MonacoField';
 import { TextField } from '../TextField';
@@ -149,6 +150,7 @@ export function RunEditor(props: SectionProps): ReactElement {
           />
           {script ? ts('Script') : ts('Command')}
         </span>
+        {!readOnly && <ProgressExample inScript />}
         {!lockedMultiline && (
           <button
             type="button"

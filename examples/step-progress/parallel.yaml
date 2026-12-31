@@ -1,33 +1,58 @@
-# Run with Python 3 on PATH. The program owns concurrency and the exit code.
 steps:
   - name: process
     progress: true
     run: |
       #!python3
-      import json
-      import threading
       import time
       from concurrent.futures import ThreadPoolExecutor
 
-      output = threading.Lock()
+      import json
+      import sys
+      from contextlib import contextmanager
+      from threading import Lock
+      from uuid import uuid4
 
-      def report(phase_id, event, **fields):
-          data = {"version": 2, "id": phase_id, "event": event, **fields}
-          with output:
-              print("::dagu::" + json.dumps(data), flush=True)
+      output = Lock()
 
-      def work(phase_id, total):
-          report(phase_id, "phase_start", name="Batch")
+
+      @contextmanager
+      def phase(name, total):
+          phase_id = uuid4().hex
+          current = 0
+
+          def emit(event, **fields):
+              row = dict(version=2, id=phase_id, event=event, **fields)
+              with output:
+                  print("::dagu::" + json.dumps(row), file=sys.stderr, flush=True)
+
+          def advance():
+              nonlocal current
+              current += 1
+              emit("progress", current=current, total=total)
+
+          emit("phase_start", name=name)
           try:
-              for i in range(total):
-                  time.sleep(1)
-                  report(phase_id, "progress", current=i + 1, total=total)
-          except Exception:
-              report(phase_id, "phase_end", status="failed")
+              yield advance
+          except BaseException:
+              emit("phase_end", status="failed")
               raise
-          report(phase_id, "phase_end", status="success")
+          else:
+              emit("phase_end", status="success")
+
+
+      def process(item):
+          time.sleep(1)
+
+
+      def work(name, items):
+          with phase(name, total=len(items)) as advance:
+              for item in items:
+                  process(item)
+                  advance()
+
 
       with ThreadPoolExecutor(max_workers=2) as pool:
-          tasks = [pool.submit(work, "a", 4), pool.submit(work, "b", 8)]
-          for task in tasks:
-              task.result()
+          jobs = [pool.submit(work, "Batch A", range(4)),
+                  pool.submit(work, "Batch B", range(8))]
+          for job in jobs:
+              job.result()

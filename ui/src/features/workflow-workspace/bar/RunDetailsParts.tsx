@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { NodeStatus } from '@/api/v1/schema';
+import { NodeStatus, Status } from '@/api/v1/schema';
 import { Button } from '@/components/ui/button';
 import {
   PreconditionErrors,
@@ -132,7 +132,9 @@ export function RunStatusSection({
           {ts('Show log')}
         </Button>
       </div>
-      <RunStatusMessage status={details.status} />
+      {details.status === Status.Waiting && (
+        <RunStatusMessage status={details.status} />
+      )}
       {advice && (
         <p
           data-testid="ww-recovery-advice"

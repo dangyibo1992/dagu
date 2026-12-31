@@ -110,6 +110,7 @@ export interface OpenSubRunArgs {
   index: number;
   /** The run that holds the step. */
   holder: ApiDAGRunDetails;
+  step?: string;
   newTab?: boolean;
 }
 
@@ -123,13 +124,14 @@ export function useSubRunOpener(): (args: OpenSubRunArgs) => void {
   const project = useRequestProject();
   const navigate = useNavigate();
   return useCallback(
-    ({ node, index, holder, newTab }: OpenSubRunArgs) => {
+    ({ node, index, holder, step, newTab }: OpenSubRunArgs) => {
       const child = allSubRunsOf(node)[index];
       if (!child?.dagRunId) return;
       if (openOnStack && !newTab) {
         openOnStack({
           name: child.dagName || node.step.call || node.step.name,
           dagRunId: child.dagRunId,
+          ...(step ? { step } : {}),
         });
         return;
       }
@@ -137,6 +139,7 @@ export function useSubRunOpener(): (args: OpenSubRunArgs) => void {
         rootDAGRunName: holder.rootDAGRunName || holder.name,
         rootDAGRunId: holder.rootDAGRunId || holder.dagRunId,
         subDAGRunId: child.dagRunId,
+        step,
         remoteNode,
       });
       if (newTab) {
